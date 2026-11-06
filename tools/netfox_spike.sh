@@ -10,6 +10,7 @@ SCENE="res://tests/spike/netfox_spike.tscn"
 PORT="${PORT:-47990}"
 TICKS="${TICKS:-240}"
 OUT="${OUT:-$(mktemp -d)}"
+mkdir -p "$OUT"
 
 echo "== netfox spike: port $PORT, $TICKS ticks, logs in $OUT"
 
