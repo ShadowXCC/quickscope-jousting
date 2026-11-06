@@ -1,0 +1,30 @@
+[gd_scene load_steps=7 format=3 uid="uid://cq1arena0m1a"]
+
+[ext_resource type="Script" path="res://scripts/arena/tournament_grounds.gd" id="1_grounds"]
+[ext_resource type="Script" path="res://scripts/arena/arena_builder.gd" id="2_builder"]
+[ext_resource type="Script" path="res://scripts/sim/match_sim.gd" id="3_sim"]
+[ext_resource type="Script" path="res://scripts/client/debug_overlay.gd" id="4_overlay"]
+[ext_resource type="Resource" path="res://resources/tuning/arena_layout.tres" id="5_layout"]
+[ext_resource type="Resource" path="res://resources/tuning/rider.tres" id="6_tuning"]
+
+[node name="TournamentGrounds" type="Node3D"]
+script = ExtResource("1_grounds")
+
+[node name="Arena" type="Node3D" parent="."]
+script = ExtResource("2_builder")
+
+[node name="MatchSim" type="Node" parent="."]
+script = ExtResource("3_sim")
+layout = ExtResource("5_layout")
+tuning = ExtResource("6_tuning")
+
+[node name="DebugOverlay" type="CanvasLayer" parent="."]
+script = ExtResource("4_overlay")
+
+[node name="Label" type="Label" parent="DebugOverlay"]
+offset_left = 24.0
+offset_top = 20.0
+offset_right = 824.0
+offset_bottom = 320.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.78)
+theme_override_constants/outline_size = 5

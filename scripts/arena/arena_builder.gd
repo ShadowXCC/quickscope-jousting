@@ -1,0 +1,155 @@
+extends Node3D
+class_name ArenaBuilder
+## Builds the tournament grounds from an [ArenaLayout] at run time.
+##
+## docs/DESIGN.md calls for one arena with data-driven lane length, tilt height,
+## gaps and obstacles, so the geometry is generated rather than authored: moving
+## a number in the layout resource moves the arena, and M3 can add gaps and
+## obstacles to the same loop. M11's art pass replaces these primitives but not
+## the layout they are driven by.
+##
+## Collision is built along with the meshes because it is not cosmetic: M2's
+## hitscan resolves static world geometry with an ordinary
+## [method PhysicsDirectSpaceState3D.intersect_ray], and the tilt barrier being
+## real cover during the crossing depends on it.
+
+## Metres between the range posts down each lane. They make closing speed
+## legible and give the 500 m silhouette test something to read against.
+@export var marker_spacing := 100.0
+
+var layout: ArenaLayout
+
+
+func build(p_layout: ArenaLayout) -> void:
+	layout = p_layout
+	for child in get_children():
+		child.queue_free()
+	_build_ground()
+	_build_tilt()
+	_build_range_markers()
+	_build_lighting()
+
+
+func _material(colour: Color, roughness: float = 0.9) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = colour
+	m.roughness = roughness
+	# Flat-shaded stylised look, and nothing here needs a specular highlight.
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	return m
+
+
+func _add_box(node_name: String, size: Vector3, where: Vector3, colour: Color, with_collision: bool) -> Node3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var instance := MeshInstance3D.new()
+	instance.name = node_name
+	instance.mesh = mesh
+	instance.material_override = _material(colour)
+	instance.position = where
+
+	if not with_collision:
+		add_child(instance)
+		return instance
+
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = where
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	instance.position = Vector3.ZERO
+	body.add_child(instance)
+	body.add_child(shape)
+	add_child(body)
+	return body
+
+
+func _build_ground() -> void:
+	var width := (layout.lane_width + layout.ground_margin) * 2.0
+	var length := layout.lane_length + layout.ground_margin * 2.0
+	# Given thickness rather than made a plane so it reads as ground from the
+	# saddle and gives the ray tests something solid to stop on.
+	_add_box("Ground", Vector3(width, 1.0, length), Vector3(0.0, -0.5, 0.0),
+		Color(0.26, 0.28, 0.24), true)
+
+	# Outer rails, so a rider can see where the lane ends without looking down.
+	var rail_x := layout.lane_width
+	for side in [-1.0, 1.0]:
+		_add_box("OuterRail%s" % ("L" if side < 0.0 else "R"),
+			Vector3(0.25, 0.9, layout.lane_length),
+			Vector3(side * rail_x, 0.45, 0.0),
+			Color(0.42, 0.36, 0.30), true)
+
+
+func _build_tilt() -> void:
+	# The tilt barrier: down the middle, low enough to be cover for a crossing
+	# shot and no higher.
+	_add_box("TiltBarrier",
+		Vector3(layout.tilt_thickness, layout.tilt_height, layout.lane_length),
+		Vector3(0.0, layout.tilt_height * 0.5, 0.0),
+		Color(0.55, 0.52, 0.48), true)
+
+
+func _build_range_markers() -> void:
+	if marker_spacing <= 0.0:
+		return
+	var half := layout.lane_length * 0.5
+	var markers := Node3D.new()
+	markers.name = "RangeMarkers"
+	add_child(markers)
+
+	var z := -half
+	var index := 0
+	while z <= half + 0.01:
+		# Alternating shades so a rider can count posts going past rather than
+		# just see a blur.
+		var shade := 0.62 if index % 2 == 0 else 0.44
+		for side in [-1.0, 1.0]:
+			var post := MeshInstance3D.new()
+			var mesh := BoxMesh.new()
+			mesh.size = Vector3(0.3, 2.2, 0.3)
+			post.mesh = mesh
+			post.material_override = _material(Color(shade, shade * 0.95, shade * 0.85))
+			post.position = Vector3(side * layout.lane_width, 1.1, z)
+			markers.add_child(post)
+		z += marker_spacing
+		index += 1
+
+
+func _build_lighting() -> void:
+	# One directional light with shadows, per the Mobile renderer budget in
+	# docs/DESIGN.md. Lightmaps come with the art pass (M11).
+	var sun := DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(38.0), 0.0)
+	sun.light_energy = 1.1
+	sun.shadow_enabled = true
+	# The lane is 700 m long, so the default shadow range would give out well
+	# before the far end of a pass.
+	sun.directional_shadow_max_distance = 320.0
+	add_child(sun)
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var material := ProceduralSkyMaterial.new()
+	material.sky_top_color = Color(0.36, 0.47, 0.64)
+	material.sky_horizon_color = Color(0.72, 0.74, 0.70)
+	material.ground_bottom_color = Color(0.22, 0.22, 0.20)
+	material.ground_horizon_color = Color(0.58, 0.56, 0.50)
+	sky.sky_material = material
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.5
+	# Distance fog gives the 500 m read a depth cue without costing anything
+	# the Mobile renderer minds.
+	env.fog_enabled = true
+	env.fog_density = 0.0012
+	env.fog_light_color = Color(0.72, 0.74, 0.72)
+
+	var world := WorldEnvironment.new()
+	world.name = "WorldEnvironment"
+	world.environment = env
+	add_child(world)

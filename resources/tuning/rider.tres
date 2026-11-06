@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="RiderTuning" load_steps=2 format=3 uid="uid://cq1ridertune0m1"]
+
+[ext_resource type="Script" path="res://scripts/sim/rider_tuning.gd" id="1_tuning"]
+
+[resource]
+script = ExtResource("1_tuning")
+base_speed = 14.0
+min_speed = 8.0
+max_speed = 18.0
+accel = 6.0
+brake = 10.0
+lateral_speed = 4.0
+lateral_accel = 8.0
+lean_max_deg = 25.0
+lean_rate_deg = 90.0
+lean_lateral_penalty = 0.3
+aim_yaw_limit_deg = 170.0
+aim_pitch_min_deg = -30.0
+aim_pitch_max_deg = 25.0

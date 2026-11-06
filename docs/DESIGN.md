@@ -151,6 +151,42 @@ interpolate remote riders
 - **Lag-comp rewind window:** capped at **250 ms** (bounds the "shot me behind cover" unfairness)
 - **Host-side input delay** applied to the host's own input, so hosting confers no meaningful advantage
 
+> **M1 result: this works, with four corrections to how netfox must be wired.**
+> All four were found by measurement, not reading, and all four are the kind of
+> fault that leaves the game looking like it works. Anything built on this
+> layer — M2's hit registration above all — should assume they are load-bearing.
+>
+> 1. **State and input must live on different nodes.** netfox resolves where to
+>    send input with `root.get_multiplayer_authority()`, the owner of the node
+>    holding the *state*, and skips the send when that owner is itself. With
+>    both on one node, a client owning its rider never sent its input at all
+>    and the host simulated that rider with nothing. So `Rider` carries the
+>    state and stays the host's for life; `RiderInput` is a child handed to the
+>    player. Authority on it means "may fill this in".
+> 2. **Predict a rider only on a peer that receives its input** — the host, and
+>    a peer's own rider. Input is host-only by design, so a client predicting
+>    the opposing rider is extrapolating from nothing.
+> 3. **Derive the display transform outside `_rollback_tick`.** A peer does not
+>    simulate a rider it has no input for, so a remote rider's state updates
+>    while `_rollback_tick` never runs. Riders re-derive their transform after
+>    every tick loop.
+> 4. **netfox's `display_offset` is unusable with state-only nodes.** Set to 6
+>    ticks to implement the ~100 ms buffer above, it applied snapshots hundreds
+>    of ticks stale to riders the peer never simulates. It is 0, the buffer is
+>    not implemented, and it is not currently needed: `TickInterpolator` does
+>    the smoothing and the worst displayed jump at 250 ms is 0.25 m. Revisit
+>    only if a worse link visibly stutters.
+>
+> netfox's `input_delay` (2 ticks, 33 ms) is a project setting applying to every
+> peer, not just the host. That still achieves what the bullet above wants —
+> hosting confers no advantage — and additionally hides some latency for
+> clients, so it was taken as-is rather than reproduced host-side.
+>
+> **Riders do not move until the host names a start tick** and broadcasts it.
+> Otherwise the host, whose clock starts when it hosts, has ridden some distance
+> before a client joins, and the client's first state for it arrives as a jump.
+> M3's `ROUND_START` should build on this rather than replace it.
+
 ### Lag-compensated hitscan
 
 Godot's physics world can't be rewound, so don't try. Instead:
@@ -209,6 +245,31 @@ NetTransport (interface)
 
 `DebugLatencyTransport` is not optional — it is the primary netcode test instrument and must exist from M1. Being able to run two local instances at a simulated 80 ms / 5% loss is how hit registration gets validated without a second machine.
 
+> **M1 result: built, plus a second instrument, because one of them cannot tell
+> the whole truth.**
+>
+> `DebugLatencyTransport` (`scripts/net/latency_peer.gd`) impairs the send side
+> only, with both ends configured, so `one_way_delay_ms` is exactly that and a
+> round trip costs what both ends add. Receive is a straight pass-through,
+> which sidesteps a real hazard: Godot reads `get_packet_peer()` *before* it
+> reads the packet, so a receive queue has to answer metadata questions about a
+> packet it has not handed over yet.
+>
+> Two limits follow from it sitting *above* ENet, and M2 should know both:
+> - **Its loss figure covers unreliable traffic only.** A reliable packet
+>   dropped there is gone for good, since ENet never learns it existed and so
+>   never retransmits — which is not what a lossy link does, and would break
+>   netfox's clock handshake outright. State and input are unreliable, so this
+>   is the traffic that matters, but it is not the whole link.
+> - **Its delay is quantised to one frame**, because releases happen in
+>   `_poll`, which `MultiplayerAPI` calls once per frame.
+>
+> So `tools/net_sim.py` (from the author's nOSS project) is kept alongside it: a
+> UDP proxy *below* ENet, where loss is real, retransmission is real and delay
+> is precise. Reach for the wrapper to switch impairment on inside a running
+> game; reach for the proxy when a number has to be exact. `tools/ride_check.sh`
+> drives either, and `tools/run_tests.sh` runs both.
+
 Note on GodotSteam: its `MultiplayerPeer` needs a matching Steamworks SDK version, and reports say **do not build it with MinGW**. Phase 2 will pin SDK/addon versions explicitly.
 
 ### Host migration
@@ -246,7 +307,9 @@ project.godot
 .gitignore                      # Godot: .godot/, exports, *.translation
 addons/
   netfox/                       # if M0 spike passes
-  gut/                          # unit tests for pure logic
+  gdUnit4/                      # unit tests for pure logic — gdUnit4 rather than
+                                #   GUT, matching the nOSS project this repo takes
+                                #   its conventions from
 scripts/
   net/
     net_transport.gd            # interface
@@ -254,7 +317,10 @@ scripts/
     steam_transport.gd          # phase 2
     debug_latency_transport.gd  # delay/jitter/loss injection
     net_clock.gd                # tick loop + clock sync (netfox or custom)
-    snapshot.gd                 # delta-compressed state serialization
+    snapshot.gd                 # delta-compressed state serialization — not written:
+                                #   netfox's own encoders do the wire format, and
+                                #   match_state.gd covers the serializable snapshot
+                                #   that host migration needs
     hitbox_history.gd           # per-rider transform ring buffer
     lag_compensation.gd         # rewind + analytic ray tests
     host_migration.gd           # M9
@@ -263,7 +329,12 @@ scripts/
     match_state.gd              # serializable snapshot (host migration + ranked)
     round_flow.gd               # CHARGE/CROSS/TURN/RE-ARM state machine
     rider.gd                    # rails movement, throttle, lateral, lean
+    rider_input.gd              # input properties, on their own node — see the M1
+                                #   note under "Authority model" for why they cannot
+                                #   share a node with state
     rails_path.gd               # lane path sampling
+    arena_layout.gd             # ArenaLayout resource (lane, tilt, separations)
+    rider_tuning.gd             # RiderTuning resource (every riding number)
     rifle.gd                    # scope state, bolt cycle, firing
     ammo_economy.gd             # distance-gated chambering
     shield.gd
@@ -295,7 +366,11 @@ resources/
 shaders/
   camo.gdshader
   scope_overlay.gdshader
-tests/                          # GUT: ammo economy, damage, ray math, unlock rules
+tests/
+  sim/                          # gdUnit4, no window: lane geometry, riding, match state;
+                                #   later ammo economy, damage, ray math, unlock rules
+  net/                          # two real processes over an impaired link (ride_check)
+  spike/                        # the M0 netfox spike, kept as an engine-bump check
 ```
 
 The `sim/` boundary is strict: nothing in it touches input, cameras, or rendering. That's what makes it runnable headless for a future dedicated server and testable without a window.
@@ -307,7 +382,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | # | Milestone | Done when |
 |---|---|---|
 | **M0** | ✅ **Done** (v0.1.0) — Setup: `git init`, Godot 4.7.2 pinned in `.tools/`, renderer locked to **Mobile**, **netfox spike passed**, Linux + Windows export templates | An empty scene exports and runs on both platforms — verified: Linux export on GPU, Windows export under Wine |
-| **M1** | Authoritative rails riding over LAN — grey capsules, throttle + lateral + lean, tilt barrier, CSP + interpolation, `DebugLatencyTransport` | Two clients ride convincingly at a simulated 80 ms / 5% loss |
+| **M1** | ✅ **Done** (v0.2.0) — Authoritative rails riding over LAN — grey capsules, throttle + lateral + lean, tilt barrier, CSP + interpolation, `DebugLatencyTransport` | Two clients ride convincingly at a simulated 80 ms / 5% loss — verified from 0 to 250 ms and through two independent impairment instruments |
 | **M2** | Rifle, scope, snap window, magnetism, lag-compensated hitscan | Hit registration verified honest at 0/40/80/150/250 ms |
 | **M3** | Round/pass flow, progressive separation, ammo economy, wounds, horse blocking | A full 1v1 round plays to a kill |
 | **M4** | Complete 1v1 match loop, HUD, killcam | First-to-3 match playable start to finish |
@@ -338,6 +413,24 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - `unlock_rules` — each criterion fires at the right stat threshold.
 - `round_flow` — pass separations descend as specified and clamp at 140m; no draw state is reachable.
 
+> **M1 result:** the netcode bullets above are automated in
+> `tools/ride_check.sh`, which runs two real processes and compares what each
+> ends up believing. Input is zeroed for the last three seconds of a run, which
+> drives lean, weave, speed and aim to exact fixed points — so those are
+> compared to 1e-3 rather than to a tolerance, and they agree to four decimals
+> at every latency tested. `tools/run_tests.sh` sweeps 0/40/80/150/250 ms at 5%
+> loss and then repeats the 80 ms case through the proxy with real loss.
+>
+> Ride quality is measured as how far a rider's *displayed* position moves
+> beyond what it could have ridden that frame, counted across frames rather
+> than taken from the single worst one. A lone multi-metre jump is almost
+> always the other Godot process losing a slice of wall clock on a busy
+> machine; the faults worth catching produced jump frames by the hundred.
+>
+> Still to do, and deliberately not claimed yet: asserting in-sim that a
+> host-resolved shot matches the shooter's prediction, and the rewind-window
+> clamp — both need the rifle, so they land with M2.
+
 **Feel and performance (manual, every milestone):**
 - Quickscope rhythm on **both** mouse and controller — the snap window must be hittable on a Deck.
 - Silhouette read test: can you spot and range an opponent at 500m, scoped and unscoped?
@@ -351,6 +444,7 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 | Risk | Mitigation |
 |---|---|
 | ~~netfox incompatible with Godot 4.7.x~~ | **Resolved in M0:** spike passed on 4.7.2, netfox adopted. `tools/netfox_spike.sh` is kept as a regression check for future engine bumps |
+| netfox wired in a way that looks right and is not | **Partly realised in M1:** four such faults found, all silent, all listed under "Authority model". Mitigation is the instrument, not care: `tools/ride_check.sh` compares two real processes at fixed points, which is what turned each of them from invisible into obvious |
 | Magnetism tuning makes mouse or controller strictly better | Tune both inputs in the same session at M2; magnetism strength is an exported tunable |
 | Host migration complexity | Scheduled at M9, but `MatchState` is serializable from commit 1 |
 | 500m readability on a 1280×800 Deck screen | Heraldic banner spotting aid + silhouette-preserving LODs; tested explicitly at M4 |

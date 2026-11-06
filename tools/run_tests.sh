@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Runs every check: scripts compile, gdUnit4 unit tests, the netfox spike, the
+# M1 ride check across the latency sweep docs/DESIGN.md calls for, the same
+# check through the below-ENet proxy, and a boot smoke test.
+#
+# Exits non-zero if any fails. Run tools/setup_dev.sh once first.
+#
+#   tools/run_tests.sh          # everything
+#   QUICK=1 tools/run_tests.sh  # skip the latency sweep, keep 80 ms / 5%
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+GODOT="tools/godot.sh"
+QUICK="${QUICK:-0}"
+failed=()
+
+step() { printf '\n== %s ==\n' "$1"; }
+
+step "Godot: import"
+$GODOT --headless --import >/dev/null 2>&1 || failed+=("import")
+
+step "Godot: scripts compile"
+# Matched by pattern rather than by position: Godot prints teardown noise after
+# the result line, so "the last line" is not the answer.
+$GODOT --headless -s res://tools/check_scripts.gd 2>&1 | grep -E "^[0-9]+ scripts, [0-9]+ failed$" \
+	| tee /dev/stderr | grep -q ", 0 failed$" || failed+=("scripts")
+
+step "gdUnit4: pure logic"
+# --remote-debug to a closed port stops Godot's interactive debugger looping on
+# a script error instead of reporting it.
+$GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+	-a res://tests/sim --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
+[[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
+
+step "netfox spike (engine-bump regression check)"
+tools/netfox_spike.sh 2>&1 | tail -2 | grep -E "SPIKE (PASS|FAIL)" || failed+=("netfox spike")
+
+# The M1 done-when, and the sweep docs/DESIGN.md asks for in Verification.
+# DELAY is one way, so the round trip is twice it.
+if [[ "$QUICK" == "1" ]]; then
+	sweep=(40)
+else
+	sweep=(0 20 40 75 125)
+fi
+for delay in "${sweep[@]}"; do
+	step "Ride check: $((delay * 2)) ms rtt, 5% loss"
+	PORT=$((48300 + delay * 2)) DELAY="$delay" LOSS=5 TICKS=600 SETTLE=180 TIMEOUT=120 \
+		tools/ride_check.sh 2>&1 | grep -E "^FAIL|RIDE CHECK|diverged"
+	[[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("ride check ${delay}ms")
+	# Let the machine settle between runs. Each check is two Godot processes
+	# measuring how smoothly the other one is being displayed, so starting the
+	# next pair while the last is still exiting measures machine load.
+	sleep 3
+done
+
+step "Ride check through the proxy: 80 ms rtt, 5% real loss"
+# The proxy sits below ENet, so loss is real and retransmission is real. Slower
+# to set up, but it is what to trust when a number has to be exact.
+PROXY=1 PORT=48500 PROXY_PORT=48510 DELAY=40 LOSS=5 TICKS=600 SETTLE=180 TIMEOUT=120 \
+	tools/ride_check.sh 2>&1 | grep -E "^FAIL|RIDE CHECK|diverged"
+[[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("ride check via proxy")
+
+step "Godot: boot"
+boot_log="$($GODOT --headless --quit-after 60 2>&1)"
+echo "$boot_log" | grep -E "^Quickscope Jousting v" || true
+if ! echo "$boot_log" | grep -qE "^Renderer: forward_plus|^Renderer: mobile" \
+	|| echo "$boot_log" | grep -qE "SCRIPT ERROR|Parse Error"; then
+	echo "$boot_log" | tail -20
+	failed+=("boot")
+fi
+
+echo
+if ((${#failed[@]})); then
+	echo "FAILED: ${failed[*]}"
+	exit 1
+fi
+echo "All checks passed."

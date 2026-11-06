@@ -5,7 +5,7 @@
 # Local dev tools (tools/setup_dev.sh)
 /.tools/
 
-# Scratch / reports
+# Scratch / test reports
 /reports/
 
 # Editors / OS

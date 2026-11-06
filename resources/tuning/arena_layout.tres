@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ArenaLayout" load_steps=2 format=3 uid="uid://cq1layout0m1"]
+
+[ext_resource type="Script" path="res://scripts/sim/arena_layout.gd" id="1_layout"]
+
+[resource]
+script = ExtResource("1_layout")
+lane_length = 700.0
+lane_width = 12.0
+tilt_height = 1.2
+tilt_thickness = 0.4
+rider_clearance = 0.9
+start_lateral = 2.0
+pass_separations = PackedFloat32Array(500, 380, 280, 200, 140)
+ground_margin = 20.0

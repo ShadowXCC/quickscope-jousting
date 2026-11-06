@@ -23,6 +23,16 @@ below record the places where that was a real choice rather than an accident.
   so no Mono or Gecko installer ran. Nothing was added to the desktop's menus.
 - **The netfox spike binds UDP ports** in the 47990–47999 range on `127.0.0.1`,
   only while it runs. Its logs go to the session scratch folder.
+- **M1's net tests bind UDP ports** on `127.0.0.1`, only while they run:
+  `tools/ride_check.sh` uses 47910 by default and 48300–48600 when driven by
+  `tools/run_tests.sh`, and its `PROXY=1` mode runs `tools/net_sim.py` as a
+  local UDP proxy on the port above the one in use. All are overridable with
+  `PORT` and `PROXY_PORT`. Logs go to a temp folder, or to `OUT` if set.
+- **The game itself listens on UDP 47910** by default (`--port=N` to change it),
+  on all interfaces when hosting, so a LAN peer can reach it. Only while a match
+  is being hosted; nothing is opened in a firewall and no port is forwarded.
+- **`reports/`** is written by gdUnit4 inside the project folder, and is
+  gitignored. `rm -rf reports` clears it.
 - **No packages were installed** with apt, snap, flatpak or pip.
 - **The game's `user://` folder** (`~/.local/share/QuickscopeJousting/`, from
   `config/use_custom_user_dir`) does not exist yet: nothing in M0 writes a save

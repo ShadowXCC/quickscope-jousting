@@ -16,9 +16,16 @@ Already on the system and used, but **not** installed by this project:
 | Godot 4.7.2-stable, Linux x86_64 (~140 MB) | `.tools/godot/` (gitignored) | Engine and editor. Self-contained mode (`._sc_`), so editor settings and caches stay in `.tools/godot/editor_data/` instead of `~/.config/godot`. | `rm -rf .tools/` |
 | Godot 4.7.2 export templates, Linux + Windows x86_64 only (~344 MB of a 1.2 GB download) | `.tools/godot/editor_data/export_templates/4.7.2.stable/` (gitignored) | Exporting builds (`tools/export.sh`) | `rm -rf .tools/godot/editor_data/export_templates` |
 | netfox 1.35.3 (~470 KB, GDScript only, no native code) | `addons/netfox/`, `addons/netfox.internals/` (committed) | Tick loop, clock sync, client-side prediction, remote interpolation. See the M0 spike result in `docs/DESIGN.md`. | `rm -rf addons/netfox addons/netfox.internals`, drop the `[autoload]` and `[netfox]` entries plus `[editor_plugins]` from `project.godot`, and delete `tests/spike/` |
+| gdUnit4 6.2.2 (~2.9 MB, GDScript only) | `addons/gdUnit4/` (committed) | Unit tests for the pure logic (`tests/sim/`). Copied from the user's nOSS project, which already pins this version, rather than downloaded, so the two projects stay on the same one. Excluded from exports via `export_presets.cfg`. | `rm -rf addons/gdUnit4`, drop it from `project.godot` `[editor_plugins]` and from the export presets' `exclude_filter`, and delete `tests/sim/` |
 
-Both downloads were verified against Godot's published `SHA512-SUMS.txt` before
-being unpacked. `tools/setup_dev.sh` re-fetches and re-verifies them on a fresh
-checkout, so none of it needs to be committed.
+Both Godot downloads were verified against the published `SHA512-SUMS.txt`
+before being unpacked. `tools/setup_dev.sh` re-fetches and re-verifies them on a
+fresh checkout, so none of it needs to be committed.
+
+Nothing was downloaded for M1: netfox was already in, and gdUnit4 was copied
+from `~/Projects/nOSS`, which had it at 6.2.2 already.
+
+`tools/net_sim.py` is also taken from nOSS (its `tools/net_sim.py`). Standard
+library Python only, no dependency to install.
 
 Build output, safe to delete any time: `export/`, `.godot/`.
