@@ -168,6 +168,36 @@ This is deterministic, allocation-free, trivially unit-testable in isolation, an
 
 **M0 includes a spike** to confirm netfox works on the installed Godot version. If it doesn't, hand-roll the tick loop: rails movement state is tiny and highly predictable (`distance_along_path`, `lateral_offset`, `speed`, `lean`, `aim_yaw/pitch`), so custom prediction is a few days of work, not a rewrite. The decision is isolated behind `net/net_clock.gd` either way.
 
+> **M0 result: the spike passed — netfox 1.35.3 is in, on Godot 4.7.2.**
+> `tools/netfox_spike.sh` runs a server and a client as two real processes over
+> ENet and compares what each ended up believing. Clock sync completes, RTT is
+> measured (~7–9 ms on loopback), input crosses the wire, state replicates, and
+> both peers agree on both riders' positions to four decimals. The hand-rolled
+> fallback above is therefore not needed. netfox is pure GDScript with no native
+> code, so it carries no extra build or platform cost.
+>
+> Two findings from the spike that constrain how M1 is written:
+>
+> 1. **Godot 4.7's `ENetMultiplayerPeer` assigns random peer ids**, not 2, 3, 4.
+>    Anything mapping a rider, player slot or team to a peer must do it
+>    dynamically. This also matters for host migration (M9), where peer ids
+>    cannot be assumed stable across a migration.
+> 2. **netfox syncs its clock over RPC**, so `NetworkTime.start()` must not be
+>    called until the connection is actually established — and on clients it is
+>    a coroutine that must be awaited. Calling it in `_ready()` strands the
+>    client awaiting an initial sync that never arrives, silent after the first
+>    dropped RPC. `net_clock.gd` owns this ordering.
+>
+> netfox's own `NetworkEvents` autoload will start `NetworkTime` for you on
+> connect. It is disabled (`netfox/events/enabled=false`) because we drive the
+> lifecycle through the `NetTransport` seam instead; leaving it on double-starts
+> the clock.
+>
+> Rollback *resimulation* only occurs when input arrives too late to apply in
+> time, which over loopback often does not happen (observed in 2 of 3 runs, 3–57
+> ticks). Deterministic rollback coverage therefore depends on
+> `DebugLatencyTransport`, below — another reason it is not optional.
+
 ### Transport abstraction
 
 ```
@@ -276,7 +306,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 
 | # | Milestone | Done when |
 |---|---|---|
-| **M0** | Setup: `git init`, Godot 4.7.x install, renderer decision, **netfox spike**, Linux + Windows export templates | An empty scene exports and runs on both platforms |
+| **M0** | ✅ **Done** (v0.1.0) — Setup: `git init`, Godot 4.7.2 pinned in `.tools/`, renderer locked to **Mobile**, **netfox spike passed**, Linux + Windows export templates | An empty scene exports and runs on both platforms — verified: Linux export on GPU, Windows export under Wine |
 | **M1** | Authoritative rails riding over LAN — grey capsules, throttle + lateral + lean, tilt barrier, CSP + interpolation, `DebugLatencyTransport` | Two clients ride convincingly at a simulated 80 ms / 5% loss |
 | **M2** | Rifle, scope, snap window, magnetism, lag-compensated hitscan | Hit registration verified honest at 0/40/80/150/250 ms |
 | **M3** | Round/pass flow, progressive separation, ammo economy, wounds, horse blocking | A full 1v1 round plays to a kill |
@@ -320,9 +350,9 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 
 | Risk | Mitigation |
 |---|---|
-| netfox incompatible with Godot 4.7.x | M0 spike before any dependency; rails state is small enough to hand-roll prediction |
+| ~~netfox incompatible with Godot 4.7.x~~ | **Resolved in M0:** spike passed on 4.7.2, netfox adopted. `tools/netfox_spike.sh` is kept as a regression check for future engine bumps |
 | Magnetism tuning makes mouse or controller strictly better | Tune both inputs in the same session at M2; magnetism strength is an exported tunable |
 | Host migration complexity | Scheduled at M9, but `MatchState` is serializable from commit 1 |
 | 500m readability on a 1280×800 Deck screen | Heraldic banner spotting aid + silhouette-preserving LODs; tested explicitly at M4 |
-| Mobile renderer limits discovered late | Renderer locked at M0, before shaders are authored |
+| Mobile renderer limits discovered late | **Locked in M0** and verified live (`Vulkan 1.4.351 - Forward Mobile`) in both exports, before any shader is authored |
 | Shield + wound + horse-degrade interactions create a degenerate meta | All values in `.tres` tuning resources; balance pass gated on M5 playtesting |
