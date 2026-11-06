@@ -83,9 +83,10 @@ func _process(delta: float) -> void:
 	# share one sway value. At 60 Hz a 0.37 Hz sine moves by hundredths of a
 	# percent a tick, so this needs no interpolating to look smooth.
 	_sway = rifle.sway_at(float(NetworkTime.tick) / NetworkTime.tickrate,
-		rifle.sway_scale(rider.scope_time) * rifle.speed_factor(rider.speed, rider.tuning))
+		rifle.total_sway_scale(rider.scope_time, rider.speed, rider.tuning,
+			NetworkTime.tick, rider.wounds(), rider.graze_tick))
 
-	var heading := rider.rails.heading_yaw(rider.lane)
+	var heading := rider.heading
 	var aim_yaw := heading + rider.aim_yaw + _sway.x
 	var aim_pitch := rider.aim_pitch + _sway.y
 

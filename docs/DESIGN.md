@@ -70,6 +70,26 @@ Pass separations: `[500, 380, 280, 200, 140]` metres. Pass 6 and beyond **stay a
 
 The `TURN` phase is deliberately dangerous: aim stays live while the horse is scripted through the turnaround, so a rider who held their shot can punish an opponent's exposed back.
 
+**Riders swap sides of the tilt at every turnaround** (decided in M3). "Left shoulder
+to left shoulder" and "a barrier down the middle" only hold together on the way
+back if the barrier changes hands, so each rider wheels around the end of the
+tilt and rides the other side. The tilt is therefore **shorter than the arena** —
+`tilt_length`, 120 m, centred on the crossing — because the turn happens at half
+the next pass's separation, as little as 70 m from the centre, and a rider has to
+get past the barrier's end to cross over.
+
+**Both riders turn on one tick** (decided in M3), named by the host when the gap
+behind them reopens to the next pass's separation. Riders control their own
+throttle, so turning each one at its own rail distance would let a rider who
+sprinted out turn early and shoot an opponent still riding away; one agreed tick
+keeps the ladder's separations and keeps the pair symmetric in phase.
+
+**Ammunition supply is a match setting, not a fixed rule** (decided in M3). The
+drip below is one of three (`MatchRules`): the drip with unspent rounds carrying
+over, the same drip emptied at every turnaround, and a fixed count per pass with no
+distance gating — which is the **default**, as the rule that needs no explaining
+to someone riding their first pass.
+
 ### Riding
 
 | Parameter | Start value |
@@ -332,6 +352,137 @@ This is deterministic, allocation-free, trivially unit-testable in isolation, an
 > are one event, not two. The bolt is never sent, only derived, which is also
 > what stops a shooter being charged its own latency.
 
+> **Anything that indexes rollback state has to roll back with it.** This was
+> M3's worst bug and the one most worth keeping. A turnaround mirrors a rider's
+> `distance` onto the far side's rail and flips its `side` in the same instant:
+> the two numbers only mean anything together. `side` looked derivable - it is a
+> pure function of the shared timeline - so it was a plain variable rather than
+> netfox state. A rollback then restored the distance and not the side, and the
+> resimulation found the side already swapped, concluded there was nothing to do,
+> and left the rider with an unmirrored distance on a mirrored rail.
+>
+> It struck only the rider whose input crossed the network, because that is the
+> only input late enough to force a resimulation - so **one rider mirrored and
+> the other did not**, and a pass that should have begun 412 m apart began 9 m
+> apart, with the riders practically on top of each other. The fix is to make
+> `side` replicated state, paired with the distance it indexes, and to leave the
+> display path deriving only the heading, which is not state and has no
+> transition to miss.
+>
+> **And the price of the fix is worth stating, because it looks like a
+> regression.** A remote rider's side now arrives with its distance rather than
+> being worked out locally, so a client is a tick or two behind the host at the
+> one instant the side changes - two sample ticks in 599, measured. That is the
+> correct trade: the alternative pairs a present-tick side with a stale distance,
+> which is the half-swapped rider all over again, just transiently. The round
+> check therefore counts a mismatch on a sample that straddles a swap as lag and
+> a mismatch anywhere else as a fault, rather than allowing a budget of
+> disagreeing ticks.
+>
+> Three things hid it. It needs a resimulation to land on one particular tick of
+> a three-second turn; it needs the drip supply rules, because only there can a
+> rider spend three rounds in one approach; and it needs those three rounds to
+> hit horses, because a pair at the -60% speed floor rides a pass slowly enough
+> for late input to matter. The default supply rule hands out one round a pass
+> and never reproduced it in four runs.
+
+> **M3 result: the round plays, and three faults came out of playing it twice
+> rather than once.**
+>
+> The phase is a timeline, not a current phase. The host schedules each
+> transition for a tick a little ahead (`phase_lead_ms`, 200 ms) and every peer
+> derives its phase from the same list of entries, broadcast whole for the
+> reasons the lane mapping is. That is what makes the round survive rollback: a
+> resimulated tick asks about a phase it has already been through and gets the
+> same answer. `tools/round_check.sh` measured the consequence — host and client
+> agreed on phase, pass, round **and both riders' sides at all 320 sample
+> ticks** of a two-pass round at 80 ms / 5%.
+>
+> **A one-off write to rollback state is not a state change.** Placing riders on
+> the line at a round start was a write made between tick loops, and
+> `distance`, `lateral` and `speed` are netfox rollback properties: netfox
+> restores what it had buffered and resimulates, so the placement survived only
+> until the next late input. It looked like it worked, because the *first* round
+> of a match is placed before there is any history to restore. The second round
+> began its first pass **229 m apart instead of 500**, wherever the previous
+> round had happened to end — with the whole ladder shifted under it and the
+> ammunition thresholds measured against the wrong gap. The fix is to hold the
+> rider on the line *inside* the tick function, every tick of `ROUND_START`,
+> which also makes it idempotent and rollback-proof by construction. Nothing but
+> a test that plays two rounds could have found it.
+>
+> **Predictions have to be keyed by who fired, not just when.** A shot's
+> prediction was filed under its fire tick alone. Two riders quickscoping on a
+> rhythm fire on the same tick routinely, and the first resolution to arrive was
+> then matched against whichever prediction sat under that tick — so a shot
+> resolved *exactly* as predicted was reported as a divergence, because it had
+> been compared with somebody else's shot. M2's sweep never saw it: there, one
+> peer fires at a time. The key is now `(lane, tick)`.
+>
+> **The horse's neck shields the centre of the chest, at every separation on the
+> ladder.** Not a quirk of the greybox, and sharper than "the horse blocks body
+> shots": a charging rider has its own horse's neck between it and the opponent,
+> and the neck's top (2.135 m) sits above the centre of the chest (2.05 m) and
+> below its upper edge. There is a vertical ordering, and all three parts of it
+> decide how a round is won - a level shot at the chest's centre is the horse's
+> to take, the upper chest (2.5 m) is a wound, and the head is a kill. This is docs/DESIGN.md's "horse body blocks shots and protects
+> the rider" falling out of the geometry rather than being special-cased, and it
+> decides how a round is won. It is pinned by a unit test, and it is why the
+> round check aims at the chest on the first pass — exercising the block and the
+> degrade, and leaving both riders alive to ride the turnaround — and at the head
+> afterwards.
+>
+> **The turnaround is a change of coordinates, and it has to cost nothing.**
+> Riders swap sides, so a turn mirrors the rider's distance onto the far side's
+> rail — a large change to the numbers. It is made at the one instant where it
+> moves nothing: the horse has been hauled to a stop and walked onto the tilt
+> plane itself, so the lateral is zero and mirroring puts the rider back exactly
+> where it stood. Asserted at 1e-6 m rather than within a tolerance, because the
+> continuity is by construction and not by a rate being fast enough.
+>
+> **A transition announced for *now* is a transition two peers disagree about.**
+> Every phase change is scheduled a little ahead for exactly this reason, and the
+> round start was the one exception - scheduled for the current tick, because
+> that is when the host decided it. For the two or three ticks the message took,
+> a client was still in the previous phase, and a round start is the transition
+> where that shows: it puts the riders back on their own sides of the tilt, so
+> the two peers briefly disagreed about which half of the arena each rider was
+> on. One sample tick in 320. Benign to look at and not benign at all to shoot
+> through, since a shot resolved in that window is resolved against a pose the
+> shooter never saw.
+>
+> **Two riders can kill each other, and crediting both is a draw.** It happens
+> at a closing pass where both have a round left, a tick apart. The guard
+> against a second round-end looked at the phase *in force*, which is still
+> CHARGE because the end is scheduled ahead - so both kills were credited and
+> the score moved for both riders. docs/DESIGN.md's repeating 140 m pass exists
+> precisely so that no draw is reachable, so the rule is now **the first kill
+> decides the round**: the second rider still dies, and the scoreboard is not a
+> function of how many bodies. Checking the newest *scheduled* entry rather than
+> the one in force is the whole fix.
+>
+> It is not a rare case: both drip runs of the round check produced one, and both
+> came back two kills and one win, 1:0. A simultaneous exchange is what a closing
+> pass with a round left on each side produces.
+>
+> **One flake worth recording rather than smoothing over.** The below-ENet proxy
+> run of the shot check clamped 2 rewinds at 80 ms round trip once in five runs,
+> where the window should not engage until past 500 ms. It passed three
+> consecutive standalone runs with none, and the failure came inside a full suite
+> run on a busy machine - which fits the cause: through the proxy, loss and
+> retransmission are real, so a stalled reliable packet can leave a client's view
+> time more than 250 ms behind the host. The headline assertion held in the
+> failing run too (no unexplained divergences; the one disagreement was
+> attributed to the clamp that caused it). The assertion is deliberately left
+> strict rather than given an allowance of clamped rewinds: M2's four
+> relaxations were wrong about where the design stopped working three times out
+> of four, and a budget here would hide a real clamp.
+
+> **Still not claimed:** the feel of any of it. Nobody has ridden a round on a
+> stick or a mouse yet, so the turnaround's three seconds, the 200 ms phase lead
+> and the default supply rule are all unplayed numbers. Deck-class hardware
+> remains untried, as it has since M2.
+
 ### Netcode foundation — spike first
 
 **netfox** (`foxssake/netfox`) provides `NetworkTime`, `NetworkTimeSynchronizer`, `RollbackSynchronizer`, `StateSynchronizer` and `TickInterpolator`, which covers the tick loop, clock sync, client-side prediction and remote interpolation. It does **not** do shooter-style hitbox rewind — that stays our own `LagCompensation` service either way.
@@ -464,7 +615,15 @@ scripts/
   sim/                          # AUTHORITATIVE — no rendering, no input polling
     match_sim.gd                # root of authority
     match_state.gd              # serializable snapshot (host migration + ranked)
-    round_flow.gd               # CHARGE/CROSS/TURN/RE-ARM state machine
+    round_flow.gd               # CHARGE/CROSS/TURN/RE-ARM, as a timeline of
+                                #   phases keyed to ticks rather than a current
+                                #   phase - see the M3 note on rollback
+    round_tuning.gd             # RoundTuning resource (phase lengths, the
+                                #   turnaround) - added in M3
+    match_rules.gd              # MatchRules resource: the choices a match is
+                                #   played under, as opposed to its tuning.
+                                #   Added in M3 for the ammunition supply; M4's
+                                #   lobby is what picks them
     rider.gd                    # rails movement, throttle, lateral, lean
     rider_input.gd              # input properties, on their own node — see the M1
                                 #   note under "Authority model" for why they cannot
@@ -537,7 +696,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M0** | ✅ **Done** (v0.1.0) — Setup: `git init`, Godot 4.7.2 pinned in `.tools/`, renderer locked to **Mobile**, **netfox spike passed**, Linux + Windows export templates | An empty scene exports and runs on both platforms — verified: Linux export on GPU, Windows export under Wine |
 | **M1** | ✅ **Done** (v0.2.0) — Authoritative rails riding over LAN — grey capsules, throttle + lateral + lean, tilt barrier, CSP + interpolation, `DebugLatencyTransport` | Two clients ride convincingly at a simulated 80 ms / 5% loss — verified from 0 to 250 ms and through two independent impairment instruments |
 | **M2** | ✅ **Done** (v0.3.1) — Rifle, scope, snap window, magnetism, lag-compensated hitscan | Hit registration verified honest at 0/40/80/150/250 ms — verified: zero unexplained divergences across the sweep, plus the rewind cap exercised at 600 ms. Played on mouse and controller, which found the window's trailing edge too soft; retuned. Deck-class hardware is still untried |
-| **M3** | Round/pass flow, progressive separation, ammo economy, wounds, horse blocking | A full 1v1 round plays to a kill |
+| **M3** | ✅ **Done** (v0.4.0) — Round/pass flow, progressive separation, ammo economy, wounds, horse blocking | A full 1v1 round plays to a kill — verified: `tools/round_check.sh` rides two passes and a turnaround to a headshot kill at 80 ms / 5%, with host and client agreeing on phase, pass, round and both riders' sides at every one of 320 sample ticks |
 | **M4** | Complete 1v1 match loop, HUD, killcam | First-to-3 match playable start to finish |
 | **M5** | 2v2 + second role: ranging, round-passing, shield, rifle inheritance | 2v2 playable, handoff collapses cleanly into 1v1 rules |
 | **M6** | 2P splitscreen; splitscreen pair joins an online match | Two local players fill one online 2v2 team |
@@ -565,6 +724,23 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - Ray-vs-sphere/capsule/OBB math — hit/miss/grazing/edge cases against known-good values.
 - `unlock_rules` — each criterion fires at the right stat threshold.
 - `round_flow` — pass separations descend as specified and clamp at 140m; no draw state is reachable.
+
+> **M3 result: both are settled, and the draw needed a second guard.**
+> The ladder and the clamp are arithmetic
+> (`tests/sim/round_flow_test.gd`). The draw is not: a pair that drifted off
+> centre can reach a state where the gap *cannot* reopen to the next pass's
+> separation, because a rider is pinned against the end of its rail - so the
+> ride-out would never end and the round would never resolve. `turn_lane_margin`
+> (40 m) forces the turn anyway. Riding out of lane was M1's "the horse simply
+> runs out of lane"; it is now the thing that guarantees a round finishes.
+>
+> **M3 added `tools/round_check.sh`**, which plays a round to a kill as two real
+> processes and compares what each peer believed at every sample tick. It is the
+> milestone's done-when, and it is the only test in the suite that plays more
+> than one round - which is what caught the round start being undone by
+> rollback. It runs the economy and the damage model switched **on**, where
+> `tools/shot_check.sh` switches both off to isolate hit registration; the
+> headline from M2 is re-asserted under M3's conditions and still holds.
 
 > **M2 result: the two bullets M1 deferred are done, and one of them needed a
 > harder case than the design's own sweep.**

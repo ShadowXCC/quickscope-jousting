@@ -3,11 +3,11 @@ class_name DebugOverlay
 ## Numbers a ride and a shot have to be judged on, on screen.
 ##
 ## Not the HUD - that is M4, and it shows the player what they need to fight
-## with. This shows what the netcode is doing: link settings, measured RTT,
-## resimulation counts, separation, and from M2 whether the host agreed with
-## this machine about where its last shot went. It is here because "hit
-## registration is honest at 250 ms" is a claim that needs evidence while
-## riding, not only in a test log.
+## with. This shows what the netcode and the round are doing: link settings,
+## measured RTT, resimulation counts, the gap, whether the host agreed with this
+## machine about where its last shot went (M2), and the phase, pass, ammunition
+## and wounds (M3). It is here because "hit registration is honest at 250 ms" is
+## a claim that needs evidence while riding, not only in a test log.
 
 @onready var _label: Label = $Label
 
@@ -43,15 +43,21 @@ func _process(_delta: float) -> void:
 
 func _lines() -> PackedStringArray:
 	var lines := PackedStringArray()
-	lines.append("%s  —  M2 rifle and hitscan" % ProjectSettings.get_setting("application/config/version", "?"))
-	lines.append(NetClock.describe())
+	lines.append("%s  —  M3 round and pass flow" % ProjectSettings.get_setting("application/config/version", "?"))
+	lines.append("%s  ·  %s" % [NetClock.describe(), _sim.rules.describe()])
 	lines.append("peer %d  tick %d  rtt %.0f ms  %.0f fps" % [
 		multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 0,
 		NetworkTime.tick,
 		NetworkTime.remote_rtt * 1000.0,
 		Engine.get_frames_per_second(),
 	])
-	lines.append("separation %.1f m" % _sim.separation())
+	var entry := _sim.flow.at(NetworkTime.tick)
+	lines.append("round %d  pass %d  %s  %+d ticks  ·  gap %.1f m  ·  score %d:%d" % [
+		entry.round_number, entry.pass_index + 1,
+		RoundFlow.PHASE_NAMES.get(entry.phase, "?").to_upper(),
+		NetworkTime.tick - entry.tick, _sim.separation(),
+		int(_sim.round_wins[RailsPath.LANE_A]), int(_sim.round_wins[RailsPath.LANE_B]),
+	])
 
 	for lane: int in MatchSim.LANES:
 		var rider: Rider = _sim.rider_for_lane(lane)
@@ -66,23 +72,32 @@ func _lines() -> PackedStringArray:
 			state = "SNAP"
 		elif me.scope_time > 0.0:
 			state = "SCOPED"
-		lines.append("rifle: %s  cone %.2f deg  sway %.0f%%  bolt %d ticks  shots %d" % [
+		lines.append("rifle: %s  cone %.2f deg  sway %.0f%%  bolt %d ticks  ammo %d  shots %d" % [
 			state,
 			me.rifle.cone_deg(me.scope_time),
-			me.rifle.sway_scale(me.scope_time) * me.rifle.speed_factor(me.speed, me.tuning) * 100.0,
-			me.rifle.bolt_remaining(NetworkTime.tick),
+			me.rifle.total_sway_scale(me.scope_time, me.speed, me.tuning,
+				NetworkTime.tick, me.wounds(), me.graze_tick) * 100.0,
+			me.rifle.bolt_remaining(NetworkTime.tick, me.wounds()),
+			me.rifle.ammo,
 			me.rifle.shots_fired,
 		])
+		if me.wounds() > 0 or me.horse_hits() > 0 or not me.is_alive():
+			lines.append("condition: %s  ·  speed x%.2f  ·  handling x%.2f" % [
+				"DOWN" if not me.is_alive() else "%d wound(s), %d horse hit(s)" % [
+					me.wounds(), me.horse_hits()],
+				me.tuning.speed_scale(me.wounds(), me.horse_hits()),
+				me.tuning.handling_scale(me.horse_hits()),
+			])
 
 	# The honesty counters. Divergences are the number M2 exists to keep at
 	# zero, so they are shown whether or not there are any.
-	lines.append("shots %d fired / %d resolved · diverged %d · clamped %d · refused %d" % [
+	lines.append("shots %d fired / %d resolved · diverged %d · clamped %d · refused %d · dry %d" % [
 		_sim.shots_fired, _sim.shots_resolved, _sim.shot_divergences,
-		_sim.shot_clamps, _sim.shot_rejections,
+		_sim.shot_clamps, _sim.shot_rejections, _sim.shots_dry,
 	])
 	if _last_shot != "":
 		lines.append("last shot: %s" % _last_shot)
 
 	lines.append("")
-	lines.append("W/S throttle · A/D weave · Q/E lean · RMB scope · LMB fire · R reset · B target · Esc release")
+	lines.append("W/S throttle · A/D weave · Q/E lean · RMB scope · LMB fire · R restart round · B target · Esc release")
 	return lines

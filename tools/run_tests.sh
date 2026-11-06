@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, gdUnit4 unit tests, the netfox spike, the
-# M1 ride check and the M2 shot check across the latency sweep docs/DESIGN.md
+# Runs every check: scripts compile, gdUnit4 unit tests, the M3 round check, the
+# netfox spike, the M1 ride check and the M2 shot check across the latency sweep docs/DESIGN.md
 # calls for, both again through the below-ENet proxy, the rewind-window clamp at
 # a latency past the window, and a boot smoke test.
 #
@@ -32,6 +32,13 @@ step "gdUnit4: pure logic"
 $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
 	-a res://tests/sim --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
+
+step "M3 round check: a full round played to a kill"
+# M3's done-when. One latency rather than the sweep: what this measures is
+# whether a round plays and whether both peers agree about it, and that is not a
+# function of the link beyond agreement - which the sweep below covers for the
+# shot path.
+tools/round_check.sh 2>&1 | tail -3 | grep -E "ROUND CHECK (PASS|FAIL)" || failed+=("round check")
 
 step "netfox spike (engine-bump regression check)"
 tools/netfox_spike.sh 2>&1 | tail -2 | grep -E "SPIKE (PASS|FAIL)" || failed+=("netfox spike")

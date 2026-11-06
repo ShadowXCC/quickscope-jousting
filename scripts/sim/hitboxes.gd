@@ -116,10 +116,19 @@ class Hit extends RefCounted:
 ## can be shot is the one bug this whole system exists to avoid. Lean is the
 ## roll, so leaning swings the rider's body down toward the tilt and brings the
 ## horse between them - and moves the muzzle with it.
-static func pose_of(rails: RailsPath, lane: int, distance: float, lateral: float, lean: float) -> Transform3D:
+##
+## [b]Takes a side and a heading, not a lane[/b], because from M3 a rider does
+## not stay on one side of the tilt: it swaps at every turnaround (see
+## [method RailsPath.side_for]), and for three seconds of each one it is facing
+## neither way down the lane. A rider mid-spin is a different silhouette from one
+## facing down the arena, so both numbers have to be the ones the rider really
+## had at that tick - which is why [HitboxHistory] stores them with the sample
+## instead of deriving them again later.
+static func pose_of(rails: RailsPath, side: int, distance: float, lateral: float,
+		lean: float, heading: float) -> Transform3D:
 	return Transform3D(
-		Basis.from_euler(Vector3(0.0, rails.heading_yaw(lane), lean)),
-		rails.position_at(lane, distance, lateral),
+		Basis.from_euler(Vector3(0.0, heading, lean)),
+		rails.position_at(side, distance, lateral),
 	)
 
 

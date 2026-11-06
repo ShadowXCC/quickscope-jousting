@@ -235,6 +235,16 @@ func _build_sim() -> void:
 	_sim.layout = LAYOUT
 	_sim.tuning = TUNING
 	_sim.rifle_tuning = RIFLE
+	# This harness measures where the host said a round went, and nothing else.
+	#
+	# The economy would have it firing two rounds in every nine - the bolt is
+	# 54 ticks and the cycle here is 66 - and the damage model would kill the
+	# target twice over inside a run, ending the round and putting both riders
+	# back on the line mid-measurement. Both are M3's own business and are
+	# checked by tests/sim/ammo_economy_test.gd, tests/sim/damage_test.gd and
+	# tools/round_check.sh.
+	_sim.unlimited_ammo = true
+	_sim.damage_enabled = false
 	add_child(_sim)
 	_sim.lanes_filled.connect(_on_lanes_filled)
 	_sim.shot_resolved.connect(_on_shot_resolved)
@@ -350,7 +360,7 @@ func _drive(rider: Rider, tick: int) -> void:
 
 	var target := _opponent(rider)
 	if target != null:
-		var aim := _assist.aim_from(rider.lane,
+		var aim := _assist.aim_from(rider.heading,
 			_led(rider) * RIFLE.sight_offset, _led(target) * AIM_POINT)
 		rider.input.aim_yaw = aim.x
 		rider.input.aim_pitch = aim.y
@@ -387,10 +397,10 @@ func _opponent(rider: Rider) -> Rider:
 ## of a second it is worth centimetres.
 func _led(rider: Rider) -> Transform3D:
 	var ahead := float(NetworkRollback.input_delay + 1) / NetworkTime.tickrate
-	return Hitboxes.pose_of(_sim.rails, rider.lane,
+	return Hitboxes.pose_of(_sim.rails, rider.side,
 		rider.distance + rider.speed * ahead,
 		_sim.rails.clamp_lateral(rider.lateral + rider.lateral_velocity * ahead),
-		rider.lean)
+		rider.lean, rider.heading)
 
 
 func _capture() -> void:

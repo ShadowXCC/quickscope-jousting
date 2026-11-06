@@ -21,6 +21,22 @@ class_name ArenaLayout
 @export var tilt_height := 1.2
 @export var tilt_thickness := 0.4
 
+## How much of the arena the tilt runs down, in metres, centred on the crossing.
+##
+## [b]Shorter than the lane, and that is what makes the turnaround possible.[/b]
+## Riders swap sides at every turn (see [method RailsPath.side_for]), so they
+## have to get around the end of the barrier. The turn is called when the gap
+## reopens to the next pass's separation, so the tightest crossing-over happens
+## at half the shortest separation - 70 m from the centre - plus the few metres
+## the horse covers being hauled to a stop. 120 m leaves the barrier ending 60 m
+## out, which is a clear 15 m inside that.
+##
+## The crossing itself is what the barrier is for, and the crossing is always at
+## the centre, so this costs nothing that matters: at 500 m there is no cover and
+## is not supposed to be, and by the 140 m pass the riders start level with its
+## end and close the whole way alongside it.
+@export var tilt_length := 120.0
+
 ## How close a rider's centre line may get to the tilt.
 @export var rider_clearance := 0.9
 

@@ -176,35 +176,43 @@ func test_noting_the_same_shot_twice_changes_nothing() -> void:
 
 # --- The shot line ---
 
+## The headings of the two sides of the tilt, which is what a rider riding one
+## of them is facing. Named here because from M3 the heading is passed to
+## [method Rifle.line_for] rather than derived from a lane: a rider swaps sides
+## at every turnaround and is part-way between the two throughout one.
+var _yaw_a := PI
+var _yaw_b := 0.0
+
+
 func test_the_shot_line_is_reproducible() -> void:
-	var pose := Hitboxes.pose_of(_rails, RailsPath.LANE_A, 200.0, 3.0, 0.1)
-	var first := _rifle.line_for(_rails, pose, 777, 0.2, -0.05, 0.4, 15.0, _rider_tuning)
-	var second := _rifle.line_for(_rails, pose, 777, 0.2, -0.05, 0.4, 15.0, _rider_tuning)
+	var pose := Hitboxes.pose_of(_rails, RailsPath.LANE_A, 200.0, 3.0, 0.1, _yaw_a)
+	var first := _rifle.line_for(_yaw_a, pose, 777, 0.2, -0.05, 0.4, 15.0, _rider_tuning)
+	var second := _rifle.line_for(_yaw_a, pose, 777, 0.2, -0.05, 0.4, 15.0, _rider_tuning)
 	assert_vector(first[0] as Vector3).is_equal(second[0] as Vector3)
 	assert_vector(first[1] as Vector3).is_equal(second[1] as Vector3)
 
 
 func test_a_level_shot_points_down_the_lane() -> void:
-	var pose := Hitboxes.pose_of(_rails, RailsPath.LANE_A, 100.0, 2.0, 0.0)
+	var pose := Hitboxes.pose_of(_rails, RailsPath.LANE_A, 100.0, 2.0, 0.0, _yaw_a)
 	# In the snap window, so no cone and no sway to perturb it.
-	var line := _rifle.line_for(_rails, pose, 10, 0.0, 0.0, _tuning.snap_start_seconds(), 14.0, _rider_tuning)
+	var line := _rifle.line_for(_yaw_a, pose, 10, 0.0, 0.0, _tuning.snap_start_seconds(), 14.0, _rider_tuning)
 	# Lane A rides toward +Z, so that is where it should be looking.
 	assert_vector(line[1] as Vector3).is_equal_approx(Vector3(0.0, 0.0, 1.0), Vector3.ONE * 0.0001)
 
 
 func test_pitch_is_positive_upward() -> void:
-	var pose := Hitboxes.pose_of(_rails, RailsPath.LANE_B, 100.0, 2.0, 0.0)
-	var line := _rifle.line_for(_rails, pose, 10, 0.0, deg_to_rad(20.0), _tuning.snap_start_seconds(), 14.0, _rider_tuning)
+	var pose := Hitboxes.pose_of(_rails, RailsPath.LANE_B, 100.0, 2.0, 0.0, _yaw_b)
+	var line := _rifle.line_for(_yaw_b, pose, 10, 0.0, deg_to_rad(20.0), _tuning.snap_start_seconds(), 14.0, _rider_tuning)
 	assert_float((line[1] as Vector3).y).is_greater(0.0)
 
 
 func test_lean_moves_where_you_shoot_from_and_not_where_you_shoot() -> void:
 	# The claim Rifle and RiderView both document, asserted once.
-	var upright := Hitboxes.pose_of(_rails, RailsPath.LANE_B, 100.0, 4.0, 0.0)
-	var leaning := Hitboxes.pose_of(_rails, RailsPath.LANE_B, 100.0, 4.0, deg_to_rad(25.0))
+	var upright := Hitboxes.pose_of(_rails, RailsPath.LANE_B, 100.0, 4.0, 0.0, _yaw_b)
+	var leaning := Hitboxes.pose_of(_rails, RailsPath.LANE_B, 100.0, 4.0, deg_to_rad(25.0), _yaw_b)
 	var scope := _tuning.snap_start_seconds()
-	var a := _rifle.line_for(_rails, upright, 42, 0.1, 0.02, scope, 14.0, _rider_tuning)
-	var b := _rifle.line_for(_rails, leaning, 42, 0.1, 0.02, scope, 14.0, _rider_tuning)
+	var a := _rifle.line_for(_yaw_b, upright, 42, 0.1, 0.02, scope, 14.0, _rider_tuning)
+	var b := _rifle.line_for(_yaw_b, leaning, 42, 0.1, 0.02, scope, 14.0, _rider_tuning)
 	assert_vector(b[1] as Vector3).is_equal_approx(a[1] as Vector3, Vector3.ONE * 1e-9)
 	assert_float(((b[0] as Vector3) - (a[0] as Vector3)).length()).is_greater(0.3)
 

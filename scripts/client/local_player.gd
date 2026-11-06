@@ -100,6 +100,10 @@ func _sample() -> void:
 	# The tilt is always on the rider's left, so "left" means "toward the tilt"
 	# on both lanes and this needs no per-lane flip.
 	rider.input.strafe = Input.get_axis(&"ride_left", &"ride_right")
+	# "Lean in" is one roll on every pass, because riders swap sides at the
+	# turnaround rather than riding back down their own: the barrier is on the
+	# rider's left all match, so this needs no per-pass flip. See
+	# [method RailsPath.side_for].
 	rider.input.lean = Input.get_axis(&"ride_lean_out", &"ride_lean_in")
 	rider.input.scope = Input.is_action_pressed(&"scope")
 

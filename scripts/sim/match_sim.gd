@@ -5,8 +5,18 @@ class_name MatchSim
 ##
 ## docs/DESIGN.md makes this the one simulation every mode runs through -
 ## online, LAN, splitscreen and practice alike - so that netcode is never
-## retrofitted. M1 populated it with two riders; M2 adds the shot path below,
-## and round flow (M3) and bots (M7) hang off the same root.
+## retrofitted. M1 populated it with two riders, M2 added the shot path below,
+## and M3 the round: passes at shrinking separation, the ammunition drip, wounds
+## and the kill that ends it. Bots (M7) hang off the same root.
+##
+## [b]Everything M3 added travels as a tick-stamped event, not as state.[/b] The
+## phase timeline, a chambered round, a resolved shot and its damage are all
+## decided by the host, broadcast reliably with the tick they happen on, and
+## applied identically on every peer. Nothing new goes on the wire per tick.
+## That is the same shape as M1's charge tick and M2's shot: a discrete decision
+## is cheaper and more exact as an event than as replicated state, and keying it
+## to a tick is what makes it idempotent, rollback-safe and re-derivable after a
+## host migration.
 ##
 ## [b]The shot path, and the one thing it is built to guarantee.[/b] A shot is
 ## resolved twice: once by the shooter the instant it fires, against the poses
@@ -52,6 +62,22 @@ signal lanes_filled()
 ## The charge begins on this tick, on every peer.
 signal charge_scheduled(tick: int)
 
+## The host has said what rules the match is played under.
+signal rules_published(rules: MatchRules)
+
+## The round timeline changed: a new phase has been scheduled. Carries the
+## newest entry, whose tick may still be in the future.
+signal phase_scheduled(entry: RoundFlow.Entry)
+
+## A round was won. Fires on every peer, with the scores as the host has them.
+signal round_ended(winner_lane: int, wins: Dictionary)
+
+## A fresh round has been put on the line.
+signal round_started(round_number: int)
+
+## Rounds were handed to both riders at this tick.
+signal rounds_chambered(tick: int, rounds: int)
+
 ## A shot has just left a rifle. Fires on the peer that pulled the trigger, at
 ## the moment it pulls it, with that peer's own prediction of where it went -
 ## which is what a muzzle flash and a tracer have to be hung off, because
@@ -61,11 +87,6 @@ signal shot_fired(shot: Dictionary)
 ## The host has resolved a shot, on every peer including the shooter. The
 ## authoritative answer: impacts, hit markers and - from M3 - damage.
 signal shot_resolved(shot: Dictionary)
-
-## Ticks between the host scheduling the charge and the charge starting. Has to
-## outlast one reliable round trip on a bad link, or a client would learn about
-## the start only after it had happened. 30 ticks is half a second at 60 Hz.
-const CHARGE_LEAD_TICKS := 30
 
 const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
 const LANES := [RailsPath.LANE_A, RailsPath.LANE_B]
@@ -88,6 +109,31 @@ const PREDICTION_KEEP_TICKS := 180
 @export var layout: ArenaLayout
 @export var tuning: RiderTuning
 @export var rifle_tuning: RifleTuning
+@export var round_tuning: RoundTuning
+
+## The rules this match is played under, as opposed to how it feels to play.
+##
+## The host's choice, broadcast to every client with the lane mapping. A client's
+## own copy is overwritten by whatever the host sends, so there is no way for two
+## peers to be playing different rules.
+@export var rules: MatchRules
+
+## Hand out rounds without regard to the thresholds or the cap.
+##
+## For tools/shot_check.sh, which measures hit registration and has to keep
+## firing at the same target for the length of a run. The economy is M3's own
+## business and is checked by tests/sim/ammo_economy_test.gd and
+## tools/round_check.sh; leaving it switched on there would mean measuring the
+## rewind with two rounds out of every nine.
+var unlimited_ammo := false
+
+## Let a resolved shot wound, degrade and kill.
+##
+## Off for tools/shot_check.sh, for the same reason: a harness that aims at the
+## chest and fires every 66 ticks kills its target twice over inside the run,
+## and M2's claim is about where the host said the round went, not about what it
+## did when it got there.
+var damage_enabled := true
 
 ## lane -> Rider
 var riders := {}
@@ -96,6 +142,29 @@ var lane_peers := {RailsPath.LANE_A: 0, RailsPath.LANE_B: 0}
 
 var rails: RailsPath
 var local_rider: Rider = null
+
+## The round, as a timeline of phases keyed to ticks. Shared by reference with
+## every rider: the phase a rider rides under and the phase the host decided are
+## the same object, so they cannot drift.
+var flow: RoundFlow
+## Rounds won, by lane. First to 3 takes the match - which is M4's to declare.
+var round_wins := {RailsPath.LANE_A: 0, RailsPath.LANE_B: 0}
+## Which round is being ridden, counting from 1.
+var round_number := 1
+
+## When a closing pair earns its next round. Host-side: only the host knows both
+## riders' authoritative positions, so only the host can decide.
+var _economy: AmmoEconomy
+## Pass the host has already re-armed for, so a pass boundary is noticed once.
+var _armed_pass := -1
+## Tick of the round start this peer has already put on the line, so a boundary
+## is noticed once. Every peer applies it from the timeline rather than from a
+## message. Keyed to the tick rather than the round number so that restarting
+## the same round - which the playtest does with a key - still places riders.
+var _placed_start_tick := -2
+## Tick of the CHARGE entry this peer has already supplied riders for, so a pass
+## boundary hands out ammunition once. See [method _apply_pass_supply].
+var _supplied_tick := -2
 
 ## The arena as solid boxes, for shots that stop on the tilt or the ground.
 var world: StaticWorld
@@ -120,6 +189,16 @@ var shot_divergences := 0
 var shot_clamped_divergences := 0
 ## Shots the host refused: no lane, or the bolt was not clear.
 var shot_rejections := 0
+## Shots the host refused because the rifle was empty.
+##
+## Not a fault and counted apart from the above: a client's ammunition count
+## reaches it half a round trip after the host's, so a player who fires on the
+## very tick their last round went is refused by the clock rather than by the
+## rules. The bolt makes at most one such shot possible at a time.
+var shots_dry := 0
+## Wounds, grazes, horse hits and kills this peer has applied.
+var hits_applied := 0
+var kills_applied := 0
 ## Shots whose rewind was cut short by the 250 ms window - a high-ping shooter
 ## being made to lead rather than being handed a kill behind cover.
 var shot_clamps := 0
@@ -150,13 +229,22 @@ var claims_refused := 0
 ## Zero while every claim is inside its bound.
 var worst_origin_excess := 0.0
 
-## fire tick -> what the shooter predicted, awaiting the host's answer.
+## (shooter lane, fire tick) -> what that shooter predicted, awaiting the host's
+## answer.
+##
+## [b]Keyed by lane as well as tick, which is not belt and braces.[/b] Two riders
+## can pull the trigger on the same tick - routinely, once both are quickscoping
+## on a rhythm - and the host answers both. Keyed by tick alone, the first answer
+## to arrive is matched against whichever prediction sits under that tick,
+## regardless of who fired it, and a shot resolved exactly as predicted is
+## reported as a divergence because it was compared with somebody else's shot.
+## Found by tools/round_check.sh, where both riders fire for the length of a
+## round rather than one peer at a time.
 var _predicted := {}
 
 ## Tick the charge begins on, -1 until the host has named it.
 var start_tick := -1
 
-var _charge_scheduled := false
 
 var _synchronizers := {}  # lane -> RollbackSynchronizer
 
@@ -168,6 +256,15 @@ func _ready() -> void:
 		tuning = RiderTuning.new()
 	if rifle_tuning == null:
 		rifle_tuning = RifleTuning.new()
+	if round_tuning == null:
+		round_tuning = RoundTuning.new()
+	if rules == null:
+		# The host's command line may have named one before the arena existed;
+		# see NetClock.requested_rules. A client's copy is replaced by the
+		# host's as soon as the assignment arrives.
+		rules = NetClock.requested_rules if NetClock.requested_rules != null else MatchRules.new()
+	flow = RoundFlow.new()
+	_economy = AmmoEconomy.with_thresholds(rifle_tuning.chamber_thresholds_m, rules)
 	rails = RailsPath.with_layout(layout)
 	# Built from the layout, so the boxes a shot stops on are the same numbers
 	# ArenaBuilder raises the grounds from. See StaticWorld.
@@ -177,6 +274,14 @@ func _ready() -> void:
 
 	NetClock.peer_joined.connect(_on_peer_joined)
 	NetClock.peer_left.connect(_on_peer_left)
+	# After the rollback has run, so the host decides on fresh positions and a
+	# round boundary lands between ticks rather than inside one.
+	NetworkTime.after_tick_loop.connect(_on_after_tick_loop)
+
+
+func _exit_tree() -> void:
+	if NetworkTime.after_tick_loop.is_connected(_on_after_tick_loop):
+		NetworkTime.after_tick_loop.disconnect(_on_after_tick_loop)
 
 
 ## Called once the session is up and this scene is in the tree.
@@ -218,7 +323,7 @@ func _spawn_riders() -> void:
 	for lane: int in LANES:
 		var rider: Rider = RIDER_SCENE.instantiate()
 		rider.name = "Rider%s" % RailsPath.lane_name(lane)
-		rider.configure(lane, rails, tuning, rifle_tuning)
+		rider.configure(lane, rails, tuning, rifle_tuning, round_tuning, flow)
 		add_child(rider)
 		# The rider itself stays the host's for its whole life, because it
 		# carries the authoritative state. Only its input node changes hands.
@@ -363,6 +468,25 @@ func _publish_assignment() -> void:
 	# later message to correct it.
 	_rpc_assign_lanes.rpc(lane_peers)
 	_apply_assignment(lane_peers)
+	# Sent on the same cadence, which is every time the arena's population
+	# changes, so a late joiner is told the rules without needing a path of its
+	# own. Idempotent, like the mapping: it is the whole choice, not a delta.
+	_publish_rules()
+
+
+## Tell everyone what match this is. Host only.
+func _publish_rules() -> void:
+	_rpc_rules.rpc(rules.to_dict())
+	print("[sim] %s" % rules.describe())
+	rules_published.emit(rules)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_rules(data: Dictionary) -> void:
+	rules = MatchRules.from_dict(data)
+	_economy.rules = rules
+	print("[sim] %s" % rules.describe())
+	rules_published.emit(rules)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -408,27 +532,255 @@ func _apply_assignment(mapping: Dictionary) -> void:
 	# application would fire this repeatedly at anything listening.
 	if filled and not was_filled:
 		lanes_filled.emit()
-		# The host names the tick and everyone obeys it, so no peer has to
-		# catch up to another's progress. See Rider.start_tick.
-		if NetClock.is_server and not _charge_scheduled:
-			_charge_scheduled = true
-			_rpc_begin_charge.rpc(NetworkTime.tick + CHARGE_LEAD_TICKS)
-			_apply_charge(NetworkTime.tick + CHARGE_LEAD_TICKS)
+		# The host names the ticks and everyone obeys them, so no peer has to
+		# catch up to another's progress. See RoundFlow.
+		if NetClock.is_server and flow.phase_at(NetworkTime.tick) == RoundFlow.PHASE_FORMING:
+			_form_round(1)
+
+
+# --- The round ---
+
+## Put a round on the timeline: the riders on the line, and the charge after
+## [member RoundTuning.round_start_ms]. Host only.
+##
+## [b]Announced ahead, like every other transition.[/b] Scheduling the round
+## start for [i]now[/i] leaves a client reading the previous phase until the
+## message arrives - two or three ticks at 80 ms - and a round start is the one
+## transition where that is visible: it puts the riders back on their own sides
+## of the tilt, so for those ticks the two peers disagree about which half of the
+## arena each rider is on. Measured as exactly one disagreeing sample tick in
+## 320 by tools/round_check.sh, which is one more than a shot resolved in that
+## window could afford.
+func _form_round(number: int) -> void:
+	var at := NetworkTime.tick + round_tuning.phase_lead_ticks()
+	round_number = number
+	flow.schedule(at, RoundFlow.PHASE_ROUND_START, 0, number)
+	flow.schedule(at + round_tuning.round_start_ticks(), RoundFlow.PHASE_CHARGE, 0, number)
+	_publish_timeline()
+
+
+## Send the whole timeline, as [MatchSim] sends the whole lane mapping and for
+## the same three reasons: it is idempotent, a late joiner needs no catch-up
+## path, and M9's migration can republish it unchanged.
+func _publish_timeline() -> void:
+	_rpc_timeline.rpc(flow.to_array())
+	_apply_timeline(flow.to_array())
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_begin_charge(tick: int) -> void:
-	_apply_charge(tick)
+func _rpc_timeline(data: Array) -> void:
+	_apply_timeline(data)
 
 
-func _apply_charge(tick: int) -> void:
-	if start_tick == tick:
+func _apply_timeline(data: Array) -> void:
+	if not flow.from_array(data):
+		push_warning("[sim] rejected a malformed round timeline")
 		return
-	start_tick = tick
+	var latest := flow.latest()
+	print("[sim] %s (now %d)" % [latest.describe(), NetworkTime.tick])
+	phase_scheduled.emit(latest)
+
+	# M1's charge tick, still published under its own name: it is the moment the
+	# riders are let go, and the test harnesses measure their runs from it.
+	for entry in flow.entries:
+		if entry.phase == RoundFlow.PHASE_CHARGE and entry.round_number == flow.latest().round_number \
+				and entry.pass_index == 0:
+			if start_tick != entry.tick:
+				start_tick = entry.tick
+				charge_scheduled.emit(entry.tick)
+			break
+
+
+## Every peer, every tick: has a round boundary arrived?
+##
+## [b]Derived from the timeline rather than sent.[/b] The round start's tick is
+## already agreed, and placing riders on the line is a pure function of it, so
+## each peer does it for itself at the same tick - including a client, whose own
+## rider is predicted and so has to be placed locally anyway.
+func _apply_round_boundary() -> void:
+	var entry := flow.at(NetworkTime.tick)
+	if entry.phase != RoundFlow.PHASE_ROUND_START or entry.tick == _placed_start_tick:
+		return
+	_placed_start_tick = entry.tick
+	round_number = entry.round_number
+	_place_riders(0)
 	for lane: int in LANES:
-		(riders[lane] as Rider).start_tick = tick
-	print("[sim] charge begins at tick %d (now %d)" % [tick, NetworkTime.tick])
-	charge_scheduled.emit(tick)
+		(riders[lane] as Rider).clear_condition()
+	if NetClock.is_server:
+		_economy.begin_pass(layout.separation_for_pass(0))
+		_armed_pass = 0
+	print("[sim] round %d on the line" % entry.round_number)
+	round_started.emit(entry.round_number)
+
+
+## What a pass begins with in the chamber, applied on every peer.
+##
+## [b]Derived rather than sent.[/b] A pass begins on a CHARGE entry whose tick
+## every peer already holds, and what the rule hands over there is a pure
+## function of the rule and the pass - so each peer applies it for itself and
+## arrives at the same count, with no message and nothing to lose. Only the
+## drip's thresholds depend on where the riders actually are, and those are the
+## only awards the host broadcasts (see [method _chamber_rounds]).
+##
+## Keyed to the entry's tick so a pass boundary is noticed once, and so the
+## rifle's own tick guard cannot be tripped twice by the same pass.
+func _apply_pass_supply() -> void:
+	var entry := flow.at(NetworkTime.tick)
+	if entry.phase != RoundFlow.PHASE_CHARGE or entry.tick == _supplied_tick:
+		return
+	_supplied_tick = entry.tick
+	var supply: Array = rules.pass_start_supply(entry.pass_index)
+	var rounds := int(supply[0])
+	var replace := bool(supply[1])
+	if rounds <= 0 and not replace:
+		return
+	for lane: int in LANES:
+		(riders[lane] as Rider).rifle.chamber(entry.tick, rounds, rifle_tuning.ammo_cap, replace)
+	print("[sim] pass %d: %d round(s) %s" % [
+		entry.pass_index + 1, rounds, "in the chamber" if replace else "handed over"])
+
+
+func _place_riders(pass_index: int) -> void:
+	var separation_m := layout.separation_for_pass(pass_index)
+	for lane: int in LANES:
+		var rider: Rider = riders[lane]
+		rider.place_for_pass(separation_m, pass_index)
+		var interpolator := rider.get_node_or_null("TickInterpolator") as TickInterpolator
+		if interpolator != null:
+			# Otherwise the placement is interpolated and the rider slides the
+			# length of the arena to its new place.
+			interpolator.teleport()
+
+
+func _on_after_tick_loop() -> void:
+	_apply_round_boundary()
+	_apply_pass_supply()
+	if NetClock.is_server:
+		_advance_flow()
+		_chamber_rounds()
+
+
+## The host's decisions, once a tick. Nothing here mutates the sim: it only
+## schedules phases, which the riders then read as a function of the tick.
+##
+## Every transition is named for a tick a little ahead
+## ([member RoundTuning.phase_lead_ms]) so that a client hears about it before
+## it happens. The one exception is the charge after a turnaround, which is
+## scheduled at the same moment as the turn itself, because a turnaround's
+## length is known the instant it starts.
+func _advance_flow() -> void:
+	var now := NetworkTime.tick
+	var entry := flow.at(now)
+	# A transition is already on its way; nothing to decide until it lands.
+	if flow.latest().tick > now:
+		return
+
+	var lead := round_tuning.phase_lead_ticks()
+	match entry.phase:
+		RoundFlow.PHASE_CHARGE:
+			if RoundFlow.has_crossed(signed_separation()):
+				flow.schedule(now + lead, RoundFlow.PHASE_CROSS,
+					entry.pass_index, entry.round_number)
+				_publish_timeline()
+		RoundFlow.PHASE_CROSS:
+			var next_separation := layout.separation_for_pass(entry.pass_index + 1)
+			if RoundFlow.turn_due(separation(), next_separation, _lane_remaining(),
+					round_tuning.turn_lane_margin):
+				var turn_at := now + lead
+				flow.schedule(turn_at, RoundFlow.PHASE_TURN,
+					entry.pass_index, entry.round_number)
+				flow.schedule(turn_at + round_tuning.turn_ticks(), RoundFlow.PHASE_CHARGE,
+					entry.pass_index + 1, entry.round_number)
+				_publish_timeline()
+		RoundFlow.PHASE_ROUND_END:
+			if now - entry.tick >= round_tuning.round_end_ticks():
+				_form_round(entry.round_number + 1)
+
+	# RE-ARM: the thresholds come back for a pass the riders have begun.
+	var current := flow.at(NetworkTime.tick)
+	if current.phase == RoundFlow.PHASE_CHARGE and current.pass_index != _armed_pass:
+		_armed_pass = current.pass_index
+		_economy.begin_pass(separation())
+		print("[sim] pass %d: re-armed at %.0f m (A d=%.1f side %d, B d=%.1f side %d)" % [
+			current.pass_index + 1, separation(),
+			(riders[RailsPath.LANE_A] as Rider).distance,
+			(riders[RailsPath.LANE_A] as Rider).side,
+			(riders[RailsPath.LANE_B] as Rider).distance,
+			(riders[RailsPath.LANE_B] as Rider).side])
+
+
+## Metres of rail left ahead of whichever rider has least.
+func _lane_remaining() -> float:
+	var least := INF
+	for lane: int in LANES:
+		var rider: Rider = riders[lane]
+		least = minf(least, rider.lane_remaining())
+	return least
+
+
+## Hand both riders their next round when the gap falls through a threshold.
+## Host only; see [AmmoEconomy].
+func _chamber_rounds() -> void:
+	if not flow.rides_at(NetworkTime.tick):
+		return
+	var rounds := _economy.take(separation())
+	if rounds <= 0:
+		return
+	_rpc_chamber.rpc(NetworkTime.tick, rounds)
+	_apply_chamber(NetworkTime.tick, rounds)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_chamber(tick: int, rounds: int) -> void:
+	_apply_chamber(tick, rounds)
+
+
+func _apply_chamber(tick: int, rounds: int) -> void:
+	for lane: int in LANES:
+		(riders[lane] as Rider).rifle.chamber(tick, rounds, rifle_tuning.ammo_cap)
+	rounds_chambered.emit(tick, rounds)
+
+
+## End the round. Host only; the result is broadcast with the phase.
+##
+## [b]The first kill decides it, and a later one in the same round changes
+## nothing.[/b] Two riders can kill each other a tick apart - measured, at a
+## closing pass where both had a round left - and the guard this replaced looked
+## at the phase [i]in force[/i], which is still CHARGE or CROSS because the end
+## is scheduled a little ahead. So both kills were credited and the score moved
+## for both riders: a draw by another name, and docs/DESIGN.md's whole reason for
+## the repeating 140 m pass is that no draw is reachable. Checking the newest
+## [i]scheduled[/i] entry closes it.
+##
+## The second rider still dies - the body is on the ground and
+## [method Damage.outcome] already declines to do anything to it - but the
+## scoreboard is not a function of how many bodies.
+func _end_round(winner_lane: int, at_tick: int) -> void:
+	var entry := flow.at(at_tick)
+	if entry.phase == RoundFlow.PHASE_ROUND_END \
+			or flow.latest().phase == RoundFlow.PHASE_ROUND_END:
+		return
+	if winner_lane >= 0:
+		round_wins[winner_lane] = int(round_wins.get(winner_lane, 0)) + 1
+	flow.schedule(maxi(at_tick, NetworkTime.tick) + round_tuning.phase_lead_ticks(),
+		RoundFlow.PHASE_ROUND_END, entry.pass_index, entry.round_number)
+	_publish_timeline()
+	_rpc_round_ended.rpc(winner_lane, round_wins)
+	_apply_round_ended(winner_lane, round_wins)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_round_ended(winner_lane: int, wins: Dictionary) -> void:
+	_apply_round_ended(winner_lane, wins)
+
+
+func _apply_round_ended(winner_lane: int, wins: Dictionary) -> void:
+	for lane: Variant in wins:
+		round_wins[int(lane)] = int(wins[lane])
+	print("[sim] round %d to lane %s - %d:%d" % [
+		round_number, RailsPath.lane_name(winner_lane) if winner_lane >= 0 else "-",
+		int(round_wins[RailsPath.LANE_A]), int(round_wins[RailsPath.LANE_B])])
+	round_ended.emit(winner_lane, round_wins)
 
 
 # --- Shots ---
@@ -443,17 +795,18 @@ func _apply_charge(tick: int) -> void:
 ## shooter resolves against one tick of the rider's life and the host against
 ## another, which is a third of a metre at a gallop and most of a head at 500 m.
 ##
-## Returns false if the bolt is still cycling, so the caller can play the right
+## Returns false if the shot cannot be taken, so the caller can play the right
 ## sound without having to ask twice.
 func fire(rider: Rider) -> bool:
 	if rider == null or lag == null or rider.rails == null:
 		return false
 	var tick := NetworkTime.tick
-	if not rider.rifle.can_fire(tick):
+	if not can_fire(rider, tick):
 		return false
 
-	var line := rider.rifle.line_for(rails, rider.pose(), tick,
-		rider.aim_yaw, rider.aim_pitch, rider.scope_time, rider.speed, tuning)
+	var line := rider.rifle.line_for(rider.heading, rider.pose(), tick,
+		rider.aim_yaw, rider.aim_pitch, rider.scope_time, rider.speed, tuning,
+		rider.wounds_at(tick), rider.graze_tick)
 	var origin: Vector3 = line[0]
 	var dir: Vector3 = line[1]
 
@@ -463,7 +816,7 @@ func fire(rider: Rider) -> bool:
 	shots_fired += 1
 
 	var view_tick := _view_tick_for(rider.lane, tick)
-	_predicted[tick] = {"zone": predicted.zone, "target": predicted.lane}
+	_predicted[Vector2i(rider.lane, tick)] = {"zone": predicted.zone, "target": predicted.lane}
 	_forget_stale_predictions(tick)
 
 	var shot := _shot_info(rider.lane, tick, tick, view_tick, origin, dir, predicted)
@@ -483,6 +836,21 @@ func fire(rider: Rider) -> bool:
 		_rpc_fire.rpc_id(_server_peer_id(), tick, view_tick,
 			rider.aim_yaw, rider.aim_pitch, rider.scope_time, rider.speed, origin)
 	return true
+
+
+## Whether a rider may fire at [param tick]: armed by the round, alive, bolt
+## clear and a round in the chamber.
+##
+## [b]The one place the ammunition gate lives.[/b] [Rifle] deliberately knows
+## nothing about whether the economy is switched on, so this is where
+## [member unlimited_ammo] is honoured and where a client's trigger and the
+## host's validation ask the same question.
+func can_fire(rider: Rider, tick: int) -> bool:
+	if not flow.armed_at(tick) or not rider.is_alive_at(tick):
+		return false
+	if not rider.rifle.can_fire(tick, rider.wounds_at(tick)):
+		return false
+	return unlimited_ammo or rider.rifle.has_round()
 
 
 ## The tick of the state this peer was looking at when it fired: the newest
@@ -635,9 +1003,20 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 		return
 
 	var tick := fire_tick
-	if not rider.rifle.can_fire(tick):
+	if not flow.armed_at(tick) or not rider.is_alive_at(tick):
+		shot_rejections += 1
+		_refuse(shooter_lane, fire_tick, "no shooting between passes")
+		return
+	if not rider.rifle.can_fire(tick, rider.wounds_at(tick)):
 		shot_rejections += 1
 		_refuse(shooter_lane, fire_tick, "bolt still cycling")
+		return
+	# Counted apart from a rejection: a client's count trails the host's by half
+	# a round trip, so a shot taken on the tick the last round went is refused by
+	# the clock rather than by the rules. See [member shots_dry].
+	if not unlimited_ammo and not rider.rifle.has_round():
+		shots_dry += 1
+		_refuse(shooter_lane, fire_tick, "empty")
 		return
 
 	# How many ticks short of the fire tick the host's own record is. Zero once a
@@ -707,8 +1086,11 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 	# makes the two derivations one derivation. The direction never depends on the
 	# pose, only on the heading, the aim and the deterministic seed, so the host
 	# owns it outright and the spread stays honest.
-	var dir: Vector3 = rider.rifle.line_for(rails, sample.pose(rails, shooter_lane), tick,
-		aim.x, aim.y, scope, speed, tuning)[1]
+	# The shooter's condition at the fire tick, from the host's own history: a
+	# wound changes the sway, and a shot fired within half a round trip of one
+	# landing has to be derived from the condition the shooter really had then.
+	var dir: Vector3 = rider.rifle.line_for(sample.heading, sample.pose(rails, shooter_lane), tick,
+		aim.x, aim.y, scope, speed, tuning, sample.wounds, sample.graze_tick)[1]
 
 	var resolution := lag.resolve_at(shooter_lane, tick, view_tick, origin, dir)
 	rider.rifle.note_shot(tick)
@@ -718,7 +1100,33 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 	shot["rewind"] = resolution.rewind_ticks
 	shot["clamped"] = resolution.clamped
 	shot["approx"] = resolution.approximated or approximated
+	# [b]The host decides what the hit did, not each peer.[/b] Whether a torso
+	# round wounds or kills depends on what the target was already carrying, so
+	# working it out twice is an invitation for two peers to disagree about who
+	# is alive. It is computed once, here, and carried with the shot.
+	shot["damage"] = _outcome_for(resolution.hit)
 	_rpc_shot_resolved.rpc(shot)
+
+	if Damage.is_lethal(int(shot["damage"])):
+		_end_round(shooter_lane, tick)
+
+
+## What a resolved hit does, given the target's condition now. Host only.
+##
+## [b]Now, not at the fire tick, and deliberately unlike the bolt.[/b] The bolt a
+## shot was fired with is read at the tick it was fired on, because that is a
+## question about the shooter's own rifle and the shooter has already answered
+## it. Whether a torso hit wounds or kills is a question about the victim, and
+## reading it at the fire tick would let two rounds fired on the same tick both
+## be a first wound - so a rider could absorb two chest hits and ride on. The
+## host therefore answers from the condition it holds when it resolves.
+func _outcome_for(hit: Hitboxes.Hit) -> int:
+	if not damage_enabled or not hit.is_rider():
+		return Damage.OUTCOME_NONE
+	var target: Rider = riders.get(hit.lane)
+	if target == null:
+		return Damage.OUTCOME_NONE
+	return Damage.outcome(hit.zone, target.wounds(), target.is_alive())
 
 
 ## Tell the shooter its shot did not happen. Only the shooter: nobody else has
@@ -758,11 +1166,16 @@ func _apply_resolution(shot: Dictionary) -> void:
 		# Keyed to the fire tick, so this is the same shot the shooter already
 		# charged itself for rather than a second one.
 		rider.rifle.note_shot(int(shot.get("tick", 0)))
+		# And the round it spent. Only here, never at the trigger: a refused
+		# shot has to leave the count alone. See [method Rifle.spend].
+		if not unlimited_ammo:
+			rider.rifle.spend(int(shot.get("tick", 0)))
 
 	var requested := int(shot.get("requested", 0))
-	if _predicted.has(requested):
-		var mine: Dictionary = _predicted[requested]
-		_predicted.erase(requested)
+	var key := Vector2i(lane, requested)
+	if _predicted.has(key):
+		var mine: Dictionary = _predicted[key]
+		_predicted.erase(key)
 		if shot.get("reject", "") != "":
 			print("[shot] refused: %s" % shot["reject"])
 		elif int(mine["zone"]) != int(shot.get("zone", 0)) or int(mine["target"]) != int(shot.get("target", -1)):
@@ -784,7 +1197,38 @@ func _apply_resolution(shot: Dictionary) -> void:
 	if shot.get("approx", false):
 		shot_approximations += 1
 
+	_apply_damage(shot)
 	shot_resolved.emit(shot)
+
+
+## Apply the outcome the host worked out, on every peer.
+##
+## Keyed to the tick the shot was fired on, because that is what the effects are
+## measured from: the sway spike of a graze fades from it, and a wound changes
+## the speed and the bolt of the ticks after it and not of the ones before. It
+## is also what makes this safe to apply twice.
+func _apply_damage(shot: Dictionary) -> void:
+	var result := int(shot.get("damage", Damage.OUTCOME_NONE))
+	if result == Damage.OUTCOME_NONE:
+		return
+	var target: Rider = riders.get(int(shot.get("target", -1)))
+	if target == null:
+		return
+	var tick := int(shot.get("tick", 0))
+	hits_applied += 1
+	match result:
+		Damage.OUTCOME_HORSE:
+			target.take_horse_hit(tick)
+		Damage.OUTCOME_GRAZE:
+			target.take_graze(tick)
+		Damage.OUTCOME_WOUND:
+			target.take_wound(tick)
+		Damage.OUTCOME_KILL:
+			target.take_wound(tick)
+			target.die(tick)
+			kills_applied += 1
+	print("[shot] %s on lane %s at tick %d" % [
+		Damage.outcome_name(result), RailsPath.lane_name(target.lane), tick])
 
 
 ## One shot, in the shape that goes over the wire and out through the signals.
@@ -812,15 +1256,16 @@ func _shot_info(lane: int, requested: int, tick: int, view_tick: int,
 		"approx": false,
 		"reject": "",
 		"predicted": false,
+		"damage": Damage.OUTCOME_NONE,
 	}
 
 
 ## Predictions the host can no longer be answering, dropped so the dictionary
 ## does not grow for the length of a match.
 func _forget_stale_predictions(now: int) -> void:
-	for tick: int in _predicted.keys():
-		if now - tick > PREDICTION_KEEP_TICKS:
-			_predicted.erase(tick)
+	for key: Vector2i in _predicted.keys():
+		if now - key.y > PREDICTION_KEEP_TICKS:
+			_predicted.erase(key)
 
 
 # --- Practice ---
@@ -851,46 +1296,53 @@ func rider_for_lane(lane: int) -> Rider:
 	return riders.get(lane)
 
 
-## Metres still between the two riders. Negative once they have crossed.
+## Metres of ground between the two riders, whichever side of each other they
+## are on and whichever way they are riding.
 func separation() -> float:
+	return rails.gap_between(
+		(riders[RailsPath.LANE_A] as Rider).distance,
+		(riders[RailsPath.LANE_B] as Rider).distance,
+	)
+
+
+## The same gap, signed along the outbound direction: what the round flow reads
+## to find the crossing. See [method RailsPath.separation_between].
+func signed_separation() -> float:
 	return rails.separation_between(
 		(riders[RailsPath.LANE_A] as Rider).distance,
 		(riders[RailsPath.LANE_B] as Rider).distance,
 	)
 
 
+## The phase being ridden right now, for the overlay and for M4's HUD.
+func phase() -> int:
+	return flow.phase_at(NetworkTime.tick)
+
+
+func pass_index() -> int:
+	return flow.pass_at(NetworkTime.tick)
+
+
 func snapshot() -> MatchState:
 	var state := MatchState.capture(NetworkTime.tick, riders)
+	state.round_number = round_number
+	state.pass_index = pass_index()
+	state.round_wins = round_wins.duplicate()
+	state.timeline = flow.to_array()
 	return state
 
 
 func restore(state: MatchState) -> void:
 	state.restore(riders)
+	round_number = state.round_number
+	round_wins = state.round_wins.duplicate()
+	if not state.timeline.is_empty():
+		flow.from_array(state.timeline)
 
 
-## Put both riders back on the line. Host only; M1 uses it to ride the pass
-## again without restarting, and M3 replaces it with the real pass flow.
-func reset_pass(pass_index: int = 0) -> void:
+## Start the whole round again from the first pass. Host only - the key the
+## playtest uses, and what M4's lobby will call between matches.
+func restart_round() -> void:
 	if not NetClock.is_server:
 		return
-	_rpc_reset_pass.rpc(pass_index)
-	_apply_reset(pass_index)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _rpc_reset_pass(pass_index: int) -> void:
-	_apply_reset(pass_index)
-
-
-func _apply_reset(pass_index: int) -> void:
-	var separation_m := layout.separation_for_pass(pass_index)
-	for lane: int in LANES:
-		var rider: Rider = riders[lane]
-		rider.place_for_pass(separation_m)
-		rider.start_tick = start_tick
-		var interpolator := rider.get_node_or_null("TickInterpolator") as TickInterpolator
-		if interpolator != null:
-			# Otherwise the respawn is interpolated and the rider slides the
-			# length of the arena to its new place.
-			interpolator.teleport()
-	print("[sim] pass %d: riders placed %.0f m apart" % [pass_index, separation_m])
+	_form_round(round_number)

@@ -84,10 +84,14 @@ static func build_boxes(arena: ArenaLayout) -> Array[Box]:
 	out.append(Box.of(ID_GROUND, Vector3(0.0, -0.5, 0.0), Vector3(width, 1.0, length)))
 
 	# The tilt barrier: real low cover down the middle, and the whole reason the
-	# crossing is a decision rather than a coin toss.
+	# crossing is a decision rather than a coin toss. It runs only the middle of
+	# the arena so that riders can wheel around its end at the turnaround - see
+	# ArenaLayout.tilt_length, and note that this box is what stops a bullet, so
+	# a shot past its end is a shot with no cover in it at all.
 	out.append(Box.of(ID_TILT,
 		Vector3(0.0, arena.tilt_height * 0.5, 0.0),
-		Vector3(arena.tilt_thickness, arena.tilt_height, arena.lane_length)))
+		Vector3(arena.tilt_thickness, arena.tilt_height,
+			minf(arena.tilt_length, arena.lane_length))))
 
 	# Outer rails, so a rider can see where the lane ends without looking down.
 	for side: float in [-1.0, 1.0]:

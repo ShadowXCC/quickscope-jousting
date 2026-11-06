@@ -33,9 +33,15 @@ func before_test() -> void:
 	_rider.place_for_pass(500.0)
 
 
+## Ticks are handed out in order, as netfox's rollback does: the rider reads the
+## round timeline for the tick it is simulating.
+var _tick := 0
+
+
 func _run(ticks: int) -> void:
 	for _i in range(ticks):
-		_rider.advance(TICK)
+		_rider.advance(TICK, _tick)
+		_tick += 1
 
 
 func test_starts_on_the_line_at_the_gallop() -> void:
@@ -153,24 +159,34 @@ func test_running_out_of_lane_stops_the_horse() -> void:
 func test_the_transform_follows_the_rails_state() -> void:
 	_rider.input.strafe = 1.0
 	_run(120)
-	var expected := _rider.rails.position_at(_rider.lane, _rider.distance, _rider.lateral)
+	var expected := _rider.rails.position_at(_rider.side, _rider.distance, _rider.lateral)
 	assert_vector(_rider.position).is_equal_approx(expected, Vector3.ONE * 0.0001)
-	# Lean is the roll, and the heading is the lane's.
-	assert_float(_rider.rotation.y).is_equal_approx(_rider.rails.heading_yaw(_rider.lane), 0.0001)
+	# Lean is the roll, and the heading is the one for the side being ridden.
+	assert_float(_rider.rotation.y).is_equal_approx(_rider.rails.heading_yaw(_rider.side), 0.0001)
 	assert_float(_rider.rotation.z).is_equal_approx(_rider.lean, 0.0001)
 
 
 func test_the_charge_does_not_start_before_its_tick() -> void:
-	# start_tick is a pure function of the tick and one agreed number, so it
+	# Riding is a pure function of the tick and the agreed timeline, so it
 	# survives rollback: the same tick always decides the same way.
-	_rider.start_tick = 100
+	var flow := RoundFlow.new()
+	flow.schedule(100, RoundFlow.PHASE_CHARGE, 0, 1)
+	_rider.flow = flow
 	assert_bool(_rider.is_riding(99)).is_false()
 	assert_bool(_rider.is_riding(100)).is_true()
 	assert_bool(_rider.is_riding(500)).is_true()
 
-	_rider.start_tick = -1
-	assert_bool(_rider.is_riding(0)).is_false()
-	assert_bool(_rider.is_riding(10000)).is_false()
+
+func test_a_dead_rider_stops_riding_from_the_tick_it_died_on() -> void:
+	# The round does not end on the kill tick itself - the phase change is
+	# scheduled a little ahead - so the ticks in between still simulate, and the
+	# body has to stay where it fell rather than finish the pass.
+	var flow := RoundFlow.new()
+	flow.schedule(0, RoundFlow.PHASE_CHARGE, 0, 1)
+	_rider.flow = flow
+	_rider.die(200)
+	assert_bool(_rider.is_riding(199)).is_true()
+	assert_bool(_rider.is_riding(200)).is_false()
 
 
 func test_simulation_is_deterministic_for_the_same_inputs() -> void:
@@ -179,6 +195,7 @@ func test_simulation_is_deterministic_for_the_same_inputs() -> void:
 	var pattern := [1.0, -1.0, 0.0, 1.0, -0.5]
 	var first := _play(pattern)
 	_rider.place_for_pass(500.0)
+	_tick = 0
 	var second := _play(pattern)
 	assert_float(second.x).is_equal_approx(first.x, 0.0)
 	assert_float(second.y).is_equal_approx(first.y, 0.0)
@@ -191,7 +208,8 @@ func _play(pattern: Array) -> Vector3:
 		_rider.input.throttle = v
 		_rider.input.strafe = -v
 		_rider.input.lean = v
-		_rider.advance(TICK)
+		_rider.advance(TICK, _tick)
+		_tick += 1
 	return Vector3(_rider.distance, _rider.lateral, _rider.speed)
 
 

@@ -31,6 +31,16 @@ class_name RiderTuning
 ## Fraction of weave speed given up at full lean.
 @export var lean_lateral_penalty := 0.3
 
+@export_group("Condition")
+## What one wound costs in speed, as a fraction. docs/DESIGN.md: -25% max speed
+## per wound, and the second wound kills, so this never stacks past once.
+@export var wound_speed_penalty := 0.25
+## What one hit on the horse costs in speed, as a fraction, and the worst the
+## horse can get. docs/DESIGN.md: -20% each, stacking to a -60% floor, and the
+## horse never dies.
+@export var horse_speed_penalty := 0.20
+@export var horse_penalty_floor := 0.60
+
 @export_group("Aim")
 ## How far the aim may travel off the rails, in degrees. Generous on yaw so the
 ## TURN phase (M3) can be punished from the saddle; pitch is bounded by what a
@@ -48,9 +58,42 @@ func lean_rate() -> float:
 	return deg_to_rad(lean_rate_deg)
 
 
-## Speed a throttle setting of -1..1 is asking for.
-func target_speed(throttle: float) -> float:
+## Speed a throttle setting of -1..1 is asking for, with a degraded horse or a
+## wounded rider scaling the whole band.
+##
+## [b]The band scales, not just its top.[/b] docs/DESIGN.md states the penalties
+## as "-25% max speed", and taking that literally - scaling [member max_speed]
+## alone - leaves a badly degraded rider with a floor above its ceiling, and a
+## full brake faster than a full sprint. Scaling the band keeps braking a choice
+## at every level of damage, which is the mechanic the number is there to tax.
+func target_speed(throttle: float, scale: float = 1.0) -> float:
 	var t := clampf(throttle, -1.0, 1.0)
-	if t >= 0.0:
-		return lerpf(base_speed, max_speed, t)
-	return lerpf(base_speed, min_speed, -t)
+	var wanted := lerpf(base_speed, max_speed, t) if t >= 0.0 else lerpf(base_speed, min_speed, -t)
+	return wanted * clampf(scale, 0.0, 1.0)
+
+
+## What a rider's speed is multiplied by, given what it and its horse have taken.
+##
+## The two penalties multiply rather than add: they are different things being
+## damaged, and adding them lets a wound and three horse hits reach zero, which
+## would be a horse that has died of a limp.
+func speed_scale(wounds: int, horse_hits: int) -> float:
+	var rider_scale := maxf(0.0, 1.0 - wound_speed_penalty * float(maxi(0, wounds)))
+	return rider_scale * horse_scale(horse_hits)
+
+
+## What hits on the horse cost, as a multiplier, floored so the horse is always
+## rideable.
+func horse_scale(horse_hits: int) -> float:
+	var lost := minf(horse_speed_penalty * float(maxi(0, horse_hits)), horse_penalty_floor)
+	return maxf(0.0, 1.0 - lost)
+
+
+## What hits on the horse cost in handling: weave speed and weave acceleration.
+##
+## docs/DESIGN.md has the horse degrade "speed/handling" and gives one number
+## for it, so this is that number applied twice rather than a second dial.
+## Inventing an unspecified number is exactly how M2's sway ramp came to be
+## wrong, and the right time to split them is after a playtest asks for it.
+func handling_scale(horse_hits: int) -> float:
+	return horse_scale(horse_hits)

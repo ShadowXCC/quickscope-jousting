@@ -158,3 +158,58 @@ func test_leaning_swings_the_sight_toward_the_tilt_and_down() -> void:
 	assert_float(sight_leaning.y).is_less(sight_upright.y)
 	# And still clear of the barrier top, or leaning would shoot into it.
 	assert_float(sight_leaning.y).is_greater(_layout.tilt_height)
+
+
+# --- What a charging rider actually presents ---
+
+func test_the_horses_neck_shields_the_centre_of_the_chest() -> void:
+	# Not a quirk of the greybox, and sharper than "the horse blocks body
+	# shots": a rider charging head-on has its own horse's neck between it and
+	# the opponent, and the neck's top (1.875 + 0.26 = 2.135 m) sits above the
+	# centre of the chest (2.05 m) and below its upper edge. So there is a
+	# vertical ordering, and all three parts of it decide how a round is won:
+	#
+	#   level at the chest's centre -> the horse takes it
+	#   the upper chest (2.5 m)     -> torso, and so a wound
+	#   the head                    -> a kill
+	#
+	# which is docs/DESIGN.md's "horse body blocks shots and protects the rider"
+	# falling out of the geometry rather than being special-cased. It is why
+	# tools/round_check.sh aims at the chest's centre on the first pass and at
+	# the head afterwards, and why tools/shot_check.sh - which wants a rider hit
+	# rather than a kill - aims at 2.5.
+	var layout := ArenaLayout.new()
+	var rails := RailsPath.with_layout(layout)
+	var rifle_tuning := RifleTuning.new()
+
+	for gap: float in [490.0, 300.0, 200.0, 140.0]:
+		var distance := rails.start_distance(gap)
+		var shooter := Hitboxes.pose_of(rails, RailsPath.LANE_A, distance, 2.0, 0.0,
+			rails.heading_yaw(RailsPath.LANE_A))
+		var target := Hitboxes.pose_of(rails, RailsPath.LANE_B, distance, 2.0, 0.0,
+			rails.heading_yaw(RailsPath.LANE_B))
+		var origin: Vector3 = shooter * rifle_tuning.sight_offset
+
+		var chest: Vector3 = target * ((Hitboxes.TORSO_A + Hitboxes.TORSO_B) * 0.5)
+		var at_chest := Hitboxes.resolve_rider(origin, (chest - origin).normalized(),
+			target, RailsPath.LANE_B, rifle_tuning.max_range_m)
+		assert_int(at_chest.zone).override_failure_message(
+			"at %.0f m a level chest shot resolved as %s, not the horse"
+				% [gap, at_chest.zone_name()]).is_equal(Hitboxes.ZONE_HORSE)
+
+		# The upper chest clears the neck, which is where a wound comes from.
+		var upper: Vector3 = target * Vector3(0.0, 2.5, 0.1)
+		var at_upper := Hitboxes.resolve_rider(origin, (upper - origin).normalized(),
+			target, RailsPath.LANE_B, rifle_tuning.max_range_m)
+		assert_int(at_upper.zone).override_failure_message(
+			"at %.0f m an upper-chest shot resolved as %s, not the torso"
+				% [gap, at_upper.zone_name()]).is_equal(Hitboxes.ZONE_TORSO)
+
+		# And the head clears it too, which is what makes the headshot the way
+		# through to a kill.
+		var head: Vector3 = target * Hitboxes.HEAD_CENTRE
+		var at_head := Hitboxes.resolve_rider(origin, (head - origin).normalized(),
+			target, RailsPath.LANE_B, rifle_tuning.max_range_m)
+		assert_int(at_head.zone).override_failure_message(
+			"at %.0f m a head shot resolved as %s" % [gap, at_head.zone_name()]) \
+			.is_equal(Hitboxes.ZONE_HEAD)

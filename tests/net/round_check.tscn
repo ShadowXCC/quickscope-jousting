@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1roundchk0m3"]
+
+[ext_resource type="Script" path="res://tests/net/round_check.gd" id="1_round"]
+
+[node name="RoundCheck" type="Node"]
+script = ExtResource("1_round")

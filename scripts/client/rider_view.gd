@@ -58,7 +58,7 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _rider == null or _rider.rails == null:
 		return
-	var heading := _rider.rails.heading_yaw(_rider.lane)
+	var heading := _rider.heading
 	var sight: Vector3 = _rider.rifle_tuning.sight_offset
 	_mount.global_position = _rider.global_transform * sight
 	_mount.global_basis = Basis.from_euler(Vector3(_rider.aim_pitch, heading + _rider.aim_yaw, 0.0))

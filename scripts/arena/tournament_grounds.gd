@@ -106,7 +106,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			NetClock.close()
 			get_tree().quit()
 	elif event.is_action_pressed(&"ride_reset"):
-		_sim.reset_pass(0)
+		_sim.restart_round()
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo \
 			and (event as InputEventKey).keycode == KEY_B:
 		# Add a practice target to a host already running, for when the second

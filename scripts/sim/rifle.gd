@@ -27,9 +27,12 @@ class_name Rifle
 ##   host migration. It also means the shooter's predicted shot line and the
 ##   host's resolved one are identical by construction rather than by tolerance.
 ##
-## Ammo is not here yet: M2 fires as fast as the bolt allows. The distance-gated
-## chambering and the cap are M3, and their numbers are already in
-## [RifleTuning].
+## [b]Ammunition, added in M3, is counted here and decided elsewhere.[/b] The
+## rifle holds the count and spends it; [AmmoEconomy] decides when a round is
+## earned, because that is a question about the gap between two riders and only
+## the host can answer it. Each award and each spend is keyed to a tick and
+## applied idempotently, so the shooter charging its own bolt and the host
+## confirming the same tick back are one event, not two.
 
 ## A tick far enough in the past that the bolt is ready at the start of a match
 ## without special-casing "has never fired".
@@ -47,6 +50,13 @@ var last_shot_tick := NEVER
 ## so a disagreement about it cannot change where a bullet goes.
 var shots_fired := 0
 
+## Rounds chambered and ready. See [AmmoEconomy] for where they come from.
+var ammo := 0
+## Last tick a round was handed over, and last tick one was spent. Both only
+## move forward, which is what makes the messages carrying them idempotent.
+var _chambered_tick := NEVER
+var _spent_tick := NEVER
+
 
 func configure(p_lane: int, p_tuning: RifleTuning) -> void:
 	lane = p_lane
@@ -56,23 +66,72 @@ func configure(p_lane: int, p_tuning: RifleTuning) -> void:
 func reset() -> void:
 	last_shot_tick = NEVER
 	shots_fired = 0
+	ammo = 0
+	_chambered_tick = NEVER
+	_spent_tick = NEVER
+
+
+# --- Ammunition ---
+
+## Whether there is anything to fire.
+func has_round() -> bool:
+	return ammo > 0
+
+
+## Take [param rounds] handed over at [param tick], up to the cap.
+##
+## Idempotent in the tick, like [method note_shot]: the host broadcasts the
+## award and a peer that has already applied it must not take it twice.
+##
+## [param replace] is what a pass start does under the supply rules that do not
+## carry ammunition over ([method MatchRules.pass_start_supply]): the rider is
+## left holding exactly [param rounds] rather than that many more. It is kept on
+## the same tick guard as an award, so emptying a chamber at a turnaround cannot
+## be applied twice either - which matters because, unlike an award, it is
+## derived on every peer rather than broadcast.
+func chamber(tick: int, rounds: int, cap: int, replace: bool = false) -> void:
+	if tick <= _chambered_tick:
+		return
+	if not replace and rounds <= 0:
+		return
+	_chambered_tick = tick
+	ammo = mini(maxi(0, rounds), cap) if replace else AmmoEconomy.capped(ammo, rounds, cap)
+
+
+## Spend the round fired at [param tick].
+##
+## [b]Only the host's resolution spends a round, never the trigger pull.[/b] A
+## refused shot has to leave the count where it was, and the bolt already stops
+## a second trigger pull from going anywhere, so there is nothing for a local
+## prediction to buy here except a count that has to be put back.
+func spend(tick: int) -> void:
+	if tick <= _spent_tick:
+		return
+	_spent_tick = tick
+	ammo = maxi(0, ammo - 1)
 
 
 # --- The bolt ---
 
-func bolt_ticks() -> int:
-	return maxi(1, roundi(tuning.bolt_cycle_seconds() * NetworkTime.tickrate))
+## The bolt cycle in ticks, lengthened by a wound - docs/DESIGN.md's +20%.
+func bolt_ticks(wounds: int = 0) -> int:
+	var scale := 1.0 + tuning.wound_bolt_bonus * float(maxi(0, wounds))
+	return maxi(1, roundi(tuning.bolt_cycle_seconds() * scale * NetworkTime.tickrate))
 
 
 ## Whether the bolt is clear as of [param tick]. Pure in the tick, so it gives
 ## the same answer during a resimulation and on either peer.
-func can_fire(tick: int) -> bool:
-	return tick >= last_shot_tick + bolt_ticks()
+##
+## Says nothing about ammunition: whether there is a round to fire is a separate
+## question, asked by [MatchSim] so that a harness measuring hit registration
+## can suspend the economy without suspending the bolt.
+func can_fire(tick: int, wounds: int = 0) -> bool:
+	return tick >= last_shot_tick + bolt_ticks(wounds)
 
 
 ## Ticks still to wait, 0 if ready.
-func bolt_remaining(tick: int) -> int:
-	return maxi(0, last_shot_tick + bolt_ticks() - tick)
+func bolt_remaining(tick: int, wounds: int = 0) -> int:
+	return maxi(0, last_shot_tick + bolt_ticks(wounds) - tick)
 
 
 ## Record a shot at the tick it was fired on.
@@ -222,10 +281,22 @@ func direction_of(heading_yaw: float, aim_yaw: float, aim_pitch: float, offset: 
 ## [param tick] is the tick the trigger was pulled on, and is what makes the
 ## result reproducible: given the same rider state it returns the same line
 ## however many times it is asked, on whichever peer.
-func line_for(rails: RailsPath, pose: Transform3D, tick: int,
+func line_for(heading: float, pose: Transform3D, tick: int,
 		aim_yaw: float, aim_pitch: float, scope_time: float, speed: float,
-		rider_tuning: RiderTuning) -> Array:
+		rider_tuning: RiderTuning, wounds: int = 0, graze_tick: int = -1) -> Array:
 	var sway := sway_at(float(tick) / NetworkTime.tickrate,
-		sway_scale(scope_time) * speed_factor(speed, rider_tuning))
+		total_sway_scale(scope_time, speed, rider_tuning, tick, wounds, graze_tick))
 	var cone := cone_deviation(tick, cone_deg(scope_time))
-	return [origin_of(pose), direction_of(rails.heading_yaw(lane), aim_yaw, aim_pitch, sway + cone)]
+	return [origin_of(pose), direction_of(heading, aim_yaw, aim_pitch, sway + cone)]
+
+
+## Everything that decides how much the aim is wandering, as one number.
+##
+## [b]One place, because three things read it.[/b] The sim derives the shot line
+## from it, the camera sways the view by it, and the scope's ring is drawn from
+## it. Three copies of this product would be three different accounts of how
+## steady the rifle is, and the player would be able to tell.
+func total_sway_scale(scope_time: float, speed: float, rider_tuning: RiderTuning,
+		tick: int, wounds: int = 0, graze_tick: int = -1) -> float:
+	return sway_scale(scope_time) * speed_factor(speed, rider_tuning) \
+		* tuning.condition_sway_scale(tick, wounds, graze_tick)

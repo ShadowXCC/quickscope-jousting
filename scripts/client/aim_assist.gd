@@ -88,7 +88,8 @@ func _nearest_target(rider: Rider, riders: Dictionary, aim: Vector2) -> Rider:
 ## handed out as a feature. The headshot has to be the player's, which is the
 ## whole point of a game about quickscoping.
 func offset_to(rider: Rider, target: Rider, aim: Vector2) -> Vector2:
-	var pose := Hitboxes.pose_of(rails, target.lane, target.distance, target.lateral, target.lean)
+	var pose := Hitboxes.pose_of(rails, target.side, target.distance, target.lateral,
+		target.lean, target.heading)
 	var centre: Vector3 = pose * ((Hitboxes.TORSO_A + Hitboxes.TORSO_B) * 0.5)
 	var wanted := aim_at(rider, centre)
 	# Yaw wraps, so the difference has to as well - at the turnaround (M3) a
@@ -104,17 +105,17 @@ func offset_to(rider: Rider, target: Rider, aim: Vector2) -> Vector2:
 ## and fire, which is this function used as a perfect aim rather than as an
 ## assist.
 func aim_at(rider: Rider, point: Vector3) -> Vector2:
-	return aim_from(rider.lane, rider.pose() * tuning.sight_offset, point)
+	return aim_from(rider.heading, rider.pose() * tuning.sight_offset, point)
 
 
-## The same, from a sight position given directly rather than taken from a
-## rider's current pose.
+## The same, from a heading and a sight position given directly rather than
+## taken from a rider's current pose. From M3 the heading is a rider's own
+## business rather than its lane's - a lane is ridden both ways.
 ##
 ## Separated so that tests/net/shot_check.gd can aim from where a rider
 ## [i]will[/i] be: netfox delays input, so a harness that aims at the present
 ## has already missed by the time the shot goes.
-func aim_from(lane: int, origin: Vector3, point: Vector3) -> Vector2:
-	var heading := rails.heading_yaw(lane)
+func aim_from(heading: float, origin: Vector3, point: Vector3) -> Vector2:
 	# Into the rider's heading frame, where forward is -Z, matching
 	# Rifle.direction_of.
 	var local := Basis.from_euler(Vector3(0.0, -heading, 0.0)) * (point - origin)

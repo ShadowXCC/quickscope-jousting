@@ -90,8 +90,10 @@ func _process(delta: float) -> void:
 ## was the window being invisible.
 func _error_radius(rider: Rider, fov_degrees: float) -> float:
 	var rifle := rider.rifle
-	var sway_degrees := rifle.sway_scale(rider.scope_time) \
-		* rifle.speed_factor(rider.speed, rider.tuning) * rifle.tuning.sway_amp_deg
+	# The same product the shot line and the camera use, so a wounded rider's
+	# ring tells the truth about the wider sway rather than flattering it.
+	var sway_degrees := rifle.total_sway_scale(rider.scope_time, rider.speed, rider.tuning,
+		NetworkTime.tick, rider.wounds(), rider.graze_tick) * rifle.tuning.sway_amp_deg
 	return _ring_radius(maxf(rifle.cone_deg(rider.scope_time), sway_degrees), fov_degrees)
 
 

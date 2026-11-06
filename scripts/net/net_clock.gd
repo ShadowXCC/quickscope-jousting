@@ -45,6 +45,10 @@ var is_up := false
 ## it.
 var requested_practice := false
 
+## The rules the host means to play under, or null for the defaults. Same
+## reasoning as the flag above, and the same fate: the lobby (M4) replaces it.
+var requested_rules: MatchRules = null
+
 ## What to connect as, once somebody is ready for it. See [method request_host].
 var _pending := {}
 
@@ -58,9 +62,10 @@ var _pending := {}
 ## it does not have, which Godot reports as "Node not found" and drops. So the
 ## scene that owns the replicated nodes is what calls [method start_pending],
 ## once it is actually built.
-func request_host(port: int = NetTransport.DEFAULT_PORT, max_peers: int = 4, with_transport: NetTransport = null, practice: bool = false) -> void:
+func request_host(port: int = NetTransport.DEFAULT_PORT, max_peers: int = 4, with_transport: NetTransport = null, practice: bool = false, rules: MatchRules = null) -> void:
 	_pending = {"mode": "host", "port": port, "max_peers": max_peers, "transport": with_transport}
 	requested_practice = practice
+	requested_rules = rules
 
 
 ## Record the intent to join. See [method request_host].

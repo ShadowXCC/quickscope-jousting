@@ -35,6 +35,9 @@ below record the places where that was a real choice rather than an accident.
 - **The game itself listens on UDP 47910** by default (`--port=N` to change it),
   on all interfaces when hosting, so a LAN peer can reach it. Only while a match
   is being hosted; nothing is opened in a firewall and no port is forwarded.
+- **M3's round test binds UDP ports** on `127.0.0.1`, only while it runs:
+  `tools/round_check.sh` uses 47930 by default, overridable with `PORT`. It
+  starts no proxy. Logs go to a temp folder, or to `OUT` if set.
 - **`reports/`** is written by gdUnit4 inside the project folder, and is
   gitignored. `rm -rf reports` clears it.
 - **No packages were installed** with apt, snap, flatpak or pip.

@@ -38,6 +38,16 @@ class Sample extends RefCounted:
 	var aim_pitch := 0.0
 	var scope_time := 0.0
 	var speed := 0.0
+	## Which way the rider was facing, and which side of the tilt it was on.
+	## Stored rather than derived from the lane: from M3 riders swap sides at
+	## every turnaround, and one part-way through a turn is on the tilt plane
+	## itself, facing neither way down the arena.
+	var heading := 0.0
+	var side := RailsPath.LANE_A
+	## What the rider was carrying, so a shot fired at this tick is resolved
+	## with the sway and the bolt it was really fired with. See [Damage].
+	var wounds := 0
+	var graze_tick := -1
 
 	func copy_from(rider: Rider, at_tick: int) -> void:
 		tick = at_tick
@@ -48,9 +58,16 @@ class Sample extends RefCounted:
 		aim_pitch = rider.aim_pitch
 		scope_time = rider.scope_time
 		speed = rider.speed
+		heading = rider.heading
+		side = rider.side
+		wounds = rider.wounds_at(at_tick)
+		graze_tick = rider.graze_tick
 
-	func pose(rails: RailsPath, lane: int) -> Transform3D:
-		return Hitboxes.pose_of(rails, lane, distance, lateral, lean)
+	## [param lane] is unused for the geometry - the stored side is what places
+	## the rider - and kept only so callers read the same way as the rest of the
+	## rewind path, which is keyed by lane throughout.
+	func pose(rails: RailsPath, _lane: int) -> Transform3D:
+		return Hitboxes.pose_of(rails, side, distance, lateral, lean, heading)
 
 
 ## Pre-allocated and mutated in place: recording happens every tick for every

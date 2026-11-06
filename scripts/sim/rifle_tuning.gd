@@ -121,12 +121,25 @@ class_name RifleTuning
 ## pretending otherwise would only cost honest players their flicks.
 @export var max_scope_mismatch_ms := 50.0
 
-@export_group("Ammo (M3)")
-## Declared now, consumed from M3: docs/DESIGN.md gates chambering on closing
-## distance, with a hard cap. Here so the tuning resource does not have to grow
-## a new shape mid-milestone.
+@export_group("Ammo")
+## The most a rider can carry, and the closing distances at which one more is
+## chambered - one round per threshold per pass. See [AmmoEconomy].
 @export var ammo_cap := 3
 @export var chamber_thresholds_m: PackedFloat32Array = PackedFloat32Array([400.0, 250.0, 120.0])
+
+@export_group("Condition")
+## What a wound adds to scope sway, as a fraction. docs/DESIGN.md: +60%.
+@export var wound_sway_bonus := 0.6
+## What a wound adds to the bolt cycle, as a fraction. docs/DESIGN.md: +20%.
+@export var wound_bolt_bonus := 0.2
+## A graze: docs/DESIGN.md calls it a "minor scope sway spike", so it is a
+## multiplier that lands at full strength and fades.
+##
+## 0.8 nearly doubles the sway at the moment of the hit and is gone inside a
+## bolt cycle, which makes it a spoiled shot rather than a lasting penalty - a
+## limb hit should cost the opponent their next round, not their pass.
+@export var graze_sway_bonus := 0.8
+@export var graze_decay_ms := 700.0
 
 
 func scope_in_seconds() -> float:
@@ -147,6 +160,20 @@ func bolt_cycle_seconds() -> float:
 
 func rewind_window_seconds() -> float:
 	return rewind_window_ms * 0.001
+
+
+## How much a rider's condition multiplies its scope sway by, at [param tick].
+##
+## A pure function of the tick and the ticks the damage landed on, which is what
+## lets the shooter and the host derive the same shot line for a shot fired
+## around the moment a hit landed. See [Damage].
+func condition_sway_scale(tick: int, wounds: int, graze_tick: int) -> float:
+	var scale := 1.0 + wound_sway_bonus * float(maxi(0, wounds))
+	if graze_tick >= 0 and tick >= graze_tick:
+		var decay := maxf(1.0, graze_decay_ms * 0.001 * NetworkTime.tickrate)
+		var fade := clampf(1.0 - float(tick - graze_tick) / decay, 0.0, 1.0)
+		scale += graze_sway_bonus * fade
+	return scale
 
 
 ## Field of view at a given scope progress, 0 unscoped to 1 fully scoped.

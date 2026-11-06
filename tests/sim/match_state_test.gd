@@ -48,8 +48,8 @@ func _ridden_pair() -> Dictionary:
 		# Scoped, so scope_time is a non-zero state property rather than a zero
 		# that would survive a round trip whether or not it was carried.
 		rider.input.scope = true
-		for _t in range(90):
-			rider.advance(TICK)
+		for t in range(90):
+			rider.advance(TICK, t)
 		i += 1
 	return riders
 
@@ -68,9 +68,11 @@ func test_every_replicated_state_property_is_in_the_snapshot() -> void:
 	(MatchState.from_dict(snapshot.to_dict()).riders[RailsPath.LANE_A] as MatchState.RiderSnapshot).apply_to(fresh)
 	var original: Rider = riders[RailsPath.LANE_A]
 	for property: String in Rider.STATE_PROPERTIES:
-		assert_float(fresh.get(property)).override_failure_message(
+		# Through float() because not every replicated property is one: `side`
+		# is an int, being the index of the rail the distance is measured along.
+		assert_float(float(fresh.get(property))).override_failure_message(
 			"state property '%s' did not survive a MatchState round trip" % property
-		).is_equal_approx(original.get(property), 0.0001)
+		).is_equal_approx(float(original.get(property)), 0.0001)
 
 
 func test_round_trip_through_a_dictionary() -> void:
@@ -151,12 +153,21 @@ func test_fields_the_later_milestones_fill_are_already_in_the_format() -> void:
 	var riders := _ridden_pair()
 	var snapshot := MatchState.capture(1, riders)
 	var rider_snapshot: MatchState.RiderSnapshot = snapshot.riders[RailsPath.LANE_A]
-	rider_snapshot.wounds = 2
+	rider_snapshot.wound_ticks = PackedInt32Array([480])
+	rider_snapshot.horse_hit_ticks = PackedInt32Array([120, 300])
+	rider_snapshot.graze_tick = 510
+	rider_snapshot.death_tick = 900
 	rider_snapshot.ammo = 3
 	rider_snapshot.shield_intact = true
 
 	var restored := MatchState.from_bytes(snapshot.to_bytes())
 	var after: MatchState.RiderSnapshot = restored.riders[RailsPath.LANE_A]
-	assert_int(after.wounds).is_equal(2)
+	# Ticks rather than counts, so that a restored rider gives the same answer
+	# to "how wounded was this at tick N" as the one it replaced - which is what
+	# a shot resolved after a migration is read against.
+	assert_array(after.wound_ticks).is_equal(PackedInt32Array([480]))
+	assert_array(after.horse_hit_ticks).is_equal(PackedInt32Array([120, 300]))
+	assert_int(after.graze_tick).is_equal(510)
+	assert_int(after.death_tick).is_equal(900)
 	assert_int(after.ammo).is_equal(3)
 	assert_bool(after.shield_intact).is_true()

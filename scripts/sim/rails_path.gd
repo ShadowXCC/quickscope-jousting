@@ -7,13 +7,29 @@ class_name RailsPath
 ## along a lane. That is what makes the netcode cheap: the whole movement state
 ## is a handful of floats, and prediction is exact rather than approximate.
 ##
-## Geometry, matching [ArenaLayout]: the tilt runs along Z at x = 0. Lane A is
-## at x < 0 riding toward +Z, lane B is at x > 0 riding toward -Z, so each
-## rider keeps the tilt on their left.
+## [b]Two things are numbered 0 and 1 here, and keeping them apart is the whole
+## of M3's geometry.[/b]
 ##
-## [b]distance[/b] is metres ridden from that lane's own start, 0..lane_length.
+## [br]- A [b]lane[/b] is who you are. It is handed out with a peer id, seeds the
+##   rifle's sway, keys the rewind history and never changes for the life of a
+##   rider.
+## [br]- A [b]side[/b] is where you are: which half of the arena you are riding,
+##   and therefore which way you are pointing. It changes at every turnaround.
+##
+## On the first pass they are the same number, which is why
+## [method side_for] is the identity at pass 0 and why nothing about M1 or M2 had
+## to know the difference.
+##
+## Side geometry, matching [ArenaLayout]: the tilt runs along Z at x = 0. Side A
+## is at x < 0 riding toward +Z, side B is at x > 0 riding toward -Z. [b]A side
+## is only ever ridden in one direction[/b], so the tilt is on the rider's left
+## on every pass, and the local frame's +X always points away from it - which is
+## what the hitboxes, the sight offset and the lean sign are all written in
+## terms of.
+##
+## [b]distance[/b] is metres ridden from that side's own start, 0..lane_length.
 ## [b]lateral[/b] is metres from the tilt plane, always positive, so the two
-## lanes are mirror images and one set of numbers describes both.
+## sides are mirror images and one set of numbers describes both.
 
 const LANE_A := 0
 const LANE_B := 1
@@ -27,17 +43,34 @@ static func with_layout(arena: ArenaLayout) -> RailsPath:
 	return p
 
 
-## Which side of the tilt a lane rides on: -1 for lane A, +1 for lane B.
-static func lane_x_sign(lane: int) -> float:
-	return -1.0 if lane == LANE_A else 1.0
+## Which side of the tilt a rider rides on a given pass.
+##
+## [b]Riders swap sides at every turnaround[/b], wheeling around the end of the
+## tilt (docs/DESIGN.md, "Lane geometry": they pass left shoulder to left
+## shoulder, and that holds on every pass only if the barrier changes hands).
+## Both riders swap at once, so the two are always on opposite sides and the
+## pair of them occupy the same two strips of ground whichever pass it is.
+##
+## The alternative - ride back down your own side - puts the barrier on the
+## rider's right on return passes, which means mirroring the rider's local frame
+## and with it the hitboxes, the sight offset and the lean. This way the frame
+## never changes and only the mapping does.
+static func side_for(lane: int, pass_index: int) -> int:
+	return (lane + maxi(0, pass_index)) % 2
 
 
-## Which way along Z a lane rides: +1 for lane A, -1 for lane B.
-static func lane_z_dir(lane: int) -> float:
-	return 1.0 if lane == LANE_A else -1.0
+## Which half of the arena a side occupies: -1 for side A, +1 for side B.
+static func side_x_sign(side: int) -> float:
+	return -1.0 if side == LANE_A else 1.0
 
 
-## The other lane. The arena is a duel, so this is always well defined.
+## Which way along Z a side is ridden: +1 for side A, -1 for side B.
+static func side_z_dir(side: int) -> float:
+	return 1.0 if side == LANE_A else -1.0
+
+
+## The other lane, or the other side. The arena is a duel, so this is always
+## well defined.
 static func opposing_lane(lane: int) -> int:
 	return LANE_B if lane == LANE_A else LANE_A
 
@@ -46,25 +79,36 @@ static func lane_name(lane: int) -> String:
 	return "A" if lane == LANE_A else "B"
 
 
-## Where a lane's rail begins, in world Z.
-func start_z(lane: int) -> float:
-	return -lane_z_dir(lane) * layout.lane_length * 0.5
+## Where a side's rail begins, in world Z.
+func start_z(side: int) -> float:
+	return -side_z_dir(side) * layout.lane_length * 0.5
 
 
-## World position of a rider at [param distance] along [param lane], sitting
+## World position of a rider at [param distance] along [param side], sitting
 ## [param lateral] metres from the tilt. Y is the ground; riders sit on it.
-func position_at(lane: int, distance: float, lateral: float) -> Vector3:
+func position_at(side: int, distance: float, lateral: float) -> Vector3:
 	return Vector3(
-		lane_x_sign(lane) * lateral,
+		side_x_sign(side) * lateral,
 		0.0,
-		start_z(lane) + lane_z_dir(lane) * distance,
+		start_z(side) + side_z_dir(side) * distance,
 	)
 
 
-## Yaw a rider faces while riding a lane, in radians. Godot's forward is -Z, so
-## lane A - which rides toward +Z - is turned around.
-func heading_yaw(lane: int) -> float:
-	return PI if lane == LANE_A else 0.0
+## Yaw a rider faces while riding a side, in radians. Godot's forward is -Z, so
+## side A - which rides toward +Z - is turned around.
+func heading_yaw(side: int) -> float:
+	return PI if side == LANE_A else 0.0
+
+
+## The distance on the far side that stands at the same place on the ground.
+##
+## [b]What a turnaround does to the number.[/b] A rider that has ridden
+## [param distance] up one side is, after swapping to the other, the same
+## distance from the far end - so the world position is unchanged and only the
+## coordinate it is expressed in has moved. The two sides start from opposite
+## ends, which is what makes this its own inverse.
+func mirrored_distance(distance: float) -> float:
+	return layout.lane_length - distance
 
 
 ## Clamp a lateral offset into the lane: no closer to the tilt than the rider's
@@ -78,12 +122,26 @@ func clamp_distance(distance: float) -> float:
 
 
 ## Where each rider starts so that they are [param separation] metres apart,
-## centred on the arena. Both lanes start at the same distance by symmetry.
+## centred on the arena. Both sides start at the same distance by symmetry.
 func start_distance(separation: float) -> float:
 	return maxf(0.0, (layout.lane_length - separation) * 0.5)
 
 
 ## Metres still between two riders closing on each other. Negative once they
-## have crossed, which is what the CROSS and TURN phases (M3) key off.
+## have crossed, which is what [method RoundFlow.has_crossed] keys off.
+##
+## [b]One formula for every pass.[/b] The two riders are always on opposite
+## sides, and each measures its distance from its own side's start, so the sum
+## of the two distances is how much of the arena they have used up between them
+## - whichever pass it is and whichever way round they swapped.
 func separation_between(distance_a: float, distance_b: float) -> float:
 	return layout.lane_length - distance_a - distance_b
+
+
+## Metres of ground between two riders, whichever side of each other they are.
+##
+## What a player means by "the gap", and what the ammo thresholds and the turn
+## are measured in. The sign above says which side of the crossing the pair are
+## on; this says how far apart they are.
+func gap_between(distance_a: float, distance_b: float) -> float:
+	return absf(separation_between(distance_a, distance_b))

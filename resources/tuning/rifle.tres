@@ -27,3 +27,7 @@ rewind_window_ms = 250.0
 max_scope_mismatch_ms = 50.0
 ammo_cap = 3
 chamber_thresholds_m = PackedFloat32Array(400, 250, 120)
+wound_sway_bonus = 0.6
+wound_bolt_bonus = 0.2
+graze_sway_bonus = 0.8
+graze_decay_ms = 700.0

@@ -30,6 +30,11 @@ lag-compensated hitscan are all GDScript and one `.gdshader` written in this
 repo; the hit tests are analytic maths rather than a physics or collision
 library, so there was nothing to add.
 
+Nothing was downloaded for M3. The round flow, the ammunition economy, the
+damage model and the turnaround are all GDScript written in this repo, and the
+new test harness (`tools/round_check.sh`) runs the two Godot processes that were
+already being used by the M1 and M2 checks.
+
 `tools/net_sim.py` is also taken from nOSS (its `tools/net_sim.py`). Standard
 library Python only, no dependency to install.
 

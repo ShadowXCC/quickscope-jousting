@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="RoundTuning" load_steps=2 format=3 uid="uid://cq1round0m3"]
+
+[ext_resource type="Script" path="res://scripts/sim/round_tuning.gd" id="1_round"]
+
+[resource]
+script = ExtResource("1_round")
+round_start_ms = 500.0
+turn_ms = 3000.0
+round_end_ms = 3000.0
+phase_lead_ms = 200.0
+turn_brake = 20.0
+turn_spin_start_ms = 1000.0
+turn_spin_ms = 1200.0
+turn_cross_rate = 24.0
+turn_lane_margin = 40.0

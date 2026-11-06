@@ -126,7 +126,8 @@ func resolve_live(shooter_lane: int, riders: Dictionary, origin: Vector3, dir: V
 		if lane == shooter_lane:
 			continue
 		var rider: Rider = riders[lane]
-		poses[lane] = Hitboxes.pose_of(rails, lane, rider.distance, rider.lateral, rider.lean)
+		poses[lane] = Hitboxes.pose_of(rails, rider.side, rider.distance, rider.lateral,
+			rider.lean, rider.heading)
 	return _resolve(origin, dir, poses)
 
 

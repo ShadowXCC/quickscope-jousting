@@ -8,22 +8,29 @@ class_name MatchState
 ## archaeology project. The same snapshot is what a ranked
 ## [code]ServerProgressionStore[/code] would validate against later.
 ##
-## So the fields M1 cannot fill are declared anyway, with their eventual
-## defaults, rather than being added later and reshaping the format:
-## [member RiderSnapshot.wounds], [member RiderSnapshot.ammo] and
-## [member RiderSnapshot.shield_intact] land in M3 and M5.
+## So the fields M1 could not fill were declared anyway rather than being added
+## later and reshaping the format. M3 filled the ammunition and the wounds, and
+## reshaped them once: a wound is remembered as the tick it landed on rather
+## than as a count, because that is what [Rider] needs to answer "how wounded
+## was this rider at tick N". [member RiderSnapshot.shield_intact] waits for M5.
 ##
 ## [member FORMAT] is bumped whenever the shape changes, so a migration or a
 ## loaded save can refuse a snapshot it does not understand instead of
-## misreading one. Format 2 added [member RiderSnapshot.scope_time] in M2.
+## misreading one. Format 2 added [member RiderSnapshot.scope_time] in M2;
+## format 3 added the round timeline and the condition M3 keeps on a rider, and
+## format 4 added [member RiderSnapshot.side], the rail its distance is measured
+## along.
 
-const FORMAT := 2
+const FORMAT := 4
 
 
 ## One rider's state. Mirrors [Rider]'s replicated properties plus identity.
 class RiderSnapshot extends RefCounted:
 	var lane := RailsPath.LANE_A
 	var peer_id := 0
+	## Which side of the tilt the rider was on. Replicated state, because the
+	## distance below is measured along that side's rail - see [member Rider.side].
+	var side := RailsPath.LANE_A
 	var distance := 0.0
 	var lateral := 0.0
 	var speed := 0.0
@@ -32,15 +39,22 @@ class RiderSnapshot extends RefCounted:
 	var aim_yaw := 0.0
 	var aim_pitch := 0.0
 	var scope_time := 0.0
-	# Declared now, filled from M3 on. See the class note.
-	var wounds := 0
 	var ammo := 0
+	## Ticks rather than counts, matching [Rider]: the effects of damage are
+	## read off the tick it landed on, so a restored rider has to carry the same
+	## answer to "how wounded was this at tick N".
+	var wound_ticks := PackedInt32Array()
+	var horse_hit_ticks := PackedInt32Array()
+	var graze_tick := -1
+	var death_tick := -1
+	## M5, when the second gets a plate to swing.
 	var shield_intact := false
 
 	static func of(rider: Rider) -> RiderSnapshot:
 		var s := RiderSnapshot.new()
 		s.lane = rider.lane
 		s.peer_id = rider.peer_id
+		s.side = rider.side
 		s.distance = rider.distance
 		s.lateral = rider.lateral
 		s.speed = rider.speed
@@ -49,12 +63,18 @@ class RiderSnapshot extends RefCounted:
 		s.aim_yaw = rider.aim_yaw
 		s.aim_pitch = rider.aim_pitch
 		s.scope_time = rider.scope_time
+		s.ammo = rider.rifle.ammo
+		s.wound_ticks = rider.wound_ticks.duplicate()
+		s.horse_hit_ticks = rider.horse_hit_ticks.duplicate()
+		s.graze_tick = rider.graze_tick
+		s.death_tick = rider.death_tick
 		return s
 
 	## Write this snapshot back onto a rider, including the derived transform.
 	func apply_to(rider: Rider) -> void:
 		rider.lane = lane
 		rider.peer_id = peer_id
+		rider.side = side
 		rider.distance = distance
 		rider.lateral = lateral
 		rider.speed = speed
@@ -63,21 +83,30 @@ class RiderSnapshot extends RefCounted:
 		rider.aim_yaw = aim_yaw
 		rider.aim_pitch = aim_pitch
 		rider.scope_time = scope_time
+		rider.wound_ticks = wound_ticks.duplicate()
+		rider.horse_hit_ticks = horse_hit_ticks.duplicate()
+		rider.graze_tick = graze_tick
+		rider.death_tick = death_tick
+		if rider.rifle != null:
+			rider.rifle.ammo = ammo
 		if rider.rails != null:
 			rider.apply_transform()
 
 	func to_dict() -> Dictionary:
 		return {
-			"lane": lane, "peer": peer_id,
+			"lane": lane, "peer": peer_id, "side": side,
 			"d": distance, "lat": lateral, "v": speed, "latv": lateral_velocity,
 			"lean": lean, "ay": aim_yaw, "ap": aim_pitch, "scope": scope_time,
-			"wounds": wounds, "ammo": ammo, "shield": shield_intact,
+			"ammo": ammo, "shield": shield_intact,
+			"wounds": wound_ticks, "horse": horse_hit_ticks,
+			"graze": graze_tick, "death": death_tick,
 		}
 
 	static func from_dict(d: Dictionary) -> RiderSnapshot:
 		var s := RiderSnapshot.new()
 		s.lane = int(d.get("lane", RailsPath.LANE_A))
 		s.peer_id = int(d.get("peer", 0))
+		s.side = int(d.get("side", RailsPath.LANE_A))
 		s.distance = float(d.get("d", 0.0))
 		s.lateral = float(d.get("lat", 0.0))
 		s.speed = float(d.get("v", 0.0))
@@ -86,8 +115,11 @@ class RiderSnapshot extends RefCounted:
 		s.aim_yaw = float(d.get("ay", 0.0))
 		s.aim_pitch = float(d.get("ap", 0.0))
 		s.scope_time = float(d.get("scope", 0.0))
-		s.wounds = int(d.get("wounds", 0))
 		s.ammo = int(d.get("ammo", 0))
+		s.wound_ticks = PackedInt32Array(d.get("wounds", PackedInt32Array()))
+		s.horse_hit_ticks = PackedInt32Array(d.get("horse", PackedInt32Array()))
+		s.graze_tick = int(d.get("graze", -1))
+		s.death_tick = int(d.get("death", -1))
 		s.shield_intact = bool(d.get("shield", false))
 		return s
 
@@ -104,6 +136,10 @@ var pass_index := 0
 var rng_seed := 0
 ## Riders, keyed by lane.
 var riders := {}
+## The round timeline, as [method RoundFlow.to_array] writes it. A migrated host
+## republishes it unchanged, which is what keeps the new host's riders in the
+## same phase of the same pass as the old one's.
+var timeline := []
 
 
 static func capture(p_tick: int, p_riders: Dictionary) -> MatchState:
@@ -135,6 +171,7 @@ func to_dict() -> Dictionary:
 		"wins": round_wins.duplicate(),
 		"seed": rng_seed,
 		"riders": rider_dicts,
+		"timeline": timeline,
 	}
 
 
@@ -154,6 +191,7 @@ static func from_dict(d: Dictionary) -> MatchState:
 	var rider_dicts: Dictionary = d.get("riders", {})
 	for lane: int in rider_dicts:
 		state.riders[int(lane)] = RiderSnapshot.from_dict(rider_dicts[lane])
+	state.timeline = d.get("timeline", [])
 	return state
 
 

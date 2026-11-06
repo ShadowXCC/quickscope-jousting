@@ -17,6 +17,8 @@ extends Node3D
 ##   --jitter=MS             extra random delay, 0..MS
 ##   --loss=PCT              unreliable-packet loss, percent
 ##   --seed=N                make that loss reproducible
+##   --ammo=MODE             supply rule: fixed (default), carry, strict
+##   --rounds=N              rounds a pass starts with, under --ammo=fixed
 ##
 ## Example, two local instances on an 80 ms round trip with 5% loss - which is
 ## the M1 done-when condition, so it is spelled out here:
@@ -39,6 +41,9 @@ var _jitter_ms := 0.0
 var _loss_pct := 0.0
 var _seed := 0
 var _practice := false
+## The match rules the host will play under. The lobby (M4) replaces this; until
+## then the command line is the only way to pick anything but the default.
+var _rules := MatchRules.new()
 var _status := "H to host · S for solo practice · J to join 127.0.0.1 · Esc to quit"
 var _busy := false
 
@@ -86,6 +91,18 @@ func _parse_args() -> String:
 			_loss_pct = float(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--seed="):
 			_seed = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--ammo="):
+			var key := arg.split("=", true, 1)[1]
+			var mode := MatchRules.mode_from_key(key)
+			if mode < 0:
+				# Named rather than ignored: silently playing a rule nobody asked
+				# for is how a playtest ends up measuring the wrong game.
+				push_error("[boot] unknown --ammo=%s; expected one of %s" % [
+					key, ", ".join(MatchRules.MODE_KEYS.keys())])
+			else:
+				_rules.ammo_mode = mode as MatchRules.AmmoMode
+		elif arg.begins_with("--rounds="):
+			_rules.rounds_per_pass = int(arg.split("=", true, 1)[1])
 	return auto
 
 
@@ -107,7 +124,7 @@ func _host() -> void:
 		return
 	_busy = true
 	_set_status("hosting %son port %d…" % ["practice " if _practice else "", _port])
-	NetClock.request_host(_port, 4, build_transport(), _practice)
+	NetClock.request_host(_port, 4, build_transport(), _practice, _rules)
 	get_tree().change_scene_to_file(ARENA)
 
 
@@ -141,12 +158,13 @@ func _report() -> PackedStringArray:
 			ProjectSettings.get_setting("application/config/name", "?"),
 			ProjectSettings.get_setting("application/config/version", "?"),
 		],
-		"M2 — rifle, scope and lag-compensated hitscan",
+		"M3 — round and pass flow, ammo, wounds",
 		"Godot %s" % Engine.get_version_info()["string"],
 		"Renderer: %s" % RenderingServer.get_current_rendering_method(),
 		"GPU: %s" % RenderingServer.get_video_adapter_name(),
 		"Platform: %s (%s)" % [OS.get_name(), OS.get_distribution_name()],
 		"Physics tick: %d Hz · net tick: %d Hz" % [Engine.physics_ticks_per_second, NetworkTime.tickrate],
+		"Match: %s" % _rules.describe(),
 	])
 	if _delay_ms > 0.0 or _jitter_ms > 0.0 or _loss_pct > 0.0:
 		lines.append("Debug link: %.0f ms one-way (%.0f ms rtt), %.0f ms jitter, %.1f%% loss" % [
