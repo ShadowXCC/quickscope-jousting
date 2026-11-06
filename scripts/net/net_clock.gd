@@ -46,8 +46,17 @@ var is_up := false
 var requested_practice := false
 
 ## The rules the host means to play under, or null for the defaults. Same
-## reasoning as the flag above, and the same fate: the lobby (M4) replaces it.
+## reasoning as the flag above. The lobby writes this now; the command line
+## still can.
 var requested_rules: MatchRules = null
+
+## Whether this peer should declare itself ready the moment it has a lane,
+## rather than waiting for somebody to press something.
+##
+## For a smoke test of an exported build, where there is nobody at the keyboard
+## and the point of the run is that two packaged binaries meet, form a match and
+## ride. Set by [code]--ready[/code]; off for anyone playing.
+var requested_ready := false
 
 ## What to connect as, once somebody is ready for it. See [method request_host].
 var _pending := {}

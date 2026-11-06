@@ -87,6 +87,10 @@ func _ready() -> void:
 
 	if NetClock.requested_practice:
 		_fill_practice_lane()
+	# A lane claimed before this scene finished coming up has already fired the
+	# signal above, so an unattended run has to be asked once more here.
+	if NetClock.requested_ready and _sim.local_rider != null:
+		_sim.set_local_ready(true)
 
 
 ## The barrier is as long as the pass and withdrawn through a turnaround, so the
@@ -118,6 +122,8 @@ func _on_local_rider_assigned(rider: Rider) -> void:
 
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	print("[arena] riding lane %s" % RailsPath.lane_name(rider.lane))
+	if NetClock.requested_ready:
+		_sim.set_local_ready(true)
 
 
 ## A lane claimed by [constant MatchSim.BOT_PEER_ID] needs something filling in

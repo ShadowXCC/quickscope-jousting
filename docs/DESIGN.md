@@ -756,7 +756,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M1** | ✅ **Done** (v0.2.0) — Authoritative rails riding over LAN — grey capsules, throttle + lateral + lean, tilt barrier, CSP + interpolation, `DebugLatencyTransport` | Two clients ride convincingly at a simulated 80 ms / 5% loss — verified from 0 to 250 ms and through two independent impairment instruments |
 | **M2** | ✅ **Done** (v0.3.1) — Rifle, scope, snap window, magnetism, lag-compensated hitscan | Hit registration verified honest at 0/40/80/150/250 ms — verified: zero unexplained divergences across the sweep, plus the rewind cap exercised at 600 ms. Played on mouse and controller, which found the window's trailing edge too soft; retuned. Deck-class hardware is still untried |
 | **M3** | ✅ **Done** (v0.4.0) — Round/pass flow, progressive separation, ammo economy, wounds, horse blocking | A full 1v1 round plays to a kill — verified: `tools/round_check.sh` rides two passes and a turnaround to a headshot kill at 80 ms / 5%, with host and client agreeing on phase, pass, round and both riders' sides at every one of 320 sample ticks |
-| **M4** | Complete 1v1 match loop, HUD, killcam | First-to-3 match playable start to finish |
+| **M4** | ✅ **Done** (v0.5.0) — Complete 1v1 match loop, HUD, killcam, lobby | A first-to-3 match plays start to finish — verified: `tools/match_check.sh` plays one to its end as two processes and then a rematch, at 80 ms and at 250 ms, with both peers stopping on the same tick at the same score. Deck profiling still owed |
 | **M5** | 2v2 + second role: ranging, round-passing, shield, rifle inheritance | 2v2 playable, handoff collapses cleanly into 1v1 rules |
 | **M6** | 2P splitscreen; splitscreen pair joins an online match | Two local players fill one online 2v2 team |
 | **M7** | Bots + practice mode (dummies / mobile / firing duel bot w/ tiers) | All three practice tiers usable; bots fill offline match slots |
@@ -783,6 +783,91 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - Ray-vs-sphere/capsule/OBB math — hit/miss/grazing/edge cases against known-good values.
 - `unlock_rules` — each criterion fires at the right stat threshold.
 - `round_flow` — pass separations descend as specified and clamp at 140m; no draw state is reachable.
+
+> **M4 result: the match loop is closed, and the killcam found two bugs in a
+> camera that had been playtested twice.**
+>
+> **The done-when is `tools/match_check.sh`**, which plays a first-to-3 to its
+> end as two real processes and then asks for a rematch. It checks what only
+> exists once rounds are strung together: that the match *stops*, that both
+> peers stop on the same tick with the same winner, that nothing but the
+> rematch starts afterwards, and that the reset lands on both ends. At 80 ms /
+> 5% loss and again at 250 ms, both peers ended 3:0, stopped on tick 1604 and
+> 1603 respectively, put a fresh round on the line, and agreed at every sample
+> tick about phase, pass and round. It found the rematch never starting:
+> `restart_match` schedules the return to FORMING a little ahead, like every
+> transition, so the start it attempted was refused by the phase still in force
+> and nothing asked again.
+>
+> **The score is the one piece of state in this game that is never
+> re-derived.** A rider's position, phase, side and ammunition are all functions
+> of the tick; a round win is a decision that happened once and is only
+> accumulated. So it is the one thing a sample-tick comparison had to add — and
+> the comparison then had to learn that *behind is not wrong*, exactly as M3's
+> side comparison did. The result travels as a reliable message, so for the half
+> round trip it is in flight the two peers genuinely hold different scores. That
+> window is harmless by construction, because **when the match stops is a
+> timeline entry, not a function of the score**: both arenas stop on the same
+> tick whatever either believed on the way there.
+>
+> **No draw is reachable, and that is now proved rather than argued.** Every
+> round moves exactly one lane's score by exactly one - the pass ladder repeats
+> at 140 m until somebody dies, and M3's rail-end backstop guarantees the ladder
+> keeps descending - so two scores that only ever rise one at a time cannot both
+> reach the target. `tests/sim/match_flow_test.gd` walks all 15 reachable scores
+> from 0:0 rather than sampling.
+>
+> **The killcam is a picture, not a claim, and it is built that way.** Both
+> riders are rebuilt from a ring of the same rails scalars the hitbox history
+> keeps, and a second `CameraRig` is pointed at the killer - so the replay runs
+> through the same pose function, the same rifle mount and the same
+> third-person-to-scope blend as the ride, at a tick in the past. Nothing is
+> sent: every peer records its own view, because the host already resolved the
+> shot and broadcast its answer, so no part of the match depends on what the
+> replay shows. The shot itself is not re-derived either; the tracer is drawn
+> from the host's own origin and impact point.
+>
+> **What the replay ring had to learn: a skipped tick costs a slot.** The
+> recorder runs once a frame, and a frame at 50 fps runs the tick loop more than
+> once, so the ticks it is handed routinely skip. The ring addresses a tick by
+> counting back from its write head, so closing those gaps up left every sample
+> older than the first gap answering with its neighbour's pose - a replay a
+> third of a metre out at a gallop, which at 500 m is most of a head.
+>
+> **Two camera bugs, both older than M4, both invisible until a frame was
+> frozen mid-scope-in.** That is the interesting part: the scope-in lasts 260 ms
+> and the snap window opens at 180, so *every quickscope in this game is fired
+> part-way through the blend* - and nothing had ever looked at that moment
+> except a player moving through it in a tenth of a second.
+> [br]1. The third-person orbit was damped from the camera's own position, which
+>    is that orbit already lerped toward the sight. Scoping in fed the scoped
+>    position back into the orbit and collapsed it onto the rider, so
+>    `looking_at` from there pointed nearly straight down and a fraction of that
+>    was mixed into the view.
+> [br]2. The camera reached the sight only at full zoom, so it spent the whole
+>    scope-in a few centimetres inside the rider's own chest. It now leads the
+>    zoom and is on the sight by about 160 ms - before the window opens - which
+>    is what makes "the scoped view is the shot line, exactly" true of every shot
+>    worth taking rather than only of a held scope. A rider also stops drawing
+>    the parts the camera is standing in: its torso and its banner, never its
+>    horse or the horse's neck, which it must be able to see blocking a low shot.
+>
+> And in the simulation, the same moment from the other side: **the rifle comes
+> down when the horse stops.** Scope time only advanced while riding, so it
+> froze wherever the round ended and a player scoped as the kill landed watched
+> the killcam and the scoreboard through a stuck scope.
+>
+> **`tools/screenshot.sh` is new, and it is why those three were found.** It
+> rides a scripted pass to a kill on the GPU at the Deck's 1280x800 and writes
+> PNGs of the lobby, the line, the charge, the scoped view, the killcam and the
+> scoreboard. The manual half this document asks for at every milestone needs
+> eyes, and a headless harness has none.
+>
+> **Still not claimed: Deck-class hardware.** This document schedules profiling
+> at M4, M6 and M11. The frames above are at 1280x800 on a desktop GPU, which
+> answers the layout question - the HUD reads, the 500 m silhouette is findable -
+> and says nothing about frame time on the machine that matters. Two milestones
+> now owe it.
 
 > **M3 result: both are settled, and the draw needed a second guard.**
 > The ladder and the clamp are arithmetic
@@ -896,7 +981,7 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 **Feel and performance (manual, every milestone):**
 - Quickscope rhythm on **both** mouse and controller — the snap window must be hittable on a Deck.
 - Silhouette read test: can you spot and range an opponent at 500m, scoped and unscoped?
-- Deck-class profiling at each of M4, M6, M11: 1v1 and 2P splitscreen, frame time and GPU budget.
+- Deck-class profiling at each of M4, M6, M11: 1v1 and 2P splitscreen, frame time and GPU budget. **M4 did not do this** - its frames were captured at 1280x800 on a desktop GPU, which is the layout question and not the performance one.
 - Run the game from a Windows export, not just the editor, before closing any milestone.
 
 ---

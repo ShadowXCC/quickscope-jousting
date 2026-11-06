@@ -44,3 +44,6 @@ below record the places where that was a real choice rather than an accident.
 - **The game's `user://` folder** (`~/.local/share/QuickscopeJousting/`, from
   `config/use_custom_user_dir`) does not exist yet: nothing in M0 writes a save
   file. Once it does, `rm -rf ~/.local/share/QuickscopeJousting` clears it.
+- **`/tmp/quickscope-shots/`** is where `tools/screenshot.sh` writes its PNGs by
+  default (M4). Outside the repo and outside `user://`; `rm -rf
+  /tmp/quickscope-shots` clears it, and `OUT=` puts them somewhere else.

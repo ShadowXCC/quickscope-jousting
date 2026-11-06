@@ -1,5 +1,102 @@
 # Changes
 
+## 0.5.0 — M4: the match, the HUD and the killcam (2026-11-06)
+
+A match now starts in a menu, plays to first-to-3, shows the player what they
+are fighting with, replays the kill that ended each round, and offers a rematch.
+
+**The match ends**
+- `MatchRules.rounds_to_win` (first to 3, best of 5) and a terminal
+  `PHASE_MATCH_END` on the round timeline. The host decides at the end of the
+  hold after a kill, so the last kill of a match gets the same killcam as every
+  other one.
+- The decision is arithmetic on the score, kept beside the rule: "first to 3
+  takes the match" is a unit test rather than an argument between two processes.
+  **No draw is reachable** — every round moves one lane's score by one, so two
+  scores that rise one at a time cannot both reach the target. That is proved by
+  walking all 15 reachable scores rather than by sampling.
+- A rematch puts the score back to nothing on every peer and waits to be asked
+  again, because a player who has just lost a match may be reaching for the door.
+
+**A HUD, in the register the tone asks for**
+- Heraldic pennants for the score, a herald for the phases, and plain text for
+  the numbers a duel turns on: pass, chamber, condition. `docs/DESIGN.md` calls
+  the tone a sincere medieval world with an MLG-nostalgia meta layer, and that
+  line runs straight through a HUD.
+- **It does not show the range.** The 2v2 second earns a "range + lead readout"
+  by marking an opponent, so putting a live metre count on the 1v1 HUD would
+  sell that role before it is built. What is shown is the pass and the
+  separation it *began* at, which is public knowledge off the ladder.
+
+**A killcam replayed from recorded poses**
+- Both riders are rebuilt from a local ring of rails scalars and a second
+  `CameraRig` is pointed at the killer, so the replay uses the same pose
+  function, rifle mount and scope blend as the ride. The shot comes from the
+  host's own answer — origin, direction and impact point — so the tracer in the
+  replay is the tracer that killed somebody.
+- Recorded by every peer from its own view and **never sent**. A killcam is a
+  picture, not a claim: the host already resolved the shot, so nothing about the
+  match depends on what the replay shows.
+- The ring **costs a slot per skipped tick**. The recorder runs once a frame, so
+  at any frame rate under 60 the ticks it is handed skip, and closing those gaps
+  up silently shifted every older sample onto its neighbour's pose.
+
+**A lobby**
+- Ammunition rule, rounds a pass, match length, host, solo practice, join. The
+  command line still does everything it did, and a flag that names a rule is
+  shown in the panel rather than silently overriding it.
+- Readiness is asked for on the line rather than in the menu, where the other
+  rider is visible. `S` for solo practice had been advertised on the boot screen
+  since M2 and wired to nothing.
+
+**Two camera bugs the killcam's first frame exposed**
+
+Both pre-dated M4 and both only showed mid-scope-in — which is exactly where a
+quickscope fires, so freezing a frame at the kill is what made them visible.
+- The third-person orbit was damped from the camera's own position, which is
+  that orbit already lerped toward the sight. Scoping in fed the scoped position
+  back into the orbit and collapsed it onto the rider, so `looking_at` pointed
+  nearly straight down and a slice of that tipped the view at the ground.
+- The camera reached the sight only at full zoom, spending the scope-in a few
+  centimetres inside the rider's own chest. It now leads the zoom and is on the
+  sight by ~160 ms, before the snap window opens at 180 — so the design's "the
+  scoped view is the shot line, exactly" holds for every shot worth taking. The
+  rider also stops drawing the parts the camera stands in: torso and banner,
+  never the horse or its neck, which a rider must be able to see blocking a low
+  shot.
+- Related, in the simulation: **the rifle comes down when the horse stops.**
+  Scope time only advanced while riding, so it froze at whatever it held when a
+  round ended, and a player scoped as the kill landed watched the killcam and
+  the scoreboard through a stuck scope.
+
+**Verified**
+- **210 gdUnit4 unit tests**, up from 184: the match arithmetic and its
+  no-draw walk, the terminal phase, the rules over the wire, and the replay ring
+  — gaps, resimulation, overwrite, and a sample putting a ghost back exactly
+  where the rider was.
+- **`tools/match_check.sh`, M4's done-when**: a first-to-3 match played to its
+  end by two real processes, then a rematch. At 80 ms / 5% loss and again at
+  250 ms: both peers ended 3:0, both stopped on the same tick (1604 and 1603),
+  both put a fresh round on the line, 112–113 sample ticks agreed on phase, pass
+  and round, and no shot was resolved differently from what its shooter
+  predicted. It found the rematch never starting.
+- A score mismatch beside a round ending is counted as **lag, not
+  disagreement**: the result travels as a message, and when the match stops is a
+  timeline entry rather than a function of the score, so both arenas stop
+  together whatever each believed on the way there.
+- **`tools/screenshot.sh`**, new: rides a scripted pass to a kill on the GPU at
+  1280×800 and writes PNGs of the lobby, the line, the charge, the scoped view,
+  the killcam and the scoreboard. The manual half of a milestone needs eyes, and
+  a headless harness has none — all three M4 bugs above were found in those
+  frames.
+- `F3` hides the debug overlay, because "is the HUD readable" cannot be answered
+  with ten lines of netcode diagnostics over the top of it.
+
+**Not claimed: Deck-class hardware, again.** `docs/DESIGN.md` schedules Deck
+profiling at M4, M6 and M11. The frames above were captured at the Deck's
+1280×800 on a desktop GPU, which answers the layout question and not the
+performance one. It is now two milestones owed.
+
 ## 0.4.1 — M3 revision: the lists define the pass (2026-11-06)
 
 Two changes to the round, after the first build was played. The barrier is now as

@@ -23,6 +23,8 @@ extends Node3D
 ##   --seed=N                make that loss reproducible
 ##   --ammo=MODE             supply rule: fixed (default), carry, strict
 ##   --rounds=N              rounds a pass starts with, under --ammo=fixed
+##   --wins=N                round wins that take the match, default 3
+##   --ready                 declare ready on arrival, for an unattended run
 ##
 ## Example, two local instances on an 80 ms round trip with 5% loss - which is
 ## the M1 done-when condition, so it is spelled out here:
@@ -47,6 +49,8 @@ var _jitter_ms := 0.0
 var _loss_pct := 0.0
 var _seed := 0
 var _practice := false
+## Declare ready without being asked. See [member NetClock.requested_ready].
+var _auto_ready := false
 ## The match rules the host will play under, as the command line left them. The
 ## lobby shows these and may change them before anything is started; what the
 ## host actually plays is read back from the panel at that moment.
@@ -139,6 +143,10 @@ func _parse_args() -> String:
 				_rules.ammo_mode = mode as MatchRules.AmmoMode
 		elif arg.begins_with("--rounds="):
 			_rules.rounds_per_pass = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--wins="):
+			_rules.rounds_to_win = maxi(1, int(arg.split("=", true, 1)[1]))
+		elif arg == "--ready":
+			_auto_ready = true
 	return auto
 
 
@@ -162,6 +170,7 @@ func _host() -> void:
 	if _lobby != null:
 		_lobby.set_busy(true)
 	_set_status("hosting %son port %d…" % ["practice " if _practice else "", _port])
+	NetClock.requested_ready = _auto_ready
 	NetClock.request_host(_port, 4, build_transport(), _practice, _rules)
 	get_tree().change_scene_to_file(ARENA)
 
@@ -173,6 +182,7 @@ func _join(address: String) -> void:
 	if _lobby != null:
 		_lobby.set_busy(true)
 	_set_status("joining %s:%d…" % [address, _port])
+	NetClock.requested_ready = _auto_ready
 	NetClock.request_join(address, _port, build_transport())
 	get_tree().change_scene_to_file(ARENA)
 
