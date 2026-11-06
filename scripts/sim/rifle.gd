@@ -1,0 +1,231 @@
+extends Node
+class_name Rifle
+## The rifle: the accuracy curve, the bolt, and the line a shot travels on.
+##
+## Part of the strict [code]sim/[/code] boundary - no input polling, no camera,
+## no rendering. The client layer reads the same functions to draw the scope and
+## to apply magnetism, which is the point: [b]one implementation of the shot
+## line, used by the shooter to predict and by the host to resolve.[/b] A second
+## copy of this maths on the client would be a second opinion about where a
+## bullet went, and the whole of M2's done-when is that there is only one.
+##
+## [b]Why none of this is replicated per tick.[/b]
+##
+## [br]- [b]Scope state is.[/b] [member Rider.scope_time] is ordinary rollback
+##   state, advanced from the [code]scope[/code] input, so it predicts, rolls
+##   back and resimulates like lean does, and every peer knows how far into the
+##   scope a rider is.
+## [br]- [b]The bolt is not.[/b] It is derived from [member last_shot_tick], and
+##   a shot is keyed to the tick the trigger was pulled on - so the shooter and
+##   the host compute the same cooldown from the same number without sending it.
+##   Replicating the cooldown instead would charge the shooter its own latency:
+##   the host learns about the shot a round trip after the shooter fired, and
+##   would start the bolt then.
+## [br]- [b]Nothing random is stored.[/b] Spread and sway are pure functions of
+##   the fire tick (see [method cone_deviation] and [method sway_at]), so there
+##   is no RNG stream position to replicate, to rewind, or to carry through a
+##   host migration. It also means the shooter's predicted shot line and the
+##   host's resolved one are identical by construction rather than by tolerance.
+##
+## Ammo is not here yet: M2 fires as fast as the bolt allows. The distance-gated
+## chambering and the cap are M3, and their numbers are already in
+## [RifleTuning].
+
+## A tick far enough in the past that the bolt is ready at the start of a match
+## without special-casing "has never fired".
+const NEVER := -1000000
+
+var tuning: RifleTuning
+## Which rider this rifle belongs to. Only its lane is used, as the seed that
+## makes the two riders' sway and spread differ.
+var lane := RailsPath.LANE_A
+
+## Tick the last shot was fired on - the tick the [i]shooter[/i] pulled the
+## trigger on, not the tick anyone learned about it.
+var last_shot_tick := NEVER
+## Shots fired, for the overlay and for M8's stats. Not used in any calculation,
+## so a disagreement about it cannot change where a bullet goes.
+var shots_fired := 0
+
+
+func configure(p_lane: int, p_tuning: RifleTuning) -> void:
+	lane = p_lane
+	tuning = p_tuning
+
+
+func reset() -> void:
+	last_shot_tick = NEVER
+	shots_fired = 0
+
+
+# --- The bolt ---
+
+func bolt_ticks() -> int:
+	return maxi(1, roundi(tuning.bolt_cycle_seconds() * NetworkTime.tickrate))
+
+
+## Whether the bolt is clear as of [param tick]. Pure in the tick, so it gives
+## the same answer during a resimulation and on either peer.
+func can_fire(tick: int) -> bool:
+	return tick >= last_shot_tick + bolt_ticks()
+
+
+## Ticks still to wait, 0 if ready.
+func bolt_remaining(tick: int) -> int:
+	return maxi(0, last_shot_tick + bolt_ticks() - tick)
+
+
+## Record a shot at the tick it was fired on.
+##
+## Idempotent in the tick, which is what makes it safe to call from a
+## resimulated frame and safe to call twice for one shot - the shooter predicts
+## it, then the host confirms the same tick back.
+func note_shot(tick: int) -> void:
+	if tick <= last_shot_tick:
+		return
+	last_shot_tick = tick
+	shots_fired += 1
+
+
+# --- The accuracy curve ---
+
+## How far into the scope-in a rider is, 0 unscoped to 1 fully scoped. What the
+## client ramps the FOV along.
+func scope_blend(scope_time: float) -> float:
+	if tuning.scope_in_seconds() <= 0.0:
+		return 1.0 if scope_time > 0.0 else 0.0
+	return clampf(scope_time / tuning.scope_in_seconds(), 0.0, 1.0)
+
+
+## The snap window: perfect accuracy, no cone and no sway.
+func in_snap_window(scope_time: float) -> bool:
+	return scope_time >= tuning.snap_start_seconds() and scope_time <= tuning.snap_end_seconds()
+
+
+## Cone half-angle in degrees for a given scope state.
+##
+## Full at the hip, closing linearly as the rifle comes up, and exactly zero
+## from the start of the snap window on. Past the window the cone stays zero and
+## [method sway_scale] takes over - that is the difference docs/DESIGN.md draws
+## between a shot that is inaccurate and one that is accurate but unsteady.
+func cone_deg(scope_time: float) -> float:
+	if scope_time <= 0.0:
+		return tuning.hipfire_cone_deg
+	var start := tuning.snap_start_seconds()
+	if start <= 0.0 or scope_time >= start:
+		return 0.0
+	return tuning.hipfire_cone_deg * (1.0 - scope_time / start)
+
+
+## Sway strength, 0 to 1: nothing at the hip, nothing through the snap window,
+## then ramping in over [member RifleTuning.sway_ramp_ms].
+func sway_scale(scope_time: float) -> float:
+	if scope_time <= tuning.snap_end_seconds():
+		return 0.0
+	var ramp := tuning.sway_ramp_ms * 0.001
+	if ramp <= 0.0:
+		return 1.0
+	return clampf((scope_time - tuning.snap_end_seconds()) / ramp, 0.0, 1.0)
+
+
+## How much of the sway amplitude this speed earns. Braking is worth about a
+## third of a gallop, which is what makes stabilising for a long shot a real
+## choice rather than flavour.
+func speed_factor(speed: float, rider_tuning: RiderTuning) -> float:
+	var span := rider_tuning.max_speed - rider_tuning.min_speed
+	if span <= 0.0:
+		return tuning.sway_at_max_speed
+	var t := clampf((speed - rider_tuning.min_speed) / span, 0.0, 1.0)
+	return lerpf(tuning.sway_at_min_speed, tuning.sway_at_max_speed, t)
+
+
+## Where sway has carried the aim at [param seconds], in radians of yaw and
+## pitch.
+##
+## A sum of sines rather than anything random: it has to be identical on the
+## shooter and the host at the fire tick, and smooth between ticks so the client
+## can draw it per frame without it juddering. The lane seeds the phases, so the
+## two riders are never swaying in step.
+func sway_at(seconds: float, scale: float) -> Vector2:
+	if scale <= 0.0:
+		return Vector2.ZERO
+	var amp := deg_to_rad(tuning.sway_amp_deg) * scale
+	var phase := float(lane) * 1.7
+	var yaw := 0.6 * sin(TAU * tuning.sway_yaw_hz.x * seconds + phase) \
+		+ 0.4 * sin(TAU * tuning.sway_yaw_hz.y * seconds + phase * 2.3)
+	var pitch := 0.6 * sin(TAU * tuning.sway_pitch_hz.x * seconds + phase * 1.4) \
+		+ 0.4 * sin(TAU * tuning.sway_pitch_hz.y * seconds + phase * 3.1)
+	return Vector2(yaw, pitch) * amp
+
+
+## Where in the cone this particular shot went, in radians of yaw and pitch.
+##
+## Keyed to the fire tick and the lane and nothing else. The bolt cycle is 54
+## ticks, so one rider cannot fire twice on the same tick and the tick alone
+## identifies a shot - which means the shooter and the host derive the same
+## deviation with nothing sent between them, and a resimulation derives it again
+## unchanged.
+##
+## [b]Not stored, and deliberately not an RNG.[/b] An RNG would need its stream
+## position replicated, rewound with rollback, and carried through a host
+## migration, and would still be reproducible only if every peer consumed
+## exactly the same number of rolls in the same order.
+func cone_deviation(tick: int, cone_degrees: float) -> Vector2:
+	if cone_degrees <= 0.0:
+		return Vector2.ZERO
+	# sqrt spreads the points evenly over the disc; without it they bunch at the
+	# centre and the cone is tighter than its number claims.
+	var radius := deg_to_rad(cone_degrees) * sqrt(_unit(tick, 1))
+	var angle := TAU * _unit(tick, 2)
+	return Vector2(cos(angle), sin(angle)) * radius
+
+
+## Keeps every intermediate value non-negative and inside 62 bits, so the mixing
+## below is plain modular arithmetic with no reliance on how a shift treats a
+## sign bit. The result is the same on every platform, which is the only
+## property being asked of it.
+const _MASK := 0x3FFFFFFFFFFFFFFF
+
+
+func _unit(tick: int, salt: int) -> float:
+	var x := (tick * 0x9E3779B1 + lane * 0x85EBCA77 + salt * 0xC2B2AE35) & _MASK
+	x = ((x ^ (x >> 31)) * 0x27220A95) & _MASK
+	x = ((x ^ (x >> 29)) * 0x165667B1) & _MASK
+	x = (x ^ (x >> 32)) & _MASK
+	return float(x & 0xFFFFFF) / 16777216.0
+
+
+# --- The shot line ---
+
+## Where a shot starts: the sight, carried by the rider's pose.
+##
+## Lean moves this and does not move [method direction_of]: a roll about the
+## direction you are looking does not change where you are looking, but it does
+## swing the sight down and in toward the tilt. So leaning changes where you
+## shoot from, not where you shoot - which is what makes it cover rather than a
+## penalty.
+func origin_of(pose: Transform3D) -> Vector3:
+	return pose * tuning.sight_offset
+
+
+## The direction a shot leaves on: the rider's aim, plus wherever sway has
+## carried it, plus this shot's place in the cone.
+func direction_of(heading_yaw: float, aim_yaw: float, aim_pitch: float, offset: Vector2) -> Vector3:
+	var yaw := heading_yaw + aim_yaw + offset.x
+	var pitch := aim_pitch + offset.y
+	return Basis.from_euler(Vector3(pitch, yaw, 0.0)) * Vector3.FORWARD
+
+
+## The complete shot line for a rider in a given state: everything above, in the
+## one place both the shooter and the host call.
+##
+## [param tick] is the tick the trigger was pulled on, and is what makes the
+## result reproducible: given the same rider state it returns the same line
+## however many times it is asked, on whichever peer.
+func line_for(rails: RailsPath, pose: Transform3D, tick: int,
+		aim_yaw: float, aim_pitch: float, scope_time: float, speed: float,
+		rider_tuning: RiderTuning) -> Array:
+	var sway := sway_at(float(tick) / NetworkTime.tickrate,
+		sway_scale(scope_time) * speed_factor(speed, rider_tuning))
+	var cone := cone_deviation(tick, cone_deg(scope_time))
+	return [origin_of(pose), direction_of(rails.heading_yaw(lane), aim_yaw, aim_pitch, sway + cone)]

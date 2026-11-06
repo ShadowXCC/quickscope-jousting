@@ -10,6 +10,7 @@ extends Node3D
 ## interface the test harness uses and the keys are the interface a person uses:
 ##
 ##   --host                  listen
+##   --solo                  listen, and fill the other lane with a target
 ##   --join=ADDRESS          dial a host, default 127.0.0.1
 ##   --port=N                default 47910
 ##   --delay=MS              one-way debug link delay, each end
@@ -22,6 +23,10 @@ extends Node3D
 ##
 ##   tools/godot.sh -- --host --delay=40 --loss=5
 ##   tools/godot.sh -- --join --delay=40 --loss=5
+##
+## And to tune the quickscope on one machine, which is what M2 needs most:
+##
+##   tools/godot.sh -- --solo
 
 const ARENA := "res://scenes/arena/tournament_grounds.tscn"
 
@@ -33,7 +38,8 @@ var _delay_ms := 0.0
 var _jitter_ms := 0.0
 var _loss_pct := 0.0
 var _seed := 0
-var _status := "H to host · J to join 127.0.0.1 · Esc to quit"
+var _practice := false
+var _status := "H to host · S for solo practice · J to join 127.0.0.1 · Esc to quit"
 var _busy := false
 
 
@@ -62,6 +68,9 @@ func _parse_args() -> String:
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--host":
 			auto = "host"
+		elif arg == "--solo":
+			auto = "host"
+			_practice = true
 		elif arg == "--join":
 			auto = "join"
 		elif arg.begins_with("--join="):
@@ -97,8 +106,8 @@ func _host() -> void:
 	if _busy:
 		return
 	_busy = true
-	_set_status("hosting on port %d…" % _port)
-	NetClock.request_host(_port, 4, build_transport())
+	_set_status("hosting %son port %d…" % ["practice " if _practice else "", _port])
+	NetClock.request_host(_port, 4, build_transport(), _practice)
 	get_tree().change_scene_to_file(ARENA)
 
 
@@ -132,7 +141,7 @@ func _report() -> PackedStringArray:
 			ProjectSettings.get_setting("application/config/name", "?"),
 			ProjectSettings.get_setting("application/config/version", "?"),
 		],
-		"M1 — authoritative rails riding",
+		"M2 — rifle, scope and lag-compensated hitscan",
 		"Godot %s" % Engine.get_version_info()["string"],
 		"Renderer: %s" % RenderingServer.get_current_rendering_method(),
 		"GPU: %s" % RenderingServer.get_video_adapter_name(),

@@ -1,24 +1,36 @@
 extends Node3D
 class_name CameraRig
-## Third-person riding camera. The scope's true first person is M2; this is the
-## other half of the transition docs/DESIGN.md describes, built so that the
-## first-person position is just a different set of these offsets.
+## The view: third person riding, true first person when scoped, and the
+## transition between them.
 ##
 ## Not a child of the rider on purpose: the rider rolls when it leans, and a
 ## camera parented to it would roll with it. It reads the rider's interpolated
 ## transform instead, with [member process_priority] pushed late so it runs
 ## after netfox's [TickInterpolator] has written that transform for the frame.
+##
+## [b]The scoped view is the shot line, exactly.[/b] When fully scoped the camera
+## sits at [member RifleTuning.sight_offset] - the same point
+## [method Rifle.origin_of] starts the bullet from - and looks along the same
+## direction [method Rifle.direction_of] sends it, sway included. There is no
+## parallax to explain and no "it looked like it was on him": what the scope
+## shows is where the round goes. That is why sway is applied here, to the view,
+## rather than wobbling a reticle over a steady world - the world drifting under
+## a fixed crosshair is both how the reference games read and the only version
+## that stays honest.
+##
+## [b]Damped in third person, undamped in first.[/b] The orbit is smoothed
+## because it is a camera; the scoped view is not, because it is the player's
+## aim, and smoothing someone's own crosshair is the one thing a shooter may
+## never do.
 
-## Where the camera sits relative to the rider: behind, above, and off to the
-## outside shoulder so the tilt barrier does not fill the frame.
+## Where the camera sits relative to the rider when riding: behind, above, and
+## off to the outside shoulder so the tilt barrier does not fill the frame.
 @export var follow_distance := 7.0
 @export var follow_height := 3.2
 @export var shoulder_offset := 1.1
 ## What the camera looks at, relative to the rider.
 @export var look_height := 2.0
-## How quickly the camera settles, in units per second. Position is damped
-## because the rails already move smoothly; aim is damped harder because it
-## updates at tick rate, not frame rate.
+## How quickly the third-person camera settles, in units per second.
 @export var position_damping := 12.0
 @export var aim_damping := 18.0
 
@@ -28,6 +40,10 @@ var _camera: Camera3D
 var _yaw := 0.0
 var _pitch := 0.0
 var _started := false
+## Scope progress this frame, 0 riding to 1 fully scoped.
+var _blend := 0.0
+## Where sway has carried the view this frame, radians.
+var _sway := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -36,8 +52,6 @@ func _ready() -> void:
 	_camera = Camera3D.new()
 	_camera.name = "Camera3D"
 	_camera.current = true
-	# 75 degrees is the unscoped end of the scope's FOV ramp in docs/DESIGN.md,
-	# so the M2 zoom starts from exactly this.
 	_camera.fov = 75.0
 	_camera.far = 1200.0
 	add_child(_camera)
@@ -48,33 +62,61 @@ func setup(p_rider: Rider) -> void:
 	_started = false
 
 
+## Scope progress, for the overlay to fade itself in against.
+func scope_blend() -> float:
+	return _blend
+
+
+## Where sway has carried the view, for anything that has to agree with it.
+func sway() -> Vector2:
+	return _sway
+
+
 func _process(delta: float) -> void:
-	if rider == null or not is_instance_valid(rider):
+	if rider == null or not is_instance_valid(rider) or rider.rails == null:
 		return
 
-	var target_yaw := rider.rails.heading_yaw(rider.lane) + rider.aim_yaw
-	var target_pitch := rider.aim_pitch
+	var rifle := rider.rifle
+	var rifle_tuning := rider.rifle_tuning
+	_blend = rifle.scope_blend(rider.scope_time)
+	# The same clock the sim reads at the fire tick, so the view and the bullet
+	# share one sway value. At 60 Hz a 0.37 Hz sine moves by hundredths of a
+	# percent a tick, so this needs no interpolating to look smooth.
+	_sway = rifle.sway_at(float(NetworkTime.tick) / NetworkTime.tickrate,
+		rifle.sway_scale(rider.scope_time) * rifle.speed_factor(rider.speed, rider.tuning))
 
+	var heading := rider.rails.heading_yaw(rider.lane)
+	var aim_yaw := heading + rider.aim_yaw + _sway.x
+	var aim_pitch := rider.aim_pitch + _sway.y
+
+	# --- third person: a damped orbit around the rider ---
 	if not _started:
-		_yaw = target_yaw
-		_pitch = target_pitch
+		_yaw = aim_yaw
+		_pitch = aim_pitch
 		_started = true
 	else:
 		var blend := minf(1.0, aim_damping * delta)
-		_yaw = lerp_angle(_yaw, target_yaw, blend)
-		_pitch = lerpf(_pitch, target_pitch, blend)
+		_yaw = lerp_angle(_yaw, aim_yaw, blend)
+		_pitch = lerpf(_pitch, aim_pitch, blend)
 
-	# Rider position comes from the interpolator, so it is already smooth; the
-	# damping here is for the orbit, not the follow.
-	var pivot := rider.position + Vector3(0.0, look_height, 0.0)
-	var basis := Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
-	var want := pivot + basis * Vector3(shoulder_offset, follow_height, follow_distance)
+	var pivot := rider.global_position + Vector3(0.0, look_height, 0.0)
+	var orbit := Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
+	var want := pivot + orbit * Vector3(shoulder_offset, follow_height, follow_distance)
 
 	var move := minf(1.0, position_damping * delta)
-	_camera.position = _camera.position.lerp(want, move) if _camera.position != Vector3.ZERO else want
-	_camera.look_at(pivot, Vector3.UP)
+	var third_position := _camera.global_position.lerp(want, move) if _started and _camera.global_position != Vector3.ZERO else want
+	var third_basis := Transform3D(Basis.IDENTITY, third_position).looking_at(pivot, Vector3.UP).basis
+
+	# --- first person: the sight, looking down the shot line ---
+	var sight := rider.global_transform * rifle_tuning.sight_offset
+	var aim_basis := Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0))
+
+	_camera.global_position = third_position.lerp(sight, _blend)
+	_camera.global_basis = Basis(third_basis.get_rotation_quaternion().slerp(
+		aim_basis.get_rotation_quaternion(), _blend))
+	_camera.fov = rifle_tuning.fov_for(_blend)
 
 
-## The point the camera is looking from, for M2's shot origin and killcams.
+## The point the camera is looking from, for killcams (M4).
 func camera() -> Camera3D:
 	return _camera

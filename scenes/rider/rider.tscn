@@ -1,8 +1,9 @@
-[gd_scene load_steps=9 format=3 uid="uid://cq1rider0m1a"]
+[gd_scene load_steps=12 format=3 uid="uid://cq1rider0m1a"]
 
 [ext_resource type="Script" path="res://scripts/sim/rider.gd" id="1_rider"]
 [ext_resource type="Script" path="res://scripts/client/rider_view.gd" id="2_view"]
 [ext_resource type="Script" path="res://scripts/sim/rider_input.gd" id="3_input"]
+[ext_resource type="Script" path="res://scripts/sim/rifle.gd" id="4_rifle"]
 
 [sub_resource type="CapsuleMesh" id="CapsuleMesh_horse"]
 radius = 0.55
@@ -22,11 +23,20 @@ size = Vector3(0.09, 3.6, 0.09)
 radius = 0.26
 height = 1.5
 
+[sub_resource type="BoxMesh" id="BoxMesh_barrel"]
+size = Vector3(0.05, 0.05, 1.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh_scope"]
+size = Vector3(0.05, 0.11, 0.34)
+
 [node name="Rider" type="Node3D"]
 script = ExtResource("1_rider")
 
 [node name="Input" type="Node" parent="."]
 script = ExtResource("3_input")
+
+[node name="Rifle" type="Node" parent="."]
+script = ExtResource("4_rifle")
 
 [node name="Visual" type="Node3D" parent="."]
 script = ExtResource("2_view")
@@ -50,3 +60,17 @@ mesh = SubResource("BoxMesh_pole")
 [node name="Banner" type="MeshInstance3D" parent="Visual"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.5, 0.98)
 mesh = SubResource("BoxMesh_banner")
+
+[node name="RifleMount" type="Node3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.22, 2.12, -0.42)
+
+[node name="Barrel" type="MeshInstance3D" parent="Visual/RifleMount"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.55)
+mesh = SubResource("BoxMesh_barrel")
+
+[node name="Scope" type="MeshInstance3D" parent="Visual/RifleMount"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.07, -0.08)
+mesh = SubResource("BoxMesh_scope")
+
+[node name="Muzzle" type="Node3D" parent="Visual/RifleMount"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1.3)

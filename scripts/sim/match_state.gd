@@ -15,9 +15,9 @@ class_name MatchState
 ##
 ## [member FORMAT] is bumped whenever the shape changes, so a migration or a
 ## loaded save can refuse a snapshot it does not understand instead of
-## misreading one.
+## misreading one. Format 2 added [member RiderSnapshot.scope_time] in M2.
 
-const FORMAT := 1
+const FORMAT := 2
 
 
 ## One rider's state. Mirrors [Rider]'s replicated properties plus identity.
@@ -31,6 +31,7 @@ class RiderSnapshot extends RefCounted:
 	var lean := 0.0
 	var aim_yaw := 0.0
 	var aim_pitch := 0.0
+	var scope_time := 0.0
 	# Declared now, filled from M3 on. See the class note.
 	var wounds := 0
 	var ammo := 0
@@ -47,6 +48,7 @@ class RiderSnapshot extends RefCounted:
 		s.lean = rider.lean
 		s.aim_yaw = rider.aim_yaw
 		s.aim_pitch = rider.aim_pitch
+		s.scope_time = rider.scope_time
 		return s
 
 	## Write this snapshot back onto a rider, including the derived transform.
@@ -60,6 +62,7 @@ class RiderSnapshot extends RefCounted:
 		rider.lean = lean
 		rider.aim_yaw = aim_yaw
 		rider.aim_pitch = aim_pitch
+		rider.scope_time = scope_time
 		if rider.rails != null:
 			rider.apply_transform()
 
@@ -67,7 +70,7 @@ class RiderSnapshot extends RefCounted:
 		return {
 			"lane": lane, "peer": peer_id,
 			"d": distance, "lat": lateral, "v": speed, "latv": lateral_velocity,
-			"lean": lean, "ay": aim_yaw, "ap": aim_pitch,
+			"lean": lean, "ay": aim_yaw, "ap": aim_pitch, "scope": scope_time,
 			"wounds": wounds, "ammo": ammo, "shield": shield_intact,
 		}
 
@@ -82,6 +85,7 @@ class RiderSnapshot extends RefCounted:
 		s.lean = float(d.get("lean", 0.0))
 		s.aim_yaw = float(d.get("ay", 0.0))
 		s.aim_pitch = float(d.get("ap", 0.0))
+		s.scope_time = float(d.get("scope", 0.0))
 		s.wounds = int(d.get("wounds", 0))
 		s.ammo = int(d.get("ammo", 0))
 		s.shield_intact = bool(d.get("shield", false))

@@ -1,49 +1,93 @@
 extends Node
 class_name LocalPlayer
-## Turns this machine's input into the rider's input properties.
+## Turns this machine's input into the rider's input, and pulls the trigger.
 ##
 ## Attached by the client layer to whichever [Rider] the local peer owns. It is
-## the only thing that writes [code]Rider.in_*[/code], which is what keeps the
-## sim free of input polling (docs/DESIGN.md, the strict [code]sim/[/code]
-## boundary).
+## the only thing that writes [member Rider.input], which is what keeps the sim
+## free of input polling (docs/DESIGN.md, the strict [code]sim/[/code] boundary).
 ##
-## Input is sampled on [signal _NetworkTime.before_tick_loop] rather than in
-## [method Node._process], so exactly one sample feeds each 60 Hz tick. Mouse
-## motion is the exception: it arrives as events at frame rate, so it is
-## accumulated and consumed at tick time. Sampling it per frame instead would
-## make aim speed depend on framerate.
+## [b]Two different clocks, deliberately.[/b]
+## [br]- Riding input is sampled on [signal _NetworkTime.before_tick_loop], so
+##   exactly one sample feeds each 60 Hz tick. Mouse motion arrives as events at
+##   frame rate, so it is accumulated and consumed at tick time; sampling it per
+##   frame would make aim speed depend on frame rate.
+## [br]- The trigger is pulled on [signal _NetworkTime.after_tick_loop], which is
+##   [b]not[/b] interchangeable. By then netfox's rollback has simulated up to
+##   [code]NetworkTime.tick - 1[/code] and the rider carries the state the host
+##   files under [code]NetworkTime.tick[/code] - so the shooter and the host
+##   resolve the shot against the same tick of the rider's life. See
+##   [method MatchSim.fire].
 
-## Degrees of aim per 1000 units of mouse motion. A placeholder until M2 tunes
-## the quickscope on both inputs in one session; exported so it can be tried.
+## Degrees of aim per 1000 units of mouse motion.
 @export var mouse_sensitivity := 12.0
 ## Degrees per second of aim from a fully deflected stick.
 @export var stick_sensitivity := 180.0
+## Extra multiplier on aim speed while scoped, on top of the zoom-proportional
+## scaling below. 1.0 keeps the view travelling the same distance across the
+## screen for the same input whether scoped or not, which is what most players
+## expect from a sniper; below 1.0 makes the scope deliberately heavier.
+@export var scoped_aim_multiplier := 1.0
+
+## How long a trigger pull is held for while the bolt finishes cycling, in
+## ticks. 6 is a tenth of a second.
+##
+## Only the bolt is buffered, never the snap window: the bolt is a mechanical
+## cooldown, so making a player pull again for it is friction with nothing
+## skilful in it, while the window is the skill and is timed from the scope-in
+## regardless of when the trigger was pulled. A buffered shot that lands outside
+## the window is a shot fired late, and the cone ring says so.
+const FIRE_BUFFER_TICKS := 6
 
 var rider: Rider
+var sim: MatchSim
+var assist: AimAssist
 
 var _aim_yaw := 0.0
 var _aim_pitch := 0.0
 var _mouse_motion := Vector2.ZERO
+## Tick a trigger pull is still waiting on the bolt from, or -1.
+var _fire_wanted_tick := -1
 
 
-func setup(p_rider: Rider) -> void:
+func setup(p_rider: Rider, p_sim: MatchSim) -> void:
 	rider = p_rider
+	sim = p_sim
 	_aim_yaw = rider.aim_yaw
 	_aim_pitch = rider.aim_pitch
+	assist = AimAssist.with_tuning(rider.rails, rider.rifle_tuning)
 
 
 func _ready() -> void:
 	NetworkTime.before_tick_loop.connect(_sample)
+	# Connected after NetworkRollback's own after_tick_loop handler, because
+	# this node is created at run time and that one is an autoload. That
+	# ordering is what makes the rider's state current when the shot resolves.
+	NetworkTime.after_tick_loop.connect(_shoot)
 
 
 func _exit_tree() -> void:
 	if NetworkTime.before_tick_loop.is_connected(_sample):
 		NetworkTime.before_tick_loop.disconnect(_sample)
+	if NetworkTime.after_tick_loop.is_connected(_shoot):
+		NetworkTime.after_tick_loop.disconnect(_shoot)
 
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_mouse_motion += (event as InputEventMouseMotion).relative
+
+
+## Latched here rather than polled at tick time: at any frame rate above the
+## tick rate some frames run no tick loop at all, and a trigger pull in one of
+## those would simply be lost.
+func _process(_delta: float) -> void:
+	# Not while the mouse has been handed back. Riding carries on - freezing a
+	# rider mid-pass because someone reached for the mouse would be worse - but
+	# the click that recaptures the cursor must not also be a shot.
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		return
+	if Input.is_action_just_pressed(&"fire"):
+		_fire_wanted_tick = NetworkTime.tick
 
 
 func _sample() -> void:
@@ -57,32 +101,65 @@ func _sample() -> void:
 	# on both lanes and this needs no per-lane flip.
 	rider.input.strafe = Input.get_axis(&"ride_left", &"ride_right")
 	rider.input.lean = Input.get_axis(&"ride_lean_out", &"ride_lean_in")
+	rider.input.scope = Input.is_action_pressed(&"scope")
 
 	_advance_aim()
 	rider.input.aim_yaw = _aim_yaw
 	rider.input.aim_pitch = _aim_pitch
 
 
+func _shoot() -> void:
+	if rider == null or sim == null or _fire_wanted_tick < 0:
+		return
+	if NetworkTime.tick - _fire_wanted_tick > FIRE_BUFFER_TICKS:
+		# Waited out the buffer: the bolt was not going to clear in time, and
+		# holding the request any longer would fire a shot the player no longer
+		# asked for.
+		_fire_wanted_tick = -1
+		return
+	if not rider.input.is_multiplayer_authority():
+		return
+	if sim.fire(rider):
+		_fire_wanted_tick = -1
+
+
 func _advance_aim() -> void:
 	var tick_delta := NetworkTime.ticktime
 
-	# Mouse: a fixed amount of aim per unit of motion, framerate independent.
-	_aim_yaw -= deg_to_rad(_mouse_motion.x * mouse_sensitivity * 0.001)
-	_aim_pitch -= deg_to_rad(_mouse_motion.y * mouse_sensitivity * 0.001)
+	# Scale with the zoom, so the view travels the same distance across the
+	# screen for the same input and a flick learned at the hip still works
+	# scoped.
+	var scale := 1.0
+	if rider.rifle_tuning != null:
+		var blend := rider.rifle.scope_blend(rider.scope_time)
+		scale = rider.rifle_tuning.aim_scale_for(blend) * lerpf(1.0, scoped_aim_multiplier, blend)
+
+	# Mouse: a fixed amount of aim per unit of motion, frame rate independent.
+	var wanted := Vector2(
+		-deg_to_rad(_mouse_motion.x * mouse_sensitivity * 0.001),
+		-deg_to_rad(_mouse_motion.y * mouse_sensitivity * 0.001),
+	)
 	_mouse_motion = Vector2.ZERO
 
 	# Stick: a rate, so it has to be scaled by the tick it feeds.
 	var stick := Input.get_vector(&"aim_left", &"aim_right", &"aim_up", &"aim_down")
 	if stick != Vector2.ZERO:
 		var rate := deg_to_rad(stick_sensitivity) * tick_delta
-		_aim_yaw -= stick.x * rate
-		_aim_pitch -= stick.y * rate
+		wanted -= stick * rate
+
+	wanted *= scale
+
+	# Magnetism, on this machine only and before the aim becomes input. See
+	# AimAssist for why that is the only place it can go.
+	var aim := Vector2(_aim_yaw, _aim_pitch)
+	if assist != null and sim != null:
+		aim = assist.adjust(rider, sim.riders, aim, wanted, tick_delta)
+	else:
+		aim += wanted
 
 	# Clamped here as well as in the sim: the sim's clamp is what authority
 	# enforces, this one stops the local value drifting past it and then
 	# feeling dead until it winds back.
-	var yaw_limit := deg_to_rad(rider.tuning.aim_yaw_limit_deg)
-	_aim_yaw = clampf(_aim_yaw, -yaw_limit, yaw_limit)
-	_aim_pitch = clampf(_aim_pitch,
-		deg_to_rad(rider.tuning.aim_pitch_min_deg),
-		deg_to_rad(rider.tuning.aim_pitch_max_deg))
+	var clamped := rider.clamped_aim(aim.x, aim.y)
+	_aim_yaw = clamped.x
+	_aim_pitch = clamped.y

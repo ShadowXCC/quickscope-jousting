@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs every check: scripts compile, gdUnit4 unit tests, the netfox spike, the
-# M1 ride check across the latency sweep docs/DESIGN.md calls for, the same
-# check through the below-ENet proxy, and a boot smoke test.
+# M1 ride check and the M2 shot check across the latency sweep docs/DESIGN.md
+# calls for, both again through the below-ENet proxy, the rewind-window clamp at
+# a latency past the window, and a boot smoke test.
 #
 # Exits non-zero if any fails. Run tools/setup_dev.sh once first.
 #
@@ -53,12 +54,37 @@ for delay in "${sweep[@]}"; do
 	sleep 3
 done
 
+# M2's done-when: hit registration honest at each of those latencies. Same
+# sweep, because the claim is about the same links.
+for delay in "${sweep[@]}"; do
+	step "Shot check: $((delay * 2)) ms rtt, 5% loss"
+	PORT=$((48800 + delay * 2)) DELAY="$delay" LOSS=5 TICKS=600 TIMEOUT=120 \
+		tools/shot_check.sh 2>&1 | grep -E "^FAIL|SHOT CHECK|^   (server|client):"
+	[[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("shot check ${delay}ms")
+	sleep 3
+done
+
+step "Shot check: 600 ms rtt, where the rewind window must clamp"
+# A shooter's view time trails the host by about its one-way delay, so clamping
+# needs a one-way delay past the 250 ms window - which nothing in the sweep
+# above reaches. An untested bound is not a bound.
+CLAMP=1 PORT=48990 DELAY=300 LOSS=5 TICKS=600 TIMEOUT=150 \
+	tools/shot_check.sh 2>&1 | grep -E "^FAIL|SHOT CHECK|clamped"
+[[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("shot check clamp")
+sleep 3
+
 step "Ride check through the proxy: 80 ms rtt, 5% real loss"
 # The proxy sits below ENet, so loss is real and retransmission is real. Slower
 # to set up, but it is what to trust when a number has to be exact.
 PROXY=1 PORT=48500 PROXY_PORT=48510 DELAY=40 LOSS=5 TICKS=600 SETTLE=180 TIMEOUT=120 \
 	tools/ride_check.sh 2>&1 | grep -E "^FAIL|RIDE CHECK|diverged"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("ride check via proxy")
+sleep 3
+
+step "Shot check through the proxy: 80 ms rtt, 5% real loss"
+PROXY=1 PORT=48600 PROXY_PORT=48610 DELAY=40 LOSS=5 TICKS=600 TIMEOUT=120 \
+	tools/shot_check.sh 2>&1 | grep -E "^FAIL|SHOT CHECK|^   (server|client):"
+[[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("shot check via proxy")
 
 step "Godot: boot"
 boot_log="$($GODOT --headless --quit-after 60 2>&1)"

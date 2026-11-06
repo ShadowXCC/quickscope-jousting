@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## of these run a fixed 60 Hz tick by hand.
 
 const TICK := 1.0 / 60.0
+const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
 
 var _rider: Rider
 var _tuning: RiderTuning
@@ -22,12 +23,12 @@ func before_test() -> void:
 
 	_tuning = RiderTuning.new()
 
-	_rider = auto_free(Rider.new()) as Rider
-	var input := RiderInput.new()
-	input.name = "Input"
-	_rider.add_child(input)
-	_rider.configure(RailsPath.LANE_A, RailsPath.with_layout(_layout), _tuning)
-	# In the tree so the @onready input reference resolves, as it does in play.
+	# The real scene rather than a bare Rider, so that a node the rider depends
+	# on - its input, its rifle - cannot be added to the game and left out of the
+	# tests without anything noticing.
+	_rider = auto_free(RIDER_SCENE.instantiate()) as Rider
+	_rider.configure(RailsPath.LANE_A, RailsPath.with_layout(_layout), _tuning, RifleTuning.new())
+	# In the tree so the @onready references resolve, as they do in play.
 	add_child(_rider)
 	_rider.place_for_pass(500.0)
 
@@ -192,3 +193,34 @@ func _play(pattern: Array) -> Vector3:
 		_rider.input.lean = v
 		_rider.advance(TICK)
 	return Vector3(_rider.distance, _rider.lateral, _rider.speed)
+
+
+func test_holding_the_scope_counts_the_scope_in_and_releasing_resets_it() -> void:
+	# The quickscope loop: the snap window is earned by a new scope-in, never by
+	# holding one, so letting go has to put the clock back to zero.
+	assert_float(_rider.scope_time).is_equal(0.0)
+	_rider.input.scope = true
+	_run(30)
+	assert_float(_rider.scope_time).is_equal_approx(0.5, 0.001)
+	_rider.input.scope = false
+	_run(1)
+	assert_float(_rider.scope_time).is_equal(0.0)
+
+
+func test_the_scope_clock_is_bounded() -> void:
+	_rider.input.scope = true
+	_run(3000)
+	assert_float(_rider.scope_time).is_equal_approx(Rider.SCOPE_TIME_MAX, 0.001)
+
+
+func test_aim_is_clamped_the_same_way_whoever_asks() -> void:
+	# The host clamps a shooter's reported aim with clamped_aim and the sim
+	# clamps the rider's own input with it, so the two cannot disagree.
+	_rider.input.aim_yaw = deg_to_rad(400.0)
+	_rider.input.aim_pitch = deg_to_rad(90.0)
+	_run(1)
+	var clamped := _rider.clamped_aim(deg_to_rad(400.0), deg_to_rad(90.0))
+	assert_float(_rider.aim_yaw).is_equal_approx(clamped.x, 1e-9)
+	assert_float(_rider.aim_pitch).is_equal_approx(clamped.y, 1e-9)
+	assert_float(rad_to_deg(clamped.x)).is_equal_approx(_tuning.aim_yaw_limit_deg, 0.0001)
+	assert_float(rad_to_deg(clamped.y)).is_equal_approx(_tuning.aim_pitch_max_deg, 0.0001)

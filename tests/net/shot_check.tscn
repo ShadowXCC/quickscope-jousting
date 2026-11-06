@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1shotchk0m2"]
+
+[ext_resource type="Script" path="res://tests/net/shot_check.gd" id="1_shot"]
+
+[node name="ShotCheck" type="Node"]
+script = ExtResource("1_shot")

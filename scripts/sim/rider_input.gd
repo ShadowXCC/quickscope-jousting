@@ -41,10 +41,24 @@ var lean := 0.0
 ## applied to it (docs/DESIGN.md, "Rifle & quickscoping").
 var aim_yaw := 0.0
 var aim_pitch := 0.0
+## Whether the scope is up. Held, not a press: [member Rider.scope_time] counts
+## how long it has been true, and the accuracy curve is read off that.
+var scope := false
 
-## The properties netfox replicates. Named here rather than configured in the
-## scene so a fresh checkout is reproducible.
-const PROPERTIES := ["throttle", "strafe", "lean", "aim_yaw", "aim_pitch"]
+## [b]Pulling the trigger is not in here, on purpose.[/b]
+##
+## Everything above is continuous, which is what makes it safe to send
+## unreliably: a lost packet is covered by netfox's redundancy, and failing
+## that, by carrying the last value forward - hold the scope and the host
+## eventually agrees you are holding it. A shot is the opposite. It happens on
+## exactly one tick, it must not be lost, it must not arrive twice, and it has a
+## side effect the simulation cannot take back, so it cannot be resimulated the
+## way rollback resimulates everything here.
+##
+## So a shot travels as its own reliable message carrying the tick it was fired
+## on, and the tick is what makes it idempotent - see [MatchSim]'s shot path and
+## [method Rifle.note_shot].
+const PROPERTIES := ["throttle", "strafe", "lean", "aim_yaw", "aim_pitch", "scope"]
 
 
 func clear() -> void:
@@ -53,3 +67,4 @@ func clear() -> void:
 	lean = 0.0
 	aim_yaw = 0.0
 	aim_pitch = 0.0
+	scope = false

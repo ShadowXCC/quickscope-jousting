@@ -94,7 +94,7 @@ Throttle is the mind-game layer: brake to stabilise your sway and line up a long
 | Post-window accuracy | perfect, but full gallop sway applies |
 | Reticle magnetism radius | 3.5°, strength ramps inside the snap window |
 | Bolt cycle | 900 ms |
-| Scoped FOV | 75° → 14° (~5.4× magnification) |
+| Scoped FOV | 75° → 14° (**6.25×** magnification — corrected in M2: the plan said ~5.4×, which is 75/14, but what an eye reads is the ratio of the tangents of the half-angles) |
 | Ammo cap | 3 |
 | Chamber thresholds | 400m / 250m / 120m — one round each, per pass |
 
@@ -193,10 +193,144 @@ Godot's physics world can't be rewound, so don't try. Instead:
 
 1. `HitboxHistory` keeps a per-rider ring buffer of hitbox transforms (head sphere, torso capsule, limb capsules, horse capsule, shield OBB) for the last 250 ms of ticks.
 2. On a shot, the host rewinds to the shooter's view time and runs **analytic ray tests** (ray-vs-sphere / capsule / OBB) against those stored transforms.
-3. **Static** world geometry (tilt, props, terrain) uses an ordinary `intersect_ray` — it doesn't move, so it needs no rewinding.
+3. **Static** world geometry (tilt, props, terrain) uses an ordinary `intersect_ray` — it doesn't move, so it needs no rewinding. *(Changed in M2: it is resolved analytically too, by `StaticWorld`, built from the same `ArenaLayout` the grounds are generated from. See the result note below.)*
 4. Nearest hit along the ray wins; zone determines the outcome.
 
 This is deterministic, allocation-free, trivially unit-testable in isolation, and costs microseconds — no physics-world mutation anywhere.
+
+> **M2 result: this works, and the honesty is measured rather than asserted.**
+> `tools/shot_check.sh` runs two real processes that quickscope each other,
+> puts each reticle exactly on the opponent's chest as that peer's own screen
+> shows it, fires inside the snap window where there is no cone and no sway,
+> and then requires that the host resolved every round the way the shooter did.
+> Not within a tolerance — the same zone, on the same rider. Across 0, 40, 80,
+> 150 and 250 ms round trip at 5% loss: **zero unexplained divergences**, with
+> 94–100% of resolved shots finding a rider at ranges from 288 m to 491 m.
+>
+> Three decisions make the two answers identical by construction, and they are
+> load-bearing for M3 onward:
+>
+> 1. **One copy of the maths.** The shooter predicts and the host resolves
+>    through the same `Rifle.line_for` and the same accumulation order in
+>    `LagCompensation`. Riders are considered in ascending lane order and the
+>    world last, always, because a distance tie goes to whatever was tested
+>    first — and a shot that grazes two volumes at once is precisely the shot
+>    an argument about hit registration is ever about.
+> 2. **Nothing random is sent.** Spread and sway are pure functions of the fire
+>    tick, so both sides derive the same line from the same number. There is no
+>    RNG stream position to replicate, to rewind, or to carry through a host
+>    migration.
+> 3. **Ticks are netfox state labels, not wall clock.** Simulating tick *N*
+>    produces the state netfox files under *N + 1*, and
+>    `get_last_known_state()` speaks that language. `HitboxHistory` is keyed the
+>    same way, so "where the shooter saw them" is a lookup rather than an
+>    estimate. Key it to the simulated tick instead and every rewind lands one
+>    tick out — a third of a metre at a gallop, which at 500 m is most of a head.
+>
+> **A fifth netfox fault, found the same way as M1's four — and the first of
+> two mistakes about whose clock a tick belongs to.**
+> `RollbackSynchronizer.get_last_known_state()` does *not* return the current
+> tick on a peer that owns the state, though its documentation says it does.
+> netfox declines to broadcast state for a *predicted* tick — one it had no
+> input for and carried the last one through — and only advances the
+> latest-state tick past that guard. That is right of netfox: it is refusing to
+> send guesses. But it means the call returns the last tick the host had **real
+> input** for, trailing the present by 1–5 ticks over an 80 ms link and more as
+> latency grows.
+>
+> Used as a view time, it made the host disagree with *itself*: it fired at what
+> was on its screen and then resolved the shot against the rider as it had been
+> up to five ticks earlier. Three shots in nine came back as a different zone,
+> at every latency except zero. The fix is a definition rather than a
+> workaround — **if this peer owns the target's state, it is looking at the
+> present and there is nothing to rewind** — so the host rewinds zero and a
+> client rewinds by exactly how far behind the host's broadcast has left it.
+>
+> **A shooter's state at its own fire tick is not knowable to the host, and
+> pretending otherwise was the costlier mistake.** netfox syncs a client to the
+> host's time plus about half the round trip, so that input stamped into the
+> future arrives in time to be applied — which means **a client's current tick
+> runs several ticks past the host's**, measured here at 4 to 5 over an 80 ms
+> link. A shot message then takes a one-way delay to arrive and still lands
+> before the host has got there. So the ordinary case is a fire tick in the
+> host's future, not an edge case.
+>
+> Clamping that tick down to the present looks harmless and is not. It resolved
+> the shooter's own position two ticks stale — 0.3 to 0.7 m, which at 490 m is
+> twice the width of the chest being aimed at — and the fire tick also seeds the
+> spread and the sway, so **outside the snap window the host would have derived
+> a different shot line from the shooter entirely**. That fault is invisible to
+> a test that only fires inside the window, where both are zero; it was found by
+> tracing the ticks, not by a failing assertion.
+>
+> The rule that replaced it: **the shooter describes its own origin, speed and
+> scope state at the tick it fired, and the host bounds each part of that
+> description by how far it could have changed in the ticks the host has not
+> simulated.** Every bound shrinks to nothing as that shortfall does, so on a
+> clean link nothing is taken on trust at all. The scope bound is one-sided,
+> because a rifle can always have been dropped to the hip but cannot have come
+> up faster than real time — so a client claiming a snap window the host never
+> saw it enter is still caught, and the catch tightens as latency falls.
+> Overshoots past a bound are counted and asserted to be zero. The raw gap is
+> reported rather than asserted on, because it grows with latency by design:
+> 0.0000 m through the in-engine wrapper, 0.70 m through the below-ENet proxy
+> where loss is real.
+>
+> **The alternative was to make the host wait** until its own clock reached the
+> fire tick, which is exact and needs no bounds at all. It was built, measured
+> and rejected: waiting inflates the rewind by the clock lead, and at 250 ms
+> round trip that consumes the entire 250 ms fairness window and begins denying
+> shots at the top latency the design supports. Exactness bought with the
+> victim's protection is the wrong trade.
+>
+> **How late a shot may arrive and how stale a view may be are two different
+> quantities, and conflating them fabricated shots.** The rewind window bounds
+> the second — it is the victim's protection. An earlier version clamped the
+> *fire tick* to it as well, on the reasoning that an old tick should not be
+> trusted. Then a reliable shot message stuck behind ENet's retransmissions
+> arrived **230 ticks late, nearly four seconds**, and was duly resolved at the
+> oldest tick the window allowed: a shot invented from a position its shooter
+> had never been at, with the wrong seed and so the wrong spread. It showed up
+> as a 64 m gap between the shooter's account of itself and the host's.
+>
+> The honest answer is that such a shot is gone. The fire tick is kept exactly
+> as sent and refused only when the history no longer reaches it — about a
+> second, four times the rewind window — and those refusals are reported rather
+> than counted as faults, because a shot lost to a stalled link is the link's
+> doing. Arriving late buys nothing either: the bolt is measured from the fire
+> tick and `Rifle.note_shot` only moves forward, so an old tick cannot unspend a
+> shot already taken.
+>
+> Worth recording because of what it cost to find. The harness had grown four
+> *relaxations* for the 600 ms case — the hit rate, the bolt, the scope claim,
+> and the shooter's account of its own position — each looking like an honest
+> statement about where the design stops. Three of the four were symptoms of
+> this one fault and of clamping the fire tick, and fixing the cause took them
+> with it. Only the hit rate was real, because the clamp turns hits into misses
+> on purpose. A relaxation is a claim about where a design stops working; these
+> were wrong about it three times out of four.
+>
+> **The rewind cap is tested, not just written down.** A shooter's view time
+> trails the host by about its one-way delay, so nothing in the sweep above ever
+> reaches the 250 ms cap — it only engages somewhere past a 500 ms round trip.
+> So the harness has a case there: at 600 ms, 7 rewinds are cut short and 5 of
+> them deny the shooter a hit it had predicted. Those are counted separately
+> from the headline, as `shot_clamped_divergences`, so a disagreement the bound
+> caused on purpose can never quietly pay for one nothing explains. The geometry
+> claim itself — a target who reached cover 300 ms ago cannot be hit — is a unit
+> test, where it can be stated exactly.
+>
+> **A shot cannot travel as rollback input.** Everything in `RiderInput` is
+> continuous, which is what makes it safe to send unreliably: a lost packet is
+> covered by redundancy or by carrying the last value forward. A trigger pull is
+> the opposite — one tick, must not be lost, must not arrive twice, and has a
+> side effect the simulation cannot take back, so it cannot be resimulated the
+> way rollback resimulates everything else. It travels as its own reliable
+> message carrying the tick it was fired on, and **the tick is what makes it
+> idempotent**: `Rifle.note_shot` is a no-op for a tick it has already seen, so
+> the shooter charging its own bolt and the host confirming the same tick back
+> are one event, not two. The bolt is never sent, only derived, which is also
+> what stops a shooter being charged its own latency.
 
 ### Netcode foundation — spike first
 
@@ -321,7 +455,10 @@ scripts/
                                 #   netfox's own encoders do the wire format, and
                                 #   match_state.gd covers the serializable snapshot
                                 #   that host migration needs
-    hitbox_history.gd           # per-rider transform ring buffer
+    hitbox_history.gd           # per-rider ring buffer — of the rails scalars the
+                                #   hitboxes are rebuilt from, not of transforms: six
+                                #   floats a tick, and it cannot disagree with where
+                                #   the rider was drawn
     lag_compensation.gd         # rewind + analytic ray tests
     host_migration.gd           # M9
   sim/                          # AUTHORITATIVE — no rendering, no input polling
@@ -335,19 +472,35 @@ scripts/
     rails_path.gd               # lane path sampling
     arena_layout.gd             # ArenaLayout resource (lane, tilt, separations)
     rider_tuning.gd             # RiderTuning resource (every riding number)
-    rifle.gd                    # scope state, bolt cycle, firing
+    rifle.gd                    # accuracy curve, bolt cycle, the shot line
+    rifle_tuning.gd             # RifleTuning resource (every rifle number) — added
+                                #   in M2, matching rider_tuning.gd
+    ray_math.gd                 # ray vs sphere / capsule / box / ground — added in
+                                #   M2, split out of lag_compensation.gd so the maths
+                                #   can be tested against hand-computed answers
+    static_world.gd             # the arena as solid boxes, from ArenaLayout — added
+                                #   in M2; arena_builder.gd raises its meshes from
+                                #   this list, so what you see, what you ride into
+                                #   and what stops a bullet are one set of numbers
     ammo_economy.gd             # distance-gated chambering
     shield.gd
     damage.gd                   # wound model
     hitboxes.gd                 # zone definitions
   ai/
+    target_rider.gd             # rides, never fires — added in M2 so the quickscope
+                                #   can be tuned without a second machine. Plugs in
+                                #   where bot_rider.gd will
     bot_rider.gd
     bot_difficulty.gd
   client/
     local_player.gd             # input + prediction + reconciliation
     remote_rider_view.gd        # interpolation
     aim_assist.gd               # client-side magnetism
-    scope_controller.gd         # FOV zoom + overlay
+    scope_controller.gd         # overlay, reticle, spread ring, hit marker
+    shot_view.gd                # tracers and impacts — added in M2, and split from
+                                #   the above because the tracer hangs off the
+                                #   shooter's own prediction and the impact off the
+                                #   host's answer
     camera_rig.gd               # 3rd person ↔ 1st person scope transition
     splitscreen_manager.gd
   progression/
@@ -383,7 +536,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 |---|---|---|
 | **M0** | ✅ **Done** (v0.1.0) — Setup: `git init`, Godot 4.7.2 pinned in `.tools/`, renderer locked to **Mobile**, **netfox spike passed**, Linux + Windows export templates | An empty scene exports and runs on both platforms — verified: Linux export on GPU, Windows export under Wine |
 | **M1** | ✅ **Done** (v0.2.0) — Authoritative rails riding over LAN — grey capsules, throttle + lateral + lean, tilt barrier, CSP + interpolation, `DebugLatencyTransport` | Two clients ride convincingly at a simulated 80 ms / 5% loss — verified from 0 to 250 ms and through two independent impairment instruments |
-| **M2** | Rifle, scope, snap window, magnetism, lag-compensated hitscan | Hit registration verified honest at 0/40/80/150/250 ms |
+| **M2** | ✅ **Done** (v0.3.0) — Rifle, scope, snap window, magnetism, lag-compensated hitscan | Hit registration verified honest at 0/40/80/150/250 ms — verified: zero unexplained divergences across the sweep, plus the rewind cap exercised at 600 ms. **Quickscope feel on mouse and controller is still unplayed** — see Verification |
 | **M3** | Round/pass flow, progressive separation, ammo economy, wounds, horse blocking | A full 1v1 round plays to a kill |
 | **M4** | Complete 1v1 match loop, HUD, killcam | First-to-3 match playable start to finish |
 | **M5** | 2v2 + second role: ranging, round-passing, shield, rifle inheritance | 2v2 playable, handoff collapses cleanly into 1v1 rules |
@@ -412,6 +565,47 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - Ray-vs-sphere/capsule/OBB math — hit/miss/grazing/edge cases against known-good values.
 - `unlock_rules` — each criterion fires at the right stat threshold.
 - `round_flow` — pass separations descend as specified and clamp at 140m; no draw state is reachable.
+
+> **M2 result: the two bullets M1 deferred are done, and one of them needed a
+> harder case than the design's own sweep.**
+>
+> - *"Assert in-sim that a shot resolved by the host matches the shooter's local
+>   prediction."* Done, as the central assertion of `tools/shot_check.sh`, and
+>   as a hard equality rather than a tolerance — see the result note under
+>   "Lag-compensated hitscan". Divergences are counted, printed with both
+>   answers, and surfaced on the in-game overlay while riding, never swallowed.
+> - *"Verify the rewind window clamp."* Done twice, because one test could not
+>   carry it. The geometry claim — a 400 ms view time is cut to 250 ms, and a
+>   target who has since weaved away cannot be hit where it was — is a unit test
+>   in `tests/sim/lag_compensation_test.gd`, where the arithmetic is exact. That
+>   the clamp fires on a real link is a `CLAMP=1` run at 600 ms round trip,
+>   because a shooter's view time trails the host by about its *one-way* delay
+>   and nothing in the design's own sweep reaches the cap.
+>
+> **97 gdUnit4 unit tests** now, up from 29: the analytic ray maths against
+> hand-computed answers (tangents, end caps, parallel rays, an origin already
+> inside a volume), the accuracy curve, spread and sway determinism, the bolt,
+> the hit zones, the rewind and its cap, and the history ring buffer under
+> resimulation.
+>
+> **Exports, as every milestone requires.** Both targets built; the Linux
+> export runs solo practice on the GPU reporting `Vulkan 1.4.351 - Forward
+> Mobile` — the only place the scope overlay shader is actually compiled, since
+> headless never builds one — and the Windows export under Wine joined the Linux
+> export host over an 80 ms / 5% link, with both peers agreeing on the lane
+> mapping and the charge tick. No trigger has been pulled in an exported build,
+> though: the exports show the match forms and the resources load from the
+> `.pck`, and the shot path is verified by the harness instead.
+>
+> **Still to do, and not claimed:** the manual half of M2. docs/DESIGN.md asks
+> for the quickscope rhythm to be tried on **both mouse and controller in the
+> same session**, with the snap window hittable on a Deck, and for the silhouette
+> read at 500 m. None of that has been played — it needs a person at the
+> controls, and the automated side cannot stand in for it. `--solo` exists for
+> exactly that session (see below), and the controller layout moved in M2 to
+> make it possible: triggers are now fire and scope, the shoulders took throttle
+> and brake, and lean went to the left stick's Y axis, which a horse on rails
+> leaves free.
 
 > **M1 result:** the netcode bullets above are automated in
 > `tools/ride_check.sh`, which runs two real processes and compares what each
@@ -445,8 +639,8 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 |---|---|
 | ~~netfox incompatible with Godot 4.7.x~~ | **Resolved in M0:** spike passed on 4.7.2, netfox adopted. `tools/netfox_spike.sh` is kept as a regression check for future engine bumps |
 | netfox wired in a way that looks right and is not | **Partly realised in M1:** four such faults found, all silent, all listed under "Authority model". Mitigation is the instrument, not care: `tools/ride_check.sh` compares two real processes at fixed points, which is what turned each of them from invisible into obvious |
-| Magnetism tuning makes mouse or controller strictly better | Tune both inputs in the same session at M2; magnetism strength is an exported tunable |
+| Magnetism tuning makes mouse or controller strictly better | **Open, and now the main thing M2 leaves behind.** The machinery is in — friction plus pull, applied client-side before the aim becomes input, every strength an exported tunable in `rifle.tres` — and `--solo` puts a moving target in the other lane so both inputs can be tried in one sitting. The sitting itself has not happened |
 | Host migration complexity | Scheduled at M9, but `MatchState` is serializable from commit 1 |
 | 500m readability on a 1280×800 Deck screen | Heraldic banner spotting aid + silhouette-preserving LODs; tested explicitly at M4 |
-| Mobile renderer limits discovered late | **Locked in M0** and verified live (`Vulkan 1.4.351 - Forward Mobile`) in both exports, before any shader is authored |
+| Mobile renderer limits discovered late | **Locked in M0** and verified live (`Vulkan 1.4.351 - Forward Mobile`) in both exports, before any shader was authored. M2 authored the first one — the scope overlay — and it compiles and runs on Mobile in an exported build. It reads no screen texture, so the overlay costs no render-target copy, which is the part of a full-screen pass Mobile minds |
 | Shield + wound + horse-degrade interactions create a degenerate meta | All values in `.tres` tuning resources; balance pass gated on M5 playtesting |

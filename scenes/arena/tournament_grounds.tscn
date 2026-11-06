@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3 uid="uid://cq1arena0m1a"]
+[gd_scene load_steps=8 format=3 uid="uid://cq1arena0m1a"]
 
 [ext_resource type="Script" path="res://scripts/arena/tournament_grounds.gd" id="1_grounds"]
 [ext_resource type="Script" path="res://scripts/arena/arena_builder.gd" id="2_builder"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/client/debug_overlay.gd" id="4_overlay"]
 [ext_resource type="Resource" path="res://resources/tuning/arena_layout.tres" id="5_layout"]
 [ext_resource type="Resource" path="res://resources/tuning/rider.tres" id="6_tuning"]
+[ext_resource type="Resource" path="res://resources/tuning/rifle.tres" id="7_rifle"]
 
 [node name="TournamentGrounds" type="Node3D"]
 script = ExtResource("1_grounds")
@@ -17,6 +18,7 @@ script = ExtResource("2_builder")
 script = ExtResource("3_sim")
 layout = ExtResource("5_layout")
 tuning = ExtResource("6_tuning")
+rifle_tuning = ExtResource("7_rifle")
 
 [node name="DebugOverlay" type="CanvasLayer" parent="."]
 script = ExtResource("4_overlay")

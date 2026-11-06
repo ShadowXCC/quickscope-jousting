@@ -35,9 +35,23 @@ var lateral_velocity := 0.0
 var lean := 0.0
 ## Where the rider is looking, radians, relative to the lane heading. Carried in
 ## state as well as input so remote riders aim correctly without input
-## broadcast; M2 hangs the rifle off these.
+## broadcast; the rifle hangs off these.
 var aim_yaw := 0.0
 var aim_pitch := 0.0
+## Seconds the scope has been coming up, 0 when the rifle is at the hip.
+##
+## Replicated state rather than something the client keeps to itself, because
+## the accuracy curve is authoritative: the snap window, the cone and the sway
+## are all read off this number, so the host has to hold the same one. It is a
+## pure function of the [code]scope[/code] input and so predicts, rolls back and
+## resimulates exactly like [member lean] does - which is the only reason it can
+## be replicated this cheaply. See [Rifle] for what is deliberately [i]not[/i]
+## replicated alongside it.
+var scope_time := 0.0
+
+## The rifle. Scope state lives above as replicated state; the bolt and the shot
+## line live on the rifle, which holds nothing that has to cross the wire.
+@onready var rifle: Rifle = $Rifle
 
 ## Where this rider's input is filled in, by whichever peer is riding it. On its
 ## own node because netfox decides where to send input from the owner of the
@@ -62,6 +76,7 @@ var peer_id := 0
 var start_tick := -1
 
 var tuning: RiderTuning
+var rifle_tuning: RifleTuning
 var rails: RailsPath
 
 ## Ticks this rider has been simulated, and how many of those were
@@ -75,18 +90,37 @@ var resim_ticks := 0
 ## autoloads are declared in project.godot.
 const STATE_PROPERTIES := [
 	"distance", "lateral", "speed", "lateral_velocity", "lean", "aim_yaw", "aim_pitch",
+	"scope_time",
 ]
 ## Derived, and the only thing worth interpolating for display.
 const INTERPOLATED_PROPERTIES := ["position", "rotation"]
 
 
-func configure(p_lane: int, p_rails: RailsPath, p_tuning: RiderTuning) -> void:
+## Longest a scope-in is tracked for, in seconds. The accuracy curve has
+## nothing left to say after a fraction of a second; this only stops a rider who
+## has held the scope for an hour carrying a number whose precision has gone.
+const SCOPE_TIME_MAX := 10.0
+
+## This rider was simulated for [param tick], whether or not it moved.
+##
+## The cue for the host to record a [HitboxHistory] sample. A signal rather than
+## the rider writing to the history itself: the history is a netcode concern and
+## the rider should not know who is listening - and this fires during
+## resimulation too, which is what keeps the history describing a past the host
+## still believes in.
+signal simulated(tick: int)
+
+
+func configure(p_lane: int, p_rails: RailsPath, p_tuning: RiderTuning, p_rifle_tuning: RifleTuning = null) -> void:
 	lane = p_lane
 	rails = p_rails
 	tuning = p_tuning
+	rifle_tuning = p_rifle_tuning if p_rifle_tuning != null else RifleTuning.new()
 
 
 func _ready() -> void:
+	rifle.configure(lane, rifle_tuning)
+
 	# The transform has to be re-derived after every tick loop, not only inside
 	# _rollback_tick.
 	#
@@ -123,6 +157,8 @@ func place_for_pass(separation: float) -> void:
 	lean = 0.0
 	aim_yaw = 0.0
 	aim_pitch = 0.0
+	scope_time = 0.0
+	rifle.reset()
 	clear_input()
 	apply_transform()
 
@@ -136,9 +172,11 @@ func _rollback_tick(delta: float, tick: int, is_fresh: bool) -> void:
 	sim_ticks += 1
 	if not is_fresh:
 		resim_ticks += 1
-	if not is_riding(tick):
-		return
-	advance(delta)
+	if is_riding(tick):
+		advance(delta)
+	# Emitted whether or not the rider moved. A rider still on the line is still a
+	# target, and the host resolves shots against what this records.
+	simulated.emit(tick)
 
 
 ## Whether the charge has begun as of [param tick]. A pure function of the tick
@@ -155,6 +193,7 @@ func advance(delta: float) -> void:
 	_advance_speed(delta)
 	_advance_distance(delta)
 	_advance_aim()
+	_advance_scope(delta)
 	apply_transform()
 
 
@@ -197,9 +236,35 @@ func _advance_distance(delta: float) -> void:
 
 
 func _advance_aim() -> void:
+	var aim := clamped_aim(input.aim_yaw, input.aim_pitch)
+	aim_yaw = aim.x
+	aim_pitch = aim.y
+
+
+## An aim pair brought inside what a rider can physically bring the rifle to.
+##
+## Public because the shot path needs it: the host clamps a shooter's reported
+## aim the same way the sim would have, so a report outside the limits resolves
+## to the same line the simulation would have produced rather than to a
+## different one.
+func clamped_aim(yaw: float, pitch: float) -> Vector2:
 	var yaw_limit := deg_to_rad(tuning.aim_yaw_limit_deg)
-	aim_yaw = clampf(input.aim_yaw, -yaw_limit, yaw_limit)
-	aim_pitch = clampf(input.aim_pitch, deg_to_rad(tuning.aim_pitch_min_deg), deg_to_rad(tuning.aim_pitch_max_deg))
+	return Vector2(
+		clampf(yaw, -yaw_limit, yaw_limit),
+		clampf(pitch, deg_to_rad(tuning.aim_pitch_min_deg), deg_to_rad(tuning.aim_pitch_max_deg)),
+	)
+
+
+## Scope-in progress.
+##
+## Releasing resets it to zero rather than winding it down, so letting go and
+## re-scoping always starts a fresh snap window. That is the quickscope loop:
+## the window is earned by a new scope-in, never by holding one.
+func _advance_scope(delta: float) -> void:
+	if input.scope:
+		scope_time = minf(scope_time + delta, SCOPE_TIME_MAX)
+	else:
+		scope_time = 0.0
 
 
 ## Derive the node transform from the rails state. Lean is the roll: because
@@ -210,12 +275,20 @@ func apply_transform() -> void:
 	rotation = Vector3(0.0, rails.heading_yaw(lane), lean)
 
 
+## The transform this rider's hitboxes hang off. Identical to what
+## [method apply_transform] writes, derived the same way, so where a rider is
+## drawn and where it can be shot cannot drift apart.
+func pose() -> Transform3D:
+	return Hitboxes.pose_of(rails, lane, distance, lateral, lean)
+
+
 ## Metres still to go before this rider runs out of lane.
 func lane_remaining() -> float:
 	return rails.layout.lane_length - distance
 
 
 func describe() -> String:
-	return "lane %s peer %d  d=%.2f lat=%.2f v=%.2f lean=%.1f deg" % [
+	return "lane %s peer %d  d=%.2f lat=%.2f v=%.2f lean=%.1f deg scope=%.0f ms" % [
 		RailsPath.lane_name(lane), peer_id, distance, lateral, speed, rad_to_deg(lean),
+		scope_time * 1000.0,
 	]

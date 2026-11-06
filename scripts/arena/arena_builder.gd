@@ -8,10 +8,17 @@ class_name ArenaBuilder
 ## obstacles to the same loop. M11's art pass replaces these primitives but not
 ## the layout they are driven by.
 ##
-## Collision is built along with the meshes because it is not cosmetic: M2's
-## hitscan resolves static world geometry with an ordinary
-## [method PhysicsDirectSpaceState3D.intersect_ray], and the tilt barrier being
-## real cover during the crossing depends on it.
+## [b]The solid geometry comes from [StaticWorld], not from here.[/b] The ground,
+## the tilt barrier and the outer rails are generated from the box list that
+## hit registration resolves shots against, so the thing you see, the thing you
+## ride into and the thing that stops a bullet are one set of numbers. Build the
+## meshes independently and they agree right up until someone moves one of them,
+## at which point the tilt stops being cover somewhere a metre from where it
+## looks like it stopped being cover.
+##
+## Collision shapes are still built here, for everything non-ballistic, and
+## colours live here too - [StaticWorld] is part of the simulation and has no
+## business knowing what grass looks like.
 
 ## Metres between the range posts down each lane. They make closing speed
 ## legible and give the 500 m silhouette test something to read against.
@@ -24,8 +31,7 @@ func build(p_layout: ArenaLayout) -> void:
 	layout = p_layout
 	for child in get_children():
 		child.queue_free()
-	_build_ground()
-	_build_tilt()
+	_build_solids()
 	_build_range_markers()
 	_build_lighting()
 
@@ -66,30 +72,24 @@ func _add_box(node_name: String, size: Vector3, where: Vector3, colour: Color, w
 	return body
 
 
-func _build_ground() -> void:
-	var width := (layout.lane_width + layout.ground_margin) * 2.0
-	var length := layout.lane_length + layout.ground_margin * 2.0
-	# Given thickness rather than made a plane so it reads as ground from the
-	# saddle and gives the ray tests something solid to stop on.
-	_add_box("Ground", Vector3(width, 1.0, length), Vector3(0.0, -0.5, 0.0),
-		Color(0.26, 0.28, 0.24), true)
-
-	# Outer rails, so a rider can see where the lane ends without looking down.
-	var rail_x := layout.lane_width
-	for side in [-1.0, 1.0]:
-		_add_box("OuterRail%s" % ("L" if side < 0.0 else "R"),
-			Vector3(0.25, 0.9, layout.lane_length),
-			Vector3(side * rail_x, 0.45, 0.0),
-			Color(0.42, 0.36, 0.30), true)
+## Colour per solid box. Keyed by the ids [StaticWorld] gives them, so adding a
+## box there and forgetting it here shows up as a glaring white obstacle rather
+## than as an invisible one.
+const COLOURS := {
+	StaticWorld.ID_GROUND: Color(0.26, 0.28, 0.24),
+	StaticWorld.ID_TILT: Color(0.55, 0.52, 0.48),
+	StaticWorld.ID_RAIL_LEFT: Color(0.42, 0.36, 0.30),
+	StaticWorld.ID_RAIL_RIGHT: Color(0.42, 0.36, 0.30),
+}
 
 
-func _build_tilt() -> void:
-	# The tilt barrier: down the middle, low enough to be cover for a crossing
-	# shot and no higher.
-	_add_box("TiltBarrier",
-		Vector3(layout.tilt_thickness, layout.tilt_height, layout.lane_length),
-		Vector3(0.0, layout.tilt_height * 0.5, 0.0),
-		Color(0.55, 0.52, 0.48), true)
+## Raise every solid box in the arena: the ground, the tilt barrier down the
+## middle - low enough to be cover for a crossing shot and no higher - and the
+## outer rails that tell a rider where the lane ends without looking down.
+func _build_solids() -> void:
+	for box in StaticWorld.build_boxes(layout):
+		_add_box(String(box.id), box.size(), box.centre,
+			COLOURS.get(box.id, Color.MAGENTA), true)
 
 
 func _build_range_markers() -> void:

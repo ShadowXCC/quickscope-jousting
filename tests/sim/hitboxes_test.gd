@@ -1,0 +1,160 @@
+extends GdUnitTestSuite
+## Hit zones: where a rider can be hit, and which zone wins when two volumes are
+## in line.
+##
+## The claim worth defending here is not that a capsule maths works - that is
+## tests/sim/ray_math_test.gd - but that the volumes are arranged the way
+## docs/DESIGN.md's damage table assumes. The horse has to be in front of the
+## rider's legs, the head has to be reachable above the torso, and leaning has
+## to move the sight without moving the aim.
+
+const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
+
+var _layout: ArenaLayout
+var _rails: RailsPath
+var _rifle_tuning: RifleTuning
+
+
+func before_test() -> void:
+	_layout = ArenaLayout.new()
+	_rails = RailsPath.with_layout(_layout)
+	_rifle_tuning = RifleTuning.new()
+
+
+func _rider(lane: int, distance: float, lateral: float) -> Rider:
+	# The real scene, so that a node added to the rider cannot silently stop
+	# being part of what the tests cover.
+	var rider: Rider = auto_free(RIDER_SCENE.instantiate())
+	rider.configure(lane, _rails, RiderTuning.new(), _rifle_tuning)
+	add_child(rider)
+	rider.distance = distance
+	rider.lateral = lateral
+	rider.apply_transform()
+	return rider
+
+
+## A ray from [param from] toward [param to], as the resolver wants it.
+func _shoot_at(pose: Transform3D, from: Vector3, local_target: Vector3) -> Hitboxes.Hit:
+	var target: Vector3 = pose * local_target
+	var span := target - from
+	return Hitboxes.resolve_rider(from, span.normalized(), pose, RailsPath.LANE_B, 900.0)
+
+
+func test_the_pose_is_the_transform_the_rider_is_drawn_at() -> void:
+	# The whole rewind rests on this: HitboxHistory stores rails scalars and
+	# rebuilds the pose, so if the rebuild disagreed with Rider.apply_transform
+	# every rider would be shootable somewhere other than where it is drawn.
+	var rider := _rider(RailsPath.LANE_A, 123.0, 4.5)
+	rider.lean = deg_to_rad(18.0)
+	rider.apply_transform()
+	var pose := rider.pose()
+	assert_vector(pose.origin).is_equal_approx(rider.position, Vector3.ONE * 0.0001)
+	assert_vector(pose.basis * Vector3.UP).is_equal_approx(
+		rider.global_transform.basis * Vector3.UP, Vector3.ONE * 0.0001)
+
+
+func test_the_head_is_reachable_from_in_front() -> void:
+	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
+	var pose := rider.pose()
+	var from: Vector3 = pose * Vector3(0.0, 2.86, -40.0)
+	var hit := _shoot_at(pose, from, Hitboxes.HEAD_CENTRE)
+	assert_int(hit.zone).override_failure_message("a level shot at the head resolved as %s" % hit.zone_name()) \
+		.is_equal(Hitboxes.ZONE_HEAD)
+	assert_int(hit.lane).is_equal(RailsPath.LANE_B)
+	# Range to the near surface: the centre, less the radius.
+	var centre: Vector3 = pose * Hitboxes.HEAD_CENTRE
+	assert_float(hit.distance).is_equal_approx(from.distance_to(centre) - Hitboxes.HEAD_RADIUS, 0.001)
+
+
+func test_the_upper_torso_is_reachable_from_in_front() -> void:
+	# Above the horse's neck (see below) and below the head.
+	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
+	var pose := rider.pose()
+	var chest := Vector3(0.0, 2.5, 0.1)
+	var from: Vector3 = pose * (chest + Vector3(0.0, 0.0, -40.0))
+	var hit := _shoot_at(pose, from, chest)
+	assert_int(hit.zone).override_failure_message(
+		"a level shot at the upper torso resolved as %s" % hit.zone_name()
+	).is_equal(Hitboxes.ZONE_TORSO)
+
+
+func test_the_horses_neck_is_cover_for_the_riders_chest() -> void:
+	# Not an accident of the greybox: docs/DESIGN.md has the rider lean down
+	# behind the horse's neck for cover, so the neck has to be a volume that
+	# really stands between a frontal shot and the chest. It reaches to about
+	# 2.14 m and the chest sits at 2.05, so a level shot at the chest from dead
+	# ahead is a horse hit - and a frontal target is the head plus the band of
+	# torso above the neck, which is what makes the scope worth having.
+	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
+	var pose := rider.pose()
+	var chest := (Hitboxes.TORSO_A + Hitboxes.TORSO_B) * 0.5
+	var from: Vector3 = pose * (chest + Vector3(0.0, 0.0, -40.0))
+	var hit := _shoot_at(pose, from, chest)
+	assert_int(hit.zone).override_failure_message(
+		"a level shot at the chest resolved as %s, so the neck is not cover" % hit.zone_name()
+	).is_equal(Hitboxes.ZONE_HORSE)
+
+
+func test_the_horse_is_what_a_low_shot_finds() -> void:
+	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
+	var pose := rider.pose()
+	var from: Vector3 = pose * Vector3(0.0, 1.05, -40.0)
+	assert_int(_shoot_at(pose, from, Vector3(0.0, 1.05, 0.0)).zone).is_equal(Hitboxes.ZONE_HORSE)
+
+
+func test_a_riders_legs_are_inside_the_horse_that_carries_them() -> void:
+	# The Hitboxes docstring claims this and the damage table depends on it:
+	# docs/DESIGN.md has the horse body block shots and protect the rider, and a
+	# leg against the flank is that case. There is no leg volume at all, because
+	# one would sit inside the horse capsule and never resolve - so a shot where a
+	# thigh is has to come back as a horse hit.
+	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
+	var pose := rider.pose()
+	var thigh := Vector3(0.0, 1.3, 0.15)
+	var from: Vector3 = pose * (thigh + Vector3(-30.0, 0.0, 0.0))
+	var hit := _shoot_at(pose, from, thigh)
+	assert_int(hit.zone).override_failure_message(
+		"a shot at leg height resolved as %s, not the horse" % hit.zone_name()
+	).is_equal(Hitboxes.ZONE_HORSE)
+
+
+func test_an_arm_is_reachable_from_the_side() -> void:
+	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
+	var pose := rider.pose()
+	var arm: Vector3 = (Hitboxes.ARMS[0][0] as Vector3)
+	var from: Vector3 = pose * (arm + Vector3(30.0, 0.0, 0.0))
+	assert_int(_shoot_at(pose, from, arm).zone).is_equal(Hitboxes.ZONE_LIMB)
+
+
+func test_a_shot_at_nothing_is_an_unmistakable_miss() -> void:
+	# settle() has to turn the range the ray was tested out to back into
+	# infinity, or a miss reads as a hit at exactly maximum range.
+	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
+	var pose := rider.pose()
+	var hit := Hitboxes.resolve_rider(pose.origin + Vector3(0.0, 40.0, 0.0), Vector3.UP,
+		pose, RailsPath.LANE_B, 900.0)
+	assert_int(hit.zone).is_equal(Hitboxes.ZONE_NONE)
+	assert_bool(hit.is_hit()).is_false()
+	assert_bool(hit.is_rider()).is_false()
+	assert_float(hit.distance).is_equal(INF)
+
+
+func test_leaning_swings_the_sight_toward_the_tilt_and_down() -> void:
+	# The documented asymmetry: lean moves where you shoot from, not where you
+	# shoot. Local -X is toward the tilt on both lanes.
+	var upright := _rider(RailsPath.LANE_B, 100.0, 2.0)
+	var sight_upright: Vector3 = upright.pose() * _rifle_tuning.sight_offset
+
+	var leaning := _rider(RailsPath.LANE_B, 100.0, 2.0)
+	leaning.lean = leaning.tuning.lean_max()
+	leaning.apply_transform()
+	var sight_leaning: Vector3 = leaning.pose() * _rifle_tuning.sight_offset
+
+	# Lane B sits at x > 0 and the tilt is at x = 0, so toward the tilt is
+	# toward smaller x.
+	assert_float(sight_leaning.x).override_failure_message(
+		"leaning did not bring the sight toward the tilt"
+	).is_less(sight_upright.x)
+	assert_float(sight_leaning.y).is_less(sight_upright.y)
+	# And still clear of the barrier top, or leaning would shoot into it.
+	assert_float(sight_leaning.y).is_greater(_layout.tilt_height)

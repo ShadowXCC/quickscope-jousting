@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## a migration silently loses it, and nothing else would notice until M9.
 
 const TICK := 1.0 / 60.0
+const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
 
 var _layout: ArenaLayout
 var _tuning: RiderTuning
@@ -22,11 +23,10 @@ func before_test() -> void:
 
 
 func _make_rider(lane: int, peer_id: int) -> Rider:
-	var rider: Rider = auto_free(Rider.new())
-	var input := RiderInput.new()
-	input.name = "Input"
-	rider.add_child(input)
-	rider.configure(lane, _rails, _tuning)
+	# The real scene, so a node the rider depends on cannot be added to the game
+	# and left out of the tests unnoticed.
+	var rider: Rider = auto_free(RIDER_SCENE.instantiate())
+	rider.configure(lane, _rails, _tuning, RifleTuning.new())
 	add_child(rider)
 	rider.place_for_pass(500.0)
 	rider.peer_id = peer_id
@@ -45,6 +45,9 @@ func _ridden_pair() -> Dictionary:
 		rider.input.throttle = 1.0 if i == 0 else -1.0
 		rider.input.strafe = -1.0 if i == 0 else 1.0
 		rider.input.lean = 1.0
+		# Scoped, so scope_time is a non-zero state property rather than a zero
+		# that would survive a round trip whether or not it was carried.
+		rider.input.scope = true
 		for _t in range(90):
 			rider.advance(TICK)
 		i += 1

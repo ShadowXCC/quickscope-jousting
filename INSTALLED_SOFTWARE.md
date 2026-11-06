@@ -25,6 +25,11 @@ fresh checkout, so none of it needs to be committed.
 Nothing was downloaded for M1: netfox was already in, and gdUnit4 was copied
 from `~/Projects/nOSS`, which had it at 6.2.2 already.
 
+Nothing was downloaded for M2 either. The rifle, the scope and the
+lag-compensated hitscan are all GDScript and one `.gdshader` written in this
+repo; the hit tests are analytic maths rather than a physics or collision
+library, so there was nothing to add.
+
 `tools/net_sim.py` is also taken from nOSS (its `tools/net_sim.py`). Standard
 library Python only, no dependency to install.
 

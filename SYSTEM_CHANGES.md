@@ -28,6 +28,10 @@ below record the places where that was a real choice rather than an accident.
   `tools/run_tests.sh`, and its `PROXY=1` mode runs `tools/net_sim.py` as a
   local UDP proxy on the port above the one in use. All are overridable with
   `PORT` and `PROXY_PORT`. Logs go to a temp folder, or to `OUT` if set.
+- **M2's shot test binds UDP ports** on `127.0.0.1`, only while it runs:
+  `tools/shot_check.sh` uses 47920 by default, 48800–48990 when driven by
+  `tools/run_tests.sh`, and 48600/48610 for its `PROXY=1` run. Overridable with
+  `PORT` and `PROXY_PORT`, like the ride check.
 - **The game itself listens on UDP 47910** by default (`--port=N` to change it),
   on all interfaces when hosting, so a LAN peer can reach it. Only while a match
   is being hosted; nothing is opened in a firewall and no port is forwarded.

@@ -5,9 +5,7 @@ class_name RiderView
 ##
 ## Kept out of [code]sim/[/code] on purpose - this is the only place a rider's
 ## materials are touched - and kept separate from [CameraRig] because it applies
-## to every rider, local and remote alike. netfox's [TickInterpolator] has
-## already smoothed the parent transform by the time this is seen, so there is
-## no per-frame work here at all beyond what the engine does.
+## to every rider, local and remote alike.
 ##
 ## The banner is not decoration. At the 14 degree scoped FOV a rider at 500 m is
 ## about 20 px tall and all but invisible unscoped, so docs/DESIGN.md gives each
@@ -24,16 +22,46 @@ const LANE_COLOURS := {
 @onready var _banner: MeshInstance3D = $Banner
 @onready var _horse: MeshInstance3D = $Horse
 @onready var _body: MeshInstance3D = $Body
+@onready var _mount: Node3D = $RifleMount
+
+var _rider: Rider
 
 
 func _ready() -> void:
-	var rider := get_parent() as Rider
-	var colour: Color = LANE_COLOURS.get(rider.lane if rider != null else RailsPath.LANE_A, Color.WHITE)
+	_rider = get_parent() as Rider
+	var colour: Color = LANE_COLOURS.get(_rider.lane if _rider != null else RailsPath.LANE_A, Color.WHITE)
 	_banner.material_override = _flat(colour)
 	# The horse and rider stay grey: the silhouette is what has to read at
 	# range, and colouring the whole rider would fight that.
 	_horse.material_override = _flat(Color(0.34, 0.33, 0.31))
 	_body.material_override = _flat(colour.darkened(0.45))
+	var gunmetal := _flat(Color(0.14, 0.14, 0.16))
+	for part: MeshInstance3D in [$RifleMount/Barrel, $RifleMount/Scope]:
+		part.material_override = gunmetal
+
+	# After netfox's TickInterpolator, which runs at the default priority: the
+	# rifle hangs off the rider's displayed transform, so it has to be placed
+	# once that transform is the one for this frame.
+	process_priority = 100
+
+
+## Point the rifle where the rider is actually aiming.
+##
+## [b]The mount's basis is set globally, not locally.[/b] The rider rolls when it
+## leans, and a mount inheriting that roll would swing the barrel off the line
+## the shot travels on - [method Rifle.direction_of] deliberately leaves lean out
+## of the direction, because rolling about the way you are looking does not
+## change the way you are looking. Lean still moves the muzzle, because the
+## mount's [i]position[/i] is carried by the rider's transform, which is exactly
+## the asymmetry the sim implements: leaning changes where you shoot from, not
+## where you shoot.
+func _process(_delta: float) -> void:
+	if _rider == null or _rider.rails == null:
+		return
+	var heading := _rider.rails.heading_yaw(_rider.lane)
+	var sight: Vector3 = _rider.rifle_tuning.sight_offset
+	_mount.global_position = _rider.global_transform * sight
+	_mount.global_basis = Basis.from_euler(Vector3(_rider.aim_pitch, heading + _rider.aim_yaw, 0.0))
 
 
 func _flat(colour: Color) -> StandardMaterial3D:

@@ -5,8 +5,32 @@ class_name MatchSim
 ##
 ## docs/DESIGN.md makes this the one simulation every mode runs through -
 ## online, LAN, splitscreen and practice alike - so that netcode is never
-## retrofitted. M1 populates it with two riders and nothing else; round flow
-## (M3), the rifle (M2) and bots (M7) hang off the same root.
+## retrofitted. M1 populated it with two riders; M2 adds the shot path below,
+## and round flow (M3) and bots (M7) hang off the same root.
+##
+## [b]The shot path, and the one thing it is built to guarantee.[/b] A shot is
+## resolved twice: once by the shooter the instant it fires, against the poses
+## on its own screen, and once by the host, against where it had told the shooter
+## those riders were. Those two answers must be the same zone, because any
+## difference between them is a shot that looked like a hit and was not. Three
+## decisions make them the same by construction rather than by tolerance:
+##
+## [br]1. [b]One copy of the maths.[/b] Both resolutions go through
+##    [method Rifle.line_for] and [method LagCompensation._resolve], in the same
+##    order, with no second implementation anywhere.
+## [br]2. [b]Nothing random is sent.[/b] Spread and sway are pure functions of
+##    the fire tick (see [Rifle]), so the shooter and the host derive the same
+##    line from the same numbers.
+## [br]3. [b]Ticks are netfox state labels, not wall clock.[/b] The shooter
+##    sends the tick of the state it was [i]looking at[/i] - what netfox calls
+##    the last known state for that rider - and the host rewinds its history to
+##    exactly that label. The host's sample for a label is the same state it
+##    sent the shooter under that label, so "where the shooter saw them" is not
+##    an estimate.
+##
+## Disagreements are counted in [member shot_divergences] and surfaced, never
+## swallowed: docs/DESIGN.md asks for exactly that, and tools/shot_check.sh is
+## what reads the counter.
 ##
 ## [b]Lane assignment is dynamic, and has to be.[/b] Godot 4.7's ENet peer ids
 ## are random (M0 spike finding), so nothing may assume the host is 1 and the
@@ -28,6 +52,16 @@ signal lanes_filled()
 ## The charge begins on this tick, on every peer.
 signal charge_scheduled(tick: int)
 
+## A shot has just left a rifle. Fires on the peer that pulled the trigger, at
+## the moment it pulls it, with that peer's own prediction of where it went -
+## which is what a muzzle flash and a tracer have to be hung off, because
+## waiting for the host would put them a round trip after the trigger.
+signal shot_fired(shot: Dictionary)
+
+## The host has resolved a shot, on every peer including the shooter. The
+## authoritative answer: impacts, hit markers and - from M3 - damage.
+signal shot_resolved(shot: Dictionary)
+
 ## Ticks between the host scheduling the charge and the charge starting. Has to
 ## outlast one reliable round trip on a bad link, or a client would learn about
 ## the start only after it had happened. 30 ticks is half a second at 60 Hz.
@@ -36,8 +70,24 @@ const CHARGE_LEAD_TICKS := 30
 const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
 const LANES := [RailsPath.LANE_A, RailsPath.LANE_B]
 
+## Peer id standing for "this lane is filled by the host's own code, not by a
+## player". Negative so it can never collide with a real id - Godot 4.7 hands
+## those out at random (M0 spike finding), and 0 already means unclaimed.
+##
+## Used by practice mode now (see [method fill_bot_lane]) and by M7's bots,
+## which is the point: a bot-filled lane is a lane with an owner that happens
+## not to be a person, so lane filling, the charge and the shot path all work
+## without knowing the difference.
+const BOT_PEER_ID := -1
+
+## Predicted shots kept while waiting for the host's answer, keyed by fire tick,
+## and how many ticks to keep them for. Three seconds is several round trips at
+## any latency worth supporting and a comfortable margin over the bolt cycle.
+const PREDICTION_KEEP_TICKS := 180
+
 @export var layout: ArenaLayout
 @export var tuning: RiderTuning
+@export var rifle_tuning: RifleTuning
 
 ## lane -> Rider
 var riders := {}
@@ -46,6 +96,62 @@ var lane_peers := {RailsPath.LANE_A: 0, RailsPath.LANE_B: 0}
 
 var rails: RailsPath
 var local_rider: Rider = null
+
+## The arena as solid boxes, for shots that stop on the tilt or the ground.
+var world: StaticWorld
+## Rewind and the analytic ray tests. Present on every peer: the host resolves
+## through its history, a client predicts through [method
+## LagCompensation.resolve_live], and both use the same accumulation.
+var lag: LagCompensation
+
+# Shot bookkeeping. Counters rather than logs, because what matters about hit
+# registration is a rate, and tools/shot_check.sh asserts on these.
+## Shots this peer pulled the trigger on.
+var shots_fired := 0
+## Authoritative resolutions this peer has seen, for any rider.
+var shots_resolved := 0
+## Shots where this peer predicted one zone and the host resolved another, with
+## nothing to explain it. The number M2 exists to keep at zero.
+var shot_divergences := 0
+## Shots that disagreed because the host cut the rewind short at the 250 ms
+## window. Counted apart from the above because these are the fairness bound
+## working rather than hit registration failing: the host deliberately resolved
+## against a newer target than the shooter saw.
+var shot_clamped_divergences := 0
+## Shots the host refused: no lane, or the bolt was not clear.
+var shot_rejections := 0
+## Shots whose rewind was cut short by the 250 ms window - a high-ping shooter
+## being made to lead rather than being handed a kill behind cover.
+var shot_clamps := 0
+## Shots the host had no exact history sample for and resolved against the
+## nearest. Should be zero; above zero means the window or the buffer is
+## mis-sized.
+var shot_approximations := 0
+## Shots where the shooter's report of its own scope state was too far from the
+## host's record to be accepted.
+var scope_mismatches := 0
+## Worst gap, in metres, between where a shooter thought it was firing from and
+## where the host had it. Host-side, and the number the whole agreement argument
+## rests on: if this grows, predictions stop matching resolutions.
+var worst_origin_mismatch := 0.0
+
+## Shots that arrived too late to resolve at all: fired on a tick the history no
+## longer holds. Reported rather than treated as a fault - a shot lost to a
+## stalled link is the link's doing, not the shot path's.
+var shots_too_late := 0
+
+## Shots where the shooter's description of its own state at the fire tick was
+## outside what the host could allow, and the host used its own instead. Should
+## be zero: the bounds are sized by how far the state could have changed in the
+## ticks the host has not simulated yet, so exceeding one means a desynced or
+## dishonest client. See [method _resolve_authoritatively].
+var claims_refused := 0
+## How far, in metres, the worst refused claim exceeded what the host allowed.
+## Zero while every claim is inside its bound.
+var worst_origin_excess := 0.0
+
+## fire tick -> what the shooter predicted, awaiting the host's answer.
+var _predicted := {}
 
 ## Tick the charge begins on, -1 until the host has named it.
 var start_tick := -1
@@ -60,7 +166,13 @@ func _ready() -> void:
 		layout = ArenaLayout.new()
 	if tuning == null:
 		tuning = RiderTuning.new()
+	if rifle_tuning == null:
+		rifle_tuning = RifleTuning.new()
 	rails = RailsPath.with_layout(layout)
+	# Built from the layout, so the boxes a shot stops on are the same numbers
+	# ArenaBuilder raises the grounds from. See StaticWorld.
+	world = StaticWorld.from_layout(layout)
+	lag = LagCompensation.create(rails, world, rifle_tuning)
 	_spawn_riders()
 
 	NetClock.peer_joined.connect(_on_peer_joined)
@@ -106,7 +218,7 @@ func _spawn_riders() -> void:
 	for lane: int in LANES:
 		var rider: Rider = RIDER_SCENE.instantiate()
 		rider.name = "Rider%s" % RailsPath.lane_name(lane)
-		rider.configure(lane, rails, tuning)
+		rider.configure(lane, rails, tuning, rifle_tuning)
 		add_child(rider)
 		# The rider itself stays the host's for its whole life, because it
 		# carries the authoritative state. Only its input node changes hands.
@@ -119,6 +231,26 @@ func _spawn_riders() -> void:
 		rider.place_for_pass(layout.separation_for_pass(0))
 		riders[lane] = rider
 		_synchronizers[lane] = _attach_netfox(rider)
+		# Connected on every peer, though only the host has anything to rewind.
+		# A client simulates only the rider it owns, so that is all it ever
+		# records, and it never asks: its view of the rider it is shooting at is
+		# the latest authoritative state, sitting on the node. Gating this on
+		# NetClock.is_server would be wrong anyway - riders are spawned before the
+		# session exists, which is the ordering NetClock.request_host requires.
+		rider.simulated.connect(_on_rider_simulated.bind(rider))
+
+
+## Record a rider's pose for the tick just simulated.
+##
+## [b]Recorded under [code]tick + 1[/code], and that is not an off-by-one.[/b]
+## netfox labels state by the tick it is the input to, not the tick that
+## produced it: simulating tick N yields the state it records for N + 1, and
+## [method RollbackSynchronizer.get_last_known_state] speaks the same language.
+## Since a client tells the host its view time in exactly that label, the
+## history has to be keyed the same way or every rewind lands one tick out - a
+## third of a metre at a gallop, which at 500 m is most of a head.
+func _on_rider_simulated(tick: int, rider: Rider) -> void:
+	lag.record(rider.lane, tick + 1, rider)
 
 
 ## Godot's MultiplayerAPI always reports the server as 1, whatever ENet handed
@@ -253,7 +385,10 @@ func _apply_assignment(mapping: Dictionary) -> void:
 		rider.peer_id = peer_id
 		# The input node changes hands; the rider does not. An unclaimed lane
 		# falls back to the host, so somebody is always filling in its input.
-		rider.input.set_multiplayer_authority(peer_id if peer_id != 0 else _server_peer_id())
+		# A lane nobody owns, and a lane a bot owns, both fall back to the host,
+		# so somebody is always filling in its input - and BOT_PEER_ID never
+		# reaches the multiplayer API, which refuses a negative id.
+		rider.input.set_multiplayer_authority(peer_id if peer_id > 0 else _server_peer_id())
 		var sync := _synchronizers[lane] as RollbackSynchronizer
 		sync.process_authority()
 		# Authority just changed hands, so whether this peer should predict this
@@ -262,7 +397,7 @@ func _apply_assignment(mapping: Dictionary) -> void:
 		print("[sim] lane %s -> peer %d" % [RailsPath.lane_name(lane), peer_id])
 		lane_assigned.emit(lane, peer_id)
 
-		if peer_id == multiplayer.get_unique_id():
+		if peer_id > 0 and peer_id == multiplayer.get_unique_id():
 			local_rider = rider
 			local_rider_assigned.emit(rider)
 		if peer_id == 0:
@@ -294,6 +429,420 @@ func _apply_charge(tick: int) -> void:
 		(riders[lane] as Rider).start_tick = tick
 	print("[sim] charge begins at tick %d (now %d)" % [tick, NetworkTime.tick])
 	charge_scheduled.emit(tick)
+
+
+# --- Shots ---
+
+## Pull the trigger for a rider this peer is riding.
+##
+## [b]Call this from a callback on [signal _NetworkTime.after_tick_loop], not
+## from a frame and not from before the tick loop.[/b] By then the rollback has
+## simulated up to [code]NetworkTime.tick - 1[/code] and the rider is carrying
+## the state netfox labels [code]NetworkTime.tick[/code] - the same label the
+## host files that state under in its history. Fire from anywhere else and the
+## shooter resolves against one tick of the rider's life and the host against
+## another, which is a third of a metre at a gallop and most of a head at 500 m.
+##
+## Returns false if the bolt is still cycling, so the caller can play the right
+## sound without having to ask twice.
+func fire(rider: Rider) -> bool:
+	if rider == null or lag == null or rider.rails == null:
+		return false
+	var tick := NetworkTime.tick
+	if not rider.rifle.can_fire(tick):
+		return false
+
+	var line := rider.rifle.line_for(rails, rider.pose(), tick,
+		rider.aim_yaw, rider.aim_pitch, rider.scope_time, rider.speed, tuning)
+	var origin: Vector3 = line[0]
+	var dir: Vector3 = line[1]
+
+	# The shooter's own answer, against the poses on its own screen. This is
+	# what the host's answer gets compared to.
+	var predicted := lag.resolve_live(rider.lane, riders, origin, dir)
+	shots_fired += 1
+
+	var view_tick := _view_tick_for(rider.lane, tick)
+	_predicted[tick] = {"zone": predicted.zone, "target": predicted.lane}
+	_forget_stale_predictions(tick)
+
+	var shot := _shot_info(rider.lane, tick, tick, view_tick, origin, dir, predicted)
+	shot["predicted"] = true
+	shot_fired.emit(shot)
+
+	if NetClock.is_server:
+		# The authoritative path charges the bolt itself, and would refuse the
+		# shot as "still cycling" if this peer had already charged it here.
+		_resolve_authoritatively(rider.lane, tick, view_tick,
+			rider.aim_yaw, rider.aim_pitch, rider.scope_time, rider.speed, origin)
+	else:
+		# Charged locally so the next trigger pull is gated without waiting a
+		# round trip. The host charges the same tick, so the two agree without
+		# the cooldown ever being sent.
+		rider.rifle.note_shot(tick)
+		_rpc_fire.rpc_id(_server_peer_id(), tick, view_tick,
+			rider.aim_yaw, rider.aim_pitch, rider.scope_time, rider.speed, origin)
+	return true
+
+
+## The tick of the state this peer was looking at when it fired: the newest
+## authoritative state it holds for anything it might hit.
+##
+## On a client that is however far behind the host's broadcast has left it,
+## which is exactly the amount the host has to rewind to be fair to it. On the
+## host it is the present - and that case is a special one, for a reason worth
+## writing down.
+##
+## [b]netfox's [method RollbackSynchronizer.get_last_known_state] does not
+## return the current tick for a peer that owns the state, whatever its
+## documentation says.[/b] State is not broadcast for a predicted tick:
+##
+##     if _is_predicted_tick and not _input_property_config...is_empty():
+##         # Don't transmit anything if we're predicting
+##         return
+##
+## and the latest-state tick is only advanced past that guard. A predicted tick
+## is one the host had no input for and carried the last one forward through -
+## routine for a client's rider at any latency at all. So on the host that call
+## returns the last tick it had [i]real input[/i] for, which trails the present
+## by however late the input is: measured here at 1 to 5 ticks over an 80 ms
+## link, and it grows with latency. netfox is right not to broadcast guesses;
+## it just means this is not a view time.
+##
+## Using it as one made the host disagree with itself. It fired at what was on
+## its screen, then resolved the shot against the rider as it had been up to
+## five ticks earlier, and three shots in nine came back as a different zone -
+## at every latency except zero. Hence the skip below: if this peer owns the
+## target's state, the node is carrying the live simulation, the screen is
+## showing the present, and there is nothing to rewind.
+##
+## The host therefore resolves its own shots against its own prediction of a
+## client's rider, which may be corrected moments later. That is the right
+## trade: the alternative is a host that has to lead its own extrapolation
+## error to hit what it can plainly see.
+##
+## The oldest across all targets, which in a duel is just the one. M5's 2v2 may
+## want a view time per target rather than one for the shot; taking the oldest
+## is the conservative reading until then, and never rewinds a target further
+## than the shooter's own view justifies.
+func _view_tick_for(shooter_lane: int, fire_tick: int) -> int:
+	var oldest := -1
+	for lane: int in LANES:
+		if lane == shooter_lane:
+			continue
+		var target: Rider = riders.get(lane)
+		if target == null or target.is_multiplayer_authority():
+			continue
+		var sync := _synchronizers.get(lane) as RollbackSynchronizer
+		if sync == null:
+			continue
+		var known := sync.get_last_known_state()
+		if known >= 0 and (oldest < 0 or known < oldest):
+			oldest = known
+	if oldest < 0:
+		return fire_tick
+	return mini(oldest, fire_tick)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_fire(fire_tick: int, view_tick: int, aim_yaw: float, aim_pitch: float,
+		scope_time: float, claimed_speed: float, claimed_origin: Vector3) -> void:
+	if not NetClock.is_server:
+		return
+	var lane := _lane_of(multiplayer.get_remote_sender_id())
+	if lane < 0:
+		# A peer with no lane has nothing to shoot with. Counted rather than
+		# ignored: it would mean lane assignment and firing had got out of step.
+		shot_rejections += 1
+		push_warning("[sim] peer %d fired without a lane" % multiplayer.get_remote_sender_id())
+		return
+	_resolve_authoritatively(lane, fire_tick, view_tick, aim_yaw, aim_pitch, scope_time,
+		claimed_speed, claimed_origin)
+
+
+## The authoritative resolution. Host only.
+##
+## [b]What is taken from the shooter and what is not.[/b]
+##
+## [br]- [b]The aim is the shooter's[/b], clamped only to the limits the sim
+##   enforces anyway. It is not checked against the aim the host recorded for
+##   that tick, because aim is player input: a client reporting an aim it really
+##   had and one running an aimbot send byte-identical messages, so a tolerance
+##   here would buy nothing and cost honest players their flicks. Aim validation
+##   is behavioural and belongs with ranked.
+## [br]- [b]The scope state is the host's[/b], unless the shooter's is within
+##   [member RifleTuning.max_scope_mismatch_ms] of it. This one is worth
+##   checking: the scope is held across many ticks, so claiming a snap window
+##   you never entered is detectable, while the tolerance absorbs a lost input
+##   tick.
+## [br]- [b]The origin is the host's[/b], rebuilt from its own history. Position
+##   is simulated, not reported, so there is nothing to favour the shooter with.
+##   What the shooter claimed is still measured, in
+##   [member worst_origin_mismatch], because the shooter's prediction matching
+##   the host's resolution depends on those two being the same point.
+func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
+		aim_yaw: float, aim_pitch: float, scope_time: float, claimed_speed: float,
+		claimed_origin: Vector3) -> void:
+	var rider: Rider = riders.get(shooter_lane)
+	if rider == null:
+		return
+
+	var now := NetworkTime.tick
+	var limit := lag.rewind_limit()
+
+	# [b]A client's fire tick is normally in the host's future, and must be kept
+	# anyway.[/b] netfox syncs a client to the host's time plus about half the
+	# round trip, so that input stamped ahead arrives in time to be applied -
+	# which puts a client's current tick several ticks past the host's, measured
+	# here at 4 to 5 over an 80 ms link. The shot message then takes a one-way
+	# delay to arrive and still lands before the host gets there.
+	#
+	# Clamping such a tick down to the present looks harmless and is not: the fire
+	# tick seeds the spread and the sway, so the host would derive a different
+	# shot line from the shooter outside the snap window - a fault invisible to a
+	# test that only fires inside it, where both are zero. The tick is therefore
+	# kept as sent, and only refused when it is further ahead than any clock
+	# offset explains.
+	if fire_tick - now > limit:
+		shot_rejections += 1
+		_refuse(shooter_lane, fire_tick, "fired %d ticks ahead of the host" % (fire_tick - now))
+		return
+
+	# [b]A shot older than the history is refused, not rewritten.[/b]
+	#
+	# How late a shot message may arrive and how stale a shooter's view of the
+	# target may be are two different quantities, and conflating them produced a
+	# fault worth recording. The rewind window bounds the second - it is the
+	# victim's protection - and an earlier version clamped the fire tick to it
+	# too. A reliable shot message stuck behind ENet's retransmissions then
+	# arrived 230 ticks late, nearly four seconds, and was resolved at the oldest
+	# tick the window allowed: a shot fabricated from a position its shooter was
+	# never at, with the wrong seed, and so the wrong spread. Measured as a 64 m
+	# gap between the shooter's account of itself and the host's.
+	#
+	# The honest answer is that the shot is gone. The tick is therefore kept
+	# exactly as sent, and only refused when the history no longer reaches it -
+	# which the ring buffer makes about a second, four times the rewind window.
+	# Arriving late buys nothing either: the bolt is measured from this tick and
+	# [method Rifle.note_shot] only ever moves forward, so an old tick cannot
+	# unspend a shot already taken.
+	var history := lag.history_for(shooter_lane)
+	var oldest := history.oldest_tick()
+	if oldest >= 0 and fire_tick < oldest:
+		shots_too_late += 1
+		_refuse(shooter_lane, fire_tick, "arrived %d ticks late, past the %d the history holds"
+			% [now - fire_tick, now - oldest])
+		return
+
+	var tick := fire_tick
+	if not rider.rifle.can_fire(tick):
+		shot_rejections += 1
+		_refuse(shooter_lane, fire_tick, "bolt still cycling")
+		return
+
+	# How many ticks short of the fire tick the host's own record is. Zero once a
+	# shot has had time to arrive; a few ticks while the shooter's clock is ahead.
+	# It is what sizes the bounds below.
+	var lead := maxi(0, fire_tick - history.newest_tick())
+	var sample := history.at(mini(tick, history.newest_tick()))
+	var approximated := sample == null
+	if sample == null:
+		sample = history.nearest(tick)
+	if sample == null:
+		shot_rejections += 1
+		_refuse(shooter_lane, fire_tick, "no history for tick %d" % tick)
+		return
+
+	# [b]The shooter describes its own state at the tick it fired, and the host
+	# bounds each part of that description by how far it could have changed in the
+	# ticks the host has not simulated.[/b]
+	#
+	# This is what favouring the shooter means for position, and it is forced: the
+	# shooter's state at its own fire tick is not yet knowable to the host, so the
+	# alternatives are to trust it within a bound or to resolve the shot against a
+	# stale one. The bounds shrink to nothing as the lead does, so on a clean link
+	# nothing is being taken on trust at all.
+	#
+	# The alternative considered and rejected was to make the host wait until its
+	# clock reached the fire tick. That is exact, and it inflates the rewind by the
+	# clock lead - at 250 ms round trip it would consume the entire 250 ms
+	# fairness window and start denying shots at the top latency the design
+	# supports. Waiting buys exactness with the victim's protection.
+	var slack := float(lead + 2) * (tuning.max_speed + tuning.lateral_speed) / NetworkTime.tickrate
+	var host_origin: Vector3 = rider.rifle.origin_of(sample.pose(rails, shooter_lane))
+	var origin := claimed_origin
+	var gap := claimed_origin.distance_to(host_origin)
+	worst_origin_mismatch = maxf(worst_origin_mismatch, gap)
+	if gap > slack:
+		origin = host_origin
+		claims_refused += 1
+		worst_origin_excess = maxf(worst_origin_excess, gap - slack)
+
+	# Speed only feeds the sway amplitude, but sway is added to the direction, so
+	# a disagreement about it is a disagreement about where the round went. Bounded
+	# by what the rider's own acceleration limits allow over the lead.
+	var speed := sample.speed
+	var speed_slack := maxf(tuning.accel, tuning.brake) * float(lead + 2) / NetworkTime.tickrate
+	if absf(claimed_speed - sample.speed) <= speed_slack:
+		speed = claimed_speed
+	else:
+		claims_refused += 1
+
+	# Scope state is bounded one-sidedly, which is the only check here with an
+	# anti-cheat edge left in it. A rifle can always have been dropped to the hip,
+	# so there is no floor; but it cannot have come up faster than real time, so a
+	# client claiming a snap window the host never saw it enter is caught, and the
+	# catch tightens as the lead falls.
+	var scope := sample.scope_time
+	var scope_ceiling := sample.scope_time + float(lead) / NetworkTime.tickrate \
+		+ rifle_tuning.max_scope_mismatch_ms * 0.001
+	if scope_time >= 0.0 and scope_time <= scope_ceiling:
+		scope = scope_time
+	else:
+		scope_mismatches += 1
+
+	var aim := rider.clamped_aim(aim_yaw, aim_pitch)
+	# Only the direction is taken from this - the origin was settled above - but it
+	# goes through the same line_for the shooter predicted with, which is what
+	# makes the two derivations one derivation. The direction never depends on the
+	# pose, only on the heading, the aim and the deterministic seed, so the host
+	# owns it outright and the spread stays honest.
+	var dir: Vector3 = rider.rifle.line_for(rails, sample.pose(rails, shooter_lane), tick,
+		aim.x, aim.y, scope, speed, tuning)[1]
+
+	var resolution := lag.resolve_at(shooter_lane, tick, view_tick, origin, dir)
+	rider.rifle.note_shot(tick)
+
+	var shot := _shot_info(shooter_lane, fire_tick, tick, resolution.rewound_to,
+		origin, dir, resolution.hit)
+	shot["rewind"] = resolution.rewind_ticks
+	shot["clamped"] = resolution.clamped
+	shot["approx"] = resolution.approximated or approximated
+	_rpc_shot_resolved.rpc(shot)
+
+
+## Tell the shooter its shot did not happen. Only the shooter: nobody else has
+## anything to draw, and the host's own refusals never leave the process.
+func _refuse(shooter_lane: int, fire_tick: int, reason: String) -> void:
+	var shot := _shot_info(shooter_lane, fire_tick, fire_tick, fire_tick,
+		Vector3.ZERO, Vector3.FORWARD, Hitboxes.Hit.new())
+	shot["reject"] = reason
+	var peer := int(lane_peers.get(shooter_lane, 0))
+	if peer > 0 and peer != multiplayer.get_unique_id():
+		_rpc_shot_refused.rpc_id(peer, shot)
+	else:
+		_apply_resolution(shot)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_shot_resolved(shot: Dictionary) -> void:
+	_apply_resolution(shot)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_shot_refused(shot: Dictionary) -> void:
+	_apply_resolution(shot)
+
+
+## The authoritative answer, on every peer.
+##
+## The shooter also compares it to what it predicted. A disagreement is counted
+## and printed rather than quietly accepted: docs/DESIGN.md asks for exactly
+## that, and it is the only way a hit-registration fault announces itself
+## instead of just feeling wrong.
+func _apply_resolution(shot: Dictionary) -> void:
+	shots_resolved += 1
+	var lane := int(shot.get("lane", -1))
+	var rider: Rider = riders.get(lane)
+	if rider != null and shot.get("reject", "") == "":
+		# Keyed to the fire tick, so this is the same shot the shooter already
+		# charged itself for rather than a second one.
+		rider.rifle.note_shot(int(shot.get("tick", 0)))
+
+	var requested := int(shot.get("requested", 0))
+	if _predicted.has(requested):
+		var mine: Dictionary = _predicted[requested]
+		_predicted.erase(requested)
+		if shot.get("reject", "") != "":
+			print("[shot] refused: %s" % shot["reject"])
+		elif int(mine["zone"]) != int(shot.get("zone", 0)) or int(mine["target"]) != int(shot.get("target", -1)):
+			if shot.get("clamped", false):
+				shot_clamped_divergences += 1
+			else:
+				shot_divergences += 1
+			print("[shot] DIVERGED at tick %d: predicted %s on lane %s, host resolved %s on lane %s%s" % [
+				requested,
+				Hitboxes.ZONE_NAMES.get(int(mine["zone"]), "?"),
+				RailsPath.lane_name(int(mine["target"])) if int(mine["target"]) >= 0 else "-",
+				Hitboxes.ZONE_NAMES.get(int(shot.get("zone", 0)), "?"),
+				RailsPath.lane_name(int(shot.get("target", -1))) if int(shot.get("target", -1)) >= 0 else "-",
+				" (rewind clamped)" if shot.get("clamped", false) else "",
+			])
+
+	if shot.get("clamped", false):
+		shot_clamps += 1
+	if shot.get("approx", false):
+		shot_approximations += 1
+
+	shot_resolved.emit(shot)
+
+
+## One shot, in the shape that goes over the wire and out through the signals.
+##
+## [param requested] is the tick the shooter asked for and [param tick] is the
+## tick the host used - the same number unless the rewind window clamped it.
+## Both are carried because the shooter matches the answer to its prediction by
+## the tick it asked for, and would otherwise fail to match exactly the shots
+## most worth looking at.
+func _shot_info(lane: int, requested: int, tick: int, view_tick: int,
+		origin: Vector3, dir: Vector3, hit: Hitboxes.Hit) -> Dictionary:
+	return {
+		"lane": lane,
+		"requested": requested,
+		"tick": tick,
+		"view": view_tick,
+		"origin": origin,
+		"dir": dir,
+		"zone": hit.zone,
+		"target": hit.lane,
+		"point": hit.point if hit.is_hit() else origin + dir * rifle_tuning.max_range_m,
+		"range": hit.distance if hit.is_hit() else rifle_tuning.max_range_m,
+		"rewind": 0,
+		"clamped": false,
+		"approx": false,
+		"reject": "",
+		"predicted": false,
+	}
+
+
+## Predictions the host can no longer be answering, dropped so the dictionary
+## does not grow for the length of a match.
+func _forget_stale_predictions(now: int) -> void:
+	for tick: int in _predicted.keys():
+		if now - tick > PREDICTION_KEEP_TICKS:
+			_predicted.erase(tick)
+
+
+# --- Practice ---
+
+## Fill a lane with something that is not a player, so a lone host can ride a
+## real pass against a real target.
+##
+## Host only, and deliberately routed through the ordinary lane mapping rather
+## than around it: the lane gets an owner ([constant BOT_PEER_ID]), which fills
+## the arena, which schedules the charge, exactly as a second player joining
+## would. docs/DESIGN.md insists practice is "host a match with one player and a
+## bot" and never a separate code path, and this is where that starts being
+## true. M7 replaces what drives the rider, not any of this.
+func fill_bot_lane() -> int:
+	if not NetClock.is_server:
+		return -1
+	var lane := _free_lane()
+	if lane < 0:
+		return -1
+	_claim_lane(lane, BOT_PEER_ID)
+	_publish_assignment()
+	return lane
 
 
 # --- State ---

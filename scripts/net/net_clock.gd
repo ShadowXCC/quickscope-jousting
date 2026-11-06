@@ -34,6 +34,17 @@ var transport: NetTransport = null
 var is_server := false
 var is_up := false
 
+## Whether this session was asked for as practice - host alone against a target
+## rather than wait for a second player.
+##
+## Parked here next to the session intent below because it is the same kind of
+## thing: something decided before the arena exists, that the arena has to read
+## once it does. Changing scenes in Godot carries no arguments, so it either
+## lives somewhere both ends can see or the command line gets parsed twice. The
+## lobby (M4) is what replaces it, and takes the rest of the match settings with
+## it.
+var requested_practice := false
+
 ## What to connect as, once somebody is ready for it. See [method request_host].
 var _pending := {}
 
@@ -47,13 +58,15 @@ var _pending := {}
 ## it does not have, which Godot reports as "Node not found" and drops. So the
 ## scene that owns the replicated nodes is what calls [method start_pending],
 ## once it is actually built.
-func request_host(port: int = NetTransport.DEFAULT_PORT, max_peers: int = 4, with_transport: NetTransport = null) -> void:
+func request_host(port: int = NetTransport.DEFAULT_PORT, max_peers: int = 4, with_transport: NetTransport = null, practice: bool = false) -> void:
 	_pending = {"mode": "host", "port": port, "max_peers": max_peers, "transport": with_transport}
+	requested_practice = practice
 
 
 ## Record the intent to join. See [method request_host].
 func request_join(address: String, port: int = NetTransport.DEFAULT_PORT, with_transport: NetTransport = null) -> void:
 	_pending = {"mode": "join", "address": address, "port": port, "transport": with_transport}
+	requested_practice = false
 
 
 func has_pending() -> bool:

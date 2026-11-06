@@ -1,0 +1,159 @@
+extends Resource
+class_name RifleTuning
+## The rifle, as data. Starting values from docs/DESIGN.md, "Rifle &
+## quickscoping"; everything here is expected to move during tuning, which is
+## why none of it is written into [Rifle].
+##
+## The accuracy curve is the whole game: a wide cone at the hip, a spike of
+## perfect accuracy as the scope settles, then sway-governed precision if you
+## hold it. Three numbers decide how that feels - [member snap_start_ms],
+## [member snap_end_ms] and [member sway_amp_deg] - and they are the three to
+## reach for first.
+
+@export_group("Scope")
+## How long the rifle takes to come up, in milliseconds.
+@export var scope_in_ms := 260.0
+## The snap window, measured from the moment scoping starts. Inside it a shot is
+## perfectly accurate: no cone, no sway. This is the classic CoD quickscope and
+## the reason a controller stays competitive.
+@export var snap_start_ms := 180.0
+@export var snap_end_ms := 300.0
+## Unscoped and scoped field of view, in degrees. 75 to 14 is about 5.4x, which
+## is what makes a rider readable at 500 m.
+@export var fov_hip := 75.0
+@export var fov_scoped := 14.0
+
+@export_group("Accuracy")
+## Hipfire cone half-angle, in degrees. Shots land uniformly within it.
+@export var hipfire_cone_deg := 6.0
+## How far the aim wanders once the snap window has closed, in degrees, at a
+## full gallop.
+##
+## Not in docs/DESIGN.md, which only says "full gallop sway applies", so the
+## number is chosen from what it has to mean at each pass separation. At 0.22
+## degrees a torso (0.64 m) is about one sway-width wide at 140 m and a sixth of
+## one at 500 m - so holding the scope is a close-range tool, the snap window is
+## the long-range one, and braking (below) is what buys a long held shot.
+@export var sway_amp_deg := 0.22
+## Sway as a fraction of [member sway_amp_deg] at a full brake and a full
+## sprint. Braking to stabilise for a long shot is the mind-game layer in
+## docs/DESIGN.md, "Riding", and this is the number that pays for it.
+@export var sway_at_min_speed := 0.35
+@export var sway_at_max_speed := 1.0
+## How long sway takes to reach full strength after the snap window closes, in
+## milliseconds. Not instant, so a shot a hair late is punished a little rather
+## than completely.
+@export var sway_ramp_ms := 400.0
+## Sway frequencies, in Hz, two per axis and deliberately incommensurate so the
+## pattern never visibly repeats. Slow enough to be tracked and led.
+@export var sway_yaw_hz := Vector2(0.37, 0.93)
+@export var sway_pitch_hz := Vector2(0.53, 1.17)
+
+@export_group("Bolt")
+## Bolt cycle, in milliseconds: the floor on how fast shots can come.
+@export var bolt_cycle_ms := 900.0
+
+@export_group("Aim assist")
+## Reticle magnetism, applied client-side on the local player's own view - see
+## [AimAssist] for why that is the only place it can go.
+##
+## How near the aim has to come to a target before magnetism does anything, in
+## degrees.
+@export var magnetism_radius_deg := 3.5
+## How hard the aim is pulled toward a target at the centre of that radius, in
+## degrees per second.
+@export var magnetism_pull_deg := 3.0
+## Multiplier on the pull inside the snap window, which is where
+## docs/DESIGN.md wants the strength to ramp.
+@export var magnetism_window_boost := 3.0
+## How much slower incoming aim input moves while crossing a target, 0 to 1.
+## Friction is what makes a target feel like it has weight on a stick; the pull
+## alone feels like the game is aiming for you.
+@export var magnetism_friction := 0.45
+
+@export_group("Geometry")
+## Where the shot starts and where the scope looks from, in rider-local space.
+##
+## [b]One point, not two.[/b] docs/DESIGN.md makes the scope true first person,
+## so putting the camera and the muzzle in the same place means what the scope
+## sees is exactly where the bullet starts, with no parallax to explain away at
+## the 140 m crossing. Local +X is away from the tilt on both lanes (see
+## [RailsPath]), so this sits on the rifle shoulder, reaching across the horse's
+## neck the way a lance would.
+@export var sight_offset := Vector3(0.22, 2.12, -0.42)
+## How far a shot is traced, in metres. Longer than the 700 m lane so a shot
+## down the full length of it still resolves against the far end.
+@export var max_range_m := 900.0
+
+@export_group("Lag compensation")
+## How far back the host will rewind a target to resolve a shot, in
+## milliseconds. docs/DESIGN.md caps this at 250 ms deliberately: it bounds how
+## stale a victim's position may be, which is the same thing as bounding the
+## "shot me after I got behind cover" unfairness a high-ping shooter can inflict.
+@export var rewind_window_ms := 250.0
+## How far the shooter's own report of its scope state may differ from the
+## host's record for that tick, in milliseconds, before the host uses its own.
+##
+## Unlike the aim, this is worth checking: scope state is held across many
+## ticks, so a client claiming a snap window it never entered is detectable,
+## while absorbing the odd lost input tick. The aim itself is not checked
+## against anything, because aim is player input - a client that reports an aim
+## it "really had" and one running an aimbot send identical messages, and
+## pretending otherwise would only cost honest players their flicks.
+@export var max_scope_mismatch_ms := 50.0
+
+@export_group("Ammo (M3)")
+## Declared now, consumed from M3: docs/DESIGN.md gates chambering on closing
+## distance, with a hard cap. Here so the tuning resource does not have to grow
+## a new shape mid-milestone.
+@export var ammo_cap := 3
+@export var chamber_thresholds_m: PackedFloat32Array = PackedFloat32Array([400.0, 250.0, 120.0])
+
+
+func scope_in_seconds() -> float:
+	return scope_in_ms * 0.001
+
+
+func snap_start_seconds() -> float:
+	return snap_start_ms * 0.001
+
+
+func snap_end_seconds() -> float:
+	return snap_end_ms * 0.001
+
+
+func bolt_cycle_seconds() -> float:
+	return bolt_cycle_ms * 0.001
+
+
+func rewind_window_seconds() -> float:
+	return rewind_window_ms * 0.001
+
+
+## Field of view at a given scope progress, 0 unscoped to 1 fully scoped.
+##
+## Interpolated in magnification rather than in degrees. Lerping the angle
+## itself spends most of the animation in the wide end and then lurches through
+## the last few degrees, because what the eye reads is the zoom factor, and that
+## goes as one over the tangent of half the angle.
+##
+## In the tuning resource rather than in [CameraRig] because two places need the
+## same number: the camera, to zoom, and [LocalPlayer], to scale aim sensitivity
+## by the zoom so that a mouse moves the same number of pixels whether scoped or
+## not.
+func fov_for(blend: float) -> float:
+	var hip := deg_to_rad(fov_hip) * 0.5
+	var scoped := deg_to_rad(fov_scoped) * 0.5
+	if tan(scoped) <= 0.0:
+		return fov_hip
+	var zoom := lerpf(1.0, tan(hip) / tan(scoped), clampf(blend, 0.0, 1.0))
+	return rad_to_deg(2.0 * atan(tan(hip) / zoom))
+
+
+## How much slower the aim should move at a given scope progress, if the view is
+## to travel the same distance across the screen for the same input.
+func aim_scale_for(blend: float) -> float:
+	var hip := tan(deg_to_rad(fov_hip) * 0.5)
+	if hip <= 0.0:
+		return 1.0
+	return tan(deg_to_rad(fov_for(blend)) * 0.5) / hip
