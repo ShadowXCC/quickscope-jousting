@@ -20,6 +20,14 @@ config/features=PackedStringArray("4.7", "Mobile")
 run/flush_stdout_on_print=true
 boot_splash/bg_color=Color(0.06, 0.06, 0.08, 1)
 
+[autoload]
+
+NetworkTime="*res://addons/netfox/network-time.gd"
+NetworkTimeSynchronizer="*res://addons/netfox/network-time-synchronizer.gd"
+NetworkRollback="*res://addons/netfox/rollback/network-rollback.gd"
+NetworkEvents="*res://addons/netfox/network-events.gd"
+NetworkPerformance="*res://addons/netfox/network-performance.gd"
+
 [display]
 
 window/size/viewport_width=1920
@@ -37,3 +45,12 @@ common/physics_jitter_fix=0.0
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 anti_aliasing/quality/msaa_3d=1
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/netfox.internals/plugin.cfg", "res://addons/netfox/plugin.cfg")
+
+[netfox]
+
+time/tickrate=60
+events/enabled=false
