@@ -73,6 +73,7 @@ func _ready() -> void:
 	_killcam.name = "Killcam"
 	add_child(_killcam)
 	_killcam.setup(_sim, _recorder, _shots)
+	_killcam.started.connect(_on_killcam_started)
 	_killcam.finished.connect(_on_killcam_finished)
 
 	# Connect only now, with the riders already in the tree. Doing it the other
@@ -141,10 +142,19 @@ func _fill_practice_lane() -> void:
 		print("[arena] no free lane for a practice target")
 
 
-## The view comes back to the rider the player is riding, snapped rather than
-## swept. See [method CameraRig.make_current].
+## For the length of a replay the scope belongs to the killer, not to the
+## viewer: the overlay reads its rider's scope state and its rig's field of
+## view, so pointing both at the ghost makes the replay show the scope coming up
+## exactly as it did for the player who took the shot.
+func _on_killcam_started(killer: Rider, rig: CameraRig) -> void:
+	_scope.setup(killer, rig)
+
+
+## The view and the scope both come back to the rider the player is riding,
+## snapped rather than swept. See [method CameraRig.make_current].
 func _on_killcam_finished() -> void:
 	_rig.make_current()
+	_scope.setup(_sim.local_rider, _rig)
 
 
 func _unhandled_input(event: InputEvent) -> void:

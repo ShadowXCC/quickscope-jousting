@@ -34,6 +34,30 @@ class_name CameraRig
 @export var position_damping := 12.0
 @export var aim_damping := 18.0
 
+## Scope blend past which the followed rider stops drawing the parts the camera
+## is inside: its own torso and its own banner.
+##
+## [b]The horse and its neck stay.[/b] They are not decoration from the sight -
+## docs/DESIGN.md has the horse block shots, so a rider has to be able to see
+## its own neck in the way of a low one. The torso and the banner are simply
+## where the camera is standing. See [method RiderView.set_own_parts_hidden].
+@export var hide_own_parts_blend := 0.25
+
+## How much faster the camera's [i]position[/i] reaches the sight than the zoom
+## does. 1.0 would move it in step with the blend.
+##
+## [b]The camera arrives at the sight before the scope finishes zooming, and
+## that is deliberate.[/b] docs/DESIGN.md's promise is that the scoped view is
+## the shot line exactly - the camera at [member RifleTuning.sight_offset],
+## looking where the round goes - and a position that only arrives at blend 1
+## spends the whole scope-in a fraction of a metre short of it, which is a
+## fraction of a metre inside the rider and its horse. At 1.6 the camera is on
+## the sight by about 160 ms, comfortably before the snap window opens at 180,
+## so every shot worth taking is taken from the promised point. The field of
+## view and the look direction keep the honest linear blend, so the zoom still
+## reads as a scope coming up.
+@export var position_lead := 1.6
+
 var rider: Rider
 
 ## Tick to read sway and the scope from, or -1 for "now".
@@ -50,6 +74,20 @@ var _camera: Camera3D
 var _yaw := 0.0
 var _pitch := 0.0
 var _started := false
+## Where the third-person orbit has settled, kept apart from the camera's own
+## position.
+##
+## [b]Not read back off the camera, which is the bug this replaced.[/b] The
+## camera's position is this orbit lerped toward the sight by the scope blend,
+## so damping the orbit from "where the camera is" feeds the scoped position
+## back into the orbit and collapses it onto the rider. Fully scoped nothing
+## shows, because the aim basis has weight 1 by then - but at any blend in
+## between, the orbit has fallen to within a metre of the pivot and
+## [code]looking_at[/code] from there points almost straight down, so a
+## fraction of a steep downward basis is mixed into the view. A quickscope
+## fires inside the snap window, 180-280 ms, which is exactly that in-between -
+## so every shot a killcam replays was taken through it.
+var _third_position := Vector3.ZERO
 ## Scope progress this frame, 0 riding to 1 fully scoped.
 var _blend := 0.0
 ## Where sway has carried the view this frame, radians.
@@ -68,6 +106,10 @@ func _ready() -> void:
 
 
 func setup(p_rider: Rider) -> void:
+	# Whatever the last rider was, it goes back to being drawn whole: this rig
+	# is no longer inside it, and in a killcam the rider it just left is about
+	# to be seen from outside.
+	_show_whole(rider)
 	rider = p_rider
 	_started = false
 
@@ -97,11 +139,21 @@ func _process(delta: float) -> void:
 		rifle.total_sway_scale(rider.scope_time, rider.speed, rider.tuning,
 			tick, rider.wounds(), rider.graze_tick))
 
+	# The rider the camera is inside does not draw the parts it is inside. Done
+	# here rather than in RiderView because only the rig knows whose eyes these
+	# are, and how far in they have come.
+	var view := rider.get_node_or_null("Visual") as RiderView
+	if view != null:
+		view.set_own_parts_hidden(_blend > hide_own_parts_blend)
+
 	var heading := rider.heading
 	var aim_yaw := heading + rider.aim_yaw + _sway.x
 	var aim_pitch := rider.aim_pitch + _sway.y
 
 	# --- third person: a damped orbit around the rider ---
+	# Whether the rig was already running when this frame began: the flag is set
+	# on the way through, and the orbit below has to know which it was.
+	var settled := _started
 	if not _started:
 		_yaw = aim_yaw
 		_pitch = aim_pitch
@@ -116,17 +168,28 @@ func _process(delta: float) -> void:
 	var want := pivot + orbit * Vector3(shoulder_offset, follow_height, follow_distance)
 
 	var move := minf(1.0, position_damping * delta)
-	var third_position := _camera.global_position.lerp(want, move) if _started and _camera.global_position != Vector3.ZERO else want
-	var third_basis := Transform3D(Basis.IDENTITY, third_position).looking_at(pivot, Vector3.UP).basis
+	if settled:
+		_third_position = _third_position.lerp(want, move)
+	else:
+		_third_position = want
+	var third_basis := Transform3D(Basis.IDENTITY, _third_position).looking_at(pivot, Vector3.UP).basis
 
 	# --- first person: the sight, looking down the shot line ---
 	var sight := rider.global_transform * rifle_tuning.sight_offset
 	var aim_basis := Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0))
 
-	_camera.global_position = third_position.lerp(sight, _blend)
+	_camera.global_position = _third_position.lerp(sight, minf(1.0, _blend * position_lead))
 	_camera.global_basis = Basis(third_basis.get_rotation_quaternion().slerp(
 		aim_basis.get_rotation_quaternion(), _blend))
 	_camera.fov = rifle_tuning.fov_for(_blend)
+
+
+func _show_whole(of: Rider) -> void:
+	if of == null or not is_instance_valid(of):
+		return
+	var view := of.get_node_or_null("Visual") as RiderView
+	if view != null:
+		view.set_own_parts_hidden(false)
 
 
 ## The point the camera is looking from. The killcam swaps between two of these.

@@ -46,6 +46,9 @@ var _hands_off := false
 var _fire_pending := false
 var _started_tick := -1
 var _taken := {}
+var _killcam: Killcam
+## Tick of the shot the killcam is replaying, -1 until one lands.
+var _kill_tick := -1
 var _deadline_msec := 0
 var _done := false
 
@@ -61,13 +64,22 @@ func _ready() -> void:
 	# Added as a child rather than switched to, so this node survives to take
 	# the pictures. The arena brings up its own session; see its _ready.
 	_arena = ARENA.instantiate()
-	add_child(_arena)
-	await get_tree().process_frame
+	# Wired before the arena is in the tree, which is not fussiness: a host
+	# claims its own lane inside the arena's _ready, so by the first frame the
+	# lane has already been assigned and local_rider_assigned has already
+	# fired. Connecting afterwards misses it, and the run then waits for ever
+	# for a round that is waiting for a Ready nobody sent.
 	_sim = _arena.get_node("MatchSim") as MatchSim
-	_assist = AimAssist.with_tuning(_sim.rails, RIFLE)
 	_sim.local_rider_assigned.connect(_on_local_rider_assigned)
 	_sim.match_ended.connect(_on_match_ended)
+	_sim.shot_resolved.connect(_on_shot_resolved)
+	add_child(_arena)
+	_killcam = _arena.get_node("Killcam") as Killcam
+	_assist = AimAssist.with_tuning(_sim.rails, RIFLE)
 	NetworkTime.before_tick_loop.connect(_on_before_tick_loop)
+	# And in case the lane was claimed between the instantiate and here.
+	if _sim.local_rider != null:
+		_on_local_rider_assigned(_sim.local_rider)
 
 
 func _parse_args() -> void:
@@ -95,6 +107,11 @@ func _on_local_rider_assigned(rider: Rider) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+func _on_shot_resolved(shot: Dictionary) -> void:
+	if Damage.is_lethal(int(shot.get("damage", Damage.OUTCOME_NONE))):
+		_kill_tick = int(shot.get("tick", -1))
+
+
 func _on_match_ended(_winner: int, _wins: Dictionary) -> void:
 	# The scoreboard and its rematch prompt, then out.
 	_capture_in(1.2, "match-end")
@@ -117,9 +134,22 @@ func _on_before_tick_loop() -> void:
 			_capture_once("charge-500m")
 		elif gap < 320.0 and gap > 260.0:
 			_capture_once("closing-280m")
-	elif phase == RoundFlow.PHASE_ROUND_END:
-		# Mid-killcam: the replay is into its lead-in by now.
-		_capture_once("killcam")
+		# The live scoped view, for comparison with the killcam's: both are the
+		# same CameraRig at the same sight offset, so anything in front of one
+		# is in front of the other.
+		if _rider.scope_time > 0.22:
+			_capture_once("scoped-live")
+	elif phase == RoundFlow.PHASE_ROUND_END and _killcam != null and _killcam.is_playing():
+		# Two frames of the replay: the lead-in, where the killer is still
+		# settling, and the shot itself - which is the frame that shows whether
+		# the tracer and the victim are where the host said they were. The
+		# second is taken off the replay's own clock rather than off the phase's,
+		# because the replay starts on the kill and the phase starts a few ticks
+		# later.
+		if _killcam.replay_tick() < _kill_tick:
+			_capture_once("killcam")
+		else:
+			_capture_once("killcam-shot")
 
 
 func _drive(rider: Rider, tick: int) -> void:

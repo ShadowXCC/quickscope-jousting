@@ -20,6 +20,7 @@ const LANE_COLOURS := {
 }
 
 @onready var _banner: MeshInstance3D = $Banner
+@onready var _pole: MeshInstance3D = $BannerPole
 @onready var _horse: MeshInstance3D = $Horse
 @onready var _body: MeshInstance3D = $Body
 @onready var _mount: Node3D = $RifleMount
@@ -62,6 +63,29 @@ func _process(_delta: float) -> void:
 	var sight: Vector3 = _rider.rifle_tuning.sight_offset
 	_mount.global_position = _rider.global_transform * sight
 	_mount.global_basis = Basis.from_euler(Vector3(_rider.aim_pitch, heading + _rider.aim_yaw, 0.0))
+
+
+## Stop drawing the parts of this rider that a camera at its sight stands
+## inside: the torso and the banner.
+##
+## [b]Only ever for the rider the camera is following, and only while scoping
+## in.[/b] The scope-in sweeps the camera from the third-person orbit to the
+## sight over [member RifleTuning.scope_in_ms], and it arrives standing in the
+## rider's own chest: the sight sits a few centimetres outside a 0.32 m capsule,
+## so from anywhere near fully scoped the torso fills the view. This went
+## unnoticed until M4's killcam froze a frame in the middle of that sweep - a
+## quickscope fires inside the snap window, 180-280 ms, which is exactly there.
+##
+## The horse and its neck are never hidden: docs/DESIGN.md has the horse block
+## shots, so a rider has to be able to see its own neck in the way of a low one.
+## Nor is any of this ever done to the opponent - its banner is the unscoped
+## spotting aid the long passes are read by.
+func set_own_parts_hidden(hidden: bool) -> void:
+	if _banner == null or _pole == null or _body == null:
+		return
+	_banner.visible = not hidden
+	_pole.visible = not hidden
+	_body.visible = not hidden
 
 
 func _flat(colour: Color) -> StandardMaterial3D:

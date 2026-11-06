@@ -331,6 +331,18 @@ func _rollback_tick(delta: float, tick: int, is_fresh: bool) -> void:
 		if entry.phase == RoundFlow.PHASE_ROUND_START and rails != null:
 			hold_on_the_line(rails.layout.separation_for_pass(entry.pass_index),
 				entry.pass_index)
+		# [b]The rifle comes down when the horse stops.[/b] Scope time is only
+		# advanced while riding, so without this it freezes at whatever it held
+		# when the round ended - and a player who was scoped as the kill landed
+		# then watches the killcam and the scoreboard through a stuck scope,
+		# with the overlay's blend reading 1 and the view locked to the sight.
+		# Zeroed rather than decayed, because that is what releasing the scope
+		# already does (see _advance_scope), and because it has to be a pure
+		# function of the tick to survive a resimulation.
+		#
+		# It applies to a dead rider too, is_riding being false for one: a body
+		# does not hold a rifle up.
+		scope_time = 0.0
 		# Nothing else is touched: a rider on the line has been placed by
 		# hold_on_the_line, and one standing over a body keeps the heading and
 		# the side it died with.

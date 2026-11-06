@@ -33,6 +33,12 @@ class_name Killcam
 ## Seconds after the shot, for the round to land.
 @export var trail := 0.8
 
+## Fired when a replay begins, with the ghost whose eye it is seen from and the
+## rig showing it. The scope overlay follows these for the length of the replay:
+## a killcam that kept drawing the live rider's scope would be showing the
+## viewer's own rifle over somebody else's shot, two seconds out of date.
+signal started(killer: Rider, rig: CameraRig)
+
 ## Fired when the replay ends, by running out or by being skipped.
 signal finished()
 
@@ -46,6 +52,9 @@ var _rig: CameraRig
 var _caption: Label
 ## The shot being replayed, as the host resolved it.
 var _shot := {}
+## The lane that fired it, and how far its scope was up on the tick it did.
+var _killer_lane := -1
+var _shot_scope := 0.0
 var _from_tick := 0
 var _to_tick := 0
 var _shot_tick := 0
@@ -107,7 +116,10 @@ func _play(shot: Dictionary) -> void:
 	if killer < 0 or not sim.riders.has(killer):
 		return
 	_shot = shot
+	_killer_lane = killer
 	_shot_tick = int(shot.get("tick", NetworkTime.tick))
+	var at_shot := recorder.sample(killer, _shot_tick)
+	_shot_scope = at_shot.scope_time if at_shot != null else 0.0
 
 	# Shortened to what was actually recorded rather than opened on a frozen
 	# frame: a peer that joined moments ago has a buffer with only a second in
@@ -132,6 +144,7 @@ func _play(shot: Dictionary) -> void:
 	_rig.setup(_ghosts[killer])
 	_rig.clock_tick = _from_tick
 	_rig.make_current()
+	started.emit(_ghosts[killer], _rig)
 
 
 func stop() -> void:
@@ -176,6 +189,14 @@ func _process(delta: float) -> void:
 
 
 ## Put both ghosts where the recording says they were.
+##
+## [b]The killer keeps the scope it fired with for the rest of the replay.[/b]
+## A round ends a few ticks after the kill that caused it, and a rider who is no
+## longer riding lowers the rifle - correctly, see [method Rider._rollback_tick]
+## - so the recording of the trail has the scope at nothing. Replayed as
+## recorded, the camera drops out of the killer's scope to a third-person orbit
+## a few frames after the shot, which reads as a glitch rather than as an
+## aftermath. The pose still advances; only the scope is held.
 func _advance_ghosts() -> void:
 	var tick := floori(_at)
 	for lane: Variant in _ghosts:
@@ -184,6 +205,8 @@ func _advance_ghosts() -> void:
 		if sample == null:
 			continue
 		sample.apply_to(ghost)
+		if int(lane) == _killer_lane and tick > _shot_tick:
+			ghost.scope_time = _shot_scope
 		ghost.visible = true
 
 

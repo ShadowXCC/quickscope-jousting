@@ -12,6 +12,13 @@ class_name DebugOverlay
 @onready var _label: Label = $Label
 
 var _sim: MatchSim
+## Whether the numbers are on screen. Toggled with F3.
+##
+## [b]A playtest needs both states.[/b] The counters are evidence and have to be
+## visible while riding - that is why this overlay exists - but M4 put a HUD
+## underneath them, and the question "is the HUD readable" cannot be answered
+## with ten lines of netcode diagnostics over the top of it.
+var _shown := true
 ## The last authoritative answer about a shot from this machine.
 var _last_shot := ""
 
@@ -35,15 +42,23 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 	]
 
 
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and (event as InputEventKey).pressed \
+			and not (event as InputEventKey).echo \
+			and (event as InputEventKey).keycode == KEY_F3:
+		_shown = not _shown
+		_label.visible = _shown
+
+
 func _process(_delta: float) -> void:
-	if _sim == null:
+	if _sim == null or not _shown:
 		return
 	_label.text = "\n".join(_lines())
 
 
 func _lines() -> PackedStringArray:
 	var lines := PackedStringArray()
-	lines.append("%s  —  M3 round and pass flow" % ProjectSettings.get_setting("application/config/version", "?"))
+	lines.append("%s  —  M4 match, HUD and killcam  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
 	lines.append("%s  ·  %s" % [NetClock.describe(), _sim.rules.describe()])
 	lines.append("peer %d  tick %d  rtt %.0f ms  %.0f fps" % [
 		multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 0,
@@ -99,5 +114,6 @@ func _lines() -> PackedStringArray:
 		lines.append("last shot: %s" % _last_shot)
 
 	lines.append("")
-	lines.append("W/S throttle · A/D weave · Q/E lean · RMB scope · LMB fire · R restart round · B target · Esc release")
+	lines.append("W/S throttle · A/D weave · Q/E lean · RMB scope · LMB fire")
+	lines.append("Enter ready · Space skip killcam · R restart round (rematch once the match is run) · B target · Esc release")
 	return lines
