@@ -1,5 +1,67 @@
 # Changes
 
+## 0.4.1 — M3 revision: the lists define the pass (2026-11-06)
+
+Two changes to the round, after the first build was played. The barrier is now as
+long as the pass, and the turnaround hands both riders an even start.
+
+**The barrier is exactly as long as the pass**
+- 500 m down to 140 m, closing in with the ladder, instead of a fixed 120 m.
+  Riders begin a pass level with its two ends and close alongside it the whole
+  way: the lists define the pass rather than decorating its middle.
+- Through a turnaround the lists are **withdrawn altogether** and re-laid at the
+  next pass's length. That is what lets a rider cross the centre line wherever
+  its pass left it, and it leaves the turnaround with no cover in it at all —
+  which is what the phase is for.
+- So the barrier is something a shot must be resolved against **as it stood on
+  the tick it was fired**. Its length is a pure function of the shared timeline,
+  derived identically by the shooter and the host, exactly as a rider's side and
+  heading already were. `StaticWorld` builds the barrier per query rather than
+  keeping it in the box list, and the arena's mesh follows the same number, so
+  what you see and what stops a bullet remain one set of numbers.
+
+**The turnaround is the game's, and hands back an even start**
+- A pass ends when both riders have withdrawn as far as the next pass's start
+  line. The turnaround then wheels each one through 180°, crosses it to the other
+  side, and leaves it on that line.
+- **Throttle decides the shooting and when the crossing happens, and never where
+  the next pass begins.** Measured: every pass now starts at exactly the ladder's
+  separation with both riders on the same mark — 380.0 m, both at 160.0 m — where
+  before it drifted with how they rode (385.9 m).
+- A horse only ever travels the way it is facing, which is what decides the order
+  of the movements and why they are driven by where the rider is rather than by
+  the clock: one short of the line runs out to it and then wheels, one that
+  overshot wheels first and canters in. The first attempt spun everyone on a
+  fixed schedule and then hauled them to the line, which reversed a horse 100 m
+  at a canter.
+- A turnaround is no longer a fixed length. The host measures what is left to
+  cover when it schedules the turn and puts both ticks on the timeline, so every
+  peer reads the same duration off the same two entries. In practice it is now
+  the 3 s minimum, because the riders have already done the withdrawing.
+- `heading` joined the replicated state, for the same reason `side` did in
+  0.4.0: deriving it from the timeline only works while a turnaround runs to a
+  fixed schedule, and once *when* a horse spins depends on *where* it is, the
+  heading is simulated — and anything simulated has to roll back.
+
+**A capped withdrawal measured longer, not shorter**
+- Bounding the ride-out at 6 s looked like it would keep the early passes moving.
+  It did the opposite: ground the player no longer gallops has to be cantered by
+  the turnaround instead, at a slower scripted pace. Measured 19.3 s between
+  passes against 16–23 s uncapped, where the player is riding for nearly all of
+  it rather than watching.
+- The cap is gone. A rider at its slowest still reaches the line, so a ride-out
+  always ends, and the rail-end backstop still makes a draw unreachable. How long
+  a withdrawal takes is the player's choice now, paid for with an exposed back.
+
+**Verified**
+- 184 gdUnit4 unit tests: the barrier's length per pass and its withdrawal
+  through a turn, that no barrier stands where a rider crosses over, that the
+  pair's gap survives the swap exactly, and that a sprinting rider and a cruising
+  rider finish the turn on the same line at the ladder's separation.
+- `tools/round_check.sh` at 80 ms / 5%: two rounds, both passes starting at
+  exactly 380.0 m with both riders at 160.0 m, host and client agreeing on phase,
+  pass, round and sides at every sample tick.
+
 ## 0.4.0 — M3: round and pass flow, ammo, wounds (2026-11-06)
 
 Milestone M3 complete: a full 1v1 round plays to a kill, verified as two real

@@ -57,6 +57,14 @@ func _ready() -> void:
 		_fill_practice_lane()
 
 
+## The barrier is as long as the pass and withdrawn through a turnaround, so the
+## mesh follows what the simulation resolves shots against - both derived from
+## the same tick, so they cannot drift apart.
+func _process(_delta: float) -> void:
+	if _sim != null and _arena != null:
+		_arena.set_barrier_length(_sim.barrier_length_at(NetworkTime.tick))
+
+
 func _on_local_rider_assigned(rider: Rider) -> void:
 	_rig.setup(rider)
 	_scope.setup(rider, _rig)

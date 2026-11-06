@@ -5,11 +5,15 @@
 [resource]
 script = ExtResource("1_round")
 round_start_ms = 500.0
-turn_ms = 3000.0
 round_end_ms = 3000.0
 phase_lead_ms = 200.0
-turn_brake = 20.0
-turn_spin_start_ms = 1000.0
+turn_brake = 24.0
+turn_brake_ms = 600.0
 turn_spin_ms = 1200.0
-turn_cross_rate = 24.0
+turn_settle_ms = 500.0
+barrier_clear_ms = 300.0
+turn_cross_rate = 30.0
+turn_haul_speed = 12.0
+turn_min_ms = 3000.0
+turn_max_ms = 15000.0
 turn_lane_margin = 40.0

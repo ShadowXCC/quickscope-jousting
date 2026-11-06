@@ -51,13 +51,16 @@ var scope_time := 0.0
 
 ## Which way the rider is facing, in radians of world yaw.
 ##
-## [b]Derived from the round timeline, not replicated.[/b] Outside a turnaround
-## it is the heading of the side being ridden ([member side]); inside one it is
-## wherever the scripted spin has got to. Both are pure functions of the tick and of the
-## timeline every peer already holds, so putting it on the wire would be paying
-## to send something both ends can work out - and it is stored in
-## [HitboxHistory] with each sample so a rewind rebuilds the pose the rider
-## really had.
+## [b]Replicated state, like [member side], and for the same reason.[/b] It was
+## derived from the round timeline at first, which works only while a turnaround
+## runs to a fixed schedule. It does not: a horse short of the next pass's line
+## runs out to it and then wheels round, while one that overshot wheels first and
+## canters in - so [i]when[/i] it spins depends on [i]where[/i] it is, and the
+## heading is simulated rather than read off the clock.
+##
+## Everything that reads it already reads it off the rider: the shot line takes
+## it as an argument, and [HitboxHistory] stores it with each sample so a rewind
+## rebuilds the pose the rider really had.
 var heading := 0.0
 
 ## Which side of the tilt the rider is on, 0 or 1 as [RailsPath] numbers them.
@@ -129,7 +132,7 @@ var resim_ticks := 0
 ## autoloads are declared in project.godot.
 const STATE_PROPERTIES := [
 	"distance", "lateral", "speed", "lateral_velocity", "lean", "aim_yaw", "aim_pitch",
-	"scope_time", "side",
+	"scope_time", "side", "heading",
 ]
 ## Derived, and the only thing worth interpolating for display.
 const INTERPOLATED_PROPERTIES := ["position", "rotation"]
@@ -139,6 +142,10 @@ const INTERPOLATED_PROPERTIES := ["position", "rotation"]
 ## nothing left to say after a fraction of a second; this only stops a rider who
 ## has held the scope for an hour carrying a number whose precision has gone.
 const SCOPE_TIME_MAX := 10.0
+
+## How near the next pass's line counts as being on it, in metres. Inside this
+## the horse is wheeled rather than asked to shuffle the last few centimetres.
+const ARRIVED_M := 0.5
 
 ## This rider was simulated for [param tick], whether or not it moved.
 ##
@@ -204,8 +211,6 @@ func _exit_tree() -> void:
 func _refresh_transform() -> void:
 	if rails == null:
 		return
-	if flow != null:
-		heading = heading_at(NetworkTime.tick)
 	apply_transform()
 
 
@@ -326,11 +331,9 @@ func _rollback_tick(delta: float, tick: int, is_fresh: bool) -> void:
 		if entry.phase == RoundFlow.PHASE_ROUND_START and rails != null:
 			hold_on_the_line(rails.layout.separation_for_pass(entry.pass_index),
 				entry.pass_index)
-		# And still has to face the right way: a rider on the line, or standing
-		# over a body at the end of a round, is a target and a silhouette. The
-		# side is left alone - only hold_on_the_line and _advance_side may move
-		# it, because only they move the distance with it.
-		heading = heading_at(tick + 1)
+		# Nothing else is touched: a rider on the line has been placed by
+		# hold_on_the_line, and one standing over a body keeps the heading and
+		# the side it died with.
 		apply_transform()
 	# Emitted whether or not the rider moved. A rider still on the line is still a
 	# target, and the host resolves shots against what this records.
@@ -343,39 +346,13 @@ func is_riding(tick: int) -> bool:
 	return flow.rides_at(tick) and is_alive_at(tick)
 
 
-## Which side of the tilt the rider is on at [param tick].
+## Which side of the tilt this rider rides on [param pass_index].
 ##
-## [b]It swaps at the halfway point of the spin, which is the one instant where
-## swapping moves nothing.[/b] By then the horse has been hauled to a stop and
-## walked onto the tilt plane itself ([member lateral] is 0), so mirroring the
-## coordinates leaves the rider exactly where it stood - see
-## [method _advance_turn_lateral] and [method RailsPath.mirrored_distance].
-##
-## A pure function of the tick and the shared timeline, so a peer that does not
-## simulate this rider derives the same answer as the host without being told.
-func side_at(tick: int) -> int:
-	var entry := flow.at(tick)
-	var swapped := entry.phase == RoundFlow.PHASE_TURN \
-		and round_tuning.spin_progress(tick - entry.tick) >= 0.5
-	return RailsPath.side_for(lane, entry.pass_index + (1 if swapped else 0))
-
-
-## Which way the rider is facing at [param tick].
-##
-## Pinned to the heading of the side being ridden, except through a turnaround,
-## where it is wherever the scripted spin has reached. The two sides' headings
-## are exactly PI apart, so a half-turn interpolation lands precisely on the new
-## one. Both halves are pure functions of the tick and the timeline, which is
-## what lets the shooter and the host derive the same muzzle direction for the
-## same tick without sending one.
-func heading_at(tick: int) -> float:
-	var entry := flow.at(tick)
-	if entry.phase != RoundFlow.PHASE_TURN:
-		return rails.heading_yaw(side_at(tick))
-	# Measured from the side the turn began on, so that the spin runs from the
-	# old heading to the new one rather than from wherever the swap has got to.
-	var from_yaw := rails.heading_yaw(RailsPath.side_for(lane, entry.pass_index))
-	return wrapf(from_yaw + PI * round_tuning.spin_progress(tick - entry.tick), -PI, PI)
+## Not a statement about now - [member side] is that, and it is replicated. This
+## answers "whose side is this pass", which is what the turnaround compares
+## against to know whether it has crossed over yet.
+func side_for_pass(pass_index: int) -> int:
+	return RailsPath.side_for(lane, pass_index)
 
 
 ## The simulation itself, separable from netfox so it can be unit tested and so
@@ -387,45 +364,35 @@ func heading_at(tick: int) -> float:
 ## runs under the condition in force at [param tick].
 func advance(delta: float, tick: int) -> void:
 	var entry := flow.at(tick)
-	var elapsed := tick - entry.tick
 	var turning := entry.phase == RoundFlow.PHASE_TURN
+	var elapsed := tick - entry.tick
 
 	_advance_lean(delta)
-	if turning and round_tuning.is_spinning(elapsed):
-		_advance_turn_lateral(delta, elapsed)
-	else:
+	if not turning:
 		_advance_lateral(delta, horse_hits_at(tick))
 	if turning:
 		_advance_turn(delta, tick, elapsed)
 	else:
 		_advance_speed(delta, wounds_at(tick), horse_hits_at(tick))
-	_advance_distance(delta)
+		_advance_distance(delta)
 	_advance_aim()
 	_advance_scope(delta)
-	_advance_side(tick)
 	apply_transform()
 
 
-## Cross to the other side of the tilt, if this is the tick that does it.
+## Cross to the other side of the tilt. Called from the spin, at the half-turn.
 ##
 ## [b]The swap is a change of coordinates, not a move.[/b] It happens at the one
-## instant the rider is standing on the tilt plane with no speed, so mirroring
-## the distance and leaving the lateral at zero puts it back exactly where it
-## was. Keyed to [method side_at] for the state's own label
-## ([code]tick + 1[/code]) so that it happens once per turnaround and survives a
-## resimulation of the same tick unchanged.
-func _advance_side(tick: int) -> void:
-	var next_side := side_at(tick + 1)
-	if next_side != side:
-		side = next_side
-		distance = rails.mirrored_distance(distance)
-		# Zero rather than nearly zero: the profile above is sized to arrive
-		# before this tick from any lateral the lane allows, and the position
-		# has to be continuous by construction rather than by a rate being
-		# fast enough.
-		lateral = 0.0
-		lateral_velocity = 0.0
-	heading = heading_at(tick + 1)
+## instant the rider is side-on, standing on the barrier's line with no speed, so
+## mirroring the distance and leaving the lateral at zero puts it back exactly
+## where it was.
+func _cross_over() -> void:
+	side = RailsPath.opposing_lane(side)
+	distance = rails.mirrored_distance(distance)
+	# Zero rather than nearly zero: the position has to be continuous by
+	# construction, not by a rate happening to be fast enough.
+	lateral = 0.0
+	lateral_velocity = 0.0
 
 
 func _advance_lean(delta: float) -> void:
@@ -459,39 +426,119 @@ func _advance_speed(delta: float, wounds: int, horse_hits: int) -> void:
 	speed = move_toward(speed, target, rate * delta)
 
 
-## The turnaround, driven by the clock rather than by the throttle.
+## The turnaround: the game takes both riders, however unevenly they rode the
+## pass, and hands back an even start.
 ##
-## docs/DESIGN.md calls for a ~3 s scripted turn with the aim live throughout.
-## The horse is hauled to a stop, spun, and handed back to the rider - all as
-## functions of how far into the turn the tick is, so a resimulation of the same
-## tick produces the same horse. The weave, the lean and the aim stay the
-## rider's own: standing still with no way to flinch would be a punishment
-## rather than a risk.
+## Throttle decides the shooting and when the crossing happens; it never decides
+## where the next pass begins. So the turn leaves each rider on the exact start
+## line of the next pass - the same place, on the same tick, whatever it did with
+## the pass before.
+##
+## [b]A horse only ever travels the way it is facing.[/b] That is the whole
+## reason this is driven by where the rider is rather than by the clock. A rider
+## whose pass ended short of the next line keeps running out to it and then
+## wheels round; one that overshot wheels round first and canters in. Both move
+## forward, which is simply what a rider would do - and it makes the order of the
+## movements a question about position rather than about elapsed time.
+##
+## [br]1. [b]Run out[/b] to the line, if short of it, still facing outward.
+## [br]2. [b]Haul up[/b] once there.
+## [br]3. [b]Wheel[/b] 180 degrees, crossing the barrier's line halfway - open
+##    ground by then, because the lists are withdrawn for exactly this stretch of
+##    the turn (see [method RoundFlow.barrier_length_at]).
+## [br]4. [b]Canter in[/b] to the line, if the pass left it beyond it.
+## [br]5. [b]Hold[/b] there until the charge.
+##
+## The weave, the lean and the aim stay the rider's own throughout: standing
+## still with no way to flinch would be a punishment rather than a risk.
 func _advance_turn(delta: float, tick: int, elapsed: int) -> void:
-	if round_tuning.is_braking(elapsed):
+	var entry := flow.at(tick)
+	var line := rails.layout.separation_for_pass(entry.pass_index + 1) * 0.5
+	var crossed := side != side_for_pass(entry.pass_index)
+
+	if not crossed:
+		# Still facing the way the pass ended: run out to the line if short of
+		# it, otherwise haul up and wheel.
+		if _from_crossing() < line - ARRIVED_M:
+			_advance_run(delta, line, elapsed, tick)
+			return
 		speed = move_toward(speed, 0.0, round_tuning.turn_brake * delta)
-	elif round_tuning.is_spinning(elapsed):
+		_advance_distance(delta)
+		if is_zero_approx(speed):
+			_advance_wheel(delta, entry.pass_index)
+		return
+
+	# Crossed over: finish the wheel, then come in to the line and hold.
+	if not is_equal_approx(heading, rails.heading_yaw(side)):
 		speed = 0.0
-	else:
-		# Under way again on the new leg, with the rider's throttle back.
-		_advance_speed(delta, wounds_at(tick), horse_hits_at(tick))
+		_advance_wheel(delta, entry.pass_index)
+		return
+	_advance_run(delta, line, elapsed, tick)
 
 
-## The weave, while the horse is being brought around the end of the tilt.
+## How far this rider is from the crossing, in metres, whichever side it is on
+## and whichever way it is facing.
+func _from_crossing() -> float:
+	return absf(rails.position_at(side, distance, 0.0).z)
+
+
+## Move along the rail toward [param line] metres from the crossing, and hold
+## there once arrived.
 ##
-## [b]Under the clock rather than the rider, and deliberately not clamped.[/b]
-## Ordinary weaving is held off the barrier by
-## [member ArenaLayout.rider_clearance]; crossing to the other side means going
-## through it, so this is the one place a rider may stand on the tilt plane. The
-## profile walks the horse in to zero through the first half of the spin and back
-## out to the pass's starting offset through the second, and the rate is sized to
-## arrive from the far rail inside half a spin - so [method _advance_side] always
-## finds the lateral already at zero.
-func _advance_turn_lateral(delta: float, elapsed: int) -> void:
-	var progress := round_tuning.spin_progress(elapsed)
-	var target := 0.0 if progress < 0.5 else rails.layout.start_lateral
-	lateral = maxf(0.0, move_toward(lateral, target, round_tuning.turn_cross_rate * delta))
+## [b]Driven at the target rather than interpolated from an anchor.[/b] The line
+## is a pure function of the pass, so moving toward it needs no memory of where
+## the pass ended - which is what makes this idempotent and safe to resimulate.
+## The hold is what makes two riders level however differently they rode.
+##
+## [b]The pace is a floor, not a limit.[/b] The host sizes the turn so that
+## [member RoundTuning.turn_haul_speed] suffices, but a freak ride-out can ask
+## for more than [member RoundTuning.turn_max_ms] allows - and arriving is not
+## optional, because an even start is the point of the phase. So the rate rises
+## to whatever covers the ground in the ticks left. Both numbers are known at the
+## tick, so this stays a pure function of it.
+func _advance_run(delta: float, line: float, elapsed: int, tick: int) -> void:
+	var target := rails.start_distance(line * 2.0)
+	# Measured along this side's rail: the start distance is the near end, and a
+	# rider already past the crossing reads the far one.
+	if distance > rails.start_distance(0.0):
+		target = rails.mirrored_distance(target)
+	var wheeled := side != side_for_pass(flow.at(tick).pass_index)
+	var left := round_tuning.run_ticks_left(elapsed, flow.span_at(tick), wheeled)
+	var seconds := maxf(0.0001, float(left) / NetworkTime.tickrate)
+	var rate := maxf(round_tuning.turn_haul_speed, absf(target - distance) / seconds)
+	var moved := move_toward(distance, target, rate * delta)
+	speed = absf(moved - distance) / maxf(delta, 0.0001)
+	distance = moved
+	# And back out to the pass's starting offset from the barrier, so the rider
+	# is on the line in every respect by the time the charge comes.
+	lateral = move_toward(lateral, rails.clamp_lateral(rails.layout.start_lateral),
+		round_tuning.turn_cross_rate * delta)
 	lateral_velocity = 0.0
+
+
+## Turn the horse through its half-circle, crossing the barrier's line halfway.
+##
+## The crossing is made at the one instant the rider is side-on and standing
+## still on the line itself, so swapping the coordinates moves nothing - see
+## [method _cross_over]. The lateral is walked to zero on the way in, and the
+## crossing forces it to exactly zero, so the position stays continuous by
+## construction rather than by a rate being fast enough.
+func _advance_wheel(delta: float, pass_index: int) -> void:
+	var target := rails.heading_yaw(side_for_pass(pass_index + 1))
+	var rate := PI / maxf(0.0001, float(round_tuning.spin_ticks()) / NetworkTime.tickrate)
+	var before: float = absf(angle_difference(heading, target))
+	var toward: float = signf(angle_difference(heading, target))
+	heading = wrapf(heading + toward * rate * delta, -PI, PI)
+	var after: float = absf(angle_difference(heading, target))
+
+	if side != side_for_pass(pass_index + 1):
+		# Walk in to the barrier's line, and step across it at the half-turn.
+		lateral = maxf(0.0, move_toward(lateral, 0.0, round_tuning.turn_cross_rate * delta))
+		lateral_velocity = 0.0
+		if before >= PI * 0.5 and after < PI * 0.5:
+			_cross_over()
+	if after <= rate * delta:
+		heading = target
 
 
 func _advance_distance(delta: float) -> void:

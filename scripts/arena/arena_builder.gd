@@ -26,6 +26,10 @@ class_name ArenaBuilder
 
 var layout: ArenaLayout
 
+## The barrier, kept so its length can be changed per pass. See
+## [method set_barrier_length].
+var _tilt: Node3D
+
 
 func build(p_layout: ArenaLayout) -> void:
 	layout = p_layout
@@ -83,13 +87,44 @@ const COLOURS := {
 }
 
 
-## Raise every solid box in the arena: the ground, the tilt barrier down the
-## middle - low enough to be cover for a crossing shot and no higher - and the
-## outer rails that tell a rider where the lane ends without looking down.
+## Raise every solid box in the arena: the ground, the outer rails that tell a
+## rider where the lane ends without looking down, and the tilt barrier down the
+## middle - low enough to be cover for a crossing shot and no higher.
+##
+## The barrier is raised at its longest and then resized, because its length is
+## not a constant: it is as long as the pass being ridden and is withdrawn
+## altogether through a turnaround. See [method set_barrier_length], which is
+## what the arena calls every frame.
 func _build_solids() -> void:
 	for box in StaticWorld.build_boxes(layout):
 		_add_box(String(box.id), box.size(), box.centre,
 			COLOURS.get(box.id, Color.MAGENTA), true)
+	var longest := StaticWorld.tilt_box(layout, layout.barrier_length_for_pass(0))
+	if longest != null:
+		_tilt = _add_box(String(longest.id), longest.size(), longest.centre,
+			COLOURS.get(longest.id, Color.MAGENTA), true)
+		set_barrier_length(longest.size().z)
+
+
+## Stretch the barrier to [param length] metres, or hide it when there is none.
+##
+## [b]Scaled rather than rebuilt.[/b] It changes every frame of a turnaround, and
+## rebuilding a mesh and a collision shape sixty times a second to animate a
+## barrier would be absurd. The simulation does not read any of this: what stops
+## a bullet is [method StaticWorld.tilt_box], built from the same layout and the
+## same length, so the thing you see and the thing that stops a shot remain one
+## set of numbers.
+func set_barrier_length(length: float) -> void:
+	if _tilt == null:
+		return
+	var full := minf(layout.barrier_length_for_pass(0), layout.lane_length)
+	var wanted := clampf(length, 0.0, full)
+	_tilt.visible = wanted > 0.01
+	if not _tilt.visible:
+		return
+	# Z is the lane axis, so only that scale moves; the box was raised at full
+	# length, so the scale is the fraction of it standing now.
+	_tilt.scale = Vector3(1.0, 1.0, wanted / maxf(0.0001, full))
 
 
 func _build_range_markers() -> void:

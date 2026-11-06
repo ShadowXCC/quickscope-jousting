@@ -683,13 +683,17 @@ func _advance_flow() -> void:
 					entry.pass_index, entry.round_number)
 				_publish_timeline()
 		RoundFlow.PHASE_CROSS:
-			var next_separation := layout.separation_for_pass(entry.pass_index + 1)
-			if RoundFlow.turn_due(separation(), next_separation, _lane_remaining(),
-					round_tuning.turn_lane_margin):
+			if RoundFlow.turn_due(_at_next_line(entry.pass_index),
+					_lane_remaining(), round_tuning.turn_lane_margin):
 				var turn_at := now + lead
+				# Sized to the haul: the turn has to carry whichever rider is
+				# furthest out back to the next pass's start line at a
+				# believable pace, and both ticks go on the timeline so every
+				# peer reads the same duration. See RoundTuning.turn_ticks_for.
+				var span := round_tuning.turn_ticks_for(_haul_for(entry.pass_index))
 				flow.schedule(turn_at, RoundFlow.PHASE_TURN,
 					entry.pass_index, entry.round_number)
-				flow.schedule(turn_at + round_tuning.turn_ticks(), RoundFlow.PHASE_CHARGE,
+				flow.schedule(turn_at + span, RoundFlow.PHASE_CHARGE,
 					entry.pass_index + 1, entry.round_number)
 				_publish_timeline()
 		RoundFlow.PHASE_ROUND_END:
@@ -707,6 +711,38 @@ func _advance_flow() -> void:
 			(riders[RailsPath.LANE_A] as Rider).side,
 			(riders[RailsPath.LANE_B] as Rider).distance,
 			(riders[RailsPath.LANE_B] as Rider).side])
+
+
+## Whether both riders have withdrawn as far as the next pass's start line.
+##
+## [b]What ends a pass.[/b] The riders do their own withdrawing, at a gallop, and
+## the turnaround that follows has only to wheel them round - so the gap between
+## passes is as short as it can be and the player is riding for nearly all of it.
+## Host-side: it is a question about the pair.
+func _at_next_line(pass_index: int) -> bool:
+	var reach := layout.separation_for_pass(pass_index + 1) * 0.5 - layout.line_tolerance
+	for lane: int in LANES:
+		if _from_crossing(riders[lane] as Rider) < reach:
+			return false
+	return true
+
+
+## How far a rider is from the crossing, in metres, whichever side it is on.
+func _from_crossing(rider: Rider) -> float:
+	return absf(rider.distance - rails.start_distance(0.0))
+
+
+## How far the furthest rider has to be brought back to reach the next pass's
+## start line, in metres. What the turnaround's length is sized from.
+func _haul_for(pass_index: int) -> float:
+	var line := rails.start_distance(layout.separation_for_pass(pass_index + 1))
+	var furthest := 0.0
+	for lane: int in LANES:
+		var rider: Rider = riders[lane]
+		# A rider measures from the far end once it has swapped sides, so the
+		# haul is from its mirrored distance to the line.
+		furthest = maxf(furthest, absf(rails.mirrored_distance(rider.distance) - line))
+	return furthest
 
 
 ## Metres of rail left ahead of whichever rider has least.
@@ -812,7 +848,7 @@ func fire(rider: Rider) -> bool:
 
 	# The shooter's own answer, against the poses on its own screen. This is
 	# what the host's answer gets compared to.
-	var predicted := lag.resolve_live(rider.lane, riders, origin, dir)
+	var predicted := lag.resolve_live(rider.lane, riders, origin, dir, barrier_length_at(tick))
 	shots_fired += 1
 
 	var view_tick := _view_tick_for(rider.lane, tick)
@@ -1092,7 +1128,8 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 	var dir: Vector3 = rider.rifle.line_for(sample.heading, sample.pose(rails, shooter_lane), tick,
 		aim.x, aim.y, scope, speed, tuning, sample.wounds, sample.graze_tick)[1]
 
-	var resolution := lag.resolve_at(shooter_lane, tick, view_tick, origin, dir)
+	var resolution := lag.resolve_at(shooter_lane, tick, view_tick, origin, dir,
+		barrier_length_at(tick))
 	rider.rifle.note_shot(tick)
 
 	var shot := _shot_info(shooter_lane, fire_tick, tick, resolution.rewound_to,
@@ -1294,6 +1331,13 @@ func fill_bot_lane() -> int:
 
 func rider_for_lane(lane: int) -> Rider:
 	return riders.get(lane)
+
+
+## How long the barrier is at [param tick], and so what a shot fired then was
+## resolved against. A pure function of the shared timeline, so the shooter's
+## prediction and the host's resolution are built from the same arena.
+func barrier_length_at(tick: int) -> float:
+	return flow.barrier_length_at(tick, layout, round_tuning)
 
 
 ## Metres of ground between the two riders, whichever side of each other they

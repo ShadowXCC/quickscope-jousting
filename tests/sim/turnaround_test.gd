@@ -16,9 +16,12 @@ extends GdUnitTestSuite
 const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
 const TICK := 1.0 / 60.0
 
-## The turn is scheduled here, well clear of tick 0 so that "the tick before the
-## turn" is a real tick.
-const TURN_TICK := 600
+## The turn is scheduled here: late enough that the riders have crossed and
+## withdrawn, which is the only situation a turnaround ever happens in. A turn
+## scheduled mid-charge is not a case the game can produce - CROSS always comes
+## first - and the turnaround reads where the rider is rather than the clock, so
+## giving it a rider still on its way in would be testing a fiction.
+const TURN_TICK := 1430
 
 var _layout: ArenaLayout
 var _rails: RailsPath
@@ -26,15 +29,24 @@ var _round: RoundTuning
 var _flow: RoundFlow
 var _rider: Rider
 
+## How long the turnaround lasts here, in ticks.
+##
+## A turn is no longer a fixed length: the host sizes each one to the haul it
+## has to cover, and puts both ticks on the timeline so every peer reads the
+## same duration off the same two entries. These tests schedule their own turn,
+## so they size it the same way the host would.
+var _turn_span := 0
+
 
 func before_test() -> void:
 	_layout = ArenaLayout.new()
 	_rails = RailsPath.with_layout(_layout)
 	_round = RoundTuning.new()
+	_turn_span = _round.turn_ticks_for(110.0)
 	_flow = RoundFlow.new()
 	_flow.schedule(0, RoundFlow.PHASE_CHARGE, 0, 1)
 	_flow.schedule(TURN_TICK, RoundFlow.PHASE_TURN, 0, 1)
-	_flow.schedule(TURN_TICK + _round.turn_ticks(), RoundFlow.PHASE_CHARGE, 1, 1)
+	_flow.schedule(TURN_TICK + _turn_span, RoundFlow.PHASE_CHARGE, 1, 1)
 
 	_rider = auto_free(RIDER_SCENE.instantiate()) as Rider
 	_rider.configure(RailsPath.LANE_A, _rails, RiderTuning.new(), RifleTuning.new(),
@@ -99,7 +111,7 @@ func test_the_rider_does_not_move_when_it_changes_sides() -> void:
 	var swapped := -1
 	var before := Vector3.ZERO
 	var side_before := _rider.side
-	for tick in range(TURN_TICK, TURN_TICK + _round.turn_ticks()):
+	for tick in range(TURN_TICK, TURN_TICK + _turn_span):
 		var was := _rider.position
 		var side_was := _rider.side
 		_rider.advance(TICK, tick)
@@ -121,7 +133,7 @@ func test_the_swap_happens_on_the_tilt_plane_and_standing_still() -> void:
 	# Why the swap is free: by then the horse has been hauled up and walked onto
 	# the barrier's line, so mirroring the coordinates moves nothing.
 	_ride(0, TURN_TICK)
-	for tick in range(TURN_TICK, TURN_TICK + _round.turn_ticks()):
+	for tick in range(TURN_TICK, TURN_TICK + _turn_span):
 		var side_was := _rider.side
 		_rider.advance(TICK, tick)
 		if _rider.side != side_was:
@@ -133,7 +145,7 @@ func test_the_swap_happens_on_the_tilt_plane_and_standing_still() -> void:
 
 
 func test_the_turn_ends_facing_down_the_new_side() -> void:
-	_ride(0, TURN_TICK + _round.turn_ticks() + 1)
+	_ride(0, TURN_TICK + _turn_span + 1)
 	assert_int(_rider.side).is_equal(RailsPath.side_for(RailsPath.LANE_A, 1))
 	assert_float(_rider.heading).is_equal_approx(_rails.heading_yaw(_rider.side), 0.001)
 	# And back out off the barrier, ready to ride.
@@ -145,21 +157,34 @@ func test_the_whole_turn_is_continuous() -> void:
 	# in which it jumps - not only at the swap. The bound is generous: it is
 	# there to catch a teleport, not to measure the arc.
 	_ride(0, TURN_TICK)
+
+	# The fastest the turn is entitled to move this rider. The sidestep across
+	# the barrier runs at turn_cross_rate; the haul runs at turn_haul_speed
+	# unless the turn was clamped shorter than the ground needs, in which case it
+	# rises to cover it - arriving is not optional. Bounding by the rate actually
+	# in force keeps this a test for a teleport rather than a claim about pace.
+	var line := _rails.start_distance(_layout.separation_for_pass(1))
+	var haul := absf(_rails.mirrored_distance(_rider.distance) - line)
+	var haul_seconds := float(_round.run_ticks_left(0, _turn_span, false)) \
+		/ NetworkTime.tickrate
+	var fastest := maxf(_round.turn_cross_rate,
+		maxf(_round.turn_haul_speed, haul / maxf(0.0001, haul_seconds)))
+
 	var previous := _rider.position
 	var worst := 0.0
-	for tick in range(TURN_TICK, TURN_TICK + _round.turn_ticks() + 60):
+	for tick in range(TURN_TICK, TURN_TICK + _turn_span + 60):
 		_rider.advance(TICK, tick)
 		worst = maxf(worst, (_rider.position - previous).length())
 		previous = _rider.position
-	# A gallop covers 0.3 m a tick; the sidestep across the barrier is the
-	# fastest thing here, at turn_cross_rate.
-	assert_float(worst).is_less(_round.turn_cross_rate * TICK * 1.5)
+	assert_float(worst).override_failure_message(
+		"worst step %.3f m against a ceiling of %.3f m" % [worst, fastest * TICK * 1.5]
+	).is_less(fastest * TICK * 1.5)
 
 
 func test_the_rider_keeps_its_lane_through_a_turnaround() -> void:
 	# A lane is identity - it is handed out with a peer id, seeds the rifle and
 	# keys the rewind history. Only the side changes.
-	_ride(0, TURN_TICK + _round.turn_ticks() + 1)
+	_ride(0, TURN_TICK + _turn_span + 1)
 	assert_int(_rider.lane).is_equal(RailsPath.LANE_A)
 
 
@@ -170,7 +195,7 @@ func test_resimulating_the_swap_tick_lands_in_the_same_place() -> void:
 	# resimulation has to reproduce it rather than apply it twice.
 	_ride(0, TURN_TICK)
 	var swap_tick := -1
-	for tick in range(TURN_TICK, TURN_TICK + _round.turn_ticks()):
+	for tick in range(TURN_TICK, TURN_TICK + _turn_span):
 		var side_was := _rider.side
 		_rider.advance(TICK, tick)
 		if _rider.side != side_was:
@@ -178,55 +203,127 @@ func test_resimulating_the_swap_tick_lands_in_the_same_place() -> void:
 			break
 	assert_int(swap_tick).is_not_equal(-1)
 
-	var after_once := Vector3(_rider.distance, _rider.lateral, float(_rider.side))
+	# Kept as separate floats, not packed into a Vector3: those components are
+	# 32-bit, and rounding a distance through one turns an exact comparison into
+	# a near miss of a few microns.
+	var side_once := _rider.side
+	var distance_once := _rider.distance
 	var position_once := _rider.position
-	# Netfox restores the state it had before the tick and runs it again. Here
+	# netfox restores the state it had before the tick and runs it again. Here
 	# the interesting half is that running the *next* ticks repeatedly cannot
 	# swap a second time.
 	for _again in range(3):
 		_rider.advance(TICK, swap_tick + 1)
-	assert_int(_rider.side).is_equal(int(after_once.z))
-	assert_float(_rider.distance).is_greater_equal(after_once.x)
-	assert_vector(_rider.position).is_not_equal(Vector3.INF)
+	assert_int(_rider.side).is_equal(side_once)
+	assert_float(_rider.distance).is_greater_equal(distance_once - 0.0001)
 	assert_float((position_once - _rider.position).length()).is_less(2.0)
 
 
-func test_the_side_is_a_function_of_the_tick() -> void:
-	# Derived from the timeline, not replicated, so a peer that never simulates
-	# this rider still draws it on the right half of the arena.
-	var before := _rider.side_at(TURN_TICK - 1)
-	var after := _rider.side_at(TURN_TICK + _round.turn_ticks())
-	assert_int(before).is_equal(RailsPath.LANE_A)
-	assert_int(after).is_equal(RailsPath.LANE_B)
-	# Asked again, in any order, the same answers.
-	assert_int(_rider.side_at(TURN_TICK - 1)).is_equal(before)
-	assert_int(_rider.side_at(TURN_TICK + _round.turn_ticks())).is_equal(after)
+func test_which_side_a_pass_belongs_to_is_a_function_of_the_pass() -> void:
+	# The pass's own side is fixed arithmetic - it is what the turnaround
+	# compares against to know whether it has crossed over yet. Where the rider
+	# is [i]now[/i] is replicated state instead, because the crossing is a state
+	# change that moves the distance with it.
+	assert_int(_rider.side_for_pass(0)).is_equal(RailsPath.LANE_A)
+	assert_int(_rider.side_for_pass(1)).is_equal(RailsPath.LANE_B)
+	assert_int(_rider.side_for_pass(2)).is_equal(RailsPath.LANE_A)
+
+
+func test_the_heading_rolls_back_too() -> void:
+	# It was derived from the timeline at first, which only works while a
+	# turnaround runs to a fixed schedule. It does not: a rider short of the next
+	# line runs out to it before wheeling, and one that overshot wheels first, so
+	# when it spins depends on where it is. The heading is therefore simulated,
+	# and anything simulated has to roll back.
+	assert_array(Rider.STATE_PROPERTIES).override_failure_message(
+		"heading must be replicated rollback state: the turnaround decides when "
+		+ "to spin from where the rider is, so it cannot be read off the clock"
+	).contains(["heading"])
 
 
 # --- The arena has to allow it ---
 
-func test_the_tilt_ends_before_the_tightest_turn() -> void:
-	# Riders cross over at the turn, so the barrier must not be in the way. The
-	# tightest crossing is the shortest pass's: the turn is called when the gap
-	# reopens to the next separation, which puts each rider half of it from the
-	# centre.
-	var shortest: float = _layout.separation_for_pass(99)
-	var turn_z := shortest * 0.5
-	assert_float(_layout.tilt_length * 0.5).override_failure_message(
-		"the tilt reaches %.0f m but riders cross over at %.0f m"
-			% [_layout.tilt_length * 0.5, turn_z]).is_less(turn_z)
+func test_the_barrier_is_exactly_as_long_as_the_pass() -> void:
+	# The lists define the pass rather than decorating its middle: riders begin
+	# a pass level with the barrier's two ends and close alongside it the whole
+	# way, and it closes in as the ladder descends.
+	for pass_index in range(8):
+		var separation := _layout.separation_for_pass(pass_index)
+		assert_float(_layout.barrier_length_for_pass(pass_index)) \
+			.override_failure_message("pass %d: barrier %.0f m, pass %.0f m" % [
+				pass_index + 1, _layout.barrier_length_for_pass(pass_index), separation]) \
+			.is_equal_approx(separation, 0.001)
+		# And a rider starts the pass level with its end.
+		var start := _rails.start_distance(separation)
+		var from_crossing := absf(start - _rails.start_distance(0.0))
+		assert_float(from_crossing).is_equal_approx(
+			_layout.barrier_reach_for_pass(pass_index), 0.001)
+
+
+func test_the_barrier_never_lengthens() -> void:
+	for pass_index in range(1, 12):
+		assert_float(_layout.barrier_length_for_pass(pass_index)) \
+			.is_less_equal(_layout.barrier_length_for_pass(pass_index - 1))
+
+
+func test_the_lists_are_withdrawn_while_the_riders_cross_over() -> void:
+	# The barrier is as long as the pass, so the turn point is always inside
+	# where it stood - and a rider stopped early by the ride-out cap can be well
+	# inside where the next one will stand. So there has to be a stretch of the
+	# turnaround with no barrier at all, and the crossing has to happen in it.
+	var flow := RoundFlow.new()
+	flow.schedule(0, RoundFlow.PHASE_CHARGE, 0, 1)
+	flow.schedule(TURN_TICK, RoundFlow.PHASE_TURN, 0, 1)
+	flow.schedule(TURN_TICK + _turn_span, RoundFlow.PHASE_CHARGE, 1, 1)
+
+	# Full length while the pass is being ridden.
+	assert_float(flow.barrier_length_at(TURN_TICK - 1, _layout, _round)) \
+		.is_equal_approx(_layout.barrier_length_for_pass(0), 0.001)
+	# Gone by the time the horses are being spun across.
+	var clear_at := TURN_TICK + _round.barrier_clear_ticks() + 1
+	var spin_from := TURN_TICK + _round.brake_ticks()
+	assert_float(flow.barrier_length_at(clear_at, _layout, _round)).is_equal_approx(0.0, 0.001)
+	assert_float(flow.barrier_length_at(spin_from, _layout, _round)).is_equal_approx(0.0, 0.001)
+	# Re-laid at the next pass's length before the charge.
+	assert_float(flow.barrier_length_at(TURN_TICK + _turn_span, _layout, _round)) \
+		.is_equal_approx(_layout.barrier_length_for_pass(1), 0.001)
+
+
+func test_no_barrier_stands_where_a_rider_crosses_over() -> void:
+	# The claim the ordering exists for, asserted against the rider itself
+	# rather than against the fractions: wherever the swap happens, there must be
+	# nothing standing at that point of the arena.
+	var flow := RoundFlow.new()
+	flow.schedule(0, RoundFlow.PHASE_CHARGE, 0, 1)
+	flow.schedule(TURN_TICK, RoundFlow.PHASE_TURN, 0, 1)
+	flow.schedule(TURN_TICK + _turn_span, RoundFlow.PHASE_CHARGE, 1, 1)
+	_rider.flow = flow
+
+	for tick in range(0, TURN_TICK):
+		_rider.advance(TICK, tick)
+	for tick in range(TURN_TICK, TURN_TICK + _turn_span):
+		var side_was := _rider.side
+		_rider.advance(TICK, tick)
+		if _rider.side != side_was:
+			var length := flow.barrier_length_at(tick, _layout, _round)
+			assert_float(length).override_failure_message(
+				"the rider crossed over with %.0f m of barrier standing" % length
+			).is_equal_approx(0.0, 0.001)
+			return
+	fail("the rider never changed sides during the turn")
 
 
 func test_the_tilt_still_covers_the_crossing() -> void:
 	# Shortening it must not cost it its job. The crossing is always at the
 	# centre of the arena, which is where the barrier is.
 	var world := StaticWorld.from_layout(_layout)
+	var length := _layout.barrier_length_for_pass(0)
 	var across := Vector3(-2.0, 1.0, 0.0)
 	var other := Vector3(2.0, 1.0, 0.0)
-	assert_bool(world.is_clear(across, other)).override_failure_message(
+	assert_bool(world.is_clear(across, other, length)).override_failure_message(
 		"the tilt does not block a low shot at the crossing").is_false()
 	# And a shot over the top still gets there.
-	assert_bool(world.is_clear(Vector3(-2.0, 2.1, 0.0), Vector3(2.0, 2.1, 0.0))).is_true()
+	assert_bool(world.is_clear(Vector3(-2.0, 2.1, 0.0), Vector3(2.0, 2.1, 0.0), length)).is_true()
 
 
 # --- The line ---
@@ -298,7 +395,7 @@ func test_the_gap_between_the_pair_survives_the_turnaround() -> void:
 	var flow := RoundFlow.new()
 	flow.schedule(0, RoundFlow.PHASE_CHARGE, 0, 1)
 	flow.schedule(TURN_TICK, RoundFlow.PHASE_TURN, 0, 1)
-	flow.schedule(TURN_TICK + _round.turn_ticks(), RoundFlow.PHASE_CHARGE, 1, 1)
+	flow.schedule(TURN_TICK + _turn_span, RoundFlow.PHASE_CHARGE, 1, 1)
 	var pair := _pair(flow)
 	var a := pair[0] as Rider
 	var b := pair[1] as Rider
@@ -313,7 +410,7 @@ func test_the_gap_between_the_pair_survives_the_turnaround() -> void:
 	# be identical is the gap either side of the change of coordinates.
 	var gap_before := -1.0
 	var gap_after := -1.0
-	for tick in range(TURN_TICK, TURN_TICK + _round.turn_ticks()):
+	for tick in range(TURN_TICK, TURN_TICK + _turn_span):
 		var was := _rails.gap_between(a.distance, b.distance)
 		var side_was := a.side
 		a.advance(TICK, tick)
@@ -340,12 +437,12 @@ func test_the_pair_stay_on_opposite_sides_for_the_whole_turn() -> void:
 	var flow := RoundFlow.new()
 	flow.schedule(0, RoundFlow.PHASE_CHARGE, 0, 1)
 	flow.schedule(TURN_TICK, RoundFlow.PHASE_TURN, 0, 1)
-	flow.schedule(TURN_TICK + _round.turn_ticks(), RoundFlow.PHASE_CHARGE, 1, 1)
+	flow.schedule(TURN_TICK + _turn_span, RoundFlow.PHASE_CHARGE, 1, 1)
 	var pair := _pair(flow)
 	var a := pair[0] as Rider
 	var b := pair[1] as Rider
 
-	for tick in range(0, TURN_TICK + _round.turn_ticks() + 60):
+	for tick in range(0, TURN_TICK + _turn_span + 60):
 		a.advance(TICK, tick)
 		b.advance(TICK, tick)
 		# They cross the barrier at the same instant, so there is no tick on
@@ -374,3 +471,97 @@ func test_the_side_rolls_back_with_the_distance_it_indexes() -> void:
 		+ "that indexes rollback state has to roll back with it"
 	).contains(["side"])
 	assert_array(Rider.STATE_PROPERTIES).contains(["distance"])
+
+
+# --- The even start ---
+
+func test_the_turnaround_evens_up_however_unevenly_the_pass_was_ridden() -> void:
+	# The heart of the design: throttle decides the shooting and when the
+	# crossing happens, and never where the next pass begins. One rider sprints
+	# the whole pass, the other brakes the whole pass, and the turnaround has to
+	# hand back a start neither of them can complain about.
+	var flow := RoundFlow.new()
+	flow.schedule(0, RoundFlow.PHASE_CHARGE, 0, 1)
+	flow.schedule(TURN_TICK, RoundFlow.PHASE_TURN, 0, 1)
+	# Sized generously, as the host would for a lopsided pair.
+	var span := _round.turn_ticks_for(110.0)
+	flow.schedule(TURN_TICK + span, RoundFlow.PHASE_CHARGE, 1, 1)
+	var pair := _pair(flow)
+	var a := pair[0] as Rider
+	var b := pair[1] as Rider
+
+	# One sprints the pass and the other cruises it. Both have to have crossed
+	# by the time the turn comes - CROSS always precedes TURN - so the asymmetry
+	# is in how far each withdrew, which is the asymmetry a turnaround exists to
+	# erase. A rider that had not crossed would be a situation the game cannot
+	# produce.
+	for tick in range(0, TURN_TICK):
+		a.input.throttle = 1.0
+		b.input.throttle = 0.0
+		a.advance(TICK, tick)
+		b.advance(TICK, tick)
+	# They really did ride the pass differently, and both are past the crossing.
+	assert_float(absf(a.distance - b.distance)).override_failure_message(
+		"the two riders were not driven differently enough to test this"
+	).is_greater(50.0)
+	for rider: Rider in [a, b]:
+		assert_float(rider.distance).override_failure_message(
+			"lane %s had not crossed by the turn, which a pass guarantees"
+				% RailsPath.lane_name(rider.lane)
+		).is_greater(_rails.start_distance(0.0))
+
+	for tick in range(TURN_TICK, TURN_TICK + span + 1):
+		a.input.throttle = 1.0
+		b.input.throttle = 0.0
+		a.advance(TICK, tick)
+		b.advance(TICK, tick)
+
+	# Dead level, on the next pass's line, facing down their new sides.
+	var line := _rails.start_distance(_layout.separation_for_pass(1))
+	for rider: Rider in [a, b]:
+		assert_float(rider.distance).override_failure_message(
+			"lane %s finished the turn at %.2f m, not the line at %.2f m"
+				% [RailsPath.lane_name(rider.lane), rider.distance, line]
+		).is_equal_approx(line, 0.5)
+		assert_float(rider.lateral).is_equal_approx(_layout.start_lateral, 0.1)
+		assert_float(rider.heading).is_equal_approx(_rails.heading_yaw(rider.side), 0.001)
+
+	# And the gap is the one the ladder asks for, not the one their riding
+	# happened to produce.
+	assert_float(_rails.gap_between(a.distance, b.distance)).override_failure_message(
+		"the pass ladder asked for %.0f m and the turn produced %.1f m"
+			% [_layout.separation_for_pass(1), _rails.gap_between(a.distance, b.distance)]
+	).is_equal_approx(_layout.separation_for_pass(1), 1.0)
+
+
+func test_a_rider_that_reaches_the_line_early_holds_there() -> void:
+	# The hold is what makes two riders level: whoever arrives first waits
+	# rather than drifting on, and the arrival is a pure function of the line so
+	# resimulating it changes nothing.
+	var flow := RoundFlow.new()
+	flow.schedule(0, RoundFlow.PHASE_CHARGE, 0, 1)
+	flow.schedule(TURN_TICK, RoundFlow.PHASE_TURN, 0, 1)
+	var span := _round.turn_ticks_for(110.0)
+	flow.schedule(TURN_TICK + span, RoundFlow.PHASE_CHARGE, 1, 1)
+	_rider.flow = flow
+
+	var line := _rails.start_distance(_layout.separation_for_pass(1))
+	var arrived := -1
+	for tick in range(0, TURN_TICK + span):
+		_rider.advance(TICK, tick)
+		if arrived < 0 and absf(_rider.distance - line) < 0.01:
+			arrived = tick
+		elif arrived >= 0:
+			# Every later tick of the turn has to leave it exactly there. Ticks
+			# past the turn are the next charge and are supposed to move it, so
+			# the hold is only asserted inside the phase.
+			assert_float(_rider.distance).override_failure_message(
+				"left the line at tick %d, %d ticks after arriving"
+					% [tick, tick - arrived]
+			).is_equal_approx(line, 0.01)
+
+	assert_int(arrived).override_failure_message(
+		"the rider never reached the line in %d ticks of turning" % span
+	).is_not_equal(-1)
+	# And it got there with time to spare, before the lists went back down.
+	assert_int(arrived - TURN_TICK).is_less(span - _round.settle_ticks() + 1)

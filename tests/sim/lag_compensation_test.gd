@@ -21,6 +21,13 @@ const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
 ## The scenario, in ticks. 15 is the 250 ms window at 60 Hz; 24 is the 400 ms a
 ## high-ping client would want.
 const FIRST_TICK := 100
+## How long the barrier is in these scenarios. They all describe riders part way
+## down the first pass, so it is the first pass's barrier. The length is an
+## argument to a rewind now, because the barrier is exactly as long as the pass
+## being ridden and is withdrawn altogether through a turnaround - so a shot has
+## to be resolved against the barrier as it stood when it was fired. See
+## RoundFlow.barrier_length_at.
+const BARRIER := 500.0
 const WINDOW_TICKS := 15
 const HIGH_PING_TICKS := 24
 
@@ -78,7 +85,7 @@ func test_a_shot_inside_the_window_is_resolved_where_the_shooter_saw_it() -> voi
 	# put the reticle on the head it could see, and that is what it gets.
 	var fire_tick := FIRST_TICK + 10
 	var aimed := _aimed_at(_head_at(FIRST_TICK))
-	var resolution := _lag.resolve_at(RailsPath.LANE_A, fire_tick, FIRST_TICK, _shooter_eye(), aimed)
+	var resolution := _lag.resolve_at(RailsPath.LANE_A, fire_tick, FIRST_TICK, _shooter_eye(), aimed, BARRIER)
 
 	assert_bool(resolution.clamped).is_false()
 	assert_int(resolution.rewound_to).is_equal(FIRST_TICK)
@@ -92,7 +99,7 @@ func test_a_shot_inside_the_window_is_resolved_where_the_shooter_saw_it() -> voi
 func test_a_four_hundred_millisecond_rewind_is_cut_to_the_window() -> void:
 	var fire_tick := FIRST_TICK + HIGH_PING_TICKS
 	var resolution := _lag.resolve_at(RailsPath.LANE_A, fire_tick, FIRST_TICK,
-		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)))
+		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)), BARRIER)
 
 	assert_bool(resolution.clamped).is_true()
 	assert_int(resolution.rewind_ticks).is_equal(WINDOW_TICKS)
@@ -105,7 +112,7 @@ func test_a_high_ping_shooter_cannot_hit_where_the_target_was_four_hundred_milli
 	# is only rewound 250 ms - by which point it has weaved three metres away.
 	var fire_tick := FIRST_TICK + HIGH_PING_TICKS
 	var resolution := _lag.resolve_at(RailsPath.LANE_A, fire_tick, FIRST_TICK,
-		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)))
+		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)), BARRIER)
 
 	assert_int(resolution.hit.zone).override_failure_message(
 		"a 400 ms rewind was honoured: resolved %s" % resolution.hit.describe()
@@ -122,7 +129,7 @@ func test_a_view_time_in_the_future_is_not_honoured() -> void:
 	# A client whose clock has run ahead, or one trying it on. Rewinding
 	# forwards would resolve a shot against a target's future.
 	var resolution := _lag.resolve_at(RailsPath.LANE_A, FIRST_TICK + 5, FIRST_TICK + 20,
-		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)))
+		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)), BARRIER)
 	assert_int(resolution.rewound_to).is_equal(FIRST_TICK + 5)
 	assert_int(resolution.rewind_ticks).is_equal(0)
 
@@ -132,7 +139,7 @@ func test_a_tick_with_no_sample_is_answered_and_flagged() -> void:
 	# the caller is told, because it means the buffer or the window is
 	# mis-sized rather than that the shot was wrong.
 	var resolution := _lag.resolve_at(RailsPath.LANE_A, FIRST_TICK, FIRST_TICK - 50,
-		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)))
+		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)), BARRIER)
 	assert_bool(resolution.approximated).is_true()
 
 
@@ -144,14 +151,14 @@ func test_the_tilt_is_real_low_cover() -> void:
 	var horse: Vector3 = _lag.history_for(RailsPath.LANE_B).at(FIRST_TICK) \
 		.pose(_rails, RailsPath.LANE_B) * Vector3(0.0, 1.0, 0.0)
 	var blocked := _lag.resolve_at(RailsPath.LANE_A, FIRST_TICK, FIRST_TICK,
-		low_origin, (horse - low_origin).normalized())
+		low_origin, (horse - low_origin).normalized(), BARRIER)
 	assert_int(blocked.hit.zone).override_failure_message(
 		"a shot at horse height across the tilt resolved as %s" % blocked.hit.zone_name()
 	).is_equal(Hitboxes.ZONE_WORLD)
 	assert_bool(blocked.hit.is_rider()).is_false()
 
 	var over := _lag.resolve_at(RailsPath.LANE_A, FIRST_TICK, FIRST_TICK,
-		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)))
+		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)), BARRIER)
 	assert_int(over.hit.zone).is_equal(Hitboxes.ZONE_HEAD)
 
 
@@ -172,8 +179,8 @@ func test_the_hosts_answer_matches_the_shooters_prediction() -> void:
 	var origin := _shooter_eye()
 	var aimed := _aimed_at(_head_at(tick))
 	var predicted := _lag.resolve_live(RailsPath.LANE_A,
-		{RailsPath.LANE_B: _victim}, origin, aimed)
-	var resolved := _lag.resolve_at(RailsPath.LANE_A, tick, tick, origin, aimed)
+		{RailsPath.LANE_B: _victim}, origin, aimed, BARRIER)
+	var resolved := _lag.resolve_at(RailsPath.LANE_A, tick, tick, origin, aimed, BARRIER)
 
 	assert_int(resolved.hit.zone).is_equal(predicted.zone)
 	assert_int(resolved.hit.lane).is_equal(predicted.lane)
@@ -186,7 +193,7 @@ func test_a_shooter_is_never_hit_by_its_own_shot() -> void:
 	# fired it.
 	_lag.record(RailsPath.LANE_A, FIRST_TICK, _victim)
 	var resolution := _lag.resolve_at(RailsPath.LANE_A, FIRST_TICK, FIRST_TICK,
-		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)))
+		_shooter_eye(), _aimed_at(_head_at(FIRST_TICK)), BARRIER)
 	assert_int(resolution.hit.lane).is_not_equal(RailsPath.LANE_A)
 
 

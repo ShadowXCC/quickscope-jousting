@@ -62,6 +62,8 @@ class Box extends RefCounted:
 
 
 var layout: ArenaLayout
+## The boxes that never move or change size: the ground and the outer rails.
+## The barrier is not among them - see [method tilt_box].
 var boxes: Array[Box] = []
 
 
@@ -72,8 +74,26 @@ static func from_layout(arena: ArenaLayout) -> StaticWorld:
 	return world
 
 
-## The arena's solid geometry, in the order it is tested. Ground first because
-## it is the one almost every stray shot ends up in.
+## The barrier, at a given length, or null for no barrier at all.
+##
+## [b]Built on demand rather than kept in the list, because it changes.[/b] The
+## tilt is exactly as long as the pass being ridden and is withdrawn altogether
+## during a turnaround (see [method RoundFlow.barrier_length_at]), so a shot has
+## to be resolved against the barrier as it stood on the tick it was fired. The
+## length is therefore an argument to every query here, and the shooter and the
+## host derive it from the same shared timeline - the same way they already agree
+## about a rider's side and heading.
+static func tilt_box(arena: ArenaLayout, length: float) -> Box:
+	if length <= 0.0:
+		return null
+	return Box.of(ID_TILT,
+		Vector3(0.0, arena.tilt_height * 0.5, 0.0),
+		Vector3(arena.tilt_thickness, arena.tilt_height,
+			minf(length, arena.lane_length)))
+
+
+## The arena's unchanging solid geometry, in the order it is tested. Ground
+## first because it is the one almost every stray shot ends up in.
 static func build_boxes(arena: ArenaLayout) -> Array[Box]:
 	var out: Array[Box] = []
 
@@ -83,15 +103,8 @@ static func build_boxes(arena: ArenaLayout) -> Array[Box]:
 	var length := arena.lane_length + arena.ground_margin * 2.0
 	out.append(Box.of(ID_GROUND, Vector3(0.0, -0.5, 0.0), Vector3(width, 1.0, length)))
 
-	# The tilt barrier: real low cover down the middle, and the whole reason the
-	# crossing is a decision rather than a coin toss. It runs only the middle of
-	# the arena so that riders can wheel around its end at the turnaround - see
-	# ArenaLayout.tilt_length, and note that this box is what stops a bullet, so
-	# a shot past its end is a shot with no cover in it at all.
-	out.append(Box.of(ID_TILT,
-		Vector3(0.0, arena.tilt_height * 0.5, 0.0),
-		Vector3(arena.tilt_thickness, arena.tilt_height,
-			minf(arena.tilt_length, arena.lane_length))))
+	# The tilt barrier is deliberately absent here: it is as long as the pass
+	# and gone during a turnaround, so it is built per query by tilt_box above.
 
 	# Outer rails, so a rider can see where the lane ends without looking down.
 	for side: float in [-1.0, 1.0]:
@@ -104,26 +117,33 @@ static func build_boxes(arena: ArenaLayout) -> Array[Box]:
 
 ## Keep the nearest solid surface along the ray in [param best], if it is nearer
 ## than whatever rider is already in there.
-func consider(best: Hitboxes.Hit, origin: Vector3, dir: Vector3) -> void:
+##
+## [param tilt_length] is how long the barrier was on the tick being resolved;
+## zero means there was none, which is the case through a turnaround.
+func consider(best: Hitboxes.Hit, origin: Vector3, dir: Vector3, tilt_length: float) -> void:
 	for box in boxes:
 		Hitboxes.consider(best, RayMath.ray_aabb(origin, dir, box.centre, box.half),
+			Hitboxes.ZONE_WORLD, -1)
+	var tilt := tilt_box(layout, tilt_length)
+	if tilt != null:
+		Hitboxes.consider(best, RayMath.ray_aabb(origin, dir, tilt.centre, tilt.half),
 			Hitboxes.ZONE_WORLD, -1)
 
 
 ## Distance to the nearest solid surface, or [constant RayMath.MISS]. For tests
 ## and for anything that only wants to know whether the line of sight is clear.
-func ray(origin: Vector3, dir: Vector3, max_range: float) -> float:
+func ray(origin: Vector3, dir: Vector3, max_range: float, tilt_length: float) -> float:
 	var best := Hitboxes.Hit.new()
 	best.distance = max_range
-	consider(best, origin, dir)
+	consider(best, origin, dir, tilt_length)
 	return best.distance if best.zone != Hitboxes.ZONE_NONE else RayMath.MISS
 
 
 ## Whether anything solid stands between two points. The tilt-blocks-low-shots
 ## rule, asked as a question.
-func is_clear(from: Vector3, to: Vector3) -> bool:
+func is_clear(from: Vector3, to: Vector3, tilt_length: float) -> bool:
 	var span := to - from
 	var range_m := span.length()
 	if range_m <= 0.0:
 		return true
-	return not RayMath.is_hit(ray(from, span / range_m, range_m))
+	return not RayMath.is_hit(ray(from, span / range_m, range_m, tilt_length))

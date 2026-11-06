@@ -140,6 +140,28 @@ func elapsed_at(tick: int) -> int:
 	return maxi(0, tick - at(tick).tick)
 
 
+## How long the phase in force at [param tick] lasts, in ticks, or -1 if nothing
+## is scheduled after it yet.
+##
+## [b]The turnaround's length lives here rather than in [RoundTuning].[/b] A turn
+## has to carry each rider from wherever its pass ended to the exact start of the
+## next one, and how far that is depends on how the pass was ridden - so the host
+## sizes the turn when it schedules it and puts both ticks on the timeline. Every
+## peer then reads the same duration off the same two entries, which is what lets
+## the scripted turn be a pure function of the tick on all of them.
+func span_at(tick: int) -> int:
+	var found := -1
+	for i in entries.size():
+		var entry := entries[i] as Entry
+		if entry.tick <= tick:
+			found = i
+		else:
+			break
+	if found < 0 or found + 1 >= entries.size():
+		return -1
+	return (entries[found + 1] as Entry).tick - (entries[found] as Entry).tick
+
+
 ## Whether the horses are moving at [param tick].
 func rides_at(tick: int) -> bool:
 	return RIDING_PHASES.has(phase_at(tick))
@@ -150,6 +172,48 @@ func rides_at(tick: int) -> bool:
 ## turnaround so a held shot can punish an exposed back.
 func armed_at(tick: int) -> bool:
 	return rides_at(tick)
+
+
+## How long the tilt barrier is at [param tick], in metres.
+##
+## [b]The barrier is as long as the pass, and the lists are reset between
+## passes.[/b] Through a pass it spans exactly that pass's separation, so riders
+## begin level with its ends and close alongside it. Through a turnaround it is
+## withdrawn altogether and then re-laid at the next pass's shorter length:
+## riders swap sides at the turn, and a rider stopped early by the ride-out cap
+## can be well inside where the new barrier will stand, so there has to be a
+## stretch of the turn with no barrier at all for it to cross.
+##
+## [b]A pure function of the tick and the shared timeline, because a shot is
+## resolved against it.[/b] The shooter predicts and the host resolves through
+## the same length for the same tick, the same way they already agree about a
+## rider's side and heading - see [MatchSim]'s shot path. Nothing about the
+## barrier is sent.
+##
+## It also means the turnaround has no cover in it whatsoever, which is what
+## docs/DESIGN.md wants from the phase: aim stays live and a back is exposed.
+func barrier_length_at(tick: int, layout: ArenaLayout, tuning: RoundTuning) -> float:
+	var entry := at(tick)
+	if entry.phase != PHASE_TURN:
+		return layout.barrier_length_for_pass(entry.pass_index)
+
+	# Withdrawn while the horses are being hauled up, nothing standing while
+	# they are wheeled across, and re-laid at the next pass's length through the
+	# settle at the end. See RoundTuning for the four movements.
+	var elapsed := tick - entry.tick
+	var span := span_at(tick)
+	var clear_by := tuning.barrier_clear_ticks()
+	if elapsed < clear_by:
+		var from := layout.barrier_length_for_pass(entry.pass_index)
+		return lerpf(from, 0.0, float(elapsed) / maxf(1.0, float(clear_by)))
+	if span <= 0:
+		return 0.0
+	var lay_from := span - tuning.settle_ticks()
+	if elapsed < lay_from:
+		return 0.0
+	var to := layout.barrier_length_for_pass(entry.pass_index + 1)
+	return lerpf(0.0, to, clampf(float(elapsed - lay_from)
+		/ maxf(1.0, float(tuning.settle_ticks())), 0.0, 1.0))
 
 
 ## The whole timeline, for the wire.
@@ -200,8 +264,20 @@ static func has_crossed(signed_gap: float) -> bool:
 	return signed_gap <= 0.0
 
 
-## Whether the ride-out after a crossing is finished: the pair have opened to
-## the next pass's separation, or a rider is running out of rail.
-static func turn_due(gap: float, next_separation: float, lane_remaining: float,
-		margin: float) -> bool:
-	return gap >= next_separation or lane_remaining <= margin
+## Whether the ride-out after a crossing is finished.
+##
+## [br]1. [b]Both riders have reached the next pass's start line.[/b] The
+##    ordinary end, and the reason the turnaround is only a wheel: by the time
+##    the game takes over there is nothing left to reposition, so the riders do
+##    their own withdrawing at a gallop instead of being cantered back out under
+##    a script. Measured, that is both the shorter gap between passes and the one
+##    with more riding in it.
+## [br]2. [b]A rider is running out of rail.[/b] The backstop that makes a draw
+##    unreachable - a rider pinned against the end of its rail cannot ride any
+##    further, so without this a pass could ride out forever.
+##
+## There is no time cap. A rider at its slowest still reaches the line, so the
+## ride-out always ends; capping it only moved ground from the player's gallop
+## into the turnaround's canter, which made the gap between passes longer.
+static func turn_due(both_at_line: bool, lane_remaining: float, margin: float) -> bool:
+	return both_at_line or lane_remaining <= margin

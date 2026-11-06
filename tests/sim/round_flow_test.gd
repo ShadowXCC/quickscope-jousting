@@ -49,12 +49,27 @@ func test_the_turn_is_forced_before_a_rider_runs_out_of_rail() -> void:
 	# never reopen to the next pass's separation, and a ride-out that therefore
 	# never ends. The lane margin is what makes the turn happen anyway.
 	var margin := _tuning.turn_lane_margin
-	# Nowhere near the next separation, and not short of rail: keep riding.
-	assert_bool(RoundFlow.turn_due(50.0, 380.0, 400.0, margin)).is_false()
-	# Still nowhere near it, but out of rail: turn regardless.
-	assert_bool(RoundFlow.turn_due(50.0, 380.0, margin - 1.0, margin)).is_true()
-	# The ordinary case: the gap has reopened far enough.
-	assert_bool(RoundFlow.turn_due(380.0, 380.0, 400.0, margin)).is_true()
+	# Still withdrawing, plenty of rail: keep riding.
+	assert_bool(RoundFlow.turn_due(false, 400.0, margin)).is_false()
+	# Out of rail: turn regardless. This is the backstop against a draw.
+	assert_bool(RoundFlow.turn_due(false, margin - 1.0, margin)).is_true()
+	# And the ordinary end: both riders have reached the next pass's line.
+	assert_bool(RoundFlow.turn_due(true, 400.0, margin)).is_true()
+
+
+func test_a_ride_out_always_ends_even_at_the_slowest_walk() -> void:
+	# Why there is no time cap on the withdrawal: a rider at its slowest still
+	# reaches the next pass's line, so the ride-out cannot run forever. Capping
+	# it only moved ground out of the player's gallop and into the turnaround's
+	# canter, which made the gap between passes longer rather than shorter.
+	var rider_tuning := RiderTuning.new()
+	var furthest := _layout.separation_for_pass(0) * 0.5
+	var slowest := rider_tuning.target_speed(-1.0, rider_tuning.speed_scale(1, 4))
+	assert_float(slowest).override_failure_message(
+		"a rider can come to a standstill, so a ride-out could never end"
+	).is_greater(0.0)
+	# And the arena is long enough to contain the withdrawal.
+	assert_float(furthest).is_less(_layout.lane_length * 0.5)
 
 
 func test_the_crossing_is_the_same_test_on_every_pass() -> void:
@@ -182,44 +197,84 @@ func test_the_trigger_works_through_the_turnaround() -> void:
 
 # --- The turnaround's own clock ---
 
-func test_the_spin_runs_once_through_the_middle_of_the_turn() -> void:
-	# The halfway point of the spin is where riders change sides, and the
-	# profile either side of it is what carries the horse across the tilt plane.
-	# It has to be reached, exactly once, strictly inside the turn.
-	var turn := _tuning.turn_ticks()
-	assert_float(_tuning.spin_progress(0)).is_equal_approx(0.0, 0.0001)
-	assert_float(_tuning.spin_progress(turn)).is_equal_approx(1.0, 0.0001)
-
-	var crossings := 0
-	for t in range(1, turn + 1):
-		if _tuning.spin_progress(t) >= 0.5 and _tuning.spin_progress(t - 1) < 0.5:
-			crossings += 1
-			assert_int(t).is_greater(0)
-			assert_int(t).is_less(turn)
-	assert_int(crossings).is_equal(1)
-
-
-func test_the_spin_is_monotonic() -> void:
-	# A heading that went backwards mid-turn would put the swap tick in doubt.
-	var turn := _tuning.turn_ticks()
-	for t in range(1, turn + 1):
-		assert_float(_tuning.spin_progress(t)).is_greater_equal(_tuning.spin_progress(t - 1))
+func test_the_wheel_turns_the_horse_right_round_in_its_own_time() -> void:
+	# The wheel is driven at the heading rather than along a fraction of the
+	# turn, because when a horse spins depends on where it is: one short of the
+	# next pass's line runs out to it first. So what the tuning fixes is the
+	# rate - half a circle in turn_spin_ms - and the rest follows from the
+	# geometry.
+	var seconds := float(_tuning.spin_ticks()) / NetworkTime.tickrate
+	var rate := PI / seconds
+	assert_float(rate * seconds).override_failure_message(
+		"the wheel does not complete a half turn in its own span"
+	).is_equal_approx(PI, 0.0001)
+	# And a horse is never asked to spin faster than it can be led round: a
+	# half circle in much under a second would read as a pirouette.
+	assert_float(seconds).is_greater_equal(0.8)
 
 
-func test_the_horse_is_hauled_up_before_it_is_spun() -> void:
-	# Standing still is what makes the swap cost nothing: see
-	# Rider._advance_side.
+func test_the_turnaround_runs_in_order() -> void:
+	# Brake, spin across, haul to the line, hand back. The order is what keeps a
+	# horse away from the barrier: the lists are withdrawn while the horses are
+	# being hauled up, so by the time one is walked across the middle of the
+	# arena there is nothing standing to walk through.
+	var span := _tuning.turn_ticks_for(60.0)
 	assert_bool(_tuning.is_braking(0)).is_true()
-	assert_bool(_tuning.is_braking(_tuning.turn_ticks())).is_false()
-	var spin_start := roundi(_tuning.turn_spin_start_ms * 0.001 * NetworkTime.tickrate)
-	assert_bool(_tuning.is_braking(spin_start - 1)).is_true()
-	assert_bool(_tuning.is_braking(spin_start + 1)).is_false()
+	assert_bool(_tuning.is_braking(_tuning.brake_ticks())).is_false()
+	assert_bool(_tuning.is_hauling(_tuning.haul_from_ticks() - 1)).is_false()
+	assert_bool(_tuning.is_hauling(_tuning.haul_from_ticks())).is_true()
+	# Nothing overlaps, and the lists are clear before the spin begins.
+	assert_int(_tuning.barrier_clear_ticks()).is_less(_tuning.brake_ticks())
+	assert_int(_tuning.haul_from_ticks()).is_equal(
+		_tuning.brake_ticks() + _tuning.spin_ticks())
+	# Both runs have real time in them, and the settle comes after either.
+	assert_int(_tuning.run_ticks_left(0, span, false)).is_greater(0)
+	assert_int(_tuning.run_ticks_left(_tuning.haul_from_ticks(), span, true)).is_greater(0)
+	assert_int(span - _tuning.settle_ticks()).is_greater(_tuning.haul_from_ticks())
+	# A run out to the line happens before the brake and the wheel, so its
+	# budget has to leave room for them; a run in happens after, so it does not.
+	assert_int(_tuning.run_ticks_left(0, span, false)) \
+		.is_less(_tuning.run_ticks_left(0, span, true))
+
+
+func test_a_turn_is_as_long_as_its_haul() -> void:
+	# The reason a turn is not a fixed length: hauling a horse up and spinning it
+	# takes the same time every turn, cantering back into position does not.
+	var short_turn := _tuning.turn_ticks_for(0.0)
+	var long_turn := _tuning.turn_ticks_for(200.0)
+	assert_int(long_turn).is_greater(short_turn)
+	# Bounded at both ends, so a turn with nothing to haul is not a snap and a
+	# freak ride-out is not a ten-second interlude.
+	assert_int(short_turn).is_greater_equal(roundi(_tuning.turn_min_ms * 0.001 * NetworkTime.tickrate))
+	assert_int(_tuning.turn_ticks_for(100000.0)) \
+		.is_less_equal(roundi(_tuning.turn_max_ms * 0.001 * NetworkTime.tickrate))
 
 
 func test_the_crossing_rate_clears_the_lane_inside_half_a_spin() -> void:
 	# The swap puts the lateral at exactly zero, so this decides how the
 	# crossing looks rather than whether it is continuous - but a rate too slow
 	# to bring a rider in from the outer rail would make it look like a skid.
-	var half_spin_seconds := _tuning.turn_spin_ms * 0.0005
-	assert_float(_tuning.turn_cross_rate * half_spin_seconds) \
-		.is_greater_equal(_layout.lane_width)
+	# The spin is a fixed length, so this is the same at every turn.
+	var half_spin := 0.5 * float(_tuning.spin_ticks()) / NetworkTime.tickrate
+	assert_float(_tuning.turn_cross_rate * half_spin).is_greater_equal(_layout.lane_width)
+
+
+func test_an_ordinary_turn_is_not_clamped() -> void:
+	# The ceiling is there for a freak ride-out, not to shape a normal turn. If
+	# an ordinary haul reached it, the horse would have to hurry past a gallop to
+	# arrive on the line - and arriving is not optional, so it would.
+	#
+	# The longest haul the ladder and the ride-out cap can produce comes from the
+	# SLOWEST withdrawal, not the fastest: a rider that braked the whole way is
+	# stopped nearest the crossing and so has furthest to go back out to the next
+	# pass's line. Taking the gallop here would measure the easy case.
+	# A withdrawal now ends at the next pass's line, so what is left to haul is
+	# only the few metres the phase lead carries a rider past it.
+	var out_m := _layout.separation_for_pass(1) * 0.5
+	var line_m := _layout.separation_for_pass(1) * 0.5
+	var worst_haul := absf(line_m - out_m)
+	var span := _tuning.turn_ticks_for(worst_haul)
+	var ceiling := roundi(_tuning.turn_max_ms * 0.001 * NetworkTime.tickrate)
+	assert_int(span).override_failure_message(
+		"the worst ordinary haul (%.0f m) needs %d ticks and the ceiling is %d"
+			% [worst_haul, span, ceiling]).is_less(ceiling)

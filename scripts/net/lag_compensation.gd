@@ -92,7 +92,7 @@ func rewind_limit() -> int:
 ## the rewind window relative to [param fire_tick], which is the whole fairness
 ## bound.
 func resolve_at(shooter_lane: int, fire_tick: int, view_tick: int,
-		origin: Vector3, dir: Vector3) -> Resolution:
+		origin: Vector3, dir: Vector3, tilt_length: float) -> Resolution:
 	var result := Resolution.new()
 	var limit := rewind_limit()
 	var oldest_allowed := fire_tick - limit
@@ -114,13 +114,14 @@ func resolve_at(shooter_lane: int, fire_tick: int, view_tick: int,
 			result.approximated = true
 		poses[lane] = sample.pose(rails, lane)
 
-	result.hit = _resolve(origin, dir, poses)
+	result.hit = _resolve(origin, dir, poses, tilt_length)
 	return result
 
 
 ## Resolve a shot against poses as they are right now: what the shooter's own
 ## screen was showing. The prediction half of the pair.
-func resolve_live(shooter_lane: int, riders: Dictionary, origin: Vector3, dir: Vector3) -> Hitboxes.Hit:
+func resolve_live(shooter_lane: int, riders: Dictionary, origin: Vector3, dir: Vector3,
+		tilt_length: float) -> Hitboxes.Hit:
 	var poses := {}
 	for lane: int in riders:
 		if lane == shooter_lane:
@@ -128,7 +129,7 @@ func resolve_live(shooter_lane: int, riders: Dictionary, origin: Vector3, dir: V
 		var rider: Rider = riders[lane]
 		poses[lane] = Hitboxes.pose_of(rails, rider.side, rider.distance, rider.lateral,
 			rider.lean, rider.heading)
-	return _resolve(origin, dir, poses)
+	return _resolve(origin, dir, poses, tilt_length)
 
 
 ## The one accumulation, shared by both paths above.
@@ -138,7 +139,7 @@ func resolve_live(shooter_lane: int, riders: Dictionary, origin: Vector3, dir: V
 ## tested first. Two peers resolving the same shot in different orders would
 ## agree on every shot except the ones that graze two volumes at once - which is
 ## precisely the class of shot an argument about hit registration is ever about.
-func _resolve(origin: Vector3, dir: Vector3, poses: Dictionary) -> Hitboxes.Hit:
+func _resolve(origin: Vector3, dir: Vector3, poses: Dictionary, tilt_length: float) -> Hitboxes.Hit:
 	var best := Hitboxes.Hit.new()
 	best.distance = tuning.max_range_m
 
@@ -148,6 +149,10 @@ func _resolve(origin: Vector3, dir: Vector3, poses: Dictionary) -> Hitboxes.Hit:
 		Hitboxes.consider_rider(best, origin, dir, poses[lane], lane)
 
 	if world != null:
-		world.consider(best, origin, dir)
+		# The barrier as it stood on the tick being resolved: it is as long as
+		# the pass and gone through a turnaround, so a fixed one would resolve a
+		# rear shot against cover that was not there. See
+		# RoundFlow.barrier_length_at.
+		world.consider(best, origin, dir, tilt_length)
 
 	return Hitboxes.settle(best, origin, dir)

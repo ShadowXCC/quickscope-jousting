@@ -21,21 +21,10 @@ class_name ArenaLayout
 @export var tilt_height := 1.2
 @export var tilt_thickness := 0.4
 
-## How much of the arena the tilt runs down, in metres, centred on the crossing.
-##
-## [b]Shorter than the lane, and that is what makes the turnaround possible.[/b]
-## Riders swap sides at every turn (see [method RailsPath.side_for]), so they
-## have to get around the end of the barrier. The turn is called when the gap
-## reopens to the next pass's separation, so the tightest crossing-over happens
-## at half the shortest separation - 70 m from the centre - plus the few metres
-## the horse covers being hauled to a stop. 120 m leaves the barrier ending 60 m
-## out, which is a clear 15 m inside that.
-##
-## The crossing itself is what the barrier is for, and the crossing is always at
-## the centre, so this costs nothing that matters: at 500 m there is no cover and
-## is not supposed to be, and by the 140 m pass the riders start level with its
-## end and close the whole way alongside it.
-@export var tilt_length := 120.0
+## How near the next pass's start line counts as being on it, in metres. The
+## pass ends once both riders are there (see [method RoundFlow.turn_due]), and
+## this keeps the last few centimetres from deciding when.
+@export var line_tolerance := 1.0
 
 ## How close a rider's centre line may get to the tilt.
 @export var rider_clearance := 0.9
@@ -57,3 +46,27 @@ func separation_for_pass(pass_index: int) -> float:
 	if pass_separations.is_empty():
 		return lane_length
 	return pass_separations[clampi(pass_index, 0, pass_separations.size() - 1)]
+
+
+## How much of the arena the tilt runs down on a given pass, in metres, centred
+## on the crossing.
+##
+## [b]The barrier is exactly as long as the pass.[/b] Riders begin a pass level
+## with its two ends and close alongside it the whole way, so the lists define
+## the pass rather than decorating its middle - and they visibly close in as the
+## ladder descends, from 500 m down to 140 m.
+##
+## It is shorter than the lane, which is also what makes the turnaround possible:
+## riders swap sides at every turn (see [method RailsPath.side_for]), so they
+## have to get past the end of the barrier, and the pass does not end until they
+## have. During the turnaround itself the barrier is
+## withdrawn altogether and re-laid at the next pass's length - see
+## [method RoundFlow.barrier_length_at], which is the only thing that should be
+## asked what the barrier is right now.
+func barrier_length_for_pass(pass_index: int) -> float:
+	return separation_for_pass(pass_index)
+
+
+## Half of it: where the barrier ends, as a distance from the crossing.
+func barrier_reach_for_pass(pass_index: int) -> float:
+	return barrier_length_for_pass(pass_index) * 0.5

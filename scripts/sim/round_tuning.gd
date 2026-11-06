@@ -40,73 +40,151 @@ class_name RoundTuning
 @export var phase_lead_ms := 200.0
 
 @export_group("Turnaround")
+## The turnaround, in four movements. The first two take a fixed time, the third
+## takes however long it has to, and the fourth is the hand-back.
+##
+## [b]Why it is not one fixed length.[/b] A turn has to leave both riders on the
+## next pass's start line whatever they did with the pass before it, and how far
+## that is depends on how they rode. Hauling a horse up and spinning it round
+## takes the same time every turn; cantering back into position does not. So the
+## host measures the haul when it schedules the turn ([method turn_ticks_for])
+## and puts both ticks on the timeline, and every peer reads the same duration
+## off the same two entries.
+##
+## The order is what keeps a horse away from the barrier: the lists are
+## withdrawn while the horse is being hauled up, so by the time it is walked
+## across the arena's middle there is nothing standing to walk through.
+## [br]1. [b]Hauled up[/b] - [member turn_brake_ms].
+## [br]2. [b]Spun[/b] 180 degrees and walked across - [member turn_spin_ms],
+##    with the side swapped at its midpoint.
+## [br]3. [b]Brought to the line[/b] - as long as the haul needs.
+## [br]4. [b]Handed back[/b] - [member turn_settle_ms], which is also when the
+##    lists go back down at the next pass's length.
+@export var turn_brake_ms := 600.0
+@export var turn_spin_ms := 1200.0
+@export var turn_settle_ms := 500.0
+
 ## How hard the turn hauls the horse to a stop, in m/s^2. Stronger than a
 ## player's own brake: the rider is not asking the horse, and the stop has to
-## finish inside [member turn_spin_start_ms] from any speed the rider could
-## have been carrying.
-@export var turn_brake := 20.0
-## When the 180 degree spin starts and how long it takes, in milliseconds from
-## the start of the turn. The remainder of [member turn_ms] is the rider getting
-## back under way on the new leg, with the throttle live again.
-@export var turn_spin_start_ms := 1000.0
-@export var turn_spin_ms := 1200.0
-## How fast the horse is walked sideways across the tilt plane during the spin,
+## finish inside [member turn_brake_ms] from any speed it could have carried.
+@export var turn_brake := 24.0
+
+## How fast the horse is walked sideways across the barrier's line during the
+## spin, in m/s.
+##
+## Has to bring a rider in from the outer rail - 12 m - inside half a spin. The
+## swap itself does not depend on it: [method Rider._advance_side] puts the
+## lateral at exactly zero, so this decides how the crossing looks and not
+## whether the position stays continuous.
+@export var turn_cross_rate := 30.0
+
+## How fast the horse is brought along the rail to the next pass's start line,
 ## in m/s.
 ##
-## Riders swap sides at the turn (see [method RailsPath.side_for]), so the spin
-## also has to carry the horse around the end of the barrier. This has to be
-## quick enough to bring a rider in from the outer rail - 12 m - inside half a
-## spin, which at 1200 ms is 600 ms, so anything above 20 m/s will do. The swap
-## itself does not depend on it: [method Rider._advance_side] puts the lateral at
-## exactly zero, so the rate decides how the crossing looks and not whether the
-## position stays continuous.
-@export var turn_cross_rate := 24.0
+## [b]A floor, not a limit.[/b] It is what sets how long a turnaround takes, and
+## 12 m/s is a canter rather than a gallop. Where the haul is longer than
+## [member turn_max_ms] allows, the horse covers it faster rather than failing to
+## arrive - an even start is the point of the phase, so arrival is not optional.
+@export var turn_haul_speed := 12.0
+
+## The shortest and longest a turnaround may last, in milliseconds.
+##
+## The floor keeps a turn with nothing to haul from being a snap. The ceiling is
+## set high enough that an ordinary turn never reaches it: the longest haul the
+## ladder and the ride-out cap can produce is about 106 m, which at
+## [member turn_haul_speed] is nine seconds of cantering plus the brake, the
+## spin and the settle. Below that the horse would have to hurry past a gallop
+## to arrive, and arriving is not optional - see [method Rider._advance_haul].
+## The ceiling is still here so that a freak ride-out cannot turn into a
+## half-minute interlude; it just should not be what shapes a normal turn.
+@export var turn_min_ms := 3000.0
+@export var turn_max_ms := 15000.0
+
+## When the lists are fully withdrawn, in milliseconds from the start of the
+## turn. Has to be before the spin starts, or a horse crosses a standing
+## barrier.
+@export var barrier_clear_ms := 300.0
 
 @export_group("Safety")
 ## Metres of lane that must remain ahead of a rider during the ride-out. Inside
-## this, the turn is called early whether or not the pair have opened to the
-## next pass separation.
+## this, the turn is called early whether or not the riders are clear of the
+## barrier.
 ##
 ## [b]This is what makes a draw unreachable.[/b] A rider pinned against the end
-## of its rail cannot open the gap any further, so without it a pass whose
-## riders drifted off centre could ride out forever and never turn.
+## of its rail cannot ride any further, so without it a pass whose riders
+## drifted off centre could ride out forever.
 @export var turn_lane_margin := 40.0
 
 
+func _ticks(ms: float) -> int:
+	return maxi(0, roundi(ms * 0.001 * NetworkTime.tickrate))
+
+
 func round_start_ticks() -> int:
-	return maxi(1, roundi(round_start_ms * 0.001 * NetworkTime.tickrate))
-
-
-func turn_ticks() -> int:
-	return maxi(1, roundi(turn_ms * 0.001 * NetworkTime.tickrate))
+	return maxi(1, _ticks(round_start_ms))
 
 
 func round_end_ticks() -> int:
-	return maxi(1, roundi(round_end_ms * 0.001 * NetworkTime.tickrate))
+	return maxi(1, _ticks(round_end_ms))
 
 
 func phase_lead_ticks() -> int:
-	return maxi(0, roundi(phase_lead_ms * 0.001 * NetworkTime.tickrate))
+	return _ticks(phase_lead_ms)
 
 
-## Where the spin has got to [param elapsed] ticks into a turn, 0 to 1.
+func brake_ticks() -> int:
+	return maxi(1, _ticks(turn_brake_ms))
+
+
+func spin_ticks() -> int:
+	return maxi(1, _ticks(turn_spin_ms))
+
+
+func settle_ticks() -> int:
+	return maxi(1, _ticks(turn_settle_ms))
+
+
+## When the haul begins, in ticks from the start of the turn: once the horse has
+## been hauled up and spun across.
+func haul_from_ticks() -> int:
+	return brake_ticks() + spin_ticks()
+
+
+func barrier_clear_ticks() -> int:
+	return _ticks(barrier_clear_ms)
+
+
+## How long a turnaround should last to bring a rider [param haul_m] metres
+## along the rail at a believable pace, in ticks.
 ##
-## Eased rather than linear so the horse does not snap into and out of the
-## rotation, and a pure function of the elapsed ticks so every peer - and every
-## resimulation of the same tick - derives the same heading.
-func spin_progress(elapsed_ticks: int) -> float:
-	var start := turn_spin_start_ms * 0.001 * NetworkTime.tickrate
-	var span := maxf(1.0, turn_spin_ms * 0.001 * NetworkTime.tickrate)
-	return smoothstep(0.0, 1.0, clampf((float(elapsed_ticks) - start) / span, 0.0, 1.0))
-
-
-## Whether the horse is still being brought round at [param elapsed] ticks, and
-## so is not under the rider's throttle.
-func is_spinning(elapsed_ticks: int) -> bool:
-	var progress := spin_progress(elapsed_ticks)
-	return progress > 0.0 and progress < 1.0
+## Host-side, called once when the turn is scheduled; the answer then lives on
+## the timeline as the gap between the TURN entry and the CHARGE after it, so
+## every peer reads the same duration without being told it separately.
+func turn_ticks_for(haul_m: float) -> int:
+	var haul := _ticks(1000.0 * maxf(0.0, haul_m) / maxf(0.1, turn_haul_speed))
+	var whole := haul_from_ticks() + haul + settle_ticks()
+	return clampi(whole, maxi(1, _ticks(turn_min_ms)), maxi(1, _ticks(turn_max_ms)))
 
 
 ## Whether the horse is still being hauled to a stop.
-func is_braking(elapsed_ticks: int) -> bool:
-	return float(elapsed_ticks) < turn_spin_start_ms * 0.001 * NetworkTime.tickrate
+func is_braking(elapsed: int) -> bool:
+	return elapsed < brake_ticks()
+
+
+## Whether the horse is being brought along the rail to the next pass's line.
+func is_hauling(elapsed: int) -> bool:
+	return elapsed >= haul_from_ticks()
+
+
+## Ticks left for a run along the rail to finish in, given how long this turn
+## lasts and whether the horse has wheeled round yet.
+##
+## [b]The two runs have different budgets, and conflating them was a bug.[/b] A
+## rider short of the line runs out to it [i]before[/i] the horse is hauled up
+## and wheeled, so the brake and the spin still have to fit afterwards. One that
+## overshot runs in [i]after[/i] wheeling, with only the settle left to come.
+## Either way the rider has to be on the line before the lists go back down
+## around it, so the settle is excluded from both.
+func run_ticks_left(elapsed: int, span: int, wheeled: bool) -> int:
+	var after := settle_ticks() if wheeled else settle_ticks() + haul_from_ticks()
+	return maxi(1, (span - after) - elapsed)

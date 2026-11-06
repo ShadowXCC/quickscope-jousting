@@ -72,17 +72,30 @@ The `TURN` phase is deliberately dangerous: aim stays live while the horse is sc
 
 **Riders swap sides of the tilt at every turnaround** (decided in M3). "Left shoulder
 to left shoulder" and "a barrier down the middle" only hold together on the way
-back if the barrier changes hands, so each rider wheels around the end of the
-tilt and rides the other side. The tilt is therefore **shorter than the arena** —
-`tilt_length`, 120 m, centred on the crossing — because the turn happens at half
-the next pass's separation, as little as 70 m from the centre, and a rider has to
-get past the barrier's end to cross over.
+back if the barrier changes hands, so each rider wheels round and rides the other
+side.
 
-**Both riders turn on one tick** (decided in M3), named by the host when the gap
-behind them reopens to the next pass's separation. Riders control their own
-throttle, so turning each one at its own rail distance would let a rider who
-sprinted out turn early and shoot an opponent still riding away; one agreed tick
-keeps the ladder's separations and keeps the pair symmetric in phase.
+**The barrier is exactly as long as the pass** (decided in M3), from 500 m down to
+140 m, so riders begin a pass level with its two ends and close alongside it the
+whole way — the lists define the pass rather than decorating its middle, and they
+visibly close in as the ladder descends. During a turnaround the lists are
+**withdrawn altogether** and re-laid at the next pass's length, which is what lets
+a rider cross the centre line wherever its pass left it. It also means the
+turnaround has no cover in it whatsoever, which is what the phase is for.
+
+**The turnaround is the game's, not the rider's** (decided in M3). A pass ends when
+both riders have withdrawn as far as the next pass's start line; the turnaround
+then wheels each one through 180°, crosses it to the other side, and leaves it on
+that line. So **throttle decides the shooting and when the crossing happens, and
+never where the next pass begins** — both riders start every pass dead level, at
+exactly the separation the ladder asks for, however unevenly they rode the pass
+before.
+
+A horse only ever travels the way it is facing, which is why the turnaround reads
+where the rider is rather than the clock: one short of the line runs out to it and
+then wheels, one that overshot wheels first and canters in. There is no time cap on
+the withdrawal — capping it only moved ground out of the player's gallop and into a
+scripted canter, which measured *longer* between passes, not shorter.
 
 **Ammunition supply is a match setting, not a fixed rule** (decided in M3). The
 drip below is one of three (`MatchRules`): the drip with unspent rounds carrying
@@ -385,6 +398,52 @@ This is deterministic, allocation-free, trivially unit-testable in isolation, an
 > hit horses, because a pair at the -60% speed floor rides a pass slowly enough
 > for late input to matter. The default supply rule hands out one round a pass
 > and never reproduced it in four runs.
+
+> **M3 revision: the lists define the pass, and the turnaround is the game's.**
+> Two changes after the first playable build, and the second came out of the
+> first.
+>
+> **The barrier is as long as the pass** rather than a fixed 120 m. Riders begin
+> level with its two ends and close alongside it the whole way, and it closes in
+> with the ladder — 500 m down to 140 m. It is withdrawn altogether through a
+> turnaround and re-laid shorter, which is what lets a rider cross the centre
+> line wherever its pass left it, and it leaves the turnaround with no cover in
+> it at all.
+>
+> That made the barrier a thing a shot has to be resolved *against at a tick*:
+> its length is a pure function of the shared timeline, derived identically by
+> the shooter and the host, exactly as a rider's side and heading already were.
+> A fixed barrier would have resolved a rear shot against cover that was not
+> there.
+>
+> **The turnaround now hands back an even start.** A pass ends when both riders
+> have withdrawn to the next pass's line; the turnaround wheels each one round,
+> crosses it over and leaves it *on* that line. So throttle decides the shooting
+> and when the crossing happens, and never where the next pass begins. Measured:
+> every pass now starts at exactly the ladder's separation with both riders on
+> the same mark — 380.0 m, both at 160.0 m — where before it drifted with how
+> they had ridden (385.9 m, and 229 m when the rollback fault was in).
+>
+> **A horse only ever travels the way it is facing**, which is what decides the
+> order of the movements and why they are driven by position rather than by the
+> clock. A rider short of the line runs out to it and then wheels; one that
+> overshot wheels first and canters in. The first version spun everyone on a
+> fixed schedule and then hauled them to the line, which reversed a horse 100 m
+> at a canter.
+>
+> **And the heading had to become replicated state, for the same reason the side
+> did.** Deriving it from the timeline only works while a turnaround runs to a
+> fixed schedule; once *when* a horse spins depends on *where* it is, the heading
+> is simulated, and anything simulated has to roll back.
+>
+> **A capped withdrawal measured longer, not shorter.** Bounding the ride-out at
+> 6 s looked like it would keep the early passes moving. It did the opposite:
+> the ground the player no longer gallops has to be cantered by the turnaround
+> instead, at a slower scripted pace, and the gap between passes came out at
+> 19.3 s against 16–23 s for an uncapped one that the player rides. The cap is
+> gone; a rider at its slowest still reaches the line, so a ride-out always
+> ends, and the rail-end backstop still makes a draw unreachable. How long a
+> withdrawal takes is now the player's choice, paid for with an exposed back.
 
 > **M3 result: the round plays, and three faults came out of playing it twice
 > rather than once.**
