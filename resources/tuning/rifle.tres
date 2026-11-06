@@ -6,14 +6,14 @@
 script = ExtResource("1_rifle")
 scope_in_ms = 260.0
 snap_start_ms = 180.0
-snap_end_ms = 300.0
+snap_end_ms = 280.0
 fov_hip = 75.0
 fov_scoped = 14.0
 hipfire_cone_deg = 6.0
 sway_amp_deg = 0.22
 sway_at_min_speed = 0.35
 sway_at_max_speed = 1.0
-sway_ramp_ms = 400.0
+sway_ramp_ms = 130.0
 sway_yaw_hz = Vector2(0.37, 0.93)
 sway_pitch_hz = Vector2(0.53, 1.17)
 bolt_cycle_ms = 900.0

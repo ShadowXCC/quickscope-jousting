@@ -1,5 +1,67 @@
 # Changes
 
+## 0.3.1 — M2 playtest: the snap window gets a second edge (2026-11-06)
+
+The manual verification M2 left owed has been played, on mouse and controller in
+one sitting. Three of the four things it was meant to answer held; the fourth
+turned out to be a number this project invented rather than one the plan
+specifies.
+
+**Held, unchanged**
+- **The two inputs felt close enough to call even**, so no magnetism value
+  moved. That is the risk `docs/DESIGN.md` singles out for M2 — friction plus
+  pull keeping a thumbstick competitive without doing the aiming — and it is
+  the first evidence either way.
+- **A held scope was usable close and useless long**, which is the three-way the
+  sway numbers are meant to produce: snap window for long shots, braking for a
+  steady long hold, galloping hold for close work only. `sway_amp_deg` stays at
+  0.22.
+- **A rider at 500 m was readable scoped and findable unscoped**, so the
+  heraldic banner is earning its place as a spotting aid.
+
+**Did not hold: the snap window felt generous — shots landed whatever the
+timing.** Measuring it found an asymmetry rather than a width.
+
+Firing early ate the full 6° cone: 30 ms early is a 1° cone, which at 490 m is
+an 8.5 m miss. Firing late met a sway ramping in over 400 ms, so a shot 50 ms
+late still landed inside a chest at 490 m and one 68 ms late was still a hit.
+The perfect band was really **188 ms wide, not the 120 ms the window claims**,
+and all the slack sat exactly where a player naturally lands — waiting until the
+scope feels settled. The window had one edge.
+
+- `sway_ramp_ms`: **400 → 130**. This is the real fix, and the number was never
+  in the plan: it was invented with the comment "slow enough that a shot a hair
+  late is punished a little rather than completely", and that comment was the
+  bug. The band is now 122 ms, nearly all of it the window itself, and a shot
+  30 ms late is already an edge case.
+- `snap_end_ms`: **300 → 280**, so the window closes as the scope finishes
+  seating (`scope_in_ms` is 260) — which is what firing "as it settles" should
+  mean. A deliberate deviation from the plan's 180–300.
+- Both edges are now pinned by a unit test stated in metres at 490 m: a shot
+  30 ms early and one 50 ms late must each be further off than a torso is wide
+  there. The asymmetry cannot come back quietly.
+
+**Half of "it feels generous" was the window being invisible.** The overlay ring
+showed only the spread cone, so it vanished when the window *opened* and never
+came back — firing on time and firing 200 ms late looked identical. Cone and
+sway now share the ring: wide at the hip, closing as the rifle comes up, gone
+for the window, back as sway ramps in. **The ring disappearing is the window.**
+Below about a fifth of a degree the ring is floored just outside the aiming pip,
+because a true-scale ring there would be a dozen pixels and hidden underneath
+it — there it reports "you are no longer perfect" rather than a number.
+
+**Verified**
+- 99 unit tests pass, up from 97: the two new ones pin the window's edges.
+- The shot check still fires every round inside the retuned window and still
+  resolves 17 of 17 as rider hits with zero unexplained divergences at 80 ms /
+  5% loss, so narrowing the window has not disturbed hit registration.
+
+**Still not claimed: Deck-class hardware.** The snap window being hittable on a
+Deck, and the 500 m read on a 1280×800 screen, are both about that machine, and
+neither has been tried on one. The retune makes it a sharper question than
+before — a tighter window is harder on a thumbstick — and `docs/DESIGN.md`
+schedules Deck profiling at M4, M6 and M11.
+
 ## 0.3.0 — M2: rifle, scope and lag-compensated hitscan (2026-11-06)
 
 Milestone M2 complete on its automated half: hit registration is honest at 0,

@@ -9,6 +9,9 @@ extends GdUnitTestSuite
 
 const TICK := 1.0 / 60.0
 
+## A long pass, for turning degrees into metres. The first pass opens at 500 m.
+const LONG_RANGE_M := 490.0
+
 var _tuning: RifleTuning
 var _rider_tuning: RiderTuning
 var _rails: RailsPath
@@ -239,3 +242,43 @@ func test_scope_blend_tracks_the_scope_in() -> void:
 	assert_float(_rifle.scope_blend(_tuning.scope_in_seconds() * 0.5)).is_equal_approx(0.5, 0.0001)
 	assert_float(_rifle.scope_blend(_tuning.scope_in_seconds())).is_equal(1.0)
 	assert_float(_rifle.scope_blend(10.0)).is_equal(1.0)
+
+
+## The angular half-width of a torso at [constant LONG_RANGE_M], in degrees:
+## how far off a shot may be there and still land.
+func _torso_half_width_deg() -> float:
+	return rad_to_deg(atan(Hitboxes.TORSO_RADIUS / LONG_RANGE_M))
+
+
+func test_the_snap_window_has_two_edges() -> void:
+	# The first playtest reported the window feeling generous - shots landed
+	# whatever the timing - and the cause was an asymmetry rather than a width.
+	# Firing early ate the full cone and missed by metres; firing late met a sway
+	# that ramped in so gently it was nearly free, so the natural thing to do -
+	# wait until the scope feels settled - always worked. This pins both edges.
+	var half_width := _torso_half_width_deg()
+	var speed := _rifle.speed_factor(_rider_tuning.base_speed, _rider_tuning)
+
+	# 30 ms early: the cone alone has to be enough to miss.
+	var early := _rifle.cone_deg(_tuning.snap_start_seconds() - 0.03)
+	assert_float(early).override_failure_message(
+		"a shot 30 ms early had a %.4f deg cone, under the %.4f deg a torso subtends at %.0f m"
+		% [early, half_width, LONG_RANGE_M]).is_greater(half_width)
+
+	# 50 ms late: sway has to be past it too, or the window has no trailing edge.
+	var late := _rifle.sway_scale(_tuning.snap_end_seconds() + 0.05) * speed * _tuning.sway_amp_deg
+	assert_float(late).override_failure_message(
+		"a shot 50 ms late drifted %.4f deg, inside the %.4f deg a torso subtends at %.0f m: the window has no trailing edge"
+		% [late, half_width, LONG_RANGE_M]).is_greater(half_width)
+
+	# And on time it is exactly perfect, not merely good.
+	var on_time := (_tuning.snap_start_seconds() + _tuning.snap_end_seconds()) * 0.5
+	assert_float(_rifle.cone_deg(on_time)).is_equal(0.0)
+	assert_float(_rifle.sway_scale(on_time)).is_equal(0.0)
+
+
+func test_the_window_closes_as_the_scope_finishes_seating() -> void:
+	# Firing "as it settles" is the mechanic, so the perfect moment should not
+	# outlast the scope-in animation.
+	assert_float(_tuning.snap_end_ms).is_less_equal(_tuning.scope_in_ms + 25.0)
+	assert_float(_tuning.snap_start_ms).is_less(_tuning.snap_end_ms)

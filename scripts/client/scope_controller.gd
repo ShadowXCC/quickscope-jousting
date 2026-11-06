@@ -72,22 +72,48 @@ func _process(delta: float) -> void:
 		return
 
 	_material.set_shader_parameter(&"blend", rig.scope_blend())
-	_material.set_shader_parameter(&"cone_radius",
-		_cone_radius(rider.rifle.cone_deg(rider.scope_time), rig.camera().fov))
+	_material.set_shader_parameter(&"cone_radius", _error_radius(rider, rig.camera().fov))
 
 
-## The spread cone as a radius in fractions of screen height.
+## How far off the next shot may be, as a ring radius.
+##
+## [b]Cone and sway share the ring, and the ring vanishing is the snap window.[/b]
+## They are different mechanisms - one scatters the shot, the other drifts the
+## aim - but to a player they are one quantity: how wrong this shot might be. So
+## the ring is wide at the hip, closes as the rifle comes up, disappears for the
+## window, and comes back as sway ramps in.
+##
+## That last part was missing, and the first playtest said so: with the ring
+## only ever showing the cone it vanished when the window [i]opened[/i] and
+## never returned, so there was no way to see the window close. Firing on time
+## and firing 200 ms late looked identical. Half of "the window feels generous"
+## was the window being invisible.
+func _error_radius(rider: Rider, fov_degrees: float) -> float:
+	var rifle := rider.rifle
+	var sway_degrees := rifle.sway_scale(rider.scope_time) \
+		* rifle.speed_factor(rider.speed, rider.tuning) * rifle.tuning.sway_amp_deg
+	return _ring_radius(maxf(rifle.cone_deg(rider.scope_time), sway_degrees), fov_degrees)
+
+
+## A half-angle as a radius in fractions of screen height.
 ##
 ## A ray [param cone_degrees] off the axis lands at its tangent, and the visible
 ## half-height is the tangent of half the field of view - so the ring has to be
 ## recomputed as the scope zooms in, or it would appear to shrink while the cone
 ## stayed the same.
-func _cone_radius(cone_degrees: float, fov_degrees: float) -> float:
+func _ring_radius(cone_degrees: float, fov_degrees: float) -> float:
 	if cone_degrees <= 0.0 or fov_degrees <= 0.0:
 		return 0.0
 	var half_fov := tan(deg_to_rad(fov_degrees) * 0.5)
 	if half_fov <= 0.0:
 		return 0.0
-	# Clamped a little outside the screen: a 6 degree cone in a 14 degree scope
-	# genuinely does not fit, and a ring pinned to the rim says that honestly.
-	return minf(0.5 * tan(deg_to_rad(cone_degrees)) / half_fov, 0.62)
+	# Floored just outside the centre pip. Full sway is a fifth of a degree, which
+	# at the scoped field of view is a true-scale ring of about a dozen pixels -
+	# inside the pip used to aim with, and so invisible. Below the floor the ring
+	# stops being a measurement and becomes a presence indicator: what the player
+	# needs there is "you are no longer perfect", not the number.
+	#
+	# Clamped at the other end a little outside the screen: a 6 degree cone in a
+	# 14 degree scope genuinely does not fit, and a ring pinned to the rim says so
+	# honestly.
+	return clampf(0.5 * tan(deg_to_rad(cone_degrees)) / half_fov, 0.02, 0.62)

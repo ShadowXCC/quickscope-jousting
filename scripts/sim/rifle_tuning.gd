@@ -16,8 +16,14 @@ class_name RifleTuning
 ## The snap window, measured from the moment scoping starts. Inside it a shot is
 ## perfectly accurate: no cone, no sway. This is the classic CoD quickscope and
 ## the reason a controller stays competitive.
+##
+## docs/DESIGN.md specifies 180-300. The close was brought in to 280 after the
+## first playtest reported the window feeling generous - it now ends as the
+## scope finishes seating ([member scope_in_ms]), which is what firing "as it
+## settles" should mean. The bigger part of that fix was
+## [member sway_ramp_ms] below.
 @export var snap_start_ms := 180.0
-@export var snap_end_ms := 300.0
+@export var snap_end_ms := 280.0
 ## Unscoped and scoped field of view, in degrees. 75 to 14 is about 5.4x, which
 ## is what makes a rider readable at 500 m.
 @export var fov_hip := 75.0
@@ -41,9 +47,22 @@ class_name RifleTuning
 @export var sway_at_min_speed := 0.35
 @export var sway_at_max_speed := 1.0
 ## How long sway takes to reach full strength after the snap window closes, in
-## milliseconds. Not instant, so a shot a hair late is punished a little rather
-## than completely.
-@export var sway_ramp_ms := 400.0
+## milliseconds.
+##
+## [b]This is the trailing edge of the snap window, and the first playtest
+## caught it being far too soft.[/b] It started at 400 ms, chosen so that "a
+## shot a hair late is punished a little rather than completely" - which read as
+## generous and was: at 490 m a shot 50 ms late still landed inside the chest,
+## and one 68 ms late was still a hit. Early shots meanwhile ate the full cone
+## and missed by metres, so the curve punished one side and not the other, and
+## the natural thing to do - wait until the scope feels settled - always landed
+## in the free band. Measured, the perfect band was 188 ms wide rather than the
+## 120 ms the window claims.
+##
+## At 130 ms the band is 122 ms, nearly all of it the window itself, and a shot
+## 30 ms late is already an edge case. The window now has two edges instead of
+## one.
+@export var sway_ramp_ms := 130.0
 ## Sway frequencies, in Hz, two per axis and deliberately incommensurate so the
 ## pattern never visibly repeats. Slow enough to be tracked and led.
 @export var sway_yaw_hz := Vector2(0.37, 0.93)

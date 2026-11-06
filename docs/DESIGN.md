@@ -90,7 +90,7 @@ Throttle is the mind-game layer: brake to stabilise your sway and line up a long
 |---|---|
 | Hipfire cone | 6° |
 | Scope-in animation | 260 ms |
-| **Snap window** (perfect accuracy) | 180 – 300 ms after scope-in starts |
+| **Snap window** (perfect accuracy) | 180 – 280 ms after scope-in starts (280 after the first playtest; see below) |
 | Post-window accuracy | perfect, but full gallop sway applies |
 | Reticle magnetism radius | 3.5°, strength ramps inside the snap window |
 | Bolt cycle | 900 ms |
@@ -536,7 +536,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 |---|---|---|
 | **M0** | ✅ **Done** (v0.1.0) — Setup: `git init`, Godot 4.7.2 pinned in `.tools/`, renderer locked to **Mobile**, **netfox spike passed**, Linux + Windows export templates | An empty scene exports and runs on both platforms — verified: Linux export on GPU, Windows export under Wine |
 | **M1** | ✅ **Done** (v0.2.0) — Authoritative rails riding over LAN — grey capsules, throttle + lateral + lean, tilt barrier, CSP + interpolation, `DebugLatencyTransport` | Two clients ride convincingly at a simulated 80 ms / 5% loss — verified from 0 to 250 ms and through two independent impairment instruments |
-| **M2** | ✅ **Done** (v0.3.0) — Rifle, scope, snap window, magnetism, lag-compensated hitscan | Hit registration verified honest at 0/40/80/150/250 ms — verified: zero unexplained divergences across the sweep, plus the rewind cap exercised at 600 ms. **Quickscope feel on mouse and controller is still unplayed** — see Verification |
+| **M2** | ✅ **Done** (v0.3.1) — Rifle, scope, snap window, magnetism, lag-compensated hitscan | Hit registration verified honest at 0/40/80/150/250 ms — verified: zero unexplained divergences across the sweep, plus the rewind cap exercised at 600 ms. Played on mouse and controller, which found the window's trailing edge too soft; retuned. Deck-class hardware is still untried |
 | **M3** | Round/pass flow, progressive separation, ammo economy, wounds, horse blocking | A full 1v1 round plays to a kill |
 | **M4** | Complete 1v1 match loop, HUD, killcam | First-to-3 match playable start to finish |
 | **M5** | 2v2 + second role: ranging, round-passing, shield, rifle inheritance | 2v2 playable, handoff collapses cleanly into 1v1 rules |
@@ -597,15 +597,48 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 > though: the exports show the match forms and the resources load from the
 > `.pck`, and the shot path is verified by the harness instead.
 >
-> **Still to do, and not claimed:** the manual half of M2. docs/DESIGN.md asks
-> for the quickscope rhythm to be tried on **both mouse and controller in the
-> same session**, with the snap window hittable on a Deck, and for the silhouette
-> read at 500 m. None of that has been played — it needs a person at the
-> controls, and the automated side cannot stand in for it. `--solo` exists for
-> exactly that session (see below), and the controller layout moved in M2 to
-> make it possible: triggers are now fire and scope, the shoulders took throttle
-> and brake, and lean went to the left stick's Y axis, which a horse on rails
-> leaves free.
+> **M2 playtest result (v0.3.1): three of four held, and the fourth was a
+> number nobody specified.**
+>
+> The manual half docs/DESIGN.md asks for at every milestone has now been
+> played, on mouse and controller in one sitting. What held: the two inputs felt
+> **close enough to call even**, so no magnetism value moved; a held scope was
+> usable close and useless long, which is the three-way the sway numbers are
+> meant to produce; and a rider at 500 m was **readable scoped and findable
+> unscoped**, so the heraldic banner is earning its place.
+>
+> What did not: **the snap window felt generous — shots landed whatever the
+> timing.** Measuring it showed the fault was an asymmetry rather than a width.
+> Firing early ate the full 6° cone and missed by metres at range; firing late
+> met a sway that ramped in over 400 ms, so a shot 50 ms late still landed
+> inside a chest at 490 m and one 68 ms late was still a hit. The perfect band
+> was really **188 ms wide, not the 120 ms the window claims**, and all of the
+> slack sat where a player naturally lands — waiting until the scope feels
+> settled. The window had one edge.
+>
+> Two changes, and the bigger one is not the window. `sway_ramp_ms` was a number
+> this plan never specified, invented with the comment "slow enough that a shot
+> a hair late is punished a little rather than completely"; that comment was the
+> bug, and it is now 130 ms, which puts the band at 122 ms with a real trailing
+> edge. `snap_end_ms` came in from 300 to 280, so the window closes as the scope
+> finishes seating — which is what firing "as it settles" should mean. Both
+> edges are now pinned by a unit test stated in metres at 490 m, so the
+> asymmetry cannot come back quietly.
+>
+> **Half of "it feels generous" was the window being invisible.** The overlay
+> ring showed only the spread cone, so it vanished when the window *opened* and
+> never returned: firing on time and firing 200 ms late looked identical.
+> Cone and sway now share the ring, so the ring disappearing *is* the window,
+> and sway bringing it back is the window closing.
+>
+> **Still not claimed:** Deck-class hardware. The snap window being hittable on
+> a Deck, and the 500 m read on a 1280×800 screen, are both about that machine
+> and neither has been tried on one. docs/DESIGN.md schedules Deck profiling at
+> M4, M6 and M11, and the retuned window makes it a sharper question than before
+> — a tighter window is harder on a thumbstick. The controller layout moved in
+> M2 to make that session possible: triggers are fire and scope, the shoulders
+> took throttle and brake, and lean went to the left stick's Y axis, which a
+> horse on rails leaves free.
 
 > **M1 result:** the netcode bullets above are automated in
 > `tools/ride_check.sh`, which runs two real processes and compares what each
@@ -639,8 +672,8 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 |---|---|
 | ~~netfox incompatible with Godot 4.7.x~~ | **Resolved in M0:** spike passed on 4.7.2, netfox adopted. `tools/netfox_spike.sh` is kept as a regression check for future engine bumps |
 | netfox wired in a way that looks right and is not | **Partly realised in M1:** four such faults found, all silent, all listed under "Authority model". Mitigation is the instrument, not care: `tools/ride_check.sh` compares two real processes at fixed points, which is what turned each of them from invisible into obvious |
-| Magnetism tuning makes mouse or controller strictly better | **Open, and now the main thing M2 leaves behind.** The machinery is in — friction plus pull, applied client-side before the aim becomes input, every strength an exported tunable in `rifle.tres` — and `--solo` puts a moving target in the other lane so both inputs can be tried in one sitting. The sitting itself has not happened |
+| Magnetism tuning makes mouse or controller strictly better | **First evidence is good.** Played on both in one sitting at M2: close enough to call even, so the magnetism values held unchanged. One session on one machine is not a balance pass, and it says nothing yet about a thumbstick on Deck hardware — but the risk is no longer unmeasured |
 | Host migration complexity | Scheduled at M9, but `MatchState` is serializable from commit 1 |
-| 500m readability on a 1280×800 Deck screen | Heraldic banner spotting aid + silhouette-preserving LODs; tested explicitly at M4 |
+| 500m readability on a 1280×800 Deck screen | Heraldic banner spotting aid + silhouette-preserving LODs; tested explicitly at M4. At M2, readable scoped and findable unscoped at 500 m **on a desktop** — the banner is doing its job. The Deck screen is the actual risk and is still untested |
 | Mobile renderer limits discovered late | **Locked in M0** and verified live (`Vulkan 1.4.351 - Forward Mobile`) in both exports, before any shader was authored. M2 authored the first one — the scope overlay — and it compiles and runs on Mobile in an exported build. It reads no screen texture, so the overlay costs no render-target copy, which is the part of a full-screen pass Mobile minds |
 | Shield + wound + horse-degrade interactions create a degenerate meta | All values in `.tres` tuning resources; balance pass gated on M5 playtesting |
