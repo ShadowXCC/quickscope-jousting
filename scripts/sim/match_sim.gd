@@ -711,6 +711,15 @@ func _advance_flow() -> void:
 
 	var lead := round_tuning.phase_lead_ticks()
 	match entry.phase:
+		RoundFlow.PHASE_FORMING:
+			# [b]The arena is between matches, so ask whether it can start.[/b]
+			# Every other caller of _try_start is an event - a lane filled,
+			# somebody declaring themselves ready - and a rematch is neither:
+			# restart_match schedules FORMING a little ahead, like every
+			# transition, so when it calls _try_start the phase in force is
+			# still the match that just ended and the call does nothing. Asking
+			# again here is what actually forms the next match's first round.
+			_try_start()
 		RoundFlow.PHASE_CHARGE:
 			if RoundFlow.has_crossed(signed_separation()):
 				flow.schedule(now + lead, RoundFlow.PHASE_CROSS,

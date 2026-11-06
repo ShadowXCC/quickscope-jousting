@@ -97,6 +97,9 @@ var _samples := {}
 var _host_samples := {}
 var _timeline_disagreements := 0
 var _score_disagreements := 0
+## Score mismatches on a sample that straddles a round ending, where a client is
+## legitimately behind rather than wrong. See [method _compare].
+var _score_lagging := 0
 
 ## Rounds this peer saw end, as [winner lane, wins A, wins B].
 var _round_results: Array = []
@@ -107,8 +110,16 @@ var _match_results: Array = []
 ## Rounds that started after a match had ended. Must be the rematch's and
 ## nothing else - see [method _check].
 var _rounds_after_the_match := 0
-## Tick the match ended on, -1 until it does.
+## Tick the match ended on, as the timeline names it, -1 until it does.
+##
+## [b]The scheduled tick, not the tick this peer heard about it.[/b] The result
+## arrives by RPC, so a client learns of it a round trip after the host - but
+## both derive the phase from the same timeline entry, and that entry's tick is
+## the moment both arenas actually stop. Comparing arrival ticks would fail on
+## any link with latency in it, which is every link this harness runs on.
 var _match_end_tick := -1
+## The score as it stood when the match ended, which a rematch then clears.
+var _final_wins := [0, 0]
 ## Whether this peer saw the score put back to nothing.
 var _saw_reset := false
 ## Tick the rematch's first round started on, -1 until it does.
@@ -237,6 +248,8 @@ func _on_session_failed(reason: String) -> void:
 
 func _on_phase_scheduled(entry: RoundFlow.Entry) -> void:
 	_phases.append(entry.describe())
+	if entry.phase == RoundFlow.PHASE_MATCH_END and _match_end_tick < 0:
+		_match_end_tick = entry.tick
 
 
 func _on_round_started(number: int) -> void:
@@ -254,13 +267,11 @@ func _on_round_ended(winner_lane: int, wins: Dictionary) -> void:
 
 
 func _on_match_ended(winner_lane: int, wins: Dictionary) -> void:
-	_match_end_tick = NetworkTime.tick
-	_match_results.append([winner_lane,
-		int(wins.get(RailsPath.LANE_A, 0)), int(wins.get(RailsPath.LANE_B, 0)),
-		_match_end_tick])
-	print("[match:%s] match to lane %s at tick %d - %d:%d" % [
+	_final_wins = [int(wins.get(RailsPath.LANE_A, 0)), int(wins.get(RailsPath.LANE_B, 0))]
+	_match_results.append([winner_lane, _final_wins[0], _final_wins[1], _match_end_tick])
+	print("[match:%s] match to lane %s, ending on tick %d (heard at %d) - %d:%d" % [
 		_role(), RailsPath.lane_name(winner_lane) if winner_lane >= 0 else "-",
-		_match_end_tick, int(wins.get(RailsPath.LANE_A, 0)), int(wins.get(RailsPath.LANE_B, 0))])
+		_match_end_tick, NetworkTime.tick, _final_wins[0], _final_wins[1]])
 
 
 func _on_match_reset() -> void:
@@ -442,14 +453,45 @@ func _compare() -> void:
 			# round win is accumulated from a broadcast, so a lost or
 			# double-applied result stays wrong for the rest of the match - and
 			# unlike a rider's side there is no later state to correct it.
-			_score_disagreements += 1
-			if _score_disagreements <= 5:
-				print("[match:%s] tick %d: host had %d:%d, this peer had %d:%d" % [
-					_role(), key, int(theirs[3]), int(theirs[4]), int(mine[3]), int(mine[4])])
+			#
+			# [b]Behind is not the same as wrong, though.[/b] The result travels
+			# as a reliable RPC, so for the half round trip it is in flight the
+			# two peers genuinely hold different scores, and a sample landing in
+			# that window is the message being in the post rather than anything
+			# being lost. That window is harmless by construction: when the
+			# match stops is a timeline entry, not a function of the score, so
+			# both arenas stop on the same tick whatever each believed on the
+			# way there - which is the claim checked above.
+			#
+			# So a mismatch beside a round ending is counted as lag, and one
+			# anywhere else fails.
+			if _straddles_a_result(key):
+				_score_lagging += 1
+			else:
+				_score_disagreements += 1
+				if _score_disagreements <= 5:
+					print("[match:%s] tick %d: host had %d:%d, this peer had %d:%d" % [
+						_role(), key, int(theirs[3]), int(theirs[4]), int(mine[3]), int(mine[4])])
 
 	if compared < 20:
 		_fail("only %d sample ticks were comparable; not enough to judge agreement" % compared)
 	_final["compared"] = compared
+
+
+## Whether the host's own account has the score changing between the sample
+## before [param tick] and the sample after it - that is, whether this sample
+## lands in the window where a result is in flight.
+func _straddles_a_result(tick: int) -> bool:
+	var here: Array = _host_samples.get(tick, [])
+	if here.is_empty():
+		return false
+	for step: int in [-SAMPLE_EVERY, SAMPLE_EVERY]:
+		var near: Array = _host_samples.get(tick + step, [])
+		if near.is_empty():
+			continue
+		if int(near[3]) != int(here[3]) or int(near[4]) != int(here[4]):
+			return true
+	return false
 
 
 func _capture() -> void:
@@ -465,8 +507,11 @@ func _capture() -> void:
 		"resolved": _sim.shots_resolved,
 		"diverged": _sim.shot_divergences,
 		"kills": _sim.kills_applied,
-		"wins_a": int(_sim.round_wins.get(RailsPath.LANE_A, 0)),
-		"wins_b": int(_sim.round_wins.get(RailsPath.LANE_B, 0)),
+		# The score the match ended at. The live one is back to nothing by the
+		# time a run with a rematch in it finishes, which is the rematch
+		# working rather than the score being lost.
+		"wins_a": _final_wins[0],
+		"wins_b": _final_wins[1],
 		"rounds_to_win": _sim.rules.rounds_to_win,
 		"saw_reset": int(_saw_reset),
 		"rematch_round_tick": _rematch_round_tick,
@@ -577,6 +622,7 @@ func _report() -> void:
 		print("MATCH %s=%d" % [field, int(_final.get(field, 0))])
 	print("MATCH timeline_disagreements=%d" % _timeline_disagreements)
 	print("MATCH score_disagreements=%d" % _score_disagreements)
+	print("MATCH score_lagging=%d" % _score_lagging)
 	print("MATCH outcomes=%s" % JSON.stringify(_outcomes))
 	print("MATCH results=%s" % JSON.stringify(_round_results))
 	for line: String in _phases:

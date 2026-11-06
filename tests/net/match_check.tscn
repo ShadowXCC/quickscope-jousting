@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1match0m4a"]
+
+[ext_resource type="Script" path="res://tests/net/match_check.gd" id="1_match"]
+
+[node name="MatchCheck" type="Node"]
+script = ExtResource("1_match")
