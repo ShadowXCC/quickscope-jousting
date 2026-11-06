@@ -1,0 +1,15 @@
+# Godot
+.godot/
+/export/
+
+# Local dev tools (tools/setup_dev.sh)
+/.tools/
+
+# Scratch / reports
+/reports/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
