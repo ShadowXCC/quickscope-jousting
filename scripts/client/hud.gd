@@ -1,0 +1,363 @@
+extends CanvasLayer
+class_name Hud
+## What the player fights with: the score, the pass, the chamber, the condition,
+## and a herald who says what just happened.
+##
+## Distinct from [DebugOverlay], which shows what the netcode is doing. That one
+## is evidence for a claim; this one is the game. Nothing here is allowed to be
+## the only place a number appears - every reading below is derived from the
+## simulation each frame rather than pushed into the HUD by whatever changed it,
+## so a HUD that falls behind shows a stale number for one frame instead of a
+## wrong number forever.
+##
+## [b]The register is medieval frame, plain readouts.[/b] docs/DESIGN.md calls the
+## tone a sincere medieval world with an MLG-nostalgia meta layer, and that line
+## runs straight through a HUD. So the score is heraldic - a pennant a side, won
+## pennants filled in the rider's colour - and a herald announces the phases,
+## while the numbers a duel actually turns on are left as legible text. The Deck
+## is the floor target at 1280x800, which is the other half of that decision.
+##
+## [b]What it deliberately does not show: the range.[/b] docs/DESIGN.md gives the
+## 2v2 second a "range + lead readout on the HUD" as the reward for marking an
+## opponent, so putting a live metre count on the 1v1 HUD would sell that role
+## before it is built and take the estimation out of a long pass. What is shown
+## instead is the pass and the separation it [i]began[/i] at, which is public
+## knowledge: the ladder is fixed, both riders know which rung they are on, and
+## closing from it is the thing being judged by eye.
+
+## How long a herald's line stays up, in seconds.
+@export var herald_time := 2.4
+## How long it then takes to fade, in seconds.
+@export var herald_fade := 0.6
+
+## A won round, and one still to be ridden.
+const PENNANT_SIZE := Vector2(16.0, 26.0)
+const PENNANT_EMPTY := Color(0.10, 0.10, 0.12, 0.55)
+
+var sim: MatchSim
+
+var _rider: Rider = null
+## Pennant rects, by lane, left to right.
+var _pennants := {RailsPath.LANE_A: [], RailsPath.LANE_B: []}
+## Ammunition pips, left to right.
+var _pips: Array[ColorRect] = []
+var _herald_left := 0.0
+## Put up by a round or a match ending, and cleared when the next one forms.
+var _banner := ""
+
+@onready var _round_label: Label = $Score/Round
+@onready var _pennants_a: HBoxContainer = $Score/PennantsA
+@onready var _pennants_b: HBoxContainer = $Score/PennantsB
+@onready var _pass_label: Label = $Pass
+@onready var _herald_label: Label = $Herald
+@onready var _banner_label: Label = $Banner
+@onready var _condition_label: Label = $Condition
+@onready var _bolt_label: Label = $Ammo/Bolt
+@onready var _pip_row: HBoxContainer = $Ammo/Pips
+
+
+func _ready() -> void:
+	# Above the scope overlay, which takes layer 1 and says so.
+	layer = 2
+	_herald_label.text = ""
+	_banner_label.text = ""
+
+
+func setup(p_sim: MatchSim) -> void:
+	sim = p_sim
+	_rider = sim.local_rider
+	sim.local_rider_assigned.connect(_on_local_rider_assigned)
+	sim.rules_published.connect(_on_rules_published)
+	sim.ready_changed.connect(_on_ready_changed)
+	sim.round_started.connect(_on_round_started)
+	sim.round_ended.connect(_on_round_ended)
+	sim.match_ended.connect(_on_match_ended)
+	sim.match_reset.connect(_on_match_reset)
+	sim.phase_scheduled.connect(_on_phase_scheduled)
+	sim.rounds_chambered.connect(_on_rounds_chambered)
+	sim.shot_resolved.connect(_on_shot_resolved)
+	_rebuild_pennants()
+	_rebuild_pips()
+
+
+## A line from the herald. Short by house style: these are read in the middle of
+## a closing pass, by someone looking down a scope.
+func say(text: String) -> void:
+	_herald_label.text = text
+	_herald_left = herald_time + herald_fade
+
+
+func _on_local_rider_assigned(rider: Rider) -> void:
+	_rider = rider
+	_rebuild_pennants()
+	_rebuild_pips()
+
+
+func _on_rules_published(_rules: MatchRules) -> void:
+	# The match length decides how many pennants a side flies, so this has to
+	# survive the host changing it - which it does by rebuilding rather than by
+	# assuming the first answer was final.
+	_rebuild_pennants()
+	_rebuild_pips()
+
+
+func _on_ready_changed(_lanes: Dictionary) -> void:
+	_refresh_pennants()
+
+
+func _on_round_started(number: int) -> void:
+	_banner = ""
+	say("ROUND %d — TO THE LISTS" % number)
+	_refresh_pennants()
+
+
+func _on_round_ended(winner_lane: int, wins: Dictionary) -> void:
+	_refresh_pennants()
+	if sim.match_over():
+		# The match banner is a tick or two away and says more; a round banner
+		# here would be replaced before it could be read.
+		return
+	_banner = "%s — %s" % [
+		"ROUND TO YOU" if _is_mine(winner_lane) else "ROUND TO THEM", _score_text(wins)]
+	_banner_label.text = _banner
+
+
+func _on_match_ended(winner_lane: int, wins: Dictionary) -> void:
+	_banner = "%s — %s\n%s" % [
+		"THE MATCH IS YOURS" if _is_mine(winner_lane) else "THE MATCH IS THEIRS",
+		_score_text(wins), _rematch_prompt()]
+	_banner_label.text = _banner
+	_refresh_pennants()
+
+
+func _on_match_reset() -> void:
+	_banner = ""
+	_banner_label.text = ""
+	say("A FRESH MATCH")
+	_refresh_pennants()
+
+
+func _on_phase_scheduled(entry: RoundFlow.Entry) -> void:
+	match entry.phase:
+		RoundFlow.PHASE_CHARGE:
+			# Named for the rung of the ladder rather than for the charge, since
+			# every pass after the first is also a charge and the thing that
+			# changed is the distance.
+			if entry.pass_index == 0:
+				say("CHARGE")
+			else:
+				say("PASS %d — %.0f m" % [
+					entry.pass_index + 1, sim.layout.separation_for_pass(entry.pass_index)])
+		RoundFlow.PHASE_TURN:
+			# The one phase worth a warning: the aim stays live through it, so a
+			# held shot can punish an exposed back - which cuts both ways.
+			say("WHEEL ABOUT — AIM LIVE")
+
+
+func _on_rounds_chambered(_tick: int, rounds: int) -> void:
+	say("CHAMBERED" if rounds == 1 else "CHAMBERED ×%d" % rounds)
+
+
+## What a resolved shot did, from this player's side of it.
+##
+## Only shots this player fired or took: in 1v1 that is all of them, but the
+## signal carries every shot the host resolves and M5 puts four riders in the
+## arena.
+func _on_shot_resolved(shot: Dictionary) -> void:
+	if _rider == null or shot.get("reject", "") != "":
+		return
+	var outcome := int(shot.get("damage", Damage.OUTCOME_NONE))
+	if outcome == Damage.OUTCOME_NONE:
+		return
+	var mine := _is_mine(int(shot.get("lane", -1)))
+	var at_me := _is_mine(int(shot.get("target", -1)))
+	if not mine and not at_me:
+		return
+	match outcome:
+		Damage.OUTCOME_WOUND:
+			say("YOU ARE WOUNDED" if at_me else "A WOUND ON THEM")
+		Damage.OUTCOME_GRAZE:
+			say("GRAZED" if at_me else "A GRAZE")
+		Damage.OUTCOME_HORSE:
+			say("YOUR HORSE TOOK IT" if at_me else "THEIR HORSE TOOK IT")
+		Damage.OUTCOME_KILL:
+			# The round banner carries the result a moment later; this is the
+			# hit itself, named for the zone that did it.
+			say("DOWN" if at_me else "A KILL")
+
+
+func _process(delta: float) -> void:
+	if sim == null:
+		return
+	_tick_herald(delta)
+	_refresh_pass()
+	_refresh_ammo()
+	_refresh_condition()
+	_refresh_banner()
+
+
+func _tick_herald(delta: float) -> void:
+	if _herald_left <= 0.0:
+		return
+	_herald_left = maxf(0.0, _herald_left - delta)
+	var alpha := clampf(_herald_left / maxf(0.001, herald_fade), 0.0, 1.0)
+	_herald_label.modulate.a = alpha
+	if _herald_left <= 0.0:
+		_herald_label.text = ""
+
+
+func _refresh_pass() -> void:
+	var entry := sim.flow.at(NetworkTime.tick)
+	_round_label.text = "ROUND %d" % entry.round_number
+	match entry.phase:
+		RoundFlow.PHASE_FORMING:
+			_pass_label.text = "THE LISTS ARE SET"
+		RoundFlow.PHASE_MATCH_END:
+			_pass_label.text = "THE MATCH IS RUN"
+		_:
+			# The separation the pass began at, not the gap now. See the class
+			# comment: the live range is the second's to sell in M5.
+			_pass_label.text = "PASS %d — FROM %.0f m" % [
+				entry.pass_index + 1, sim.layout.separation_for_pass(entry.pass_index)]
+
+
+func _refresh_ammo() -> void:
+	var visible_ammo := _rider != null
+	_pip_row.visible = visible_ammo
+	_bolt_label.visible = visible_ammo
+	if not visible_ammo:
+		return
+	var rifle := _rider.rifle
+	var ammo := rifle.ammo
+	for i in _pips.size():
+		var pip := _pips[i]
+		pip.color = _lane_colour(_rider.lane) if i < ammo else PENNANT_EMPTY
+	var bolt := rifle.bolt_remaining(NetworkTime.tick, _rider.wounds())
+	if bolt > 0:
+		_bolt_label.text = "BOLT"
+	elif ammo <= 0:
+		_bolt_label.text = "EMPTY"
+	else:
+		_bolt_label.text = ""
+
+
+func _refresh_condition() -> void:
+	if _rider == null:
+		_condition_label.text = ""
+		return
+	if not _rider.is_alive():
+		_condition_label.text = "DOWN"
+		return
+	var parts := PackedStringArray()
+	var wounds := _rider.wounds()
+	if wounds > 0:
+		# Two wounds is a kill, so one is the only count worth naming - but it
+		# is printed from the number rather than assumed, because M5's shield
+		# and a graze that stacks would both make a liar of the assumption.
+		parts.append("WOUNDED" if wounds == 1 else "WOUNDED ×%d" % wounds)
+	var horse := _rider.horse_hits()
+	if horse > 0:
+		parts.append("HORSE %d%%" % roundi((_rider.tuning.speed_scale(0, horse) - 1.0) * 100.0))
+	_condition_label.text = "  ·  ".join(parts)
+
+
+func _refresh_banner() -> void:
+	# The rematch prompt depends on who may press it, and a lane can change
+	# hands while the scoreboard is up - so the banner is re-derived rather than
+	# written once.
+	if _banner == "" or not sim.match_over():
+		_banner_label.text = _banner
+		return
+	_banner_label.text = "%s\n%s" % [_banner.split("\n")[0], _rematch_prompt()]
+
+
+func _rematch_prompt() -> String:
+	if sim.awaiting_local_ready():
+		return "ENTER — READY"
+	if NetClock.is_server:
+		return "R — RIDE AGAIN"
+	return "WAITING FOR THE HOST"
+
+
+# --- The score, as pennants ---
+
+func _rebuild_pennants() -> void:
+	var target := sim.rules.rounds_to_win if sim != null and sim.rules != null else 3
+	for lane: int in [RailsPath.LANE_A, RailsPath.LANE_B]:
+		var row: HBoxContainer = _pennants_a if _is_mine(lane) else _pennants_b
+		var rects: Array = _pennants[lane]
+		for rect: ColorRect in rects:
+			rect.queue_free()
+		rects.clear()
+		for i in target:
+			var rect := ColorRect.new()
+			rect.custom_minimum_size = PENNANT_SIZE
+			# Otherwise a box in an HBoxContainer is stretched to the row's
+			# height and the pennants become bars.
+			rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			rect.color = PENNANT_EMPTY
+			row.add_child(rect)
+			rects.append(rect)
+		_pennants[lane] = rects
+	# The local rider flies on the left, so the two rows swap when a lane is
+	# assigned. Moving the nodes rather than re-colouring keeps "yours is the
+	# left one" true even before a lane arrives.
+	_refresh_pennants()
+
+
+func _refresh_pennants() -> void:
+	if sim == null:
+		return
+	for lane: int in [RailsPath.LANE_A, RailsPath.LANE_B]:
+		var wins := int(sim.round_wins.get(lane, 0))
+		var rects: Array = _pennants[lane]
+		for i in rects.size():
+			(rects[i] as ColorRect).color = _lane_colour(lane) if i < wins else PENNANT_EMPTY
+	# A lane still waiting on its rider is dimmed, which is how the prompt to
+	# press Ready is made to point at somebody.
+	_pennants_a.modulate.a = 1.0 if _lane_present(_mine()) else 0.45
+	_pennants_b.modulate.a = 1.0 if _lane_present(RailsPath.opposing_lane(_mine())) else 0.45
+
+
+func _lane_present(lane: int) -> bool:
+	if sim == null:
+		return false
+	if sim.flow.phase_at(NetworkTime.tick) != RoundFlow.PHASE_FORMING:
+		return true
+	return int(sim.lane_peers.get(lane, 0)) != 0 and sim.is_ready(lane)
+
+
+func _rebuild_pips() -> void:
+	for pip in _pips:
+		pip.queue_free()
+	_pips.clear()
+	var cap := sim.rifle_tuning.ammo_cap if sim != null and sim.rifle_tuning != null else 3
+	for i in cap:
+		var pip := ColorRect.new()
+		pip.custom_minimum_size = Vector2(22.0, 10.0)
+		pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pip.color = PENNANT_EMPTY
+		_pip_row.add_child(pip)
+		_pips.append(pip)
+
+
+func _lane_colour(lane: int) -> Color:
+	return RiderView.LANE_COLOURS.get(lane, Color.WHITE)
+
+
+## The lane this machine is riding, falling back to A so the HUD has a side to
+## arrange itself around before an assignment arrives.
+func _mine() -> int:
+	return _rider.lane if _rider != null else RailsPath.LANE_A
+
+
+func _is_mine(lane: int) -> bool:
+	return lane == _mine()
+
+
+## The score with this player's tally first, which is the order the pennants are
+## flown in.
+func _score_text(wins: Dictionary) -> String:
+	var mine := int(wins.get(_mine(), 0))
+	var theirs := int(wins.get(RailsPath.opposing_lane(_mine()), 0))
+	return "%d:%d" % [mine, theirs]

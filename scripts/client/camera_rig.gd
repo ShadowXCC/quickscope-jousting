@@ -36,6 +36,16 @@ class_name CameraRig
 
 var rider: Rider
 
+## Tick to read sway and the scope from, or -1 for "now".
+##
+## [b]A replay is the same view at an older tick, which is why this is one
+## number and not a second camera implementation.[/b] Everything this rig
+## derives - the scope blend, the sway, the aim it points along - is a function
+## of the rider's state and the tick. The [Killcam] rebuilds the state from its
+## recording and sets the tick here, and the view it gets is the one the killer
+## had, sway included. Left at -1 for the camera the player rides behind.
+var clock_tick := -1
+
 var _camera: Camera3D
 var _yaw := 0.0
 var _pitch := 0.0
@@ -78,13 +88,14 @@ func _process(delta: float) -> void:
 
 	var rifle := rider.rifle
 	var rifle_tuning := rider.rifle_tuning
+	var tick := NetworkTime.tick if clock_tick < 0 else clock_tick
 	_blend = rifle.scope_blend(rider.scope_time)
 	# The same clock the sim reads at the fire tick, so the view and the bullet
 	# share one sway value. At 60 Hz a 0.37 Hz sine moves by hundredths of a
 	# percent a tick, so this needs no interpolating to look smooth.
-	_sway = rifle.sway_at(float(NetworkTime.tick) / NetworkTime.tickrate,
+	_sway = rifle.sway_at(float(tick) / NetworkTime.tickrate,
 		rifle.total_sway_scale(rider.scope_time, rider.speed, rider.tuning,
-			NetworkTime.tick, rider.wounds(), rider.graze_tick))
+			tick, rider.wounds(), rider.graze_tick))
 
 	var heading := rider.heading
 	var aim_yaw := heading + rider.aim_yaw + _sway.x
@@ -118,6 +129,16 @@ func _process(delta: float) -> void:
 	_camera.fov = rifle_tuning.fov_for(_blend)
 
 
-## The point the camera is looking from, for killcams (M4).
+## The point the camera is looking from. The killcam swaps between two of these.
 func camera() -> Camera3D:
 	return _camera
+
+
+## Make this rig's camera the one being rendered.
+##
+## Also resets the damping, so taking the view back after a replay snaps to the
+## rider rather than sweeping across the arena to find it.
+func make_current() -> void:
+	_started = false
+	if _camera != null:
+		_camera.current = true

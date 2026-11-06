@@ -29,8 +29,12 @@ $GODOT --headless -s res://tools/check_scripts.gd 2>&1 | grep -E "^[0-9]+ script
 step "gdUnit4: pure logic"
 # --remote-debug to a closed port stops Godot's interactive debugger looping on
 # a script error instead of reporting it.
+#
+# tests/client holds the logic that is part of the client layer but still pure -
+# M4's replay ring, which the killcam reads. It is not in tests/sim because
+# nothing in it is authoritative.
 $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
-	-a res://tests/sim --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
+	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
 
 step "M3 round check: a full round played to a kill"

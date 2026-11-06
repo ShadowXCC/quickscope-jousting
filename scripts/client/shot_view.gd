@@ -96,6 +96,18 @@ func _glow(colour: Color) -> StandardMaterial3D:
 	return m
 
 
+## Draw a shot that is not arriving from the simulation: the [Killcam] replaying
+## the round that ended a round, from the host's own record of it.
+##
+## Goes through the same tracer and impact as a live shot, because the shot
+## dictionary is the same dictionary - the authoritative one, with the origin and
+## the impact point the host resolved. A replay that drew its own line would be
+## showing a shot nobody fired.
+func replay(shot: Dictionary) -> void:
+	_tracer(shot)
+	_impact(shot)
+
+
 func _on_shot_fired(shot: Dictionary) -> void:
 	_tracer(shot)
 

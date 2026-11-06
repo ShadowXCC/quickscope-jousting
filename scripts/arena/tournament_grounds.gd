@@ -1,13 +1,21 @@
 extends Node3D
-## The playable arena. Builds the grounds, then wires input, a camera and a
-## scope to whichever rider this machine turns out to own.
+## The playable arena. Builds the grounds, then wires input, a camera, a scope
+## and a HUD to whichever rider this machine turns out to own.
 ##
 ## Everything here is the client half of the split in docs/DESIGN.md: the
 ## simulation under [MatchSim] does not know this scene exists, which is what
 ## will let a dedicated server run it headless.
+##
+## [b]This scene is also where the match becomes something a person plays.[/b]
+## The sim rides as soon as both lanes are filled, which is what the harnesses
+## need; a person needs to be asked first. So the arena switches
+## [member MatchSim.require_ready] on, puts the prompt on the [Hud], and sends
+## the keypress back - the sim stays the arbiter of when a round forms, and the
+## only new thing it learns is that somebody pressed something.
 
 const LAYOUT: ArenaLayout = preload("res://resources/tuning/arena_layout.tres")
 const TUNING: RiderTuning = preload("res://resources/tuning/rider.tres")
+const HUD_SCENE := preload("res://scenes/ui/hud.tscn")
 
 @onready var _arena: ArenaBuilder = $Arena
 @onready var _sim: MatchSim = $MatchSim
@@ -16,6 +24,9 @@ const TUNING: RiderTuning = preload("res://resources/tuning/rider.tres")
 var _rig: CameraRig
 var _scope: ScopeController
 var _shots: ShotView
+var _hud: Hud
+var _recorder: ReplayRecorder
+var _killcam: Killcam
 var _player: LocalPlayer
 var _target: TargetRider
 
@@ -25,6 +36,9 @@ func _ready() -> void:
 
 	_sim.local_rider_assigned.connect(_on_local_rider_assigned)
 	_sim.lane_assigned.connect(_on_lane_assigned)
+	# A person is watching, so the first round waits to be asked for. See the
+	# class comment, and MatchSim.require_ready for why this is not the default.
+	_sim.require_ready = true
 	_overlay.setup(_sim)
 
 	# A camera from the first frame, so a peer still waiting for a lane sees the
@@ -44,6 +58,23 @@ func _ready() -> void:
 	_shots.scope = _scope
 	_shots.attach(_sim)
 
+	_hud = HUD_SCENE.instantiate()
+	add_child(_hud)
+	_hud.setup(_sim)
+
+	# Recording starts with the arena and runs for the whole match: a killcam
+	# cannot ask for the seconds before it was wanted.
+	_recorder = ReplayRecorder.new()
+	_recorder.name = "ReplayRecorder"
+	add_child(_recorder)
+	_recorder.setup(_sim)
+
+	_killcam = Killcam.new()
+	_killcam.name = "Killcam"
+	add_child(_killcam)
+	_killcam.setup(_sim, _recorder, _shots)
+	_killcam.finished.connect(_on_killcam_finished)
+
 	# Connect only now, with the riders already in the tree. Doing it the other
 	# way round means the host starts replicating to a peer whose riders do not
 	# exist yet; see NetClock.request_host.
@@ -60,13 +91,20 @@ func _ready() -> void:
 ## The barrier is as long as the pass and withdrawn through a turnaround, so the
 ## mesh follows what the simulation resolves shots against - both derived from
 ## the same tick, so they cannot drift apart.
+##
+## Through a killcam the tick is the replay's, for the same reason: the lists
+## were a different length two seconds ago, and a replay of a pass ridden inside
+## a 280 m barrier must not be staged inside a 500 m one.
 func _process(_delta: float) -> void:
-	if _sim != null and _arena != null:
-		_arena.set_barrier_length(_sim.barrier_length_at(NetworkTime.tick))
+	if _sim == null or _arena == null:
+		return
+	_arena.set_barrier_length(_sim.barrier_length_at(_killcam.replay_tick()
+		if _killcam != null and _killcam.is_playing() else NetworkTime.tick))
 
 
 func _on_local_rider_assigned(rider: Rider) -> void:
 	_rig.setup(rider)
+	_rig.make_current()
 	_scope.setup(rider, _rig)
 	_shots.local_lane = rider.lane
 
@@ -103,6 +141,12 @@ func _fill_practice_lane() -> void:
 		print("[arena] no free lane for a practice target")
 
 
+## The view comes back to the rider the player is riding, snapped rather than
+## swept. See [method CameraRig.make_current].
+func _on_killcam_finished() -> void:
+	_rig.make_current()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel"):
 		# First press gives the mouse back, second leaves the match. Quitting
@@ -113,12 +157,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			NetClock.close()
 			get_tree().quit()
+	elif event.is_action_pressed(&"match_ready"):
+		# Ignored by the sim unless it is actually waiting on this peer, so it
+		# costs nothing to send and needs no state here.
+		_sim.set_local_ready(true)
+	elif event.is_action_pressed(&"killcam_skip"):
+		if _killcam != null:
+			_killcam.skip()
 	elif event.is_action_pressed(&"ride_reset"):
-		_sim.restart_round()
+		# One key, two jobs, decided by whether there is a match left to ride:
+		# a finished match restarts at nothing all, and anything else puts the
+		# current round back on the line. The second is the playtest key M1
+		# added; the first is the rematch M4's scoreboard offers.
+		if _sim.match_over():
+			_sim.restart_match()
+		else:
+			_sim.restart_round()
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo \
 			and (event as InputEventKey).keycode == KEY_B:
 		# Add a practice target to a host already running, for when the second
-		# player has not turned up. The lobby (M4) is where this becomes a menu.
+		# player has not turned up.
 		_fill_practice_lane()
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _player != null:

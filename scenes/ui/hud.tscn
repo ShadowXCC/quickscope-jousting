@@ -1,0 +1,112 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1hud00m4a"]
+
+[ext_resource type="Script" path="res://scripts/client/hud.gd" id="1_hud"]
+
+[node name="Hud" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="Score" type="HBoxContainer" parent="."]
+anchor_right = 1.0
+offset_top = 14.0
+offset_bottom = 52.0
+mouse_filter = 2
+theme_override_constants/separation = 18
+alignment = 1
+
+[node name="PennantsA" type="HBoxContainer" parent="Score"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 5
+alignment = 2
+
+[node name="Round" type="Label" parent="Score"]
+layout_mode = 2
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.78)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 26
+text = "ROUND 1"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="PennantsB" type="HBoxContainer" parent="Score"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 5
+
+[node name="Pass" type="Label" parent="."]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -420.0
+offset_top = 56.0
+offset_right = -24.0
+offset_bottom = 88.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.78)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Herald" type="Label" parent="."]
+anchor_right = 1.0
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_top = -196.0
+offset_bottom = -148.0
+theme_override_colors/font_color = Color(0.98, 0.94, 0.82, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.82)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 32
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Banner" type="Label" parent="."]
+anchor_right = 1.0
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_top = -84.0
+offset_bottom = 48.0
+theme_override_colors/font_color = Color(1, 0.97, 0.9, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
+theme_override_constants/line_spacing = 10
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 44
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Condition" type="Label" parent="."]
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 28.0
+offset_top = -60.0
+offset_right = 540.0
+offset_bottom = -26.0
+theme_override_colors/font_color = Color(0.95, 0.63, 0.55, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.78)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 22
+vertical_alignment = 1
+
+[node name="Ammo" type="HBoxContainer" parent="."]
+anchor_right = 1.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -60.0
+offset_right = -28.0
+offset_bottom = -26.0
+mouse_filter = 2
+theme_override_constants/separation = 14
+alignment = 2
+
+[node name="Bolt" type="Label" parent="Ammo"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.87, 0.84, 0.74, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.78)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 22
+vertical_alignment = 1
+
+[node name="Pips" type="HBoxContainer" parent="Ammo"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+alignment = 2
