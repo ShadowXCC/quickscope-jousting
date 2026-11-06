@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, gdUnit4 unit tests, the M3 round check, the
-# netfox spike, the M1 ride check and the M2 shot check across the latency sweep docs/DESIGN.md
-# calls for, both again through the below-ENet proxy, the rewind-window clamp at
-# a latency past the window, and a boot smoke test.
+# Runs every check: scripts compile, gdUnit4 unit tests, the M4 match check, the
+# M3 round check, the netfox spike, the M1 ride check and the M2 shot check
+# across the latency sweep docs/DESIGN.md calls for, both again through the
+# below-ENet proxy, the rewind-window clamp at a latency past the window, and a
+# boot smoke test.
 #
 # Exits non-zero if any fails. Run tools/setup_dev.sh once first.
 #
@@ -36,6 +37,14 @@ step "gdUnit4: pure logic"
 $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
 	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
+
+step "M4 match check: a first-to-3 match played to its end, then a rematch"
+# M4's done-when. One latency rather than the sweep, for the reason given below
+# for the round check: what this measures is whether a match stops, whether
+# both peers stop on the same tick, and whether a rematch lands, none of which
+# is a function of the link beyond agreement.
+tools/match_check.sh 2>&1 | tail -3 | grep -E "MATCH CHECK (PASS|FAIL)" || failed+=("match check")
+sleep 3
 
 step "M3 round check: a full round played to a kill"
 # M3's done-when. One latency rather than the sweep: what this measures is

@@ -262,13 +262,31 @@ func _refresh_condition() -> void:
 
 
 func _refresh_banner() -> void:
+	# Between matches the banner is the prompt: the arena is waiting for
+	# somebody, and which somebody it is changes as peers arrive and declare
+	# themselves. Re-derived every frame rather than pushed by whatever changed,
+	# like every other reading here.
+	if _banner == "" and sim.flow.phase_at(NetworkTime.tick) == RoundFlow.PHASE_FORMING:
+		_banner_label.text = _forming_prompt()
+		return
 	# The rematch prompt depends on who may press it, and a lane can change
-	# hands while the scoreboard is up - so the banner is re-derived rather than
-	# written once.
+	# hands while the scoreboard is up - so it is re-derived too.
 	if _banner == "" or not sim.match_over():
 		_banner_label.text = _banner
 		return
 	_banner_label.text = "%s\n%s" % [_banner.split("\n")[0], _rematch_prompt()]
+
+
+## What the arena is waiting for, on the line before the first round.
+func _forming_prompt() -> String:
+	if sim.awaiting_local_ready():
+		return "ENTER — READY"
+	var theirs := RailsPath.opposing_lane(_mine())
+	if int(sim.lane_peers.get(theirs, 0)) == 0:
+		return "WAITING FOR A CHALLENGER"
+	if not sim.is_ready(theirs):
+		return "WAITING FOR THEM"
+	return ""
 
 
 func _rematch_prompt() -> String:

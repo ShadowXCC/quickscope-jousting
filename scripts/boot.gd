@@ -6,8 +6,12 @@ extends Node3D
 ## target. On top of that it now starts a session, by key or by command line,
 ## and hands over to the arena.
 ##
-## There is no lobby yet; that is M4. Until then the command line is the
-## interface the test harness uses and the keys are the interface a person uses:
+## The lobby is here as of M4, and the command line still does everything it
+## did: the harness drives this with flags, a person drives it with the panel or
+## with the keys, and a flag that names a rule is shown in the panel rather than
+## silently overriding it. See [Lobby].
+##
+## The flags:
 ##
 ##   --host                  listen
 ##   --solo                  listen, and fill the other lane with a target
@@ -31,8 +35,10 @@ extends Node3D
 ##   tools/godot.sh -- --solo
 
 const ARENA := "res://scenes/arena/tournament_grounds.tscn"
+const LOBBY := preload("res://scenes/ui/lobby.tscn")
 
 @onready var _label: Label = $UI/Label
+var _lobby: Lobby
 
 var _port := NetTransport.DEFAULT_PORT
 var _join_address := "127.0.0.1"
@@ -41,10 +47,11 @@ var _jitter_ms := 0.0
 var _loss_pct := 0.0
 var _seed := 0
 var _practice := false
-## The match rules the host will play under. The lobby (M4) replaces this; until
-## then the command line is the only way to pick anything but the default.
+## The match rules the host will play under, as the command line left them. The
+## lobby shows these and may change them before anything is started; what the
+## host actually plays is read back from the panel at that moment.
 var _rules := MatchRules.new()
-var _status := "H to host · S for solo practice · J to join 127.0.0.1 · Esc to quit"
+var _status := "H to host · S for solo practice · J to join · Esc to quit"
 var _busy := false
 
 
@@ -52,6 +59,7 @@ func _ready() -> void:
 	NetClock.session_failed.connect(_on_session_failed)
 
 	var auto := _parse_args()
+	_build_lobby()
 	_refresh()
 	print("\n".join(_report()))
 
@@ -66,6 +74,34 @@ func _ready() -> void:
 	else:
 		_join(_join_address)
 
+
+
+## The menu, unless this is a headless run - where there is nobody to use it,
+## and a Control that cannot measure a font would be built for nothing.
+func _build_lobby() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	_lobby = LOBBY.instantiate()
+	$UI.add_child(_lobby)
+	_lobby.show_rules(_rules)
+	_lobby.show_address(_join_address)
+	_lobby.host_requested.connect(_on_host_requested)
+	_lobby.join_requested.connect(_on_join_requested)
+
+
+func _on_host_requested(practice: bool) -> void:
+	# Read back at the moment the button is pressed, so the panel is the
+	# authority on the rules and the command line is only its starting state.
+	if _lobby != null:
+		_rules = _lobby.rules()
+	_practice = practice
+	_host()
+
+
+func _on_join_requested(address: String) -> void:
+	# A client is told the rules by the host (see MatchSim), so nothing in the
+	# panel but the address matters here.
+	_join(address if address != "" else _join_address)
 
 
 func _parse_args() -> String:
@@ -123,6 +159,8 @@ func _host() -> void:
 	if _busy:
 		return
 	_busy = true
+	if _lobby != null:
+		_lobby.set_busy(true)
 	_set_status("hosting %son port %d…" % ["practice " if _practice else "", _port])
 	NetClock.request_host(_port, 4, build_transport(), _practice, _rules)
 	get_tree().change_scene_to_file(ARENA)
@@ -132,6 +170,8 @@ func _join(address: String) -> void:
 	if _busy:
 		return
 	_busy = true
+	if _lobby != null:
+		_lobby.set_busy(true)
 	_set_status("joining %s:%d…" % [address, _port])
 	NetClock.request_join(address, _port, build_transport())
 	get_tree().change_scene_to_file(ARENA)
@@ -139,6 +179,9 @@ func _join(address: String) -> void:
 
 func _on_session_failed(reason: String) -> void:
 	_busy = false
+	if _lobby != null:
+		_lobby.set_busy(false)
+		_lobby.say("Failed: %s" % reason)
 	_set_status("failed: %s" % reason)
 
 
@@ -158,7 +201,7 @@ func _report() -> PackedStringArray:
 			ProjectSettings.get_setting("application/config/name", "?"),
 			ProjectSettings.get_setting("application/config/version", "?"),
 		],
-		"M3 — round and pass flow, ammo, wounds",
+		"M4 — the match, the HUD and the killcam",
 		"Godot %s" % Engine.get_version_info()["string"],
 		"Renderer: %s" % RenderingServer.get_current_rendering_method(),
 		"GPU: %s" % RenderingServer.get_video_adapter_name(),
@@ -180,6 +223,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		match (event as InputEventKey).keycode:
 			KEY_H:
-				_host()
+				_on_host_requested(false)
+			KEY_S:
+				# Advertised on the boot screen since M2 and never wired up.
+				_on_host_requested(true)
 			KEY_J:
-				_join(_join_address)
+				_on_join_requested(_join_address)

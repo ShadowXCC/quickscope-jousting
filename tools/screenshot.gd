@@ -21,6 +21,7 @@ extends Node
 ## the real HUD and the real killcam, on the renderer docs/DESIGN.md locks.
 
 const ARENA := preload("res://scenes/arena/tournament_grounds.tscn")
+const BOOT := preload("res://scenes/boot.tscn")
 const RIFLE: RifleTuning = preload("res://resources/tuning/rifle.tres")
 
 ## Where the aim goes: the head clears the horse's neck, so a round lands and
@@ -37,6 +38,8 @@ const CYCLE_TICKS := 90
 var _out := "/tmp/quickscope-shots"
 var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 1)
 var _timeout_sec := 90
+## Take the boot screen and its lobby instead of riding a match.
+var _lobby_only := false
 
 var _arena: Node3D
 var _sim: MatchSim
@@ -57,6 +60,14 @@ func _ready() -> void:
 	_parse_args()
 	DirAccess.make_dir_recursive_absolute(_out)
 	_deadline_msec = Time.get_ticks_msec() + _timeout_sec * 1000
+
+	if _lobby_only:
+		# The menu, with nothing started: the one screen that is not reachable
+		# from a match in progress.
+		add_child(BOOT.instantiate())
+		_capture_in(1.0, "lobby")
+		_capture_in(1.8, "quit")
+		return
 
 	# Practice, so one process is a whole match: the other lane is filled by a
 	# TargetRider that rides and never fires.
@@ -91,11 +102,16 @@ func _parse_args() -> void:
 			_rules.rounds_to_win = maxi(1, int(value))
 		elif arg.begins_with("--timeout="):
 			_timeout_sec = int(value)
+		elif arg == "--lobby":
+			_lobby_only = true
 
 
 func _on_local_rider_assigned(rider: Rider) -> void:
 	_rider = rider
-	_sim.set_local_ready(true)
+	# On the line first, so the prompt the arena shows while it waits for a
+	# rider to say it is ready gets into the sweep, then ready a moment later.
+	_capture_in(0.7, "on-the-line")
+	get_tree().create_timer(1.1).timeout.connect(func() -> void: _sim.set_local_ready(true))
 	# The arena is waiting for a person; there is not one. The LocalPlayer it
 	# attached is freed, after which the input below is the only thing writing
 	# to the rider.
