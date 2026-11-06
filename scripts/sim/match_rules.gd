@@ -19,6 +19,14 @@ class_name MatchRules
 ## unspent rounds survive the turnaround changes the whole shape of a round. It
 ## is not a number to settle by measurement, so it is offered as a choice rather
 ## than guessed at.
+##
+## [b]Why the match length is a rule and not a tuning number.[/b] M4 added
+## [member rounds_to_win]. docs/DESIGN.md says first to 3, best of 5, and that is
+## the default - but how long a match runs is the same kind of thing as how a
+## rider is supplied: a choice made once, before anyone rides, that changes what
+## the match is rather than how it feels. It is also the number a test harness
+## most wants to turn down, because a first-to-1 match reaches its end in a
+## third of the ticks.
 
 ## How a rider is supplied with ammunition.
 enum AmmoMode {
@@ -58,11 +66,25 @@ const MODE_KEYS := {
 ## [member RifleTuning.ammo_cap] like everything else.
 @export var rounds_per_pass := 3
 
+## Round wins that take the match. docs/DESIGN.md: first to 3, best of 5.
+##
+## [b]A first-to-N match cannot be drawn, and that is inherited rather than
+## arranged.[/b] A round always ends in a kill - the pass ladder repeats at 140 m
+## until it does, and the rail-end backstop in [method RoundFlow.turn_due] is
+## what guarantees the ladder keeps descending - so every round moves exactly one
+## lane's score by exactly one. Two scores that only ever rise one at a time
+## cannot both reach N on the same round, so a match ends with a winner and never
+## with a tie, whatever N is.
+@export var rounds_to_win := 3
 
-static func of(mode: AmmoMode, rounds: int = 3) -> MatchRules:
+
+static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3) -> MatchRules:
 	var rules := MatchRules.new()
 	rules.ammo_mode = mode
 	rules.rounds_per_pass = rounds
+	# A match to nought rounds is over before it starts, and would leave the
+	# host forming no round at all.
+	rules.rounds_to_win = maxi(1, wins)
 	return rules
 
 
@@ -78,9 +100,38 @@ static func mode_name(mode: int) -> String:
 
 
 func describe() -> String:
-	if ammo_mode == AmmoMode.FIXED_PER_PASS:
-		return "ammo: %s (%d)" % [mode_name(ammo_mode), rounds_per_pass]
-	return "ammo: %s" % mode_name(ammo_mode)
+	var supply := "ammo: %s (%d)" % [mode_name(ammo_mode), rounds_per_pass] if ammo_mode == AmmoMode.FIXED_PER_PASS else "ammo: %s" % mode_name(ammo_mode)
+	return "first to %d  ·  %s" % [rounds_to_win, supply]
+
+
+# --- The match, as arithmetic ---
+#
+# Pure functions of the score and the rule, so that "first to 3 takes the match"
+# is a unit test rather than an argument about two processes - the same reason
+# [RoundFlow] keeps its own decisions as statics.
+
+## Which lane has taken the match, or -1 while it is still being ridden.
+##
+## Reads the whole score rather than the lane that just won, so it gives the same
+## answer to a peer applying a result, to a host deciding whether to form another
+## round, and to M9's migration judging a score restored from a snapshot.
+func winner_of(wins: Dictionary) -> int:
+	for lane: Variant in wins:
+		if int(wins[lane]) >= rounds_to_win:
+			return int(lane)
+	return -1
+
+
+func is_decided(wins: Dictionary) -> bool:
+	return winner_of(wins) >= 0
+
+
+## Rounds a match can run to at most: both lanes one short, then a decider.
+##
+## Nothing ends on this - the score does that - but it is what a harness bounds a
+## run by, and stating it next to the rule keeps the two from drifting.
+func max_rounds() -> int:
+	return rounds_to_win * 2 - 1
 
 
 ## Whether rounds are earned by closing, as opposed to handed out at the start of
@@ -117,7 +168,7 @@ func pass_start_supply(_pass_index: int) -> Array:
 
 
 func to_dict() -> Dictionary:
-	return {"ammo": int(ammo_mode), "rounds": rounds_per_pass}
+	return {"ammo": int(ammo_mode), "rounds": rounds_per_pass, "wins": rounds_to_win}
 
 
 static func from_dict(d: Dictionary) -> MatchRules:
@@ -125,4 +176,4 @@ static func from_dict(d: Dictionary) -> MatchRules:
 	if not MODE_NAMES.has(mode):
 		push_warning("[rules] unknown ammo mode %d, playing the default" % mode)
 		mode = AmmoMode.FIXED_PER_PASS
-	return MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)))
+	return MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)), int(d.get("wins", 3)))

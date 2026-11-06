@@ -31,10 +31,21 @@ const PHASE_CHARGE := 2
 const PHASE_CROSS := 3
 const PHASE_TURN := 4
 const PHASE_ROUND_END := 5
+## The match is over and nothing further is scheduled. Added in M4.
+##
+## [b]A phase rather than a flag, because every peer already derives the phase
+## from the timeline.[/b] The match ending is exactly like the round ending: a
+## decision only the host can make, which every other peer has to agree about at
+## the same tick. Putting it on the timeline means it arrives by the path that is
+## already idempotent, already survives a late or duplicated message, and which
+## M9's migration republishes unchanged - and it means a rider reads "the match
+## is over" from the same function it reads "the horses are not moving" from.
+const PHASE_MATCH_END := 6
 
 const PHASE_NAMES := {
 	PHASE_FORMING: "forming", PHASE_ROUND_START: "round start", PHASE_CHARGE: "charge",
 	PHASE_CROSS: "cross", PHASE_TURN: "turn", PHASE_ROUND_END: "round end",
+	PHASE_MATCH_END: "match end",
 }
 
 ## Phases in which the horse is moving. The turn is in here: it moves the rider
@@ -165,6 +176,16 @@ func span_at(tick: int) -> int:
 ## Whether the horses are moving at [param tick].
 func rides_at(tick: int) -> bool:
 	return RIDING_PHASES.has(phase_at(tick))
+
+
+## Whether the match is over at [param tick]: nothing more will be scheduled
+## until a rematch forms a fresh round.
+##
+## Terminal, and the only phase that is. Everything else has a successor on the
+## timeline, so [method span_at] answers for it; this one is answered by asking
+## the question directly.
+func over_at(tick: int) -> bool:
+	return phase_at(tick) == PHASE_MATCH_END
 
 
 ## Whether a rider may work the trigger at [param tick]. The turn is

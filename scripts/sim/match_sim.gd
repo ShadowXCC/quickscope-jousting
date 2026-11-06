@@ -75,6 +75,17 @@ signal round_ended(winner_lane: int, wins: Dictionary)
 ## A fresh round has been put on the line.
 signal round_started(round_number: int)
 
+## The match is over. Fires on every peer, with the final score. M4's done-when
+## is this signal arriving with the same winner on both ends.
+signal match_ended(winner_lane: int, wins: Dictionary)
+
+## The score has been put back to nothing for a rematch.
+signal match_reset()
+
+## Who has declared themselves ready, by lane. Fires on every peer whenever the
+## host republishes it.
+signal ready_changed(lanes: Dictionary)
+
 ## Rounds were handed to both riders at this tick.
 signal rounds_chambered(tick: int, rounds: int)
 
@@ -147,10 +158,26 @@ var local_rider: Rider = null
 ## every rider: the phase a rider rides under and the phase the host decided are
 ## the same object, so they cannot drift.
 var flow: RoundFlow
-## Rounds won, by lane. First to 3 takes the match - which is M4's to declare.
+## Rounds won, by lane. First to [member MatchRules.rounds_to_win] takes it.
 var round_wins := {RailsPath.LANE_A: 0, RailsPath.LANE_B: 0}
 ## Which round is being ridden, counting from 1.
 var round_number := 1
+
+## Whether the first round waits for both riders to say they are ready.
+##
+## [b]Off by default, which is deliberate and is not laziness.[/b] Readiness is a
+## thing a [i]person[/i] declares, and three of this project's four harnesses
+## have no person in them: they fill both lanes from a script and expect the
+## charge to follow. So the sim's resting behaviour is the one a harness needs -
+## a filled arena rides - and the arena scene, which is the only part of the
+## program that knows a human is watching, switches this on. A lane filled by a
+## bot (M7) or by practice is ready the moment it is claimed, for the same
+## reason: there is nobody there to press anything.
+var require_ready := false
+
+## lane -> whether that rider has declared itself ready. Authoritative on the
+## host, broadcast whole for the three reasons the lane mapping is.
+var ready_lanes := {RailsPath.LANE_A: false, RailsPath.LANE_B: false}
 
 ## When a closing pair earns its next round. Host-side: only the host knows both
 ## riders' authoritative positions, so only the host can decide.
@@ -461,6 +488,10 @@ func _lane_of(peer_id: int) -> int:
 
 func _claim_lane(lane: int, peer_id: int) -> void:
 	lane_peers[lane] = peer_id
+	# Readiness belongs to whoever is sitting in the lane, so it goes when they
+	# do - and a lane filled by a bot or by practice mode has nobody to press
+	# anything, so it arrives ready. See [member require_ready].
+	ready_lanes[lane] = peer_id == BOT_PEER_ID
 
 
 func _publish_assignment() -> void:
@@ -472,6 +503,10 @@ func _publish_assignment() -> void:
 	# changes, so a late joiner is told the rules without needing a path of its
 	# own. Idempotent, like the mapping: it is the whole choice, not a delta.
 	_publish_rules()
+	# And who is ready, for the same reason and in the same shape: a lane that
+	# just changed hands has lost whatever readiness its last occupant declared,
+	# and the peer that took it needs to be told what it is waiting for.
+	_publish_ready()
 
 
 ## Tell everyone what match this is. Host only.
@@ -534,8 +569,7 @@ func _apply_assignment(mapping: Dictionary) -> void:
 		lanes_filled.emit()
 		# The host names the ticks and everyone obeys them, so no peer has to
 		# catch up to another's progress. See RoundFlow.
-		if NetClock.is_server and flow.phase_at(NetworkTime.tick) == RoundFlow.PHASE_FORMING:
-			_form_round(1)
+		_try_start()
 
 
 # --- The round ---
@@ -697,8 +731,15 @@ func _advance_flow() -> void:
 					entry.pass_index + 1, entry.round_number)
 				_publish_timeline()
 		RoundFlow.PHASE_ROUND_END:
+			# The hold after a kill is what the killcam plays in, so the match
+			# is declared over at the end of it rather than the instant the
+			# round resolves: the last kill of a match gets the same replay as
+			# every other one.
 			if now - entry.tick >= round_tuning.round_end_ticks():
-				_form_round(entry.round_number + 1)
+				if rules.is_decided(round_wins):
+					_end_match(rules.winner_of(round_wins))
+				else:
+					_form_round(entry.round_number + 1)
 
 	# RE-ARM: the thresholds come back for a pass the riders have begun.
 	var current := flow.at(NetworkTime.tick)
@@ -817,6 +858,178 @@ func _apply_round_ended(winner_lane: int, wins: Dictionary) -> void:
 		round_number, RailsPath.lane_name(winner_lane) if winner_lane >= 0 else "-",
 		int(round_wins[RailsPath.LANE_A]), int(round_wins[RailsPath.LANE_B])])
 	round_ended.emit(winner_lane, round_wins)
+
+
+# --- The match ---
+
+## Declare the match over. Host only; the result travels with the phase.
+##
+## [b]Scheduled rather than applied, like every other transition.[/b] The score
+## is already on every peer - it went out with the round result - so what this
+## adds is the tick the match stops on, which has to be the same tick everywhere
+## or one peer rides on for a round trip after the other has stopped. See
+## [RoundFlow.PHASE_MATCH_END].
+func _end_match(winner_lane: int) -> void:
+	var entry := flow.at(NetworkTime.tick)
+	if flow.latest().phase == RoundFlow.PHASE_MATCH_END:
+		return
+	flow.schedule(NetworkTime.tick + round_tuning.phase_lead_ticks(),
+		RoundFlow.PHASE_MATCH_END, entry.pass_index, entry.round_number)
+	_publish_timeline()
+	_rpc_match_ended.rpc(winner_lane, round_wins)
+	_apply_match_ended(winner_lane, round_wins)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_match_ended(winner_lane: int, wins: Dictionary) -> void:
+	_apply_match_ended(winner_lane, wins)
+
+
+func _apply_match_ended(winner_lane: int, wins: Dictionary) -> void:
+	for lane: Variant in wins:
+		round_wins[int(lane)] = int(wins[lane])
+	print("[sim] match to lane %s - %d:%d (%s)" % [
+		RailsPath.lane_name(winner_lane) if winner_lane >= 0 else "-",
+		int(round_wins[RailsPath.LANE_A]), int(round_wins[RailsPath.LANE_B]),
+		rules.describe()])
+	match_ended.emit(winner_lane, round_wins)
+
+
+## Whether the match has been decided, as the score stands.
+##
+## Asks the rule rather than the timeline, so it is true from the moment the
+## winning round resolves rather than from the tick the arena stops on - which
+## is what a HUD wants to put a banner up on, and what the host reads to decide
+## there is no next round to form.
+func match_over() -> bool:
+	return rules.is_decided(round_wins)
+
+
+func match_winner() -> int:
+	return rules.winner_of(round_wins)
+
+
+## Play the whole thing again at nought all. Host only.
+##
+## Readiness is cleared along with the score, so a rematch waits for both riders
+## exactly as the first round did. That is the point of asking: a player who has
+## just lost a match may be reaching for the door, and a host who can restart the
+## match out from under them has taken the choice away.
+func restart_match() -> void:
+	if not NetClock.is_server:
+		return
+	for lane: int in LANES:
+		round_wins[lane] = 0
+		ready_lanes[lane] = lane_peers[lane] == BOT_PEER_ID
+	round_number = 1
+	flow.schedule(NetworkTime.tick + round_tuning.phase_lead_ticks(),
+		RoundFlow.PHASE_FORMING, 0, 1)
+	_publish_timeline()
+	_rpc_match_reset.rpc(round_wins)
+	_apply_match_reset(round_wins)
+	_publish_ready()
+	_try_start()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_match_reset(wins: Dictionary) -> void:
+	_apply_match_reset(wins)
+
+
+func _apply_match_reset(wins: Dictionary) -> void:
+	for lane: Variant in wins:
+		round_wins[int(lane)] = int(wins[lane])
+	round_number = 1
+	print("[sim] rematch: score back to nothing")
+	match_reset.emit()
+
+
+# --- Ready ---
+
+## Say that the player on this machine is ready to ride.
+##
+## Called by the client layer, which is the only part of the program that knows
+## a key was pressed. On the host it is applied directly; on a client it is a
+## request, because readiness is scored by lane and only the host knows which
+## lane a peer holds.
+func set_local_ready(ready: bool = true) -> void:
+	if NetClock.is_server:
+		var lane := _lane_of(multiplayer.get_unique_id()) if multiplayer.multiplayer_peer != null else RailsPath.LANE_A
+		_set_ready(lane, ready)
+		return
+	_rpc_declare_ready.rpc_id(_server_peer_id(), ready)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_declare_ready(ready: bool) -> void:
+	if not NetClock.is_server:
+		return
+	_set_ready(_lane_of(multiplayer.get_remote_sender_id()), ready)
+
+
+func _set_ready(lane: int, ready: bool) -> void:
+	if lane < 0 or bool(ready_lanes.get(lane, false)) == ready:
+		return
+	ready_lanes[lane] = ready
+	print("[sim] lane %s is %s" % [RailsPath.lane_name(lane), "ready" if ready else "not ready"])
+	_publish_ready()
+	_try_start()
+
+
+## Whether this lane's rider has declared itself ready.
+func is_ready(lane: int) -> bool:
+	return bool(ready_lanes.get(lane, false))
+
+
+## Whether the local player still has to press anything before the first round.
+## False once the match is under way, so a HUD prompt does not come back between
+## rounds.
+func awaiting_local_ready() -> bool:
+	if not require_ready or local_rider == null:
+		return false
+	if flow.phase_at(NetworkTime.tick) != RoundFlow.PHASE_FORMING:
+		return false
+	return not is_ready(local_rider.lane)
+
+
+func _publish_ready() -> void:
+	if not NetClock.is_server:
+		return
+	_rpc_ready.rpc(ready_lanes)
+	_apply_ready(ready_lanes)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_ready(lanes: Dictionary) -> void:
+	_apply_ready(lanes)
+
+
+func _apply_ready(lanes: Dictionary) -> void:
+	for lane: Variant in lanes:
+		ready_lanes[int(lane)] = bool(lanes[lane])
+	ready_changed.emit(ready_lanes)
+
+
+## Form the first round, if there is nothing in the way. Host only.
+##
+## Three things have to be true: this peer is the host, the arena is between
+## matches rather than mid-round, and both lanes are filled by someone who is
+## ready. Called from every event that could make the last of those true, and
+## harmless when it is not - which is what lets the callers stay ignorant of
+## each other.
+func _try_start() -> void:
+	if not NetClock.is_server:
+		return
+	if flow.phase_at(NetworkTime.tick) != RoundFlow.PHASE_FORMING \
+			or flow.latest().phase != RoundFlow.PHASE_FORMING:
+		return
+	if not _is_filled():
+		return
+	if require_ready:
+		for lane: int in LANES:
+			if not is_ready(lane):
+				return
+	_form_round(1)
 
 
 # --- Shots ---
