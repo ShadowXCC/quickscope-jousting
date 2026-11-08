@@ -1,0 +1,330 @@
+extends Node
+class_name InputDevice
+## One player's hands: the keyboard and mouse, or one pad.
+##
+## [b]A device is a filter over the action map, not a second set of actions.[/b]
+## The naive way to give two local players separate controls is to bind
+## everything twice - [code]ride_left[/code] and [code]ride_left_p2[/code] - which
+## doubles every binding in [code]project.godot[/code] and guarantees the two
+## players end up with subtly different controls the first time one is edited. So
+## this reads the bindings that are already there, through
+## [method InputMap.action_get_events], and keeps only the events that belong to
+## one device: key and mouse events for the keyboard-and-mouse player, and the
+## pad events of [b]one pad id[/b] for a pad player. An action that gains an
+## event gains it for both players at once, because there is only ever one
+## binding.
+##
+## [b]Nothing here may use the [code]Input.is_action_*[/code] family, and that is
+## the whole reason this class exists.[/b] Those are global: with two players
+## sitting down, either player's trigger reports as both players' trigger, and
+## the bug it makes is not a crash - it is two riders firing at once, which looks
+## like a netcode fault and is not one. So every question about an action goes
+## through a device, down to [Input]'s per-device primitives:
+## [method Input.is_physical_key_pressed], [method Input.is_joy_button_pressed]
+## and [method Input.get_joy_axis].
+##
+## [b]Edges are tracked here, for the same reason.[/b]
+## [method Input.is_action_just_pressed] is global too, so [method just_pressed]
+## compares against this device's own previous frame. Actions are watched from
+## the first time they are asked about, and polled once a frame at a priority
+## ahead of anything that reads them.
+##
+## The mouse is the one input that exists only once. It belongs to whichever
+## player claimed the keyboard, and [method take_mouse_motion] is where that
+## player's aim comes from; a pad player aims with a stick instead.
+
+enum Kind {
+	## The keyboard and the mouse, together. They are one device because they are
+	## one pair of hands, and because a player aiming with the mouse is riding
+	## with the keys.
+	KEYBOARD,
+	## One pad, addressed by Godot's joypad device id.
+	PAD,
+}
+
+## Buttons a pad may claim or release a chair with.
+##
+## The face buttons and start, deliberately not "anything at all": a pad resting
+## in a bag reports axes, and a stick drifting would seat a player who is not
+## there. Back releases, so two pads can take both chairs by freeing the
+## keyboard first.
+const CLAIM_BUTTONS := [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_X, JOY_BUTTON_Y,
+	JOY_BUTTON_START]
+const RELEASE_BUTTON := JOY_BUTTON_BACK
+
+var kind := Kind.KEYBOARD
+## Joypad device id, or -1 for the keyboard and mouse.
+var pad := -1
+
+## action -> the events of that action that belong to this device.
+var _bindings := {}
+## action -> whether it was pressed when this device was last polled.
+var _was := {}
+## Pad button -> the same, kept apart from the actions above because these are
+## not actions: a claim button is asked about by number, before any chair exists
+## to bind an action for.
+var _joy_was := {}
+## Accumulated between ticks rather than sampled per frame: mouse motion arrives
+## as events at frame rate, so sampling it per frame would make aim speed depend
+## on the frame rate. See [LocalPlayer], which consumes it at tick time.
+var _mouse_motion := Vector2.ZERO
+
+
+static func keyboard() -> InputDevice:
+	var device := InputDevice.new()
+	device.kind = Kind.KEYBOARD
+	device.name = "KeyboardMouse"
+	return device
+
+
+static func for_pad(pad_id: int) -> InputDevice:
+	var device := InputDevice.new()
+	device.kind = Kind.PAD
+	device.pad = pad_id
+	device.name = "Pad%d" % pad_id
+	return device
+
+
+func _ready() -> void:
+	# Ahead of everything that reads an edge off this device: LocalPlayer latches
+	# the trigger in _process, and the arena reads the seat keys. Both are
+	# created at run time and so would otherwise poll in tree order, after this.
+	process_priority = -200
+
+
+func _process(_delta: float) -> void:
+	for action: StringName in _was.keys():
+		_was[action] = pressed(action)
+
+
+func _input(event: InputEvent) -> void:
+	# Only the player holding the mouse, and only while the game has it. Riding
+	# carries on when the cursor is handed back - freezing a rider mid-pass
+	# because somebody reached for the mouse would be worse - but the motion of
+	# a cursor being used as a cursor is not aim.
+	if kind != Kind.KEYBOARD or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		return
+	if event is InputEventMouseMotion:
+		_mouse_motion += (event as InputEventMouseMotion).relative
+
+
+func is_keyboard() -> bool:
+	return kind == Kind.KEYBOARD
+
+
+## Whether this device is the same hands as [param other].
+func same_as(other: InputDevice) -> bool:
+	return other != null and other.kind == kind and (kind != Kind.PAD or other.pad == pad)
+
+
+## Mouse motion since this was last asked, in pixels. Zero for a pad.
+func take_mouse_motion() -> Vector2:
+	var motion := _mouse_motion
+	_mouse_motion = Vector2.ZERO
+	return motion
+
+
+## Whether this device is currently holding [param action].
+func pressed(action: StringName) -> bool:
+	return strength(action) > 0.0
+
+
+## Whether this device pressed [param action] since the last frame.
+func just_pressed(action: StringName) -> bool:
+	if not _was.has(action):
+		# Watched from the first question, and answered false for this frame: a
+		# device that has never been polled has no previous frame to compare
+		# with, and guessing "not pressed before" would fire every key that
+		# happened to be down the moment a menu appeared.
+		_was[action] = pressed(action)
+		return false
+	return pressed(action) and not bool(_was[action])
+
+
+## How hard [param action] is held, 0 to 1, with the action's own deadzone
+## applied.
+func strength(action: StringName) -> float:
+	var deadzone := InputMap.action_get_deadzone(action) if InputMap.has_action(action) else 0.0
+	var raw := raw_strength(action)
+	return 0.0 if raw < deadzone else raw
+
+
+## [method strength] without the deadzone, which is what a two-axis reading needs
+## before it can apply a round one. See [method vector].
+func raw_strength(action: StringName) -> float:
+	var best := 0.0
+	for event: InputEvent in _bindings_for(action):
+		best = maxf(best, _event_strength(event))
+		if best >= 1.0:
+			break
+	return best
+
+
+## One axis from two actions, as [method Input.get_axis] does it.
+func axis(negative: StringName, positive: StringName) -> float:
+	return strength(positive) - strength(negative)
+
+
+## Two axes from four actions, with a round deadzone.
+##
+## [b]Round rather than per-axis, which matters on a stick and not on keys.[/b]
+## Deadzoning each axis separately makes a stick pushed diagonally snap to the
+## nearest cardinal at low deflection, which on an aim stick reads as the aim
+## catching. This is [method Input.get_vector]'s own treatment, reimplemented
+## here because that one cannot be asked about a single pad.
+func vector(negative_x: StringName, positive_x: StringName,
+		negative_y: StringName, positive_y: StringName) -> Vector2:
+	var raw := Vector2(
+		raw_strength(positive_x) - raw_strength(negative_x),
+		raw_strength(positive_y) - raw_strength(negative_y))
+	var deadzone := 0.25 * (
+		_deadzone(negative_x) + _deadzone(positive_x)
+		+ _deadzone(negative_y) + _deadzone(positive_y))
+	var length := raw.length()
+	if length <= deadzone:
+		return Vector2.ZERO
+	if length > 1.0:
+		return raw / length
+	# Re-spread what is left of the range over 0..1, so the first movement past
+	# the deadzone is a small one rather than a jump to the deadzone's width.
+	return raw * (inverse_lerp(deadzone, 1.0, length) / length)
+
+
+## Whether this device is asking to take a chair. See [constant CLAIM_BUTTONS].
+func wants_in() -> bool:
+	if kind == Kind.KEYBOARD:
+		return just_pressed(&"local_join")
+	for button: int in CLAIM_BUTTONS:
+		if _just_joy_pressed(button):
+			return true
+	return false
+
+
+## Whether this device is asking to give one up.
+func wants_out() -> bool:
+	if kind == Kind.KEYBOARD:
+		return just_pressed(&"local_join")
+	return _just_joy_pressed(RELEASE_BUTTON)
+
+
+## Whether this device is still there to be read. A pad unplugged mid-match
+## stops answering; the keyboard is always present.
+func is_connected_device() -> bool:
+	return kind == Kind.KEYBOARD or Input.get_connected_joypads().has(pad)
+
+
+## Short enough for a lobby line and a HUD corner.
+func describe() -> String:
+	return describe_spec(to_spec())
+
+
+## The same, without building a device to ask.
+##
+## [b]Static because an [InputDevice] is a [Node].[/b] Making one to read its
+## name and dropping it leaks it - Node is not reference counted - and the boot
+## screen redraws its report on every status change.
+static func describe_spec(spec: Dictionary) -> String:
+	if int(spec.get("kind", Kind.KEYBOARD)) != Kind.PAD:
+		return "keyboard + mouse"
+	var pad_id := int(spec.get("pad", 0))
+	var pad_name := Input.get_joy_name(pad_id)
+	if pad_name == "":
+		return "pad %d (not connected)" % (pad_id + 1)
+	return "pad %d — %s" % [pad_id + 1, pad_name]
+
+
+## This device as something that survives a scene change.
+##
+## Changing scenes in Godot frees the lobby and everything in it, so the claim a
+## player made there cannot be carried over as a node. It travels as two numbers
+## instead and the arena builds the device again. Same reasoning as
+## [member NetClock.requested_practice].
+func to_spec() -> Dictionary:
+	return {"kind": kind, "pad": pad}
+
+
+static func from_spec(spec: Dictionary) -> InputDevice:
+	if int(spec.get("kind", Kind.KEYBOARD)) == Kind.PAD:
+		return for_pad(int(spec.get("pad", 0)))
+	return keyboard()
+
+
+## Every connected pad, plus the keyboard and mouse, as devices nobody has
+## claimed yet. What the lobby offers.
+static func available() -> Array[InputDevice]:
+	var devices: Array[InputDevice] = [keyboard()]
+	for pad_id in Input.get_connected_joypads():
+		devices.append(for_pad(pad_id))
+	return devices
+
+
+# --- The filter ---
+
+func _deadzone(action: StringName) -> float:
+	return InputMap.action_get_deadzone(action) if InputMap.has_action(action) else 0.0
+
+
+## The events of [param action] that this device can produce, cached.
+##
+## Cached rather than walked every frame because this runs for a dozen actions a
+## tick, and the action map does not change while a match is being played. A
+## remapping screen (not in this project yet) would have to clear it.
+func _bindings_for(action: StringName) -> Array:
+	if _bindings.has(action):
+		return _bindings[action]
+	var mine: Array = []
+	if InputMap.has_action(action):
+		for event: InputEvent in InputMap.action_get_events(action):
+			if _is_mine(event):
+				mine.append(event)
+	_bindings[action] = mine
+	return mine
+
+
+func _is_mine(event: InputEvent) -> bool:
+	if kind == Kind.KEYBOARD:
+		return event is InputEventKey or event is InputEventMouseButton
+	return event is InputEventJoypadButton or event is InputEventJoypadMotion
+
+
+## How hard one bound event is being held, 0 to 1, on this device only.
+func _event_strength(event: InputEvent) -> float:
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		# Physical first, so a binding made on QWERTY still lands under the same
+		# finger on AZERTY - which is how project.godot stores these.
+		var code := key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode
+		return 1.0 if code != KEY_NONE and Input.is_physical_key_pressed(code) else 0.0
+	if event is InputEventMouseButton:
+		return 1.0 if Input.is_mouse_button_pressed(
+			(event as InputEventMouseButton).button_index) else 0.0
+	if event is InputEventJoypadButton:
+		return 1.0 if Input.is_joy_button_pressed(
+			pad, (event as InputEventJoypadButton).button_index) else 0.0
+	if event is InputEventJoypadMotion:
+		var motion := event as InputEventJoypadMotion
+		var value := Input.get_joy_axis(pad, motion.axis)
+		# An axis event names a direction as well as an axis, so a stick pulled
+		# the other way is not this action at all. Triggers rest at -1 on some
+		# pads and 0 on others; Godot's own normalisation has already made both
+		# read as 0 by the time get_joy_axis answers.
+		if signf(value) != signf(motion.axis_value):
+			return 0.0
+		return minf(absf(value), 1.0)
+	return 0.0
+
+
+## An edge on one pad button, by number.
+##
+## [b]Latched on the call rather than in [method _process][/b], because these are
+## asked about from the lobby for a device that may not be in the tree yet - a
+## pad offered to a player who has not claimed it is not processing anything.
+## That makes two calls in one frame answer differently, which is why there is
+## exactly one caller per button.
+func _just_joy_pressed(button: int) -> bool:
+	if kind != Kind.PAD:
+		return false
+	var now := Input.is_joy_button_pressed(pad, button)
+	var before := bool(_joy_was.get(button, false))
+	_joy_was[button] = now
+	return now and not before

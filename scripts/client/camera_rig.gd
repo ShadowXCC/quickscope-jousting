@@ -34,13 +34,17 @@ class_name CameraRig
 @export var position_damping := 12.0
 @export var aim_damping := 18.0
 
-## Scope blend past which the followed rider stops drawing the parts the camera
-## is inside: its own torso and its own banner.
+## Scope blend past which this camera stops drawing the parts it is inside: the
+## followed rider's own torso and its own horse's banner.
 ##
 ## [b]The horse and its neck stay.[/b] They are not decoration from the sight -
 ## docs/DESIGN.md has the horse block shots, so a rider has to be able to see
 ## its own neck in the way of a low one. The torso and the banner are simply
-## where the camera is standing. See [method RiderView.set_own_parts_hidden].
+## where the camera is standing.
+##
+## [b]Left out of this camera rather than hidden from the world (M6).[/b] A
+## splitscreen pair has two cameras looking at the same meshes, so this is a
+## cull mask: see [method MountView.body_layer] and [RiderView._apply_layers].
 @export var hide_own_parts_blend := 0.25
 
 ## How much faster the camera's [i]position[/i] reaches the sight than the zoom
@@ -69,6 +73,9 @@ var rider: Rider
 ## recording and sets the tick here, and the view it gets is the one the killer
 ## had, sway included. Left at -1 for the camera the player rides behind.
 var clock_tick := -1
+
+## Every render layer, which is what a camera draws unless it is told otherwise.
+const ALL_LAYERS := 0xFFFFF
 
 var _camera: Camera3D
 var _yaw := 0.0
@@ -109,9 +116,12 @@ func setup(p_rider: Rider) -> void:
 	# Whatever the last rider was, it goes back to being drawn whole: this rig
 	# is no longer inside it, and in a killcam the rider it just left is about
 	# to be seen from outside.
-	_show_whole(rider)
 	rider = p_rider
 	_started = false
+	# Whatever the last rider was, it goes back to being drawn: this camera is no
+	# longer inside it, and in a killcam the rider it just left is about to be
+	# seen from outside.
+	_apply_cull_mask(false)
 
 
 ## Scope progress, for the overlay to fade itself in against.
@@ -141,17 +151,11 @@ func _process(delta: float) -> void:
 		rifle.total_sway_scale(rider.scope_time, mount.speed, rider.tuning,
 			tick, rider.wounds(), rider.graze_tick))
 
-	# The rider the camera is inside does not draw the parts it is inside, and
-	# the horse under it does not fly its banner through the view. Done here
-	# rather than in the views because only the rig knows whose eyes these are,
-	# and how far in they have come.
-	var hidden := _blend > hide_own_parts_blend
-	var view := rider.get_node_or_null("Visual") as RiderView
-	if view != null:
-		view.set_own_parts_hidden(hidden)
-	var horse := mount.get_node_or_null("Visual") as MountView
-	if horse != null:
-		horse.set_banner_hidden(hidden)
+	# This camera does not draw the parts it is inside: the followed rider's own
+	# torso, and the banner of the horse under it. Done here rather than in the
+	# views because only the rig knows whose eyes these are, how far in they have
+	# come - and, from M6, that there may be another camera that wants both.
+	_apply_cull_mask(_blend > hide_own_parts_blend)
 
 	var heading: float = mount.heading
 	var aim_yaw := heading + rider.aim_yaw + _sway.x
@@ -199,12 +203,16 @@ func _process(delta: float) -> void:
 	_camera.fov = rifle_tuning.fov_for(_blend)
 
 
-func _show_whole(of: Rider) -> void:
-	if of == null or not is_instance_valid(of):
+## Draw everything, or everything but the parts this camera is standing in.
+func _apply_cull_mask(hide_own: bool) -> void:
+	if _camera == null:
 		return
-	var view := of.get_node_or_null("Visual") as RiderView
-	if view != null:
-		view.set_own_parts_hidden(false)
+	var mask := ALL_LAYERS
+	if hide_own and rider != null and rider.mount != null:
+		mask &= ~MountView.body_layer(rider.target_id())
+		mask &= ~MountView.banner_layer(rider.mount.lane)
+	if _camera.cull_mask != mask:
+		_camera.cull_mask = mask
 
 
 ## The point the camera is looking from. The killcam swaps between two of these.

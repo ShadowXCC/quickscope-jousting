@@ -116,7 +116,17 @@ func offset_to(rider: Rider, target: Rider, aim: Vector2) -> Vector2:
 ## and fire, which is this function used as a perfect aim rather than as an
 ## assist.
 func aim_at(rider: Rider, point: Vector3) -> Vector2:
-	return aim_from(rider.heading, rider.pose() * tuning.sight_offset, point)
+	if rider == null or rider.mount == null:
+		return Vector2.ZERO
+	# [b]From this rider's own sight, at this tick.[/b] This read
+	# [code]rider.pose() * tuning.sight_offset[/code] until M6 found it: M5 split
+	# the horse out as [Mount], so [code]pose()[/code] stopped existing on a
+	# [Rider] - and the flat tuning offset stopped being the whole answer, since
+	# a primary with a second in front of it shoots from a raised sight
+	# ([method Rider.sight_offset_at]). The same two numbers the shot itself
+	# starts from; see [method Rifle.origin_of].
+	var tick := NetworkTime.tick
+	return aim_from(rider.heading, rider.mount.pose() * rider.sight_offset_at(tick), point)
 
 
 ## The same, from a heading and a sight position given directly rather than

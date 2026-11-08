@@ -33,11 +33,8 @@ class_name Killcam
 ## Seconds after the shot, for the round to land.
 @export var trail := 0.8
 
-## Fired when a replay begins, with the ghost whose eye it is seen from and the
-## rig showing it. The scope overlay follows these for the length of the replay:
-## a killcam that kept drawing the live rider's scope would be showing the
-## viewer's own rifle over somebody else's shot, two seconds out of date.
-signal started(killer: Rider, rig: CameraRig)
+## Fired when a replay begins, with the ghost whose eye it is seen from.
+signal started(killer: Rider)
 
 ## Fired when the replay ends, by running out or by being skipped.
 signal finished()
@@ -46,10 +43,22 @@ var sim: MatchSim
 var recorder: ReplayRecorder
 var shots: ShotView
 
+## The windows this replay is shown in, left to right.
+##
+## [b]One replay, two windows, and that is the M6 decision.[/b] The round is over
+## for both players at once, so they watch the same kill from the same eye rather
+## than two replays of it - which also settles what would otherwise be a real
+## conflict: the live mounts are [i]hidden[/i] for a replay, and one player
+## skipping while the other watched would need them hidden and shown at the same
+## time. Either player may skip, and it ends for both. Each window needs a rig of
+## its own, because a camera is current in one viewport; see
+## [method PlayerView.enter_replay].
+var views: Array[PlayerView] = []
+
 ## The ghost riders, by lane.
 var _ghosts := {}
-var _rig: CameraRig
-var _caption: Label
+## One rig per window, in the same order.
+var _rigs: Array[CameraRig] = []
 ## The shot being replayed, as the host resolved it.
 var _shot := {}
 ## The lane that fired it, and how far its scope was up on the tick it did.
@@ -150,10 +159,12 @@ func _play(shot: Dictionary) -> void:
 	# Pointed at the rider who fired, not at the horse: in 2v2 the two seats are
 	# 0.7 m apart and the scoped view is the shot line, exactly.
 	var ghost_killer := (_ghosts[killer] as Mount).seat_at(_killer_seat)
-	_rig.setup(ghost_killer)
-	_rig.clock_tick = _from_tick
-	_rig.make_current()
-	started.emit(ghost_killer, _rig)
+	_rigs.clear()
+	for view: PlayerView in views:
+		var rig := view.enter_replay(ghost_killer)
+		rig.clock_tick = _from_tick
+		_rigs.append(rig)
+	started.emit(ghost_killer)
 
 
 func stop() -> void:
@@ -161,13 +172,13 @@ func stop() -> void:
 		return
 	_playing = false
 	_hide_live_riders(false)
-	if _caption != null:
-		_caption.visible = false
 	for lane: Variant in _ghosts:
 		(_ghosts[lane] as Mount).visible = false
-	# Hand the view back to the rig the player rides behind. Finding it through
-	# the signal rather than holding a reference keeps the killcam ignorant of
-	# how the arena is wired.
+	# Every window goes back to the rider its player rides behind.
+	for view: PlayerView in views:
+		view.hide_replay_caption()
+		view.leave_replay()
+	_rigs.clear()
 	finished.emit()
 
 
@@ -187,7 +198,8 @@ func _process(delta: float) -> void:
 		stop()
 		return
 	_advance_ghosts()
-	_rig.clock_tick = tick
+	for rig: CameraRig in _rigs:
+		rig.clock_tick = tick
 	# The shot, once the replay reaches the tick it was fired on. Drawn from the
 	# host's answer: the origin and the impact point are the authoritative ones,
 	# so the tracer in the replay is the tracer that killed somebody.
@@ -246,10 +258,6 @@ func _spawn_ghosts() -> void:
 				seated.peer_id = live.peer_id
 		_ghosts[lane] = ghost
 
-	_rig = CameraRig.new()
-	_rig.name = "KillcamRig"
-	add_child(_rig)
-
 
 ## The live mounts are hidden for the replay rather than moved: they are
 ## authoritative nodes carrying state the next round is formed from, and the
@@ -261,33 +269,21 @@ func _hide_live_riders(hidden: bool) -> void:
 			mount.visible = not hidden
 
 
+## What the replay says it is, in every window.
 func _show_caption(shot: Dictionary) -> void:
-	if _caption == null:
-		_caption = Label.new()
-		_caption.name = "Caption"
-		_caption.anchor_right = 1.0
-		_caption.anchor_top = 1.0
-		_caption.anchor_bottom = 1.0
-		_caption.offset_top = -148.0
-		_caption.offset_bottom = -96.0
-		_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_caption.add_theme_font_size_override(&"font_size", 28)
-		_caption.add_theme_color_override(&"font_color", Color(1.0, 0.96, 0.88))
-		_caption.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.85))
-		_caption.add_theme_constant_override(&"outline_size", 7)
-		_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var layer := CanvasLayer.new()
-		layer.name = "CaptionLayer"
-		# Above the HUD, which takes layer 2: for the length of the replay this
-		# is what the screen is about.
-		layer.layer = 3
-		layer.add_child(_caption)
-		add_child(layer)
-	var mine: bool = sim.local_rider != null and int(shot.get("lane", -1)) == sim.local_rider.lane
-	_caption.text = "%s — %s at %.0f m\nSPACE — SKIP" % [
+	# "Yours" means any chair at this machine, because in splitscreen both
+	# players are reading the same caption. A couch pair on opposite lanes is the
+	# one case where one of them killed the other, and "YOUR KILL" is then true
+	# of the half of the sofa that is cheering.
+	var mine := false
+	for seated: Rider in sim.local_riders:
+		if seated != null and int(shot.get("lane", -1)) == seated.lane:
+			mine = true
+			break
+	var text := "%s — %s at %.0f m\nSPACE — SKIP" % [
 		"YOUR KILL" if mine else "KILLED BY",
 		Hitboxes.ZONE_NAMES.get(int(shot.get("zone", 0)), "a round").to_upper(),
 		float(shot.get("range", 0.0)),
 	]
-	_caption.visible = true
+	for view: PlayerView in views:
+		view.show_replay_caption(text)

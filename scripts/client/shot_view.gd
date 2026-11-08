@@ -32,10 +32,20 @@ const TRACER_COLOUR := Color(1.0, 0.86, 0.55)
 const IMPACT_RIDER := Color(0.95, 0.25, 0.22)
 const IMPACT_WORLD := Color(0.75, 0.72, 0.66)
 
-var scope: ScopeController
-## Lane this machine is riding, so its own shots can be told from the other
-## rider's. -1 until a lane is assigned.
-var local_lane := -1
+## Where a hit marker goes, by target id: the scope of the player who fired.
+##
+## [b]Keyed by chair rather than held as one scope, which is the M6 change.[/b] A
+## hit marker is the one thing here that belongs to a [i]player[/i] and not to
+## the world - tracers and impacts are things everyone in the arena can see. With
+## a splitscreen pair, flashing "the" scope would put the second player's hit
+## marker on the first player's screen, which is worse than showing none: it
+## would tell somebody they had hit something when they had not fired.
+var scopes := {}
+
+## The lanes this machine is riding for, so its own shots can be told from the
+## other team's. Empty until a chair is assigned, one lane for an ordinary peer,
+## and two for a couch duel - which is why it is a list.
+var local_lanes: Array[int] = []
 
 var _tracers: Array[MeshInstance3D] = []
 var _impacts: Array[MeshInstance3D] = []
@@ -116,11 +126,18 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 	if shot.get("reject", "") != "":
 		return
 	# The shooter already drew its own tracer when it pulled the trigger.
-	if int(shot.get("lane", -1)) != local_lane:
+	if not local_lanes.has(int(shot.get("lane", -1))):
 		_tracer(shot)
 	_impact(shot)
 
-	if int(shot.get("lane", -1)) == local_lane and int(shot.get("target", -1)) >= 0 and scope != null:
+	if int(shot.get("target", -1)) < 0:
+		return
+	# To the chair that fired it, if that chair is at this machine. The host
+	# resolved the shot for a seat and not for a team, which is what makes this
+	# answerable at all.
+	var shooter := int(shot.get("shooter", -1))
+	var scope := scopes.get(shooter) as ScopeController
+	if scope != null:
 		scope.flash_hit()
 
 

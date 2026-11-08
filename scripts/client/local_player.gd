@@ -1,6 +1,6 @@
 extends Node
 class_name LocalPlayer
-## Turns this machine's input into the rider's input, and pulls the trigger.
+## Turns one player's input into the rider's input, and pulls the trigger.
 ##
 ## Attached by the client layer to whichever [Rider] the local peer owns. It is
 ## the only thing that writes [member Rider.input], which is what keeps the sim
@@ -17,6 +17,13 @@ class_name LocalPlayer
 ##   files under [code]NetworkTime.tick[/code] - so the shooter and the host
 ##   resolve the shot against the same tick of the rider's life. See
 ##   [method MatchSim.fire].
+##
+## [b]Every reading comes from one [InputDevice], and none from [Input].[/b] That
+## is the M6 change and it is not cosmetic: [code]Input.get_axis[/code] and
+## [code]Input.is_action_just_pressed[/code] are global, so with two players
+## sitting down either player's throttle would drive both horses and either
+## trigger would fire both rifles. The device is a filter over the same bindings;
+## see [InputDevice] for why that beats a second set of actions.
 
 ## Degrees of aim per 1000 units of mouse motion.
 @export var mouse_sensitivity := 12.0
@@ -41,17 +48,23 @@ const FIRE_BUFFER_TICKS := 6
 var rider: Rider
 var sim: MatchSim
 var assist: AimAssist
+## The hands driving this rider. One device, never shared with another player.
+var device: InputDevice
 
 var _aim_yaw := 0.0
 var _aim_pitch := 0.0
-var _mouse_motion := Vector2.ZERO
 ## Tick a trigger pull is still waiting on the bolt from, or -1.
 var _fire_wanted_tick := -1
 
 
-func setup(p_rider: Rider, p_sim: MatchSim) -> void:
+func setup(p_rider: Rider, p_sim: MatchSim, p_device: InputDevice = null) -> void:
 	rider = p_rider
 	sim = p_sim
+	# Falls back to the keyboard and mouse, which is what a single player on a
+	# machine that never asked about devices is holding.
+	device = p_device if p_device != null else InputDevice.keyboard()
+	if device.get_parent() == null:
+		add_child(device)
 	_aim_yaw = rider.aim_yaw
 	_aim_pitch = rider.aim_pitch
 	assist = AimAssist.with_tuning(rider.rails, rider.rifle_tuning)
@@ -72,26 +85,27 @@ func _exit_tree() -> void:
 		NetworkTime.after_tick_loop.disconnect(_shoot)
 
 
-func _input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_mouse_motion += (event as InputEventMouseMotion).relative
-
-
 ## Latched here rather than polled at tick time: at any frame rate above the
 ## tick rate some frames run no tick loop at all, and a trigger pull in one of
 ## those would simply be lost.
 func _process(_delta: float) -> void:
-	# Not while the mouse has been handed back. Riding carries on - freezing a
-	# rider mid-pass because someone reached for the mouse would be worse - but
-	# the click that recaptures the cursor must not also be a shot.
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	# Not while the mouse has been handed back, for the player holding it:
+	# riding carries on - freezing a rider mid-pass because someone reached for
+	# the mouse would be worse - but the click that recaptures the cursor must
+	# not also be a shot.
+	#
+	# Only for that player. A pad player's trigger has nothing to do with where
+	# the cursor is, and in splitscreen the two share a window: pausing one
+	# player's rifle because the other one reached for the mouse would be the
+	# couch equivalent of a dropped packet.
+	if device.is_keyboard() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 	# A second has no trigger. The sim refuses the shot anyway
 	# ([method MatchSim.can_fire]), but latching a pull it can never spend would
 	# leave the buffer ticking down for nothing every time the player pressed it.
 	if rider != null and not rider.holds_rifle_at(NetworkTime.tick):
 		return
-	if Input.is_action_just_pressed(&"fire"):
+	if device.just_pressed(&"fire"):
 		_fire_wanted_tick = NetworkTime.tick
 
 
@@ -101,20 +115,20 @@ func _sample() -> void:
 	if rider == null or not rider.input.is_multiplayer_authority():
 		return
 
-	rider.input.throttle = Input.get_axis(&"ride_brake", &"ride_sprint")
+	rider.input.throttle = device.axis(&"ride_brake", &"ride_sprint")
 	# The tilt is always on the rider's left, so "left" means "toward the tilt"
 	# on both lanes and this needs no per-lane flip.
-	rider.input.strafe = Input.get_axis(&"ride_left", &"ride_right")
+	rider.input.strafe = device.axis(&"ride_left", &"ride_right")
 	# "Lean in" is one roll on every pass, because riders swap sides at the
 	# turnaround rather than riding back down their own: the barrier is on the
 	# rider's left all match, so this needs no per-pass flip. See
 	# [method RailsPath.side_for].
-	rider.input.lean = Input.get_axis(&"ride_lean_out", &"ride_lean_in")
+	rider.input.lean = device.axis(&"ride_lean_out", &"ride_lean_in")
 	# For a rifle carrier this is the scope coming up; for a second it raises the
 	# spyglass instead, and freezes the plate where it stands. One input, because
 	# it is the same gesture: bring the instrument to the eye. See
 	# [method Rider.glass_up_at].
-	rider.input.scope = Input.is_action_pressed(&"scope")
+	rider.input.scope = device.pressed(&"scope")
 
 	_advance_aim()
 	rider.input.aim_yaw = _aim_yaw
@@ -148,14 +162,16 @@ func _advance_aim() -> void:
 		scale = rider.rifle_tuning.aim_scale_for(blend) * lerpf(1.0, scoped_aim_multiplier, blend)
 
 	# Mouse: a fixed amount of aim per unit of motion, frame rate independent.
+	# Accumulated by the device between ticks, and nothing at all for a pad
+	# player - the mouse exists once and belongs to whoever claimed it.
+	var motion := device.take_mouse_motion()
 	var wanted := Vector2(
-		-deg_to_rad(_mouse_motion.x * mouse_sensitivity * 0.001),
-		-deg_to_rad(_mouse_motion.y * mouse_sensitivity * 0.001),
+		-deg_to_rad(motion.x * mouse_sensitivity * 0.001),
+		-deg_to_rad(motion.y * mouse_sensitivity * 0.001),
 	)
-	_mouse_motion = Vector2.ZERO
 
 	# Stick: a rate, so it has to be scaled by the tick it feeds.
-	var stick := Input.get_vector(&"aim_left", &"aim_right", &"aim_up", &"aim_down")
+	var stick := device.vector(&"aim_left", &"aim_right", &"aim_up", &"aim_down")
 	if stick != Vector2.ZERO:
 		var rate := deg_to_rad(stick_sensitivity) * tick_delta
 		wanted -= stick * rate

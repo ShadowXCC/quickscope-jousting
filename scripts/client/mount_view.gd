@@ -20,6 +20,24 @@ const LANE_COLOURS := {
 	RailsPath.LANE_B: Color(0.20, 0.38, 0.76),
 }
 
+## Render layers reserved for the parts a camera has to be able to stop drawing
+## for its [i]own[/i] rider without stopping drawing them for anybody else.
+##
+## [b]A cull mask rather than a visibility flag, and splitscreen is why.[/b] M4
+## stopped a rider drawing its own torso once the camera was standing inside it,
+## and did it with [code]visible = false[/code] - which is correct with one
+## camera and wrong with two: it would blank a body the player on the other half
+## of the screen can legitimately see, and in a 2v2 that body may be the second
+## sitting 0.7 m in front of them. Visibility is a property of a mesh;
+## "don't draw this for me" is a property of a camera. So each hideable part
+## gets a layer of its own and a view clears exactly the bits of the rider it is
+## following. One mesh, two cameras, two answers.
+##
+## Four body bits (one per chair) and two banner bits (one per horse), from bit
+## 2 up, leaving the first two layers to everything that is drawn for everyone.
+const OWN_BODY_BIT := 2
+const OWN_BANNER_BIT := 6
+
 @onready var _banner: MeshInstance3D = $Banner
 @onready var _pole: MeshInstance3D = $BannerPole
 @onready var _horse: MeshInstance3D = $Horse
@@ -42,17 +60,42 @@ static func colour_of(lane: int) -> Color:
 	return LANE_COLOURS.get(lane, Color.WHITE)
 
 
-## Stop drawing the banner, for the rider the camera is following.
+## The layer one chair's body is drawn on. See [constant OWN_BODY_BIT].
+static func body_layer(target: int) -> int:
+	return 1 << (OWN_BODY_BIT + clampi(target, 0, SeatTable.TARGETS.size() - 1))
+
+
+## The layer one horse's heraldry is drawn on.
 ##
-## The horse and its neck are never hidden: docs/DESIGN.md has the horse block
-## shots, so a rider has to be able to see its own neck in the way of a low one.
-## Nor is any of this ever done to the opponent - its banner is the unscoped
-## spotting aid the long passes are read by.
-func set_banner_hidden(hidden: bool) -> void:
-	if _banner == null or _pole == null:
+## [b]Per horse rather than per chair, because the banner is the team's.[/b] Two
+## local players on one mount need different answers about it: the primary
+## scoping in has it swinging through the view, while its second - not scoped,
+## sitting in front of it - should still see the standard it rides under.
+static func banner_layer(lane: int) -> int:
+	return 1 << (OWN_BANNER_BIT + clampi(lane, 0, 1))
+
+
+## Put the heraldry on its own layer, so a camera can leave it out.
+##
+## The horse and its neck are never hidden from anybody: docs/DESIGN.md has the
+## horse block shots, so a rider has to be able to see its own neck in the way of
+## a low one. Nor is any of this ever done to the opponent - its banner is the
+## unscoped spotting aid the long passes are read by.
+func _apply_layers() -> void:
+	if _mount == null or _banner == null or _pole == null:
 		return
-	_banner.visible = not hidden
-	_pole.visible = not hidden
+	var layer := banner_layer(_mount.lane)
+	if _banner.layers == layer:
+		return
+	_banner.layers = layer
+	_pole.layers = layer
+
+
+## Assigned every frame rather than once, because the lane arrives with
+## [method Mount.configure] and that can run either side of this node's
+## [code]_ready[/code]. Guarded above, so it reaches the rendering server once.
+func _process(_delta: float) -> void:
+	_apply_layers()
 
 
 static func flat(colour: Color) -> StandardMaterial3D:

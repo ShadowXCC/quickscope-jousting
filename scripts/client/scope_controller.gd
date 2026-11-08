@@ -72,7 +72,15 @@ func _process(delta: float) -> void:
 		return
 
 	_material.set_shader_parameter(&"blend", rig.scope_blend())
-	_material.set_shader_parameter(&"cone_radius", _error_radius(rider, rig.camera().fov))
+	# [b]No ring for a rider that is not holding the rifle.[/b] The ring is how
+	# wrong the next shot might be, and a second has no next shot - what it is
+	# looking through is a spyglass. Drawn anyway it would be showing its
+	# primary's cone, because the rifle belongs to the mount: a number about
+	# somebody else's shot, on your own glass. Found when M6 first rendered a
+	# second's view; see RiderView._apply_layers for the other half of it.
+	var armed := rider.holds_rifle_at(NetworkTime.tick)
+	_material.set_shader_parameter(&"cone_radius",
+		_error_radius(rider, rig.camera().fov) if armed else 0.0)
 
 
 ## How far off the next shot may be, as a ring radius.

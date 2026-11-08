@@ -25,6 +25,9 @@ extends Node3D
 ##   --rounds=N              rounds a pass starts with, under --ammo=fixed
 ##   --wins=N                round wins that take the match, default 3
 ##   --team=N                riders a team: 1 for the duel, 2 for 2v2 (M5)
+##   --players=N             local players: 1, or 2 for splitscreen (M6)
+##   --pads=A,B              which pad drives each local player; k for keyboard
+##   --render-scale=F        3D resolution per viewport, 0.5 to 1.0 (M6)
 ##   --ready                 declare ready on arrival, for an unattended run
 ##
 ## Example, two local instances on an 80 ms round trip with 5% loss - which is
@@ -36,6 +39,11 @@ extends Node3D
 ## And to tune the quickscope on one machine, which is what M2 needs most:
 ##
 ##   tools/godot.sh -- --solo
+##
+## Two players on one machine, joining a 2v2 as a team - which is M6's
+## done-when, and the thing the flags exist to make unattended:
+##
+##   tools/godot.sh -- --join --team=2 --players=2 --pads=k,0
 
 const ARENA := "res://scenes/arena/tournament_grounds.tscn"
 const LOBBY := preload("res://scenes/ui/lobby.tscn")
@@ -50,6 +58,11 @@ var _jitter_ms := 0.0
 var _loss_pct := 0.0
 var _seed := 0
 var _practice := false
+## The devices the local players are holding, in slot order. The lobby replaces
+## this when somebody claims a chair there; --pads sets it for an unattended run.
+var _devices: Array = [{"kind": InputDevice.Kind.KEYBOARD, "pad": -1}]
+## 3D resolution per viewport. See [member NetClock.requested_render_scale].
+var _render_scale := 1.0
 ## Declare ready without being asked. See [member NetClock.requested_ready].
 var _auto_ready := false
 ## The match rules the host will play under, as the command line left them. The
@@ -149,9 +162,49 @@ func _parse_args() -> String:
 		elif arg.begins_with("--team="):
 			_rules.team_size = clampi(int(arg.split("=", true, 1)[1]), 1,
 				Hitboxes.SEATS_PER_MOUNT)
+		elif arg.begins_with("--players="):
+			_set_players(clampi(int(arg.split("=", true, 1)[1]), 1,
+				Hitboxes.SEATS_PER_MOUNT))
+		elif arg.begins_with("--pads="):
+			_set_pads(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--render-scale="):
+			_render_scale = clampf(float(arg.split("=", true, 1)[1]), 0.5, 1.0)
 		elif arg == "--ready":
 			_auto_ready = true
 	return auto
+
+
+## How many players are at this machine, keeping whatever devices have already
+## been named and filling the rest in with pads.
+##
+## [b]Pads for the extra players, because the mouse exists once.[/b] A second
+## player given the keyboard would be sharing a cursor and a WASD with the first,
+## which is not two players - it is one player with two riders.
+func _set_players(count: int) -> void:
+	while _devices.size() > count:
+		_devices.pop_back()
+	while _devices.size() < count:
+		_devices.append({"kind": InputDevice.Kind.PAD, "pad": _devices.size() - 1})
+
+
+## [code]--pads=k,0[/code]: the keyboard for the first player and pad 0 for the
+## second. Sets how many local players there are as well as what they hold, so it
+## can be given on its own.
+func _set_pads(list: String) -> void:
+	var claimed: Array = []
+	for part in list.split(",", false):
+		var token := part.strip_edges().to_lower()
+		if token == "k" or token == "kb" or token == "keyboard":
+			claimed.append({"kind": InputDevice.Kind.KEYBOARD, "pad": -1})
+		elif token.is_valid_int():
+			claimed.append({"kind": InputDevice.Kind.PAD, "pad": int(token)})
+		else:
+			push_error("[boot] unknown --pads entry %s; expected k or a pad number" % token)
+	if claimed.is_empty():
+		return
+	while claimed.size() > Hitboxes.SEATS_PER_MOUNT:
+		claimed.pop_back()
+	_devices = claimed
 
 
 ## Plain ENet unless the link was asked to be made worse, in which case the
@@ -174,6 +227,7 @@ func _host() -> void:
 	if _lobby != null:
 		_lobby.set_busy(true)
 	_set_status("hosting %son port %d…" % ["practice " if _practice else "", _port])
+	_hand_over_devices()
 	NetClock.requested_ready = _auto_ready
 	NetClock.request_host(_port, 4, build_transport(), _practice, _rules)
 	get_tree().change_scene_to_file(ARENA)
@@ -186,9 +240,21 @@ func _join(address: String) -> void:
 	if _lobby != null:
 		_lobby.set_busy(true)
 	_set_status("joining %s:%d…" % [address, _port])
+	_hand_over_devices()
 	NetClock.requested_ready = _auto_ready
 	NetClock.request_join(address, _port, build_transport())
 	get_tree().change_scene_to_file(ARENA)
+
+
+## Hand the device claims to the arena. See
+## [member NetClock.requested_devices].
+func _hand_over_devices() -> void:
+	# The panel is the authority while there is one, exactly as it is for the
+	# rules: somebody who sat down after the command line was parsed is a player.
+	if _lobby != null:
+		_devices = _lobby.devices()
+	NetClock.requested_devices = _devices
+	NetClock.requested_render_scale = _render_scale
 
 
 func _on_session_failed(reason: String) -> void:
@@ -215,7 +281,7 @@ func _report() -> PackedStringArray:
 			ProjectSettings.get_setting("application/config/name", "?"),
 			ProjectSettings.get_setting("application/config/version", "?"),
 		],
-		"M4 — the match, the HUD and the killcam",
+		"M6 — two players, one machine",
 		"Godot %s" % Engine.get_version_info()["string"],
 		"Renderer: %s" % RenderingServer.get_current_rendering_method(),
 		"GPU: %s" % RenderingServer.get_video_adapter_name(),
@@ -226,9 +292,17 @@ func _report() -> PackedStringArray:
 	if _delay_ms > 0.0 or _jitter_ms > 0.0 or _loss_pct > 0.0:
 		lines.append("Debug link: %.0f ms one-way (%.0f ms rtt), %.0f ms jitter, %.1f%% loss" % [
 			_delay_ms, _delay_ms * 2.0, _jitter_ms, _loss_pct])
+	lines.append("Local: %s" % _describe_devices())
 	lines.append("")
 	lines.append(_status)
 	return lines
+
+
+func _describe_devices() -> String:
+	var parts := PackedStringArray()
+	for spec: Dictionary in _devices:
+		parts.append(InputDevice.describe_spec(spec))
+	return " · ".join(parts)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

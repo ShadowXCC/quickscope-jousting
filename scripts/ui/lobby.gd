@@ -23,6 +23,12 @@ class_name Lobby
 ## something would need the session up to know there were two of them, which is
 ## the arena's job; so the arena asks, on the line, where the other rider is
 ## visible. See [member MatchSim.require_ready].
+##
+## [b]Who is at this machine [i]is[/i] here (M6), and it has to be.[/b] How many
+## people are on the sofa cannot be discovered from the network, the command line
+## or the arena - the only evidence is somebody pressing something before the
+## match starts, and this is the only screen there is to press it on. So the
+## panel carries a roster of devices: see [method devices].
 
 ## Host a match on this machine. [param practice] fills the other lane with a
 ## target rider instead of waiting for somebody.
@@ -41,6 +47,20 @@ signal join_requested(address: String)
 @onready var _practice_button: Button = $Backdrop/Panel/Ride/Practice
 @onready var _join_button: Button = $Backdrop/Panel/Ride/JoinRow/Join
 @onready var _note: Label = $Backdrop/Panel/Note
+@onready var _player_lines: Array[Label] = [
+	$Backdrop/Panel/Players/One, $Backdrop/Panel/Players/Two,
+]
+
+## The devices claimed so far, in slot order.
+##
+## [b]Slot 0 starts as the keyboard and mouse, and can be freed.[/b] Somebody who
+## opened the game and clicked Host is holding a mouse, so the common case needs
+## no ceremony at all: start, press a pad button if there are two of you, ride.
+## Two players on two pads is the case that needs the extra step - P frees the
+## keyboard, and then both pads claim - and it is the rarer one.
+var _devices: Array[InputDevice] = []
+## Every device that could be claimed, kept as children so the tree frees them.
+var _offered: Array[InputDevice] = []
 
 
 func _ready() -> void:
@@ -65,6 +85,93 @@ func _ready() -> void:
 	# is about to do anyway.
 	_address.text_submitted.connect(func(_text: String) -> void: _emit_join())
 	_on_ammo_selected(_ammo.selected)
+	_build_roster()
+
+
+# --- Who is at this machine ---
+
+## Offer every device, and seat the keyboard in slot 0.
+func _build_roster() -> void:
+	for device: InputDevice in InputDevice.available():
+		add_child(device)
+		_offered.append(device)
+		if device.is_keyboard():
+			_devices.append(device)
+	_refresh_players()
+
+
+## Watch for a device asking in or out.
+##
+## [b]Polled rather than driven by [method _input], because a device is the
+## question here.[/b] An [InputEvent] arriving at this Control has already been
+## flattened into the action map, which is exactly what cannot tell two pads
+## apart - and telling them apart is the whole job. See [InputDevice].
+func _process(_delta: float) -> void:
+	var changed := false
+	for device: InputDevice in _offered:
+		if not device.is_connected_device():
+			# A pad pulled out of the machine gives up its chair, or a player
+			# who has gone would hold a slot nobody can drive.
+			changed = _release(device) or changed
+			continue
+		var seated := _seat_of(device) >= 0
+		if seated and device.wants_out():
+			changed = _release(device) or changed
+		elif not seated and device.wants_in():
+			changed = _claim(device) or changed
+	if changed:
+		_refresh_players()
+
+
+func _seat_of(device: InputDevice) -> int:
+	for slot in _devices.size():
+		if _devices[slot].same_as(device):
+			return slot
+	return -1
+
+
+func _claim(device: InputDevice) -> bool:
+	if _devices.size() >= Hitboxes.SEATS_PER_MOUNT:
+		say("Two players a machine. P frees the keyboard.")
+		return false
+	_devices.append(device)
+	return true
+
+
+func _release(device: InputDevice) -> bool:
+	var slot := _seat_of(device)
+	if slot < 0:
+		return false
+	_devices.remove_at(slot)
+	return true
+
+
+func _refresh_players() -> void:
+	for slot in _player_lines.size():
+		var line := _player_lines[slot]
+		if slot < _devices.size():
+			line.text = "%d  %s" % [slot + 1, _devices[slot].describe()]
+			line.modulate.a = 1.0
+		elif slot == _devices.size():
+			line.text = "%d  press a pad button to join" % (slot + 1)
+			line.modulate.a = 0.7
+		else:
+			line.text = ""
+
+
+## The devices the players at this machine are holding, in slot order, as specs
+## the arena can rebuild. [Boot] reads this when a button is pressed.
+##
+## Never empty: a machine with nobody claimed is somebody who started the game
+## with a mouse and clicked Host, and leaving them with no rider would be a
+## panel punishing them for not reading it.
+func devices() -> Array:
+	var specs: Array = []
+	for device: InputDevice in _devices:
+		specs.append(device.to_spec())
+	if specs.is_empty():
+		specs.append({"kind": InputDevice.Kind.KEYBOARD, "pad": -1})
+	return specs
 
 
 func _emit_join() -> void:

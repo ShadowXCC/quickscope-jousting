@@ -21,7 +21,6 @@ class_name RiderView
 @onready var _plate: MeshInstance3D = $ShieldMount/Plate
 
 var _rider: Rider
-var _own_parts_hidden := false
 
 
 func _ready() -> void:
@@ -55,13 +54,14 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _rider == null or _rider.mount == null or _rider.mount.rails == null:
 		return
+	_apply_layers()
 	var occupied := _rider.is_occupied()
 	var tick := NetworkTime.tick
 	var alive := _rider.is_alive_at(tick)
 	var has_rifle := occupied and _rider.holds_rifle_at(tick)
 	var has_plate := occupied and _rider.holds_shield_at(tick)
 
-	_body.visible = occupied and not _own_parts_hidden
+	_body.visible = occupied
 	_rifle_mount.visible = has_rifle
 	_shield_mount.visible = has_plate
 
@@ -90,22 +90,45 @@ func _process(_delta: float) -> void:
 		_shield_mount.visible = false
 
 
-## Stop drawing the parts of this rider that a camera at its sight stands
-## inside: the torso.
+## Put this rider's torso on the layer its own camera can leave out.
 ##
-## [b]Only ever for the rider the camera is following, and only while scoping
-## in.[/b] The scope-in sweeps the camera from the third-person orbit to the
-## sight over [member RifleTuning.scope_in_ms], and it arrives standing in the
-## rider's own chest: the sight sits a few centimetres outside a 0.32 m capsule,
-## so from anywhere near fully scoped the torso fills the view. This went
-## unnoticed until M4's killcam froze a frame in the middle of that sweep - a
-## quickscope fires inside the snap window, 180-280 ms, which is exactly there.
+## [b]Why the torso is hideable at all.[/b] The scope-in sweeps the camera from
+## the third-person orbit to the sight over
+## [member RifleTuning.scope_in_ms], and it arrives standing in the rider's own
+## chest: the sight sits a few centimetres outside a 0.32 m capsule, so from
+## anywhere near fully scoped the torso fills the view. This went unnoticed until
+## M4's killcam froze a frame in the middle of that sweep - a quickscope fires
+## inside the snap window, 180-280 ms, which is exactly there.
+##
+## [b]Hidden from one camera, not from the world, and M6 is what forced the
+## difference.[/b] This used to set [code]visible = false[/code], which is the
+## same thing while there is one camera. With a splitscreen pair it is not: the
+## other player may be the second riding in front of this torso, and blanking it
+## for them would be hiding a team-mate. See [method MountView.body_layer].
 ##
 ## [b]The rider in front is never hidden, and that is the M5 decision.[/b] A
 ## primary shoots over its second from a raised sight rather than through it, so
 ## the screen is visible to the person it is protecting. Hiding it would mean
 ## shooting past something you cannot see.
-func set_own_parts_hidden(hidden: bool) -> void:
-	_own_parts_hidden = hidden
-	if _body != null:
-		_body.visible = _rider != null and _rider.is_occupied() and not hidden
+## [b]The plate goes with the torso, and the first rendered second's-eye view is
+## what found that.[/b] A second holds a 1.2 x 1.0 m plate at arm's length in the
+## direction it is aiming, so a camera at its own sight is looking straight into
+## it: raising the glass filled the whole window with the back of its own shield.
+## Nothing had ever drawn that view - M5's second rode in a headless harness, and
+## the screenshot tool only ever rendered a primary - so the role shipped
+## unplayable from the one seat it is played from.
+##
+## [b]Hidden only while the glass is up, which is exactly when it costs
+## nothing.[/b] M5 froze the plate where it stands for as long as the glass is
+## raised (docs/DESIGN.md: "a glass up is a shield not swinging"), so the player
+## is not steering it at the moment it stops being drawn. Lowered, the second is
+## in third person and watches its own plate swing, which is the mechanic.
+func _apply_layers() -> void:
+	if _rider == null or _body == null:
+		return
+	var layer := MountView.body_layer(_rider.target_id())
+	if _body.layers == layer:
+		return
+	_body.layers = layer
+	if _plate != null:
+		_plate.layers = layer

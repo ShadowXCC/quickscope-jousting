@@ -33,14 +33,39 @@ class_name Hud
 ## A won round, and one still to be ridden.
 const PENNANT_SIZE := Vector2(16.0, 26.0)
 const PENNANT_EMPTY := Color(0.10, 0.10, 0.12, 0.55)
+## One round in the chamber.
+const PIP_SIZE := Vector2(22.0, 10.0)
+## The width this HUD was laid out against: the Deck's, which is the floor
+## target docs/DESIGN.md sets for legibility.
+const AUTHORED_WIDTH := 1280.0
 
 var sim: MatchSim
+
+## Which of this machine's players this HUD belongs to.
+##
+## [b]A HUD reads one player's chamber, and from M6 it has to be told which.[/b]
+## It used to follow [member MatchSim.local_rider], which is the right answer on
+## any machine with one player and the wrong one on both halves of a
+## splitscreen: two HUDs following "the local rider" would both show slot 0's
+## ammunition, condition and glass. The score and the pennants are the same on
+## both, because those are the team's.
+var slot := 0
 
 var _rider: Rider = null
 ## Pennant rects, by lane, left to right.
 var _pennants := {RailsPath.LANE_A: [], RailsPath.LANE_B: []}
 ## Ammunition pips, left to right.
 var _pips: Array[ColorRect] = []
+## How much of the authored size this HUD is drawn at.
+##
+## [b]A splitscreen half is 640 px wide and this HUD was laid out for 1280.[/b]
+## Everything in it is anchored, so nothing falls off the screen on its own - but
+## a 44 px banner and a 420 px pass readout in half the width are two lines of
+## text meeting in the middle. So the whole thing is scaled once, when the view
+## is built, rather than re-authored: one number, and the layout keeps the
+## proportions a playtest has already looked at. See [method set_ui_scale].
+var ui_scale := 1.0
+
 var _herald_left := 0.0
 ## Put up by a round or a match ending, and cleared when the next one forms.
 var _banner := ""
@@ -66,9 +91,65 @@ func _ready() -> void:
 	_banner_label.text = ""
 
 
-func setup(p_sim: MatchSim) -> void:
+## Draw this HUD at [param factor] of its authored size.
+##
+## Called before [method setup], because the pennants and the pips are built
+## there and want the scale already applied.
+##
+## Floored well above nothing: past about two thirds the outlines stop separating
+## the text from the arena behind it, which at 500 m is a pale sky and a pale
+## rider. A splitscreen half wants roughly 0.78, which is what
+## [method for_width] returns for 640 px.
+func set_ui_scale(factor: float) -> void:
+	factor = clampf(factor, 0.66, 1.0)
+	if is_equal_approx(factor, ui_scale):
+		return
+	var relative := factor / ui_scale
+	ui_scale = factor
+	for child in get_children():
+		if child is Control:
+			_scale_control(child as Control, relative)
+	_rebuild_pennants()
+	_rebuild_pips()
+
+
+## The scale a view this wide should draw its HUD at.
+static func for_width(width: float) -> float:
+	return clampf(width / AUTHORED_WIDTH, 0.66, 1.0)
+
+
+## Scale the offsets, the fonts and the outlines of one control and everything
+## under it.
+##
+## [b]Offsets and not a [member Control.scale].[/b] Scaling the node would scale
+## the anchoring with it and pull every readout toward the top left corner;
+## these are anchored to four different corners on purpose, and each has to stay
+## in its own.
+func _scale_control(control: Control, factor: float) -> void:
+	control.offset_left *= factor
+	control.offset_top *= factor
+	control.offset_right *= factor
+	control.offset_bottom *= factor
+	control.custom_minimum_size *= factor
+	if control is Label:
+		var label := control as Label
+		label.add_theme_font_size_override(&"font_size",
+			maxi(10, roundi(label.get_theme_font_size(&"font_size") * factor)))
+		label.add_theme_constant_override(&"outline_size",
+			maxi(2, roundi(label.get_theme_constant(&"outline_size") * factor)))
+	if control is HBoxContainer:
+		var box := control as HBoxContainer
+		box.add_theme_constant_override(&"separation",
+			maxi(2, roundi(box.get_theme_constant(&"separation") * factor)))
+	for child in control.get_children():
+		if child is Control:
+			_scale_control(child as Control, factor)
+
+
+func setup(p_sim: MatchSim, p_slot: int = 0) -> void:
 	sim = p_sim
-	_rider = sim.local_rider
+	slot = p_slot
+	_rider = sim.local_riders[slot] if slot < sim.local_riders.size() else null
 	sim.local_rider_assigned.connect(_on_local_rider_assigned)
 	sim.rules_published.connect(_on_rules_published)
 	sim.ready_changed.connect(_on_ready_changed)
@@ -90,7 +171,9 @@ func say(text: String) -> void:
 	_herald_left = herald_time + herald_fade
 
 
-func _on_local_rider_assigned(rider: Rider) -> void:
+func _on_local_rider_assigned(rider: Rider, p_slot: int) -> void:
+	if p_slot != slot:
+		return
 	_rider = rider
 	_rebuild_pennants()
 	_rebuild_pips()
@@ -347,7 +430,7 @@ func _refresh_banner() -> void:
 
 ## What the arena is waiting for, on the line before the first round.
 func _forming_prompt() -> String:
-	if sim.awaiting_local_ready():
+	if sim.awaiting_ready(slot):
 		return "ENTER — READY"
 	var theirs := RailsPath.opposing_lane(_mine())
 	if sim.occupants_of(theirs) == 0:
@@ -378,7 +461,14 @@ func _roster_hint() -> String:
 		var rider := sim.rider_for_target(target)
 		var mark := "·"
 		if rider != null and rider.is_occupied():
-			mark = "YOU" if rider == _rider else "×"
+			mark = "×"
+			if rider == _rider:
+				mark = "YOU"
+			elif sim.local_riders.has(rider):
+				# The other half of the sofa. Marked apart from a stranger
+				# because a couch pair has to be able to see where its partner
+				# has sat down before it decides where to sit.
+				mark = "P%d" % (sim.local_riders.find(rider) + 1)
 		chairs.append("%d %s%s %s" % [
 			i + 1,
 			RailsPath.lane_name(Hitboxes.lane_of_target(target)).to_upper(),
@@ -389,7 +479,7 @@ func _roster_hint() -> String:
 
 
 func _rematch_prompt() -> String:
-	if sim.awaiting_local_ready():
+	if sim.awaiting_ready(slot):
 		return "ENTER — READY"
 	if NetClock.is_server:
 		return "R — RIDE AGAIN"
@@ -408,7 +498,7 @@ func _rebuild_pennants() -> void:
 		rects.clear()
 		for i in target:
 			var rect := ColorRect.new()
-			rect.custom_minimum_size = PENNANT_SIZE
+			rect.custom_minimum_size = PENNANT_SIZE * ui_scale
 			# Otherwise a box in an HBoxContainer is stretched to the row's
 			# height and the pennants become bars.
 			rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -451,7 +541,7 @@ func _rebuild_pips() -> void:
 	var cap := sim.rifle_tuning.ammo_cap if sim != null and sim.rifle_tuning != null else 3
 	for i in cap:
 		var pip := ColorRect.new()
-		pip.custom_minimum_size = Vector2(22.0, 10.0)
+		pip.custom_minimum_size = PIP_SIZE * ui_scale
 		pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		pip.color = PENNANT_EMPTY
 		_pip_row.add_child(pip)

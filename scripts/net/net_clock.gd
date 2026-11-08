@@ -58,6 +58,28 @@ var requested_rules: MatchRules = null
 ## ride. Set by [code]--ready[/code]; off for anyone playing.
 var requested_ready := false
 
+## The devices the players at this machine claimed, in slot order, as
+## [method InputDevice.to_spec] dictionaries.
+##
+## [b]One entry per local player, and its length is how many there are.[/b] The
+## lobby is where a device is claimed and the arena is where it is read, and
+## nothing survives in between - changing scenes frees the lobby and every node
+## in it - so the claim travels as data, for the same reason the match rules do.
+## One entry is the ordinary single player; two is splitscreen.
+##
+## Defaults to the keyboard and mouse, which is what somebody who started the
+## game and pressed H is holding.
+var requested_devices: Array = [{"kind": InputDevice.Kind.KEYBOARD, "pad": -1}]
+
+## What fraction of each viewport's resolution the 3D is rendered at.
+##
+## docs/DESIGN.md asks for "2P splitscreen 60 fps with resolution scaling", and
+## this is the dial: 1.0 is native, and anything below renders the world smaller
+## and scales it up while the HUD and the scope overlay stay sharp, because they
+## are drawn after. Set by [code]--render-scale[/code]; left at native for
+## anybody who has not measured a reason to lower it.
+var requested_render_scale := 1.0
+
 ## What to connect as, once somebody is ready for it. See [method request_host].
 var _pending := {}
 

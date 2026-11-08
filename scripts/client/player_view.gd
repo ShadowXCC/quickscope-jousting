@@ -1,0 +1,211 @@
+extends SubViewportContainer
+class_name PlayerView
+## One local player's window on the arena: a viewport, a camera, a scope and a
+## HUD, all belonging to one pair of hands.
+##
+## [b]Everything that used to be "the" camera is now one of these.[/b] Until M6
+## the arena held a [CameraRig], a [ScopeController] and a [Hud], and they were
+## the client layer - because a machine had one player and that was a safe thing
+## to assume. A splitscreen pair makes each of them a per-player thing, and this
+## is where a player's set of them lives, with the one input device they are
+## driven by.
+##
+## [b]Rendered through a [SubViewport], and in single player too.[/b] A
+## splitscreen half has to be its own render target, and the alternative - the
+## one view on the root viewport and two views in subviewports - is two rendering
+## paths, where the one a person plays most is the one the splitscreen tests
+## never touch. So there is one path: one player is one view filling the window.
+## The cost is a full-screen blit; the saving is that the only configuration M5's
+## verified game can be played under is the one M6's checks exercise.
+##
+## [b]The world is shared, deliberately.[/b] [member SubViewport.own_world_3d]
+## stays false, so both halves draw the same arena, the same mounts and the same
+## tracers - and the simulation knows nothing about any of it. The one thing that
+## differs between the halves is which camera is looking and what it leaves out;
+## see [method MountView.body_layer].
+
+const HUD_SCENE := preload("res://scenes/ui/hud.tscn")
+
+## Which of this machine's players this view belongs to. Slot 0 is on the left.
+var slot := 0
+## The hands driving it. Never shared with another view: see [InputDevice].
+var device: InputDevice
+## The chair it is looking out of, or null while waiting for one.
+var rider: Rider
+
+var _sim: MatchSim
+var _viewport: SubViewport
+var _rig: CameraRig
+var _scope: ScopeController
+var _hud: Hud
+var _player: LocalPlayer
+## The rig a killcam borrows this window with, built on first use.
+var _replay_rig: CameraRig
+## The line over a replay, built on first use.
+var _caption: Label
+
+
+func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: float = 1.0) -> void:
+	_sim = p_sim
+	slot = p_slot
+	device = p_device
+	name = "View%d" % (slot + 1)
+
+	stretch = true
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# The container must not eat the events the arena reads its keys from. There
+	# is nothing clickable in a view - the HUD is a readout - so this costs
+	# nothing and stops a stray press being swallowed by whichever half of the
+	# screen the cursor happens to be over.
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	_viewport = SubViewport.new()
+	_viewport.name = "Viewport"
+	# Project settings configure the root viewport only, so everything the
+	# renderer decision in docs/DESIGN.md is about has to be restated here or a
+	# splitscreen half would quietly be drawn without it. MSAA is the one that
+	# matters most: the whole art direction is a silhouette read at 500 m.
+	_viewport.msaa_3d = ProjectSettings.get_setting(
+		"rendering/anti_aliasing/quality/msaa_3d", Viewport.MSAA_2X) as Viewport.MSAA
+	_viewport.scaling_3d_scale = render_scale
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# This viewport is a window on the world, not a place input arrives: the
+	# devices are polled directly, and the arena's keys are read in the main
+	# tree. Handling input locally here would give the half under the cursor a
+	# second opinion about every event.
+	_viewport.handle_input_locally = false
+	_viewport.gui_disable_input = true
+	add_child(_viewport)
+
+	# A camera from the first frame, so a player still waiting for a chair sees
+	# the arena rather than a grey void.
+	_rig = CameraRig.new()
+	_rig.name = "CameraRig"
+	_viewport.add_child(_rig)
+	_rig.setup(_sim.rider_for_lane(RailsPath.LANE_A))
+
+	_scope = ScopeController.new()
+	_scope.name = "Scope"
+	_viewport.add_child(_scope)
+
+	_hud = HUD_SCENE.instantiate()
+	_viewport.add_child(_hud)
+	_hud.setup(_sim, slot)
+
+
+## Put the HUD at the size this view is actually being drawn at. Called once the
+## container has been laid out, because until then its width is nothing.
+func fit_hud() -> void:
+	if _hud != null:
+		_hud.set_ui_scale(Hud.for_width(size.x))
+
+
+## Take over this window for [param new_rider]: the camera, the scope, the HUD
+## and the input that drives it.
+func bind(new_rider: Rider) -> void:
+	rider = new_rider
+	_rig.setup(rider)
+	_rig.make_current()
+	_scope.setup(rider, _rig)
+
+	# The input lives on the rider rather than in the view, because that is
+	# where it has lived since M1: it writes the rider's input node and nothing
+	# else, and the sim is what owns the rider. What M6 adds is which hands.
+	if _player != null:
+		_player.queue_free()
+	_player = LocalPlayer.new()
+	_player.name = "LocalPlayer%d" % (slot + 1)
+	_player.setup(rider, _sim, device)
+	rider.add_child(_player)
+
+
+## Hand this window to a killcam, looking out of [param ghost]'s eyes.
+##
+## [b]Both halves watch the same kill, each through a rig of its own.[/b] A
+## camera is current in one viewport, so a replay cannot be shown in two windows
+## with one rig - but it is the same ghost, the same recording and the same tick,
+## so the two halves show the same thing rather than two replays. See [Killcam].
+func enter_replay(ghost: Rider) -> CameraRig:
+	if _replay_rig == null:
+		_replay_rig = CameraRig.new()
+		_replay_rig.name = "ReplayRig"
+		_viewport.add_child(_replay_rig)
+	_replay_rig.setup(ghost)
+	_replay_rig.make_current()
+	# For the length of a replay the scope belongs to the killer, not to the
+	# viewer: the overlay reads its rider's scope state and its rig's field of
+	# view, so pointing both at the ghost makes the replay show the scope coming
+	# up exactly as it did for the player who took the shot.
+	_scope.setup(ghost, _replay_rig)
+	return _replay_rig
+
+
+## Take the window back. Snapped rather than swept; see
+## [method CameraRig.make_current].
+func leave_replay() -> void:
+	_rig.make_current()
+	_scope.setup(rider, _rig)
+
+
+## The line over a replay, in this window.
+##
+## [b]Per window rather than one across the screen.[/b] A single caption centred
+## on a 1280 px window lands on the seam between the two halves, with half of
+## each word in a different player's view. It is the same text in both, because
+## it is the same kill.
+func show_replay_caption(text: String) -> void:
+	if _caption == null:
+		_caption = Label.new()
+		_caption.name = "Caption"
+		_caption.anchor_right = 1.0
+		_caption.anchor_top = 1.0
+		_caption.anchor_bottom = 1.0
+		_caption.offset_top = -148.0
+		_caption.offset_bottom = -96.0
+		_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_caption.add_theme_font_size_override(&"font_size",
+			maxi(16, roundi(28.0 * Hud.for_width(size.x))))
+		_caption.add_theme_color_override(&"font_color", Color(1.0, 0.96, 0.88))
+		_caption.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.85))
+		_caption.add_theme_constant_override(&"outline_size", 7)
+		_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var layer := CanvasLayer.new()
+		layer.name = "CaptionLayer"
+		# Above the HUD, which takes layer 2: for the length of the replay this
+		# is what the screen is about.
+		layer.layer = 3
+		layer.add_child(_caption)
+		_viewport.add_child(layer)
+	_caption.text = text
+	_caption.visible = true
+
+
+func hide_replay_caption() -> void:
+	if _caption != null:
+		_caption.visible = false
+
+
+## This player's herald line. Each half has its own, because what just happened
+## to one of them did not necessarily happen to the other.
+func say(text: String) -> void:
+	if _hud != null:
+		_hud.say(text)
+
+
+func hud() -> Hud:
+	return _hud
+
+
+func rig() -> CameraRig:
+	return _rig
+
+
+func scope() -> ScopeController:
+	return _scope
+
+
+## The chair this view is looking out of, as a target id, or -1.
+func target_id() -> int:
+	return rider.target_id() if rider != null else -1

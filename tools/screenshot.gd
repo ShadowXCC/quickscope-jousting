@@ -9,6 +9,7 @@ extends Node
 ## 1280x800 screen" is a question about a picture.
 ##
 ##   tools/screenshot.sh                   # the default sweep, 1280x800
+##   tools/screenshot.sh --players=2       # splitscreen, two riders driven
 ##
 ## [b]It drives the rider directly, after taking the player's hands off.[/b] The
 ## arena attaches a [LocalPlayer] that samples the keyboard every tick, which
@@ -44,7 +45,13 @@ var _lobby_only := false
 var _arena: Node3D
 var _sim: MatchSim
 var _assist: AimAssist
+## Every chair at this machine, by slot. One for the ordinary sweep, two for
+## splitscreen - and both are driven, because a second window showing a rider
+## nobody is steering is a picture of half a feature.
+var _riders: Array[Rider] = []
 var _rider: Rider
+## How many players to put at this machine. See NetClock.requested_devices.
+var _players := 1
 var _hands_off := false
 var _fire_pending := false
 var _started_tick := -1
@@ -72,6 +79,14 @@ func _ready() -> void:
 	# Practice, so one process is a whole match: the other lane is filled by a
 	# TargetRider that rides and never fires.
 	NetClock.request_host(NetTransport.DEFAULT_PORT + 70, 4, null, true, _rules)
+	# Who is at this machine, which is what decides how many windows the arena
+	# builds. The second player is given a pad it does not need: nothing here
+	# reads a device, because the LocalPlayers are freed below.
+	NetClock.requested_devices = []
+	for slot in _players:
+		NetClock.requested_devices.append({
+			"kind": InputDevice.Kind.KEYBOARD if slot == 0 else InputDevice.Kind.PAD,
+			"pad": slot - 1})
 	# Added as a child rather than switched to, so this node survives to take
 	# the pictures. The arena brings up its own session; see its _ready.
 	_arena = ARENA.instantiate()
@@ -90,7 +105,7 @@ func _ready() -> void:
 	NetworkTime.before_tick_loop.connect(_on_before_tick_loop)
 	# And in case the lane was claimed between the instantiate and here.
 	if _sim.local_rider != null:
-		_on_local_rider_assigned(_sim.local_rider)
+		_on_local_rider_assigned(_sim.local_rider, 0)
 
 
 func _parse_args() -> void:
@@ -104,22 +119,37 @@ func _parse_args() -> void:
 			_timeout_sec = int(value)
 		elif arg.begins_with("--team="):
 			_rules.team_size = clampi(int(value), 1, Hitboxes.SEATS_PER_MOUNT)
+		elif arg.begins_with("--players="):
+			_players = clampi(int(value), 1, Hitboxes.SEATS_PER_MOUNT)
 		elif arg == "--lobby":
 			_lobby_only = true
 
 
-func _on_local_rider_assigned(rider: Rider) -> void:
-	_rider = rider
+func _on_local_rider_assigned(rider: Rider, slot: int) -> void:
+	while _riders.size() <= slot:
+		_riders.append(null)
+	if _riders[slot] == rider:
+		return
+	_riders[slot] = rider
+	if slot == 0:
+		_rider = rider
+
+	# The arena is waiting for a person; there is not one. The LocalPlayer it
+	# attached is freed, after which the input below is the only thing writing
+	# to the rider. Named by slot since M6, because a machine may have two.
+	var player := rider.get_node_or_null("LocalPlayer%d" % (slot + 1))
+	if player != null:
+		player.queue_free()
+	# Readied per chair, because a machine with two players is two chairs
+	# waiting - and a round that forms for one of them does not form.
+	get_tree().create_timer(1.1).timeout.connect(
+		func() -> void: _sim.set_local_ready(true, slot))
+	if slot != 0:
+		return
+
 	# On the line first, so the prompt the arena shows while it waits for a
 	# rider to say it is ready gets into the sweep, then ready a moment later.
 	_capture_in(0.7, "on-the-line")
-	get_tree().create_timer(1.1).timeout.connect(func() -> void: _sim.set_local_ready(true))
-	# The arena is waiting for a person; there is not one. The LocalPlayer it
-	# attached is freed, after which the input below is the only thing writing
-	# to the rider.
-	var player := rider.get_node_or_null("LocalPlayer")
-	if player != null:
-		player.queue_free()
 	_hands_off = true
 	# Nothing should be captured with a cursor grabbed over it.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -151,7 +181,9 @@ func _on_before_tick_loop() -> void:
 	var tick := NetworkTime.tick
 	if _started_tick < 0:
 		_started_tick = tick
-	_drive(_rider, tick)
+	for seated: Rider in _riders:
+		if seated != null:
+			_drive(seated, tick)
 
 	var phase := _sim.flow.phase_at(tick)
 	# One frame from each thing worth looking at, named for what it shows.

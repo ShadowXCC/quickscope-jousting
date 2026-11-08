@@ -1,6 +1,6 @@
 extends Node3D
-## The playable arena. Builds the grounds, then wires input, a camera, a scope
-## and a HUD to whichever rider this machine turns out to own.
+## The playable arena. Builds the grounds, then gives every player at this
+## machine a window on it, wired to whichever rider they turn out to own.
 ##
 ## Everything here is the client half of the split in docs/DESIGN.md: the
 ## simulation under [MatchSim] does not know this scene exists, which is what
@@ -12,22 +12,24 @@ extends Node3D
 ## [member MatchSim.require_ready] on, puts the prompt on the [Hud], and sends
 ## the keypress back - the sim stays the arbiter of when a round forms, and the
 ## only new thing it learns is that somebody pressed something.
+##
+## [b]From M6 the per-player half of that lives in [SplitscreenManager].[/b] The
+## camera, the scope, the HUD and the input were fields here while a machine had
+## one player; they are now a [PlayerView] each, one per person on the sofa. What
+## is left in this scene is what the whole machine shares: the grounds, the
+## recording, the replay, and the keys that belong to nobody in particular.
 
 const LAYOUT: ArenaLayout = preload("res://resources/tuning/arena_layout.tres")
 const TUNING: RiderTuning = preload("res://resources/tuning/rider.tres")
-const HUD_SCENE := preload("res://scenes/ui/hud.tscn")
 
 @onready var _arena: ArenaBuilder = $Arena
 @onready var _sim: MatchSim = $MatchSim
 @onready var _overlay: DebugOverlay = $DebugOverlay
 
-var _rig: CameraRig
-var _scope: ScopeController
+var _split: SplitscreenManager
 var _shots: ShotView
-var _hud: Hud
 var _recorder: ReplayRecorder
 var _killcam: Killcam
-var _player: LocalPlayer
 ## Practice targets, one per bot-filled chair. A list rather than one, because a
 ## 2v2 can have three of them: an arena that kept only the last would leave two
 ## riders sitting still.
@@ -37,6 +39,10 @@ var _targets: Array[TargetRider] = []
 func _ready() -> void:
 	_arena.build(LAYOUT)
 
+	# How many people are at this machine is something only the lobby or the
+	# command line can know, so the sim is told before it asks the host for
+	# chairs. See MatchSim.local_players.
+	_sim.local_players = maxi(1, NetClock.requested_devices.size())
 	_sim.local_rider_assigned.connect(_on_local_rider_assigned)
 	_sim.seat_assigned.connect(_on_seat_assigned)
 	# A person is watching, so the first round waits to be asked for. See the
@@ -44,26 +50,19 @@ func _ready() -> void:
 	_sim.require_ready = true
 	_overlay.setup(_sim)
 
-	# A camera from the first frame, so a peer still waiting for a lane sees the
-	# arena rather than a grey void.
-	_rig = CameraRig.new()
-	_rig.name = "CameraRig"
-	add_child(_rig)
-	_rig.setup(_sim.rider_for_lane(RailsPath.LANE_A))
-
-	_scope = ScopeController.new()
-	_scope.name = "Scope"
-	add_child(_scope)
+	# One window per player, each with a camera from the first frame - so
+	# somebody still waiting for a chair sees the arena rather than a grey void.
+	_split = SplitscreenManager.new()
+	add_child(_split)
+	_split.setup(_sim, NetClock.requested_devices, NetClock.requested_render_scale)
+	_split.ready_declared.connect(_on_ready_declared)
+	_split.seat_requested.connect(_on_seat_requested)
+	_split.skip_requested.connect(_on_skip_requested)
 
 	_shots = ShotView.new()
 	_shots.name = "ShotView"
 	add_child(_shots)
-	_shots.scope = _scope
 	_shots.attach(_sim)
-
-	_hud = HUD_SCENE.instantiate()
-	add_child(_hud)
-	_hud.setup(_sim)
 
 	# Recording starts with the arena and runs for the whole match: a killcam
 	# cannot ask for the seconds before it was wanted.
@@ -75,9 +74,9 @@ func _ready() -> void:
 	_killcam = Killcam.new()
 	_killcam.name = "Killcam"
 	add_child(_killcam)
+	# Every window watches the same replay. See Killcam.views.
+	_killcam.views = _split.views()
 	_killcam.setup(_sim, _recorder, _shots)
-	_killcam.started.connect(_on_killcam_started)
-	_killcam.finished.connect(_on_killcam_finished)
 
 	# Connect only now, with the riders already in the tree. Doing it the other
 	# way round means the host starts replicating to a peer whose riders do not
@@ -90,10 +89,12 @@ func _ready() -> void:
 
 	if NetClock.requested_practice:
 		_fill_practice_lane()
-	# A lane claimed before this scene finished coming up has already fired the
-	# signal above, so an unattended run has to be asked once more here.
-	if NetClock.requested_ready and _sim.local_rider != null:
-		_sim.set_local_ready(true)
+	# A chair claimed before this scene finished coming up has already fired the
+	# signal above, so an unattended run has to be asked once more here - for
+	# every player, because a pair is two chairs on the line.
+	if NetClock.requested_ready:
+		for slot in _sim.local_riders.size():
+			_sim.set_local_ready(true, slot)
 
 
 ## The barrier is as long as the pass and withdrawn through a turnaround, so the
@@ -110,23 +111,27 @@ func _process(_delta: float) -> void:
 		if _killcam != null and _killcam.is_playing() else NetworkTime.tick))
 
 
-func _on_local_rider_assigned(rider: Rider) -> void:
-	_rig.setup(rider)
-	_rig.make_current()
-	_scope.setup(rider, _rig)
-	_shots.local_lane = rider.lane
+## A chair at this machine changed hands. The window is wired by
+## [SplitscreenManager]; what is left here is the arena-wide bookkeeping.
+func _on_local_rider_assigned(_rider: Rider, slot: int) -> void:
+	# Which lanes are "ours", for telling our own tracers apart, and which scope
+	# a hit marker belongs to. Rebuilt whole rather than appended to: a couch
+	# pair can be on two lanes at once, and either of them can change chairs.
+	_shots.local_lanes.clear()
+	_shots.scopes.clear()
+	for i in _sim.local_riders.size():
+		var seated := _sim.local_riders[i]
+		if not _shots.local_lanes.has(seated.lane):
+			_shots.local_lanes.append(seated.lane)
+		if i < _split.count():
+			_shots.scopes[seated.target_id()] = _split.views()[i].scope()
 
-	if _player != null:
-		_player.queue_free()
-	_player = LocalPlayer.new()
-	_player.name = "LocalPlayer"
-	_player.setup(rider, _sim)
-	rider.add_child(_player)
-
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	print("[arena] riding lane %s" % RailsPath.lane_name(rider.lane))
+	# Only if somebody here is aiming with it. Two pad players never want the
+	# cursor taken away from them.
+	if _split.uses_mouse():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if NetClock.requested_ready:
-		_sim.set_local_ready(true)
+		_sim.set_local_ready(true, slot)
 
 
 ## A lane claimed by [constant MatchSim.BOT_PEER_ID] needs something filling in
@@ -167,21 +172,42 @@ func _fill_practice_lane() -> void:
 		print("[arena] %d practice target(s) on the line" % filled)
 
 
-## For the length of a replay the scope belongs to the killer, not to the
-## viewer: the overlay reads its rider's scope state and its rig's field of
-## view, so pointing both at the ghost makes the replay show the scope coming up
-## exactly as it did for the player who took the shot.
-func _on_killcam_started(killer: Rider, rig: CameraRig) -> void:
-	_scope.setup(killer, rig)
+## A player pressed ready. Ignored by the sim unless it is actually waiting on
+## that chair, so it costs nothing to send and needs no state here.
+func _on_ready_declared(slot: int) -> void:
+	_sim.set_local_ready(true, slot)
 
 
-## The view and the scope both come back to the rider the player is riding,
-## snapped rather than swept. See [method CameraRig.make_current].
-func _on_killcam_finished() -> void:
-	_rig.make_current()
-	_scope.setup(_sim.local_rider, _rig)
+## [b]The roster, asked for on the line rather than in the menu.[/b] M5 decided
+## players claim the chair they want, and the lobby cannot offer that: it runs
+## before the session exists, so it does not know how many people there are, let
+## alone which chairs they are in. The arena does, and it is where the other
+## riders are visible - the same reasoning that put readiness here (see
+## [member MatchSim.require_ready]).
+##
+## Refused by the host unless the chair is free and offered by the team size, so
+## asking for a chair somebody else is in does nothing. From M6 the request
+## carries which player is asking, or one half of a sofa would throw the other
+## out of its chair.
+func _on_seat_requested(target: int, slot: int) -> void:
+	_sim.request_seat(target, slot)
 
 
+func _on_skip_requested() -> void:
+	if _killcam != null:
+		_killcam.skip()
+
+
+## The keys that belong to the machine rather than to a player: leaving,
+## resetting the round, and adding a practice target.
+##
+## [b]Readiness, the roster and the killcam skip have moved out of here.[/b] They
+## are per-player, and this function cannot be: an [InputEvent] arriving at the
+## arena has already lost which device sent it as far as the action map is
+## concerned, so one player pressing ready would have readied both chairs. They
+## are read off each player's own device in [SplitscreenManager] and arrive here
+## as signals. What is left is deliberately shared - there is one window to
+## close, one round to put back on the line, and one arena to add a bot to.
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel"):
 		# First press gives the mouse back, second leaves the match. Quitting
@@ -192,28 +218,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			NetClock.close()
 			get_tree().quit()
-	elif event.is_action_pressed(&"match_ready"):
-		# Ignored by the sim unless it is actually waiting on this peer, so it
-		# costs nothing to send and needs no state here.
-		_sim.set_local_ready(true)
-	elif event.is_action_pressed(&"seat_1") or event.is_action_pressed(&"seat_2") \
-			or event.is_action_pressed(&"seat_3") or event.is_action_pressed(&"seat_4"):
-		# [b]The roster, asked for on the line rather than in the menu.[/b] M5
-		# decided players claim the chair they want, and the lobby cannot offer
-		# that: it runs before the session exists, so it does not know how many
-		# people there are, let alone which chairs they are in. The arena does,
-		# and it is where the other riders are visible - the same reasoning that
-		# put readiness here (see MatchSim.require_ready).
-		#
-		# Refused by the host unless the chair is free and offered by the team
-		# size, so pressing a key for a seat somebody else is in does nothing.
-		for i in MatchSim.TARGETS.size():
-			if event.is_action_pressed(StringName("seat_%d" % (i + 1))):
-				_sim.request_seat(MatchSim.TARGETS[i])
-				break
-	elif event.is_action_pressed(&"killcam_skip"):
-		if _killcam != null:
-			_killcam.skip()
 	elif event.is_action_pressed(&"ride_reset"):
 		# One key, two jobs, decided by whether there is a match left to ride:
 		# a finished match restarts at nothing all, and anything else puts the
@@ -229,5 +233,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		# player has not turned up.
 		_fill_practice_lane()
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
-		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _player != null:
+		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _split != null \
+				and _split.uses_mouse():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
