@@ -56,19 +56,9 @@ const FIRE_WITHIN_M := 260.0
 const GLASS_PERIOD := 180
 const GLASS_HOLD := 70
 
-## How far two peers' glass readings may differ before it stops being
-## prediction, in metres.
-##
-## [b]A reading is not a message, and that is why it moves.[/b] It is derived
-## from the glass holder's aim and scope and from the pose of whatever it is
-## pointed at - and every peer predicts its own riders while receiving everyone
-## else's. So a peer that owns either end of that sum reads its own prediction, a
-## few ticks ahead of the host, exactly as it sees its own rifle. Six ticks of a
-## closing pair at full gallop is the bound: enough for the input delay plus a
-## client's clock lead, and nothing like enough to hide a derivation that is not
-## a function of the tick. The worst gap is reported rather than asserted on, as
-## the shot check reports a shooter's origin gap.
-const GLASS_SLACK_M := 2.0 * 18.0 * 6.0 / 60.0
+## Ticks of slack beyond the link's own delay, for the input stamp and a
+## client's clock lead.
+const GLASS_SLACK_TICKS := 6
 
 const DEFAULT_TICKS := 3600
 const DEFAULT_TIMEOUT := 240
@@ -366,6 +356,26 @@ func _record(tick: int) -> void:
 ## four peers derive the same number from the same state - and one number that
 ## has to match everywhere makes that sharper than two that might not both be
 ## up.
+## How far two peers' glass readings may differ before it stops being
+## prediction, in metres.
+##
+## [b]A reading is not a message, and that is why it moves.[/b] It is derived
+## from the glass holder's aim and scope and from the pose of whatever it is
+## pointed at - and every peer predicts its own riders while receiving everyone
+## else's. So a peer that owns either end of that sum is reading state the host
+## has not caught up with, and the pair are closing all the while.
+##
+## [b]Scaled by the link, as every bound in the shot path is.[/b] The gap a peer
+## is allowed is how far a closing pair could travel in the time the state has
+## been in flight - the round trip, plus a few ticks for the input stamp and the
+## clock lead - so it shrinks to almost nothing on a clean link and never hides a
+## derivation that is not a function of the tick. A fixed bound sized at 80 ms
+## failed honest peers at 250 ms, which is how this came to be written down.
+func _glass_slack() -> float:
+	var seconds := _delay_ms * 0.002 + float(GLASS_SLACK_TICKS) / NetworkTime.tickrate
+	return 2.0 * TUNING.max_speed * seconds
+
+
 ## Whether this peer is the one filling in the sampled glass's aim.
 func _owns_glass() -> bool:
 	var second := _sim.rider_for_target(
@@ -493,13 +503,16 @@ func _finish() -> void:
 	else:
 		_compare()
 	_check()
-	# Said before the report, and with a moment to leave the machine: _report
-	# closes the session, and a reliable message sent after that has nowhere to
-	# go - which left the host waiting out its whole window for three clients
-	# that had all finished.
+	# [b]Said before the report, and with time to actually leave the machine.[/b]
+	# _report closes the session, and a reliable message sent after that has
+	# nowhere to go. Worse, DebugLatencyTransport holds every send for its
+	# one-way delay and releases it in _poll - so at 125 ms a client that waited
+	# only a few frames closed the socket while its own last packet was still
+	# sitting in the wrapper, and the host waited out its whole window for three
+	# clients that had all finished. Two seconds is more than any delay this
+	# design supports.
 	_rpc_client_finished.rpc_id(1)
-	for _i in 4:
-		await get_tree().process_frame
+	await get_tree().create_timer(2.0).timeout
 	_report()
 
 
@@ -562,6 +575,7 @@ func _compare() -> void:
 				_glass_lagging += 1
 			continue
 		var gap := absf(float(mine[7]) - float(theirs[7]))
+		var slack := _glass_slack()
 		_glass_worst = maxf(_glass_worst, gap)
 		# [b]The peer holding the glass is reading its own prediction, and that
 		# is not a disagreement.[/b] Its aim and its scope are its own input,
@@ -572,7 +586,7 @@ func _compare() -> void:
 		# derives, because that is the readout a primary acts on.
 		if _owns_glass():
 			_glass_lagging += 1
-		elif gap > GLASS_SLACK_M:
+		elif gap > slack:
 			_glass_disagreements += 1
 			print("[team:%s] tick %s: glass read %.1f m, host %.1f m (%.1f m apart)" % [
 				_role(), tick, float(mine[7]), float(theirs[7]), gap])
@@ -613,7 +627,7 @@ func _check() -> void:
 		_fail("%d sample ticks disagreed with the host about the round" % _disagreements)
 	if _glass_disagreements > 0:
 		_fail("%d glass readings were further from the host's than %.1f m of prediction explains"
-			% [_glass_disagreements, GLASS_SLACK_M])
+			% [_glass_disagreements, _glass_slack()])
 	if _readings == 0 and _owns_a_glass():
 		_fail("this peer's glass never read anything: the spyglass was not exercised")
 	if _death_disagreements > 0:
