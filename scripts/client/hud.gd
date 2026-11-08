@@ -267,6 +267,18 @@ func _refresh_glass() -> void:
 	if _rider == null or sim == null or _rider.mount == null:
 		_glass_label.text = ""
 		return
+	# While the lists are being set there is no range to read, so the line
+	# carries the roster instead.
+	var phase := sim.flow.phase_at(NetworkTime.tick)
+	if phase == RoundFlow.PHASE_FORMING:
+		_glass_label.text = _roster_hint()
+		return
+	# And once the horses have stopped there is nothing to range: a glass line
+	# left up over a killcam says "NO RANGE" across the replay's own caption,
+	# which is how it looked in the first 2v2 frames taken on the GPU.
+	if not sim.flow.rides_at(NetworkTime.tick):
+		_glass_label.text = ""
+		return
 	var tick := NetworkTime.tick
 	var mount: Mount = _rider.mount
 	var second := mount.occupant(Hitboxes.SEAT_SECOND) as Rider
@@ -336,10 +348,10 @@ func _refresh_banner() -> void:
 ## What the arena is waiting for, on the line before the first round.
 func _forming_prompt() -> String:
 	if sim.awaiting_local_ready():
-		return "ENTER — READY%s" % _roster_hint()
+		return "ENTER — READY"
 	var theirs := RailsPath.opposing_lane(_mine())
 	if sim.occupants_of(theirs) == 0:
-		return "WAITING FOR A CHALLENGER%s" % _roster_hint()
+		return "WAITING FOR A CHALLENGER"
 	if not sim.lane_is_ready(theirs):
 		return "WAITING FOR THEM"
 	return ""
@@ -351,6 +363,12 @@ func _forming_prompt() -> String:
 ## offering the keys would be noise. Shown on the line rather than in the lobby
 ## because that is where the other riders are - see
 ## [method TournamentGrounds._unhandled_input].
+##
+## [b]On the small line, not appended to the banner.[/b] The first version hung
+## it off "ENTER — READY" at 40 px and it ran off both edges of a 1280x800
+## screen, which is the resolution docs/DESIGN.md's legibility claims are about -
+## found by looking at a screenshot, which is what the manual half of a milestone
+## is for.
 func _roster_hint() -> String:
 	if sim.rules == null or not sim.rules.is_teams():
 		return ""
@@ -358,16 +376,16 @@ func _roster_hint() -> String:
 	for i in MatchSim.TARGETS.size():
 		var target: int = MatchSim.TARGETS[i]
 		var rider := sim.rider_for_target(target)
-		var taken := rider != null and rider.is_occupied()
-		var mine := rider != null and rider == _rider
-		chairs.append("%d %s%s%s" % [
+		var mark := "·"
+		if rider != null and rider.is_occupied():
+			mark = "YOU" if rider == _rider else "×"
+		chairs.append("%d %s%s %s" % [
 			i + 1,
-			"%s-%s" % [RailsPath.lane_name(Hitboxes.lane_of_target(target)).to_upper(),
-				Hitboxes.seat_name(Hitboxes.seat_of_target(target)).to_upper()],
-			"" if not taken else ("*" if mine else "+"),
-			"",
+			RailsPath.lane_name(Hitboxes.lane_of_target(target)).to_upper(),
+			Hitboxes.seat_name(Hitboxes.seat_of_target(target)).substr(0, 3).to_upper(),
+			mark,
 		])
-	return "        1-4 — CHAIR:  %s" % "   ".join(chairs)
+	return "CHAIR  %s" % "   ".join(chairs)
 
 
 func _rematch_prompt() -> String:

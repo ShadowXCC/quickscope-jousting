@@ -58,7 +58,7 @@ func _process(_delta: float) -> void:
 
 func _lines() -> PackedStringArray:
 	var lines := PackedStringArray()
-	lines.append("%s  —  M4 match, HUD and killcam  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
+	lines.append("%s  —  M5 two to a horse  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
 	lines.append("%s  ·  %s" % [NetClock.describe(), _sim.rules.describe()])
 	lines.append("peer %d  tick %d  rtt %.0f ms  %.0f fps" % [
 		multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 0,
@@ -74,10 +74,16 @@ func _lines() -> PackedStringArray:
 		int(_sim.round_wins[RailsPath.LANE_A]), int(_sim.round_wins[RailsPath.LANE_B]),
 	])
 
-	for lane: int in MatchSim.LANES:
-		var rider: Rider = _sim.rider_for_lane(lane)
+	# Every chair, not every lane: a 2v2 has four people and the empty ones say
+	# so, which is how a short-handed team is read off the screen.
+	for target: int in MatchSim.TARGETS:
+		var rider := _sim.rider_for_target(target)
+		if rider == null:
+			continue
 		var mine := " (you)" if rider == _sim.local_rider else ""
-		lines.append("%s%s  resim %d/%d" % [rider.describe(), mine, rider.resim_ticks, rider.sim_ticks])
+		lines.append("%s %s%s  resim %d/%d" % [
+			RailsPath.lane_name(Hitboxes.lane_of_target(target)), rider.describe(), mine,
+			rider.resim_ticks, rider.sim_ticks])
 
 	var me := _sim.local_rider
 	if me != null:

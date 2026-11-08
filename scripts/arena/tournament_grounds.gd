@@ -28,7 +28,10 @@ var _hud: Hud
 var _recorder: ReplayRecorder
 var _killcam: Killcam
 var _player: LocalPlayer
-var _target: TargetRider
+## Practice targets, one per bot-filled chair. A list rather than one, because a
+## 2v2 can have three of them: an arena that kept only the last would leave two
+## riders sitting still.
+var _targets: Array[TargetRider] = []
 
 
 func _ready() -> void:
@@ -133,13 +136,14 @@ func _on_local_rider_assigned(rider: Rider) -> void:
 func _on_seat_assigned(target: int, peer_id: int) -> void:
 	if peer_id != MatchSim.BOT_PEER_ID or not NetClock.is_server:
 		return
-	if _target != null:
-		_target.queue_free()
 	var rider := _sim.rider_for_target(target)
-	_target = TargetRider.new()
-	_target.name = "TargetRider"
-	_target.setup(rider)
-	rider.add_child(_target)
+	if rider == null or rider.get_node_or_null("TargetRider") != null:
+		return
+	var driver := TargetRider.new()
+	driver.name = "TargetRider"
+	driver.setup(rider)
+	rider.add_child(driver)
+	_targets.append(driver)
 	print("[arena] lane %s %s filled by a practice target" % [
 		RailsPath.lane_name(Hitboxes.lane_of_target(target)),
 		Hitboxes.seat_name(Hitboxes.seat_of_target(target))])

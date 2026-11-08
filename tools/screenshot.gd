@@ -102,6 +102,8 @@ func _parse_args() -> void:
 			_rules.rounds_to_win = maxi(1, int(value))
 		elif arg.begins_with("--timeout="):
 			_timeout_sec = int(value)
+		elif arg.begins_with("--team="):
+			_rules.team_size = clampi(int(value), 1, Hitboxes.SEATS_PER_MOUNT)
 		elif arg == "--lobby":
 			_lobby_only = true
 
@@ -121,6 +123,15 @@ func _on_local_rider_assigned(rider: Rider) -> void:
 	_hands_off = true
 	# Nothing should be captured with a cursor grabbed over it.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+	# [b]A 2v2 needs three more chairs filled, and the arena only fills one.[/b]
+	# Practice fills the first free seat; the rest are asked for here so the
+	# picture has a second in front of this rider and a pair opposite - which is
+	# the whole of what M5 changed about what a screen shows.
+	if _rules.is_teams():
+		for _i in MatchSim.TARGETS.size():
+			if _sim.fill_bot_lane() < 0:
+				break
 
 
 func _on_shot_resolved(shot: Dictionary) -> void:
@@ -168,15 +179,30 @@ func _on_before_tick_loop() -> void:
 			_capture_once("killcam-shot")
 
 
+## Whichever opposing rider is the shot: the second while it lives, then the
+## primary. In a duel there is only ever the one.
+func _target_for(rider: Rider, tick: int) -> Rider:
+	var theirs := RailsPath.opposing_lane(rider.lane)
+	for seat: int in [Hitboxes.SEAT_SECOND, Hitboxes.SEAT_PRIMARY]:
+		var found := _sim.rider_for_target(Hitboxes.target_id(theirs, seat))
+		if found != null and found.is_occupied() and found.is_alive_at(tick):
+			return found
+	return _sim.rider_for_lane(theirs)
+
+
 func _drive(rider: Rider, tick: int) -> void:
 	rider.input.throttle = 1.0
 	rider.input.strafe = 0.0
 	rider.input.lean = 0.0
 
-	var target := _sim.rider_for_lane(RailsPath.opposing_lane(rider.lane))
+	# [b]The screen first, which is what a 2v2 actually plays like.[/b] A round
+	# aimed at the enemy primary's chest meets its second's head anyway, so the
+	# second is the shot until it is down - and aiming past it would leave this
+	# capture riding pass after pass without a kill, and so without a killcam.
+	var target := _target_for(rider, tick)
 	if target != null:
-		var aim := _assist.aim_from(rider.heading,
-			_led(rider) * RIFLE.sight_offset, _led(target) * HEAD_POINT)
+		var aim := _assist.aim_from(rider.mount.heading,
+			_led(rider) * rider.sight_offset_at(tick), _led(target) * HEAD_POINT)
 		rider.input.aim_yaw = aim.x
 		rider.input.aim_pitch = aim.y
 
@@ -194,10 +220,13 @@ func _drive(rider: Rider, tick: int) -> void:
 ## lead tools/round_check.sh takes, and for the same reason.
 func _led(rider: Rider) -> Transform3D:
 	var ahead := float(NetworkRollback.input_delay + 1) / NetworkTime.tickrate
-	return Hitboxes.pose_of(_sim.rails, rider.side,
+	var pose := Hitboxes.pose_of(_sim.rails, rider.side,
 		rider.distance + rider.speed * ahead,
 		_sim.rails.clamp_lateral(rider.lateral + rider.lateral_velocity * ahead),
 		rider.lean, rider.heading)
+	# And the rider's own chair on it, which a second does not share with its
+	# primary.
+	return pose * Transform3D(Basis(), rider.seat_offset_at(NetworkTime.tick))
 
 
 func _capture_once(name: String) -> void:
