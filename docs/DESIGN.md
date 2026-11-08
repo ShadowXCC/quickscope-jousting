@@ -30,7 +30,8 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Scope render | **FOV zoom + overlay shader**, single render pass |
 | Ammo | **Distance-gated chambering + hard cap** (rounds chamber at closing thresholds) |
 | Round/match | Round ends on a kill; match is **first to 3 round wins** (best of 5) |
-| 2v2 "second" | Spotter/loader with a **movable one-shot shield**; inherits the rifle on primary's death (drops shield) |
+| 2v2 "second" | **Rides the same horse, seated in front**; spotter with a spyglass and a **movable one-shot shield**; inherits the rifle on the primary's death (decided in M5) |
+| 2v2 seating | **One horse per team, two seats.** The primary drives and shoots over a raised sight; the second screens its chest (decided in M5) |
 | Shield lifecycle | **One per round**; destroyed = gone until next round |
 | Hit registration | **Server-authoritative with lag compensation** (favor-the-shooter hitbox rewind) |
 | Transport | One interface, **ENet first** (LAN + direct IP), **Steam Networking slotted in later** |
@@ -147,15 +148,68 @@ Wound effects: −25% max speed, +60% scope sway, +20% bolt cycle time. Horse hi
 
 ### The second (2v2)
 
-Each team fields one **primary** (rifle) and one **second**. Roles are picked in the lobby and may be swapped between rounds.
+Each team fields one **primary** (rifle) and one **second**, and the two of them
+**ride the same horse** — the second seated in front. One horse per team, so a
+2v2 arena holds two mounts and four riders, and the pass ladder, the crossing,
+the turnaround and the ride-out are all still questions about two bodies closing
+on each other. Everything M1 to M4 measured about the geometry is untouched.
 
-The second's kit:
-- **Range/mark** — paints the enemy, giving their primary a range + lead readout on the HUD. This is also the answer to unscoped spotting at 400m+.
-- **Pass a chambered round** — hands ammo to the primary, letting a team exceed the per-threshold drip on one rider.
-- **Shield** — a movable plate, ~1.2 × 1.0 m, swingable through a ±60° arc. Blocks exactly one shot, then is ripped away. One per round, restored at round start.
-- **Inherit the rifle** — on the primary's death, drops the shield, takes the rifle, and the team collapses into the already-tuned 1v1 ruleset. No new systems needed for the endgame state.
+**Decided in M5**, these twelve answers being what the milestone was built to:
 
-Baiting out the shield with a deliberate shot becomes a core team tactic.
+| Question | Decision |
+|---|---|
+| Where the second rides | **On the primary's horse, seated in front** |
+| 1v1 vs 2v2 | **`MatchRules.team_size`** (1 or 2) — a choice the host broadcasts, like the ammunition rule |
+| What ends a round | **A team wiped out.** The second inherits the rifle; the round runs until every rider on one team is dead |
+| "The gap" | Between **each team's foremost rider** — with one horse a team that is one body, so the ladder reads exactly as it did |
+| Who drives | **The primary.** Throttle, weave and lean stay the rifle carrier's, as in 1v1 |
+| The second's body | **Real cover.** Another volume in the ray order, so while it lives the primary's chest is behind it and **only the primary's head is reachable** |
+| The primary's sight | **Raised — the primary stands in the stirrups**, so the view and the shot line clear the second's head |
+| The handoff | The corpse falls and **the survivor slides back into the saddle**, which is the already-tuned 1v1 silhouette |
+| The shield | **One plate, one job per shot.** Its pose follows the second's aim through ±60°, and it covers the primary's head *or* the second's chest, never both |
+| Passing a round | **Dropped: one shared pool.** Sharing a horse means sharing the ammunition, so the pair have one chamber count and the hand-off is not a mechanic |
+| The mark | **A spyglass, held.** Anything inside it is ranged continuously while it is up — and a glass up is a shield not swinging |
+| Short-handed | **The round rides 2v1.** An empty chair is an empty chair; a leaver does not end anybody's match |
+
+The second's kit, as built:
+- **Spyglass** — held up, it ranges whatever it is pointed at and puts a range and lead readout on its primary's HUD. Also the answer to unscoped spotting at 400 m+. Raising it is the second's own `scope` input, so it rolls back exactly as the rifle's scope-in does.
+- **Shield** — a movable plate, ~1.2 × 1.0 m, swung through a ±60° arc by the second's aim. Blocks exactly one shot, then is ripped away. One per round, restored at round start. It freezes where it was while the glass is up, which is the trade the role turns on.
+- **Its body** — the screen, and the reason the role has a geometry rather than a loadout. See below.
+- **Inherit the rifle** — on the primary's death the survivor reseats into the saddle and takes the rifle, and the team collapses into the already-tuned 1v1 ruleset. No new systems for the endgame state.
+
+**The vertical ordering is the whole of 2v2, as the horse's neck was the whole
+of M3.** M3 found that a charging rider has its own horse's neck between it and
+the opponent, with the neck's top (2.135 m) above the centre of the chest
+(2.05 m) and below its upper edge — so a level shot at the chest is the horse's
+to take and the head is a kill. A second seated in front adds one more body to
+that stack, in the same band:
+
+```
+  2.86 m    o second's head          o primary's head   <- the only kill
+  2.38 ┐
+  2.05 │    ███ second's chest       ███ primary's chest <- screened
+  1.72 ┘
+  2.14         / horse's neck
+  1.05      ███████████ horse ███████████
+            z=-1.5   z=-0.6          z=+0.1
+```
+
+So a level shot at the primary's chest meets the neck, then the second's chest,
+then the primary's — and **while the second lives the primary can only be
+headshot**, a 0.17 m sphere subtending 0.019° at 500 m. That is not a
+special case written into the damage table; it falls out of where the volumes
+are, which is why the table did not have to grow a rule for it.
+
+It also sets the shape of a 2v2 round: bait the plate, kill the second, then
+take the chest that is now open. Baiting out the shield with a deliberate shot
+was always meant to be a core team tactic; with one plate covering either the
+primary's head or the second's own chest, it is a decision the second makes
+every pass.
+
+**A wound on the second costs it what it actually does**: the plate swings more
+slowly through its arc and the glass wanders, so the range readout degrades.
+The ordinary rider penalties — speed, sway, bolt — are waiting for it if it
+inherits the rifle.
 
 ### Spotting at range
 
@@ -542,6 +596,76 @@ This is deterministic, allocation-free, trivially unit-testable in isolation, an
 > and the default supply rule are all unplayed numbers. Deck-class hardware
 > remains untried, as it has since M2.
 
+### Two riders on one horse (M5)
+
+Two players sharing one mount splits what M1 built as a single node. `Rider`
+fused the horse, the rider and the rifle and carried all seven replicated rails
+scalars; from M5 the horse is a **`Mount`** and a `Rider` is a **seat** on it.
+
+```
+Mount (lane) ..................... host authority, the rails scalars
+├── RollbackSynchronizer
+│     state: Mount.{distance, lateral, speed, lateral_velocity, lean, side, heading}
+│            Primary.{aim_yaw, aim_pitch, scope_time}
+│            Second.{aim_yaw, aim_pitch, scope_time}
+│     input: Primary/Input.{...}   <- the primary's peer fills this in
+│            Second/Input.{...}    <- the second's peer fills this in
+├── TickInterpolator ............. the mount's position and rotation
+├── Rider "Primary" (seat 0) ..... aim, scope, condition, Rifle, Input
+└── Rider "Second"  (seat 1) ..... aim, scope, condition, Shield, spyglass, Input
+```
+
+**One synchronizer carries both players' input, and netfox is built for it.**
+`PropertyConfig.get_owned_properties()` filters per *node* — a property is the
+local peer's if `property_entry.node.get_multiplayer_authority()` says so — and
+`_submit_input` decodes an arriving packet against
+`get_properties_owned_by(sender)`. So each peer transmits only the input node it
+owns, to the mount's authority, and the host decodes each client's packet
+against that client's own property set. This was read out of netfox rather than
+assumed, because M1 found four faults in exactly this layer and every one of
+them left the game looking like it worked.
+
+**Who drives is a function of the tick, not an authority.** The primary drives,
+and on its death the second inherits — which looks like it wants
+`set_multiplayer_authority` moved mid-round. It must not be: netfox caches
+authority in `process_settings()`, so an authority that changes mid-round is a
+transition two peers apply at different ticks. Instead **both seats always
+submit a full input set and the mount reads whichever seat is driving**, where
+`driver_seat_at(tick)` is a pure function of the death ticks. A seat that is not
+driving has its throttle, weave and lean ignored. Nothing's authority ever
+changes, and the answer is the same the second time a resimulation asks.
+
+**The reseat is delayed on purpose, and the delay is a netcode number.** When the
+primary dies the survivor clambers into the saddle, which moves its hitboxes —
+and a client learns of the death half a round trip after it happened, so a pose
+that changed *on* the death tick would be a pose the shooter and the host
+disagree about for exactly as long as the message was in flight. So the reseat
+happens `RoundTuning.reseat_ms` (500 ms) after the death tick, comfortably more
+than the round trip the design supports, and it is derived from the death tick
+rather than scheduled — which makes it answerable for past ticks too, the moment
+a peer knows the death at all.
+
+**The primary's raised sight is a function of the formation, not of who is
+alive.** The sight clears the second's head whenever a second is *claimed* for
+the round, and it does not drop when that second dies. Keying it to aliveness
+instead would move the shot's origin by nearly a metre at a tick a client learns
+about late — and the host bounds a shooter's account of its own origin, so that
+would arrive as a refused claim rather than as a wrong answer. The lane-and-seat
+mapping is broadcast reliably and changes only between rounds, so both peers
+always agree about it.
+
+**A target is `(lane, seat)`, and the ray order is total.** `LagCompensation`
+considered riders in ascending lane order because a distance tie goes to whatever
+was tested first. With four bodies on two mounts the order is: for each mount in
+ascending lane order, the horse, then the shield, then each seat in ascending
+seat order — and the world last, as before. Keying the pose table by
+`lane * 2 + seat` makes an ordinary sort produce exactly that.
+
+**The shield is destroyed as a tick, like every other consequence in this
+game.** `shield_broken_tick` rather than a boolean, so "was the plate there at
+tick N" has one answer however many times a resimulation asks it — the same
+reason wounds are ticks and not counts.
+
 ### Netcode foundation — spike first
 
 **netfox** (`foxssake/netfox`) provides `NetworkTime`, `NetworkTimeSynchronizer`, `RollbackSynchronizer`, `StateSynchronizer` and `TickInterpolator`, which covers the tick loop, clock sync, client-side prediction and remote interpolation. It does **not** do shooter-style hitbox rewind — that stays our own `LagCompensation` service either way.
@@ -683,7 +807,12 @@ scripts/
                                 #   played under, as opposed to its tuning.
                                 #   Added in M3 for the ammunition supply; M4's
                                 #   lobby is what picks them
-    rider.gd                    # rails movement, throttle, lateral, lean
+    mount.gd                    # the horse: rails movement, throttle, lateral, lean,
+                                #   the turnaround. One per team; from M5 this is
+                                #   where M1's rails scalars live
+    rider.gd                    # a seat on a mount: aim, scope, condition, and
+                                #   either the rifle or the plate. Two per mount
+                                #   in 2v2 (M5), one in 1v1
     rider_input.gd              # input properties, on their own node — see the M1
                                 #   note under "Authority model" for why they cannot
                                 #   share a node with state
@@ -701,7 +830,11 @@ scripts/
                                 #   this list, so what you see, what you ride into
                                 #   and what stops a bullet are one set of numbers
     ammo_economy.gd             # distance-gated chambering
-    shield.gd
+    shield.gd                   # the second's one-shot plate: an OBB whose pose
+                                #   follows the second's aim through +/-60 degrees,
+                                #   destroyed as a tick like every other
+                                #   consequence. Added in M5
+    spyglass.gd                 # the second's range and lead readout. Added in M5
     damage.gd                   # wound model
     hitboxes.gd                 # zone definitions
   ai/
@@ -740,7 +873,8 @@ shaders/
 tests/
   sim/                          # gdUnit4, no window: lane geometry, riding, match state;
                                 #   later ammo economy, damage, ray math, unlock rules
-  net/                          # two real processes over an impaired link (ride_check)
+  net/                          # two real processes over an impaired link (ride_check),
+                                #   and from M5 four of them (team_check)
   spike/                        # the M0 netfox spike, kept as an engine-bump check
 ```
 
@@ -776,6 +910,7 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - Assert in-sim that a shot resolved by the host matches the shooter's local prediction; log and surface divergences rather than swallowing them.
 - Verify the rewind window clamp: a 400 ms-ping client must not be able to kill someone who reached cover 300 ms ago.
 - Host migration: kill the host process mid-round and confirm the match resumes with identical scores, ammo, wounds, and shield state.
+- **2v2 (M5):** four real processes, one per seat, at 80 ms / 5% loss. Both seats of both teams must agree about phase, pass, round, sides, score, the plate and every seat's condition — and the handoff must land on the same tick everywhere, since it moves a rider's hitboxes.
 
 **Pure logic (GUT unit tests, no window needed):**
 - `ammo_economy` — correct chambering at each threshold, cap respected, re-arm on pass reset.
@@ -783,6 +918,8 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - Ray-vs-sphere/capsule/OBB math — hit/miss/grazing/edge cases against known-good values.
 - `unlock_rules` — each criterion fires at the right stat threshold.
 - `round_flow` — pass separations descend as specified and clamp at 140m; no draw state is reachable.
+- `shield` (M5) — the plate blocks exactly once, is gone for the rest of the round, comes back at round start, and answers "was it there at tick N" the same way every time.
+- The vertical stack (M5) — with a second seated in front, a level shot at the primary's chest is screened and the head is still a kill, stated in metres at each separation on the ladder.
 
 > **M4 result: the match loop is closed, and the killcam found two bugs in a
 > camera that had been playtested twice.**
