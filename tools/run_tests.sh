@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, gdUnit4 unit tests, the M4 match check, the
+# Runs every check: scripts compile, gdUnit4 unit tests, the M5 team check, the
+# M4 match check, the
 # M3 round check, the netfox spike, the M1 ride check and the M2 shot check
 # across the latency sweep docs/DESIGN.md calls for, both again through the
 # below-ENet proxy, the rewind-window clamp at a latency past the window, and a
@@ -44,6 +45,14 @@ step "M4 match check: a first-to-3 match played to its end, then a rematch"
 # both peers stop on the same tick, and whether a rematch lands, none of which
 # is a function of the link beyond agreement.
 tools/match_check.sh 2>&1 | tail -3 | grep -E "MATCH CHECK (PASS|FAIL)" || failed+=("match check")
+sleep 3
+
+step "M5 team check: a 2v2 round played by four processes"
+# M5's done-when. Four Godot processes on one machine, so it is the most
+# expensive step here and it runs at one latency: what it measures is whether
+# four peers agree about a round and whether the handoff lands on the same tick
+# everywhere, neither of which is a function of the link beyond agreement.
+tools/team_check.sh 2>&1 | tail -3 | grep -E "TEAM CHECK (PASS|FAIL)" || failed+=("team check")
 sleep 3
 
 step "M3 round check: a full round played to a kill"

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1teamchk5"]
+
+[ext_resource type="Script" path="res://tests/net/team_check.gd" id="1_team"]
+
+[node name="TeamCheck" type="Node"]
+script = ExtResource("1_team")

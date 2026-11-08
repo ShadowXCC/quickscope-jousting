@@ -677,6 +677,15 @@ func _publish_assignment() -> void:
 	# just changed hands has lost whatever readiness its last occupant declared,
 	# and the peer that took it needs to be told what it is waiting for.
 	_publish_ready()
+	# [b]And the round timeline, which is what makes "a late joiner needs no
+	# catch-up path" actually true.[/b] The timeline has always been broadcast
+	# whole rather than as deltas, for exactly this reason - but it was only sent
+	# when it [i]changed[/i], and a peer that arrives after a round has started
+	# sees no change. It therefore sat in FORMING for the rest of the match while
+	# everyone else rode, which M5's four-process check found the moment a third
+	# peer joined a round already under way. Idempotent, like the rest of this.
+	if flow != null and flow.entries.size() > 1:
+		_rpc_timeline.rpc(flow.to_array())
 
 
 ## Tell everyone what match this is. Host only.
