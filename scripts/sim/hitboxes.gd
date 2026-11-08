@@ -59,19 +59,32 @@ const SEATS := [SEAT_PRIMARY, SEAT_SECOND]
 const SEATS_PER_MOUNT := 2
 
 ## Where each seat sits, in mount-local metres. Forward is -Z, so the second is
-## ahead of the primary.
+## ahead of the primary - and lower, crouched over the withers.
 ##
-## [b]0.70 m is chosen so the stack lands where M3 found the neck.[/b] M3's
-## finding was that the horse's neck (top 2.135 m) sits above the centre of the
-## chest (2.05 m) and below its upper edge, so a level shot at the chest is the
-## horse's to take. A second seated here puts its own chest capsule in that same
-## band, which is what makes it a screen: while it lives, a level shot at the
-## primary's chest meets the neck, then the second's chest, then the primary's.
-## Only the primary's head stays clear. See docs/DESIGN.md, "The second (2v2)".
+## [b]Both numbers are forced, and the height was forced the hard way.[/b]
+## docs/DESIGN.md's M5 decision is that the second screens its primary's chest
+## and leaves its head reachable. Two identical bodies in line cannot do that: a
+## torso capsule tops out at 2.70 m and a head sphere starts at 2.69 m, so
+## anything tall enough to cover the chest covers the head with it. The first
+## build of this had the second sitting upright at the same height, and the test
+## below found a primary that could not be shot at all from the front.
 ##
-## Offsets are along local Z only, which matters: lean is a roll about Z, so a
-## seat offset is unaffected by it and the two riders lean together as one.
-const SEAT_OFFSETS := [Vector3.ZERO, Vector3(0.0, 0.0, -0.70)]
+## Dropping the second 0.50 m fixes it, and is what the posture was anyway - a
+## spotter crouched forward over the withers behind a plate, not a passenger
+## sitting up straight. The silhouette then tops out at 2.53 m:
+##
+## [br]- the primary's head, 2.69 to 3.03 m, is clear by 0.16 m;
+## [br]- its chest is screened from 1.40 m up to 2.53 m;
+## [br]- a hand's breadth of its shoulder, 2.53 to 2.70 m, is clear too - about
+##   as hard to hit as the head, and a wound rather than a kill.
+##
+## [b]And the second's own head stays reachable above the horse's neck[/b], whose
+## top is 2.135 m at the withers: the crouched head runs 2.19 to 2.53 m, so
+## killing the second is a real shot rather than a formality.
+##
+## X is zero for both, which matters: a seat offset to one side would make the
+## screen depend on which side of the tilt the team were riding.
+const SEAT_OFFSETS := [Vector3.ZERO, Vector3(0.0, -0.50, -0.70)]
 
 const SEAT_NAMES := {SEAT_PRIMARY: "primary", SEAT_SECOND: "second"}
 
@@ -144,7 +157,10 @@ const HORSE_NECK_RADIUS := 0.26
 ##
 ## Thin on purpose: a plate is a plate, and giving it depth would let a shot
 ## clip its edge from behind.
-const SHIELD_PIVOT := Vector3(0.0, 2.15, -0.35)
+## Held high, because the plate has to be able to reach either of two things: a
+## crouched second's own chest, or the head of the primary sitting up behind it.
+## Seat-local, so for the second this is 1.95 m off the ground.
+const SHIELD_PIVOT := Vector3(0.0, 2.45, -0.35)
 const SHIELD_REACH := 0.55
 const SHIELD_HALF := Vector3(0.6, 0.5, 0.04)
 ## How far off the rider's own heading the plate can be swung, in radians.
@@ -158,6 +174,14 @@ const SHIELD_ARC := PI / 3.0
 ## applies to the rifle, and for the same reason: the shooter's prediction and
 ## the host's resolution have to derive the plate from one function.
 ##
+## [b]The plate moves; it does not turn.[/b] The arc carries it up, down and
+## across on the second's arm, and its face stays toward the enemy throughout.
+## That is not a simplification - it is the only model that works. A plate
+## [i]tilted[/i] 60 degrees up presents its edge to a level shot and stops
+## nothing, which is exactly what the first version of this did: swung at the
+## primary's head it let the round straight past. A shield is held flat to what
+## is coming.
+##
 ## Returns [code][basis, centre][/code].
 static func shield_plate(pose: Transform3D, yaw: float, pitch: float) -> Array:
 	var swing := Basis.from_euler(Vector3(
@@ -165,8 +189,7 @@ static func shield_plate(pose: Transform3D, yaw: float, pitch: float) -> Array:
 		clampf(yaw, -SHIELD_ARC, SHIELD_ARC),
 		0.0))
 	var pivot := pose * SHIELD_PIVOT
-	var basis := pose.basis * swing
-	return [basis, pivot + basis * Vector3(0.0, 0.0, -SHIELD_REACH)]
+	return [pose.basis, pivot + pose.basis * (swing * Vector3(0.0, 0.0, -SHIELD_REACH))]
 
 
 ## The banner has no hitbox. It is a spotting aid (docs/DESIGN.md, "Spotting at

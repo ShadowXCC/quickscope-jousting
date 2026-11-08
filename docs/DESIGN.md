@@ -163,8 +163,8 @@ on each other. Everything M1 to M4 measured about the geometry is untouched.
 | What ends a round | **A team wiped out.** The second inherits the rifle; the round runs until every rider on one team is dead |
 | "The gap" | Between **each team's foremost rider** — with one horse a team that is one body, so the ladder reads exactly as it did |
 | Who drives | **The primary.** Throttle, weave and lean stay the rifle carrier's, as in 1v1 |
-| The second's body | **Real cover.** Another volume in the ray order, so while it lives the primary's chest is behind it and **only the primary's head is reachable** |
-| The primary's sight | **Raised — the primary stands in the stirrups**, so the view and the shot line clear the second's head |
+| The second's body | **Real cover.** Another volume in the ray order: the second crouches in front, so the primary's chest is screened and its **head, plus a hand's breadth of shoulder**, is what is left. The crouch is forced by the geometry — see below |
+| The primary's sight | **Raised to 2.70 m — the rifle comes up, not the rider**, so the view and the shot line clear the second without lifting the primary out of its own cover |
 | The handoff | The corpse falls and **the survivor slides back into the saddle**, which is the already-tuned 1v1 silhouette |
 | The shield | **One plate, one job per shot.** Its pose follows the second's aim through ±60°, and it covers the primary's head *or* the second's chest, never both |
 | Passing a round | **Dropped: one shared pool.** Sharing a horse means sharing the ammunition, so the pair have one chamber count and the hand-off is not a mechanic |
@@ -173,7 +173,7 @@ on each other. Everything M1 to M4 measured about the geometry is untouched.
 
 The second's kit, as built:
 - **Spyglass** — held up, it ranges whatever it is pointed at and puts a range and lead readout on its primary's HUD. Also the answer to unscoped spotting at 400 m+. Raising it is the second's own `scope` input, so it rolls back exactly as the rifle's scope-in does.
-- **Shield** — a movable plate, ~1.2 × 1.0 m, swung through a ±60° arc by the second's aim. Blocks exactly one shot, then is ripped away. One per round, restored at round start. It freezes where it was while the glass is up, which is the trade the role turns on.
+- **Shield** — a movable plate, ~1.2 × 1.0 m, carried through a ±60° arc by the second's aim and held flat to what is coming. Blocks exactly one shot, then is ripped away. One per round, restored at round start. It freezes where it was while the glass is up, which is the trade the role turns on. At the stated size it never leaves the centre line, so what the second chooses is whether it is up and which round it spends — see below.
 - **Its body** — the screen, and the reason the role has a geometry rather than a loadout. See below.
 - **Inherit the rifle** — on the primary's death the survivor reseats into the saddle and takes the rifle, and the team collapses into the already-tuned 1v1 ruleset. No new systems for the endgame state.
 
@@ -181,30 +181,72 @@ The second's kit, as built:
 of M3.** M3 found that a charging rider has its own horse's neck between it and
 the opponent, with the neck's top (2.135 m) above the centre of the chest
 (2.05 m) and below its upper edge — so a level shot at the chest is the horse's
-to take and the head is a kill. A second seated in front adds one more body to
-that stack, in the same band:
+to take and the head is a kill. A second adds one more body to that stack, and
+**it has to crouch**:
 
 ```
-  2.86 m    o second's head          o primary's head   <- the only kill
-  2.38 ┐
-  2.05 │    ███ second's chest       ███ primary's chest <- screened
-  1.72 ┘
-  2.14         / horse's neck
-  1.05      ███████████ horse ███████████
-            z=-1.5   z=-0.6          z=+0.1
+  3.03 ─┐
+  2.86  │  o  primary's head          <- the kill, and it is clear
+  2.69 ─┘
+  2.70 ─┐
+  2.53  ┆  ░░ primary's shoulder      <- a hand's breadth, also clear
+  2.53 ─┐  ▓▓▓ ────────────────────┐
+  2.36  │  o  second's head         │  <- what a chest-high round meets
+  2.19 ─┘  ▓▓▓                      │
+  2.14     ╱ horse's neck            │  the screen
+  2.05     ▓▓ primary's chest centre │
+  1.40 ────▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓──┘
+  1.05  ███████████ horse ███████████
+        z=-1.5   z=-0.7        z=+0.1
 ```
 
-So a level shot at the primary's chest meets the neck, then the second's chest,
-then the primary's — and **while the second lives the primary can only be
-headshot**, a 0.17 m sphere subtending 0.019° at 500 m. That is not a
-special case written into the damage table; it falls out of where the volumes
-are, which is why the table did not have to grow a rule for it.
+**The crouch is forced, and it was forced the hard way.** The first build seated
+the second upright at the same height as its primary, which is what the decision
+as written implies — and the stack test found a primary that could not be shot
+at all from the front. Two identical bodies in line cannot screen a chest and
+leave a head: a torso capsule tops out at 2.70 m and a head sphere starts at
+2.69 m, so anything tall enough to cover the one covers the other with it. No
+amount of raising the primary helps either, because **a rider cannot both look
+over somebody and hide behind them** — lift its chest clear of the screen and
+the screen is no longer in front of it.
 
-It also sets the shape of a 2v2 round: bait the plate, kill the second, then
-take the chest that is now open. Baiting out the shield with a deliberate shot
-was always meant to be a core team tactic; with one plate covering either the
-primary's head or the second's own chest, it is a decision the second makes
-every pass.
+Dropping the second 0.50 m resolves it, and is the posture the role describes
+anyway: a spotter crouched forward over the withers behind a plate, not a
+passenger sitting up straight. What that buys, in metres:
+
+| Band | Whose |
+|---|---|
+| up to 2.135 m | the horse's neck, as M3 found |
+| 1.40 – 2.53 m | **screened** by the second — mostly by its head |
+| 2.53 – 2.70 m | the primary's shoulder: clear, and a wound |
+| 2.69 – 3.03 m | the primary's head: clear, and the kill |
+
+So the shape of a 2v2 round is: **a round aimed at the primary's chest is a
+round aimed at the second's head.** Baiting the plate and killing the screen are
+the same shot, which is better than the decision asked for — the screen is a
+target rather than a wall. The primary's head stays the 0.17 m sphere the whole
+design is built around, 0.019° wide at 500 m, and a hand's breadth of shoulder
+comes with it.
+
+**The sight is the rifle coming up, not the rider.** The primary's sight sits at
+2.70 m, clear of the second's 2.53 m silhouette and still below its own head at
+2.86 m: a rider holding over its teammate. Raising the body instead would be the
+contradiction above.
+
+**And the plate moves without turning.** A plate *tilted* 60° up presents its
+edge to a level shot and stops nothing; the first version did exactly that and
+let a round straight past a plate swung at the primary's head. It is held flat to
+what is coming, and the arc carries it up, down and across.
+
+**What the arc does not buy, which is worth stating because the decision asked
+for it.** M5's decision was a plate that covers the primary's head *or* the
+second's chest, never both. The plate docs/DESIGN.md specifies does not reduce to
+that: at 1.2 × 1.0 m it is taller than the 0.50 m between the two riders' heads,
+and a ±60° swing on a 0.55 m arm moves it 0.48 m — less than its own half-width.
+So it never leaves the centre line. The choice the second actually makes is
+whether the plate is up at all, and **which single round it spends itself on**.
+A smaller plate or a longer arm would restore the original reading; both numbers
+are in `.tres` and the test pins the current behaviour either way.
 
 **A wound on the second costs it what it actually does**: the plate swings more
 slowly through its arc and the glass wanders, so the range readout degrades.

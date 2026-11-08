@@ -104,15 +104,22 @@ class_name RifleTuning
 ## Where the sight sits when the primary is standing in the stirrups, shooting
 ## over a second seated in front of it (M5).
 ##
-## [b]Above that rider's head, which is what fixes the height.[/b] A head is a
-## 0.17 m sphere centred at 2.86 m, so its top is 3.03 m; the sight clears it at
-## 3.12 m with room for the scope body. Without this the primary would spend
-## every quickscope looking at the back of its own teammate - and worse, would be
-## resolving a shot line that starts inside them.
+## [b]Above that rider's silhouette, which is what fixes the height.[/b] A
+## crouched second tops out at 2.53 m (see [constant Hitboxes.SEAT_OFFSETS]), so
+## the sight clears it at 2.70 m with room for the scope body. Without this the
+## primary would spend every quickscope looking at the back of its own teammate -
+## and worse, would be resolving a shot line that starts inside them.
 ##
-## The lateral and fore-aft offsets are unchanged: standing up in the stirrups
-## raises a rider, it does not move them along the horse.
-@export var sight_offset_raised := Vector3(0.22, 3.12, -0.42)
+## [b]It is the rifle that comes up, not the rider.[/b] 2.70 m is still below the
+## primary's own head at 2.86 m, so this is a rider holding over its teammate
+## rather than standing clear of the saddle - which is the only way the primary
+## can both see past the screen and stay behind it. Raising the body instead
+## would lift its chest above the screen, and a rider cannot both look over
+## somebody and hide behind them.
+##
+## The lateral and fore-aft offsets are unchanged: holding the rifle higher does
+## not move it along the horse.
+@export var sight_offset_raised := Vector3(0.22, 2.70, -0.42)
 ## How far a shot is traced, in metres. Longer than the 700 m lane so a shot
 ## down the full length of it still resolves against the far end.
 @export var max_range_m := 900.0
