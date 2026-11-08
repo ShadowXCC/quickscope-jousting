@@ -16,7 +16,7 @@ extends GdUnitTestSuite
 ## matching the shooter's prediction when both look at the same tick - which is
 ## the equality the whole shot path is built to produce.
 
-const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
+const MOUNT_SCENE := preload("res://scenes/rider/mount.tscn")
 
 ## The scenario, in ticks. 15 is the 250 ms window at 60 Hz; 24 is the 400 ms a
 ## high-ping client would want.
@@ -35,7 +35,7 @@ var _layout: ArenaLayout
 var _rails: RailsPath
 var _tuning: RifleTuning
 var _lag: LagCompensation
-var _victim: Rider
+var _victim: Mount
 
 
 func before_test() -> void:
@@ -44,9 +44,12 @@ func before_test() -> void:
 	_tuning = RifleTuning.new()
 	_lag = LagCompensation.create(_rails, StaticWorld.from_layout(_layout), _tuning)
 
-	_victim = auto_free(RIDER_SCENE.instantiate())
+	_victim = auto_free(MOUNT_SCENE.instantiate())
 	_victim.configure(RailsPath.LANE_B, _rails, RiderTuning.new(), _tuning)
 	add_child(_victim)
+	# One rider, in the saddle: these claims are all about the 1v1 geometry, and
+	# an empty chair has no volumes at all.
+	(_victim.seat_at(Hitboxes.SEAT_PRIMARY) as Rider).peer_id = 2
 
 	# The target weaves from the tilt out across the lane over the 24 ticks a
 	# 400 ms link would want rewound. Distance is held still so that only the
@@ -179,7 +182,7 @@ func test_the_hosts_answer_matches_the_shooters_prediction() -> void:
 	var origin := _shooter_eye()
 	var aimed := _aimed_at(_head_at(tick))
 	var predicted := _lag.resolve_live(RailsPath.LANE_A,
-		{RailsPath.LANE_B: _victim}, origin, aimed, BARRIER)
+		{RailsPath.LANE_B: _victim}, origin, aimed, BARRIER, tick)
 	var resolved := _lag.resolve_at(RailsPath.LANE_A, tick, tick, origin, aimed, BARRIER)
 
 	assert_int(resolved.hit.zone).is_equal(predicted.zone)

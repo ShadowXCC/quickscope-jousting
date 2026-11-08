@@ -77,15 +77,35 @@ const MODE_KEYS := {
 ## with a tie, whatever N is.
 @export var rounds_to_win := 3
 
+## Riders a team: 1 for the duel, 2 for docs/DESIGN.md's 2v2.
+##
+## [b]A rule and not a tuning number, for the reason the supply is.[/b] It is a
+## choice made once, before anyone rides, that changes what the match is - and
+## it is the host's, broadcast with the seat mapping, so there is no way for two
+## peers to be playing different sizes.
+##
+## [b]It does not change the node tree.[/b] Both seats of both mounts exist in
+## every match, because netfox addresses replicated state by node path and a
+## client is told this number only after its arena is built - see
+## [method Mount.seats]. All this decides is whether anybody is offered the
+## second chair, which is also why a 2v2 a rider short simply rides 2v1.
+@export_range(1, 2) var team_size := 1
 
-static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3) -> MatchRules:
+
+static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3, team: int = 1) -> MatchRules:
 	var rules := MatchRules.new()
 	rules.ammo_mode = mode
 	rules.rounds_per_pass = rounds
 	# A match to nought rounds is over before it starts, and would leave the
 	# host forming no round at all.
 	rules.rounds_to_win = maxi(1, wins)
+	rules.team_size = clampi(team, 1, Hitboxes.SEATS_PER_MOUNT)
 	return rules
+
+
+## Whether this is a 2v2, which is the one question most callers actually have.
+func is_teams() -> bool:
+	return team_size > 1
 
 
 ## Parse a mode written as [code]--ammo=fixed[/code]. Returns -1 for anything
@@ -101,7 +121,7 @@ static func mode_name(mode: int) -> String:
 
 func describe() -> String:
 	var supply := "ammo: %s (%d)" % [mode_name(ammo_mode), rounds_per_pass] if ammo_mode == AmmoMode.FIXED_PER_PASS else "ammo: %s" % mode_name(ammo_mode)
-	return "first to %d  ·  %s" % [rounds_to_win, supply]
+	return "%dv%d  ·  first to %d  ·  %s" % [team_size, team_size, rounds_to_win, supply]
 
 
 # --- The match, as arithmetic ---
@@ -168,7 +188,10 @@ func pass_start_supply(_pass_index: int) -> Array:
 
 
 func to_dict() -> Dictionary:
-	return {"ammo": int(ammo_mode), "rounds": rounds_per_pass, "wins": rounds_to_win}
+	return {
+		"ammo": int(ammo_mode), "rounds": rounds_per_pass,
+		"wins": rounds_to_win, "team": team_size,
+	}
 
 
 static func from_dict(d: Dictionary) -> MatchRules:
@@ -176,4 +199,5 @@ static func from_dict(d: Dictionary) -> MatchRules:
 	if not MODE_NAMES.has(mode):
 		push_warning("[rules] unknown ammo mode %d, playing the default" % mode)
 		mode = AmmoMode.FIXED_PER_PASS
-	return MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)), int(d.get("wins", 3)))
+	return MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)), int(d.get("wins", 3)),
+		int(d.get("team", 1)))

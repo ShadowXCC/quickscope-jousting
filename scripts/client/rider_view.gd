@@ -1,72 +1,97 @@
 extends Node3D
 class_name RiderView
-## The visible half of a rider. Greybox primitives for now; M11 swaps the meshes
-## without touching anything else.
+## The visible half of one rider in one seat: the body, the rifle it may be
+## holding, and the plate it may be swinging. Greybox primitives for now; M11
+## swaps the meshes without touching anything else.
 ##
-## Kept out of [code]sim/[/code] on purpose - this is the only place a rider's
-## materials are touched - and kept separate from [CameraRig] because it applies
-## to every rider, local and remote alike.
+## Kept out of [code]sim/[/code] on purpose, and split from [MountView] in M5:
+## the horse and the banner are the team's and are drawn once, while everything
+## here is drawn per seat. An unoccupied seat draws nothing at all, which is what
+## makes an empty chair in a short-handed 2v2 (docs/DESIGN.md) invisible rather
+## than a ghost on the horse.
 ##
-## The banner is not decoration. At the 14 degree scoped FOV a rider at 500 m is
-## about 20 px tall and all but invisible unscoped, so docs/DESIGN.md gives each
-## rider a tall heraldic banner authored to stay readable without the scope. It
-## doubles as the team colour.
+## [b]What this draws is a function of the tick, not of a role flag.[/b] Whether
+## a rider is holding the rifle or the plate is [method Rider.holds_rifle_at] and
+## [method Rider.holds_shield_at], so a handoff changes the picture by changing
+## the answer - nothing is moved or re-parented.
 
-## Lane colours. Distinct in hue and in value, so they survive both the Mobile
-## renderer's flat shading and a colour-blind viewer.
-const LANE_COLOURS := {
-	RailsPath.LANE_A: Color(0.78, 0.22, 0.24),
-	RailsPath.LANE_B: Color(0.20, 0.38, 0.76),
-}
-
-@onready var _banner: MeshInstance3D = $Banner
-@onready var _pole: MeshInstance3D = $BannerPole
-@onready var _horse: MeshInstance3D = $Horse
 @onready var _body: MeshInstance3D = $Body
-@onready var _mount: Node3D = $RifleMount
+@onready var _rifle_mount: Node3D = $RifleMount
+@onready var _shield_mount: Node3D = $ShieldMount
+@onready var _plate: MeshInstance3D = $ShieldMount/Plate
 
 var _rider: Rider
+var _own_parts_hidden := false
 
 
 func _ready() -> void:
 	_rider = get_parent() as Rider
-	var colour: Color = LANE_COLOURS.get(_rider.lane if _rider != null else RailsPath.LANE_A, Color.WHITE)
-	_banner.material_override = _flat(colour)
-	# The horse and rider stay grey: the silhouette is what has to read at
-	# range, and colouring the whole rider would fight that.
-	_horse.material_override = _flat(Color(0.34, 0.33, 0.31))
-	_body.material_override = _flat(colour.darkened(0.45))
-	var gunmetal := _flat(Color(0.14, 0.14, 0.16))
+	var colour := MountView.colour_of(_rider.lane if _rider != null else RailsPath.LANE_A)
+	_body.material_override = MountView.flat(colour.darkened(0.45))
+	var gunmetal := MountView.flat(Color(0.14, 0.14, 0.16))
 	for part: MeshInstance3D in [$RifleMount/Barrel, $RifleMount/Scope]:
 		part.material_override = gunmetal
+	# Lighter than the body and darker than the banner: the plate has to be
+	# findable at 400 m, because baiting it out is the tactic it exists for.
+	_plate.material_override = MountView.flat(colour.lightened(0.15))
 
 	# After netfox's TickInterpolator, which runs at the default priority: the
-	# rifle hangs off the rider's displayed transform, so it has to be placed
+	# rifle hangs off the mount's displayed transform, so it has to be placed
 	# once that transform is the one for this frame.
 	process_priority = 100
 
 
-## Point the rifle where the rider is actually aiming.
+## Point the rifle where the rider is aiming, swing the plate to where the
+## simulation has it, and show only what this rider is actually carrying.
 ##
-## [b]The mount's basis is set globally, not locally.[/b] The rider rolls when it
-## leans, and a mount inheriting that roll would swing the barrel off the line
-## the shot travels on - [method Rifle.direction_of] deliberately leaves lean out
-## of the direction, because rolling about the way you are looking does not
-## change the way you are looking. Lean still moves the muzzle, because the
-## mount's [i]position[/i] is carried by the rider's transform, which is exactly
+## [b]The rifle mount's basis is set globally, not locally.[/b] The horse rolls
+## when it leans, and a mount inheriting that roll would swing the barrel off the
+## line the shot travels on - [method Rifle.direction_of] deliberately leaves
+## lean out of the direction, because rolling about the way you are looking does
+## not change the way you are looking. Lean still moves the muzzle, because the
+## mount's [i]position[/i] is carried by the horse's transform, which is exactly
 ## the asymmetry the sim implements: leaning changes where you shoot from, not
 ## where you shoot.
 func _process(_delta: float) -> void:
-	if _rider == null or _rider.rails == null:
+	if _rider == null or _rider.mount == null or _rider.mount.rails == null:
 		return
-	var heading := _rider.heading
-	var sight: Vector3 = _rider.rifle_tuning.sight_offset
-	_mount.global_position = _rider.global_transform * sight
-	_mount.global_basis = Basis.from_euler(Vector3(_rider.aim_pitch, heading + _rider.aim_yaw, 0.0))
+	var occupied := _rider.is_occupied()
+	var tick := NetworkTime.tick
+	var alive := _rider.is_alive_at(tick)
+	var has_rifle := occupied and _rider.holds_rifle_at(tick)
+	var has_plate := occupied and _rider.holds_shield_at(tick)
+
+	_body.visible = occupied and not _own_parts_hidden
+	_rifle_mount.visible = has_rifle
+	_shield_mount.visible = has_plate
+
+	if not occupied:
+		return
+
+	var heading: float = _rider.mount.heading
+	if has_rifle:
+		_rifle_mount.global_position = _rider.mount.global_transform \
+			* _rider.sight_offset_at(tick)
+		_rifle_mount.global_basis = Basis.from_euler(
+			Vector3(_rider.aim_pitch, heading + _rider.aim_yaw, 0.0))
+	if has_plate:
+		# Through the same function the rewind resolves the plate with, so what
+		# a shot stops on is what the other rider can see.
+		var plate := Hitboxes.shield_plate(_rider.pose_at(tick),
+			_rider.shield_yaw, _rider.shield_pitch)
+		_shield_mount.global_basis = plate[0] as Basis
+		_shield_mount.global_position = (plate[1] as Vector3) \
+			- (plate[0] as Basis) * Vector3(0.0, 0.0, -Hitboxes.SHIELD_REACH)
+	# A body stays on the horse until the round ends, but it stops holding
+	# things: the rifle has already moved to the other seat by answer, and the
+	# plate goes with the rider who was swinging it.
+	if not alive:
+		_rifle_mount.visible = false
+		_shield_mount.visible = false
 
 
 ## Stop drawing the parts of this rider that a camera at its sight stands
-## inside: the torso and the banner.
+## inside: the torso.
 ##
 ## [b]Only ever for the rider the camera is following, and only while scoping
 ## in.[/b] The scope-in sweeps the camera from the third-person orbit to the
@@ -76,21 +101,11 @@ func _process(_delta: float) -> void:
 ## unnoticed until M4's killcam froze a frame in the middle of that sweep - a
 ## quickscope fires inside the snap window, 180-280 ms, which is exactly there.
 ##
-## The horse and its neck are never hidden: docs/DESIGN.md has the horse block
-## shots, so a rider has to be able to see its own neck in the way of a low one.
-## Nor is any of this ever done to the opponent - its banner is the unscoped
-## spotting aid the long passes are read by.
+## [b]The rider in front is never hidden, and that is the M5 decision.[/b] A
+## primary shoots over its second from a raised sight rather than through it, so
+## the screen is visible to the person it is protecting. Hiding it would mean
+## shooting past something you cannot see.
 func set_own_parts_hidden(hidden: bool) -> void:
-	if _banner == null or _pole == null or _body == null:
-		return
-	_banner.visible = not hidden
-	_pole.visible = not hidden
-	_body.visible = not hidden
-
-
-func _flat(colour: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = colour
-	m.roughness = 0.85
-	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	return m
+	_own_parts_hidden = hidden
+	if _body != null:
+		_body.visible = _rider != null and _rider.is_occupied() and not hidden

@@ -42,21 +42,30 @@ class_name MatchSim
 ## swallowed: docs/DESIGN.md asks for exactly that, and tools/shot_check.sh is
 ## what reads the counter.
 ##
-## [b]Lane assignment is dynamic, and has to be.[/b] Godot 4.7's ENet peer ids
+## [b]Seat assignment is dynamic, and has to be.[/b] Godot 4.7's ENet peer ids
 ## are random (M0 spike finding), so nothing may assume the host is 1 and the
-## client is 2. The host owns the lane-to-peer mapping and broadcasts it whole
+## client is 2. The host owns the seat-to-peer mapping and broadcasts it whole
 ## and reliably whenever it changes. Broadcasting the whole mapping rather than
 ## a delta is deliberate: it is idempotent, a late joiner needs no catch-up
 ## path, and M9's migration can re-publish it as-is from a restored snapshot.
+##
+## [b]M5 made that mapping four-seated.[/b] Two players share a horse - a
+## primary in the saddle and a second in front of it - so the arena holds two
+## [Mount]s and up to four [Rider]s, and a person is identified by a lane
+## [i]and[/i] a seat. The mapping is keyed by [method Hitboxes.target_id], one
+## number holding both, which is also the order the rewind considers targets in.
+## Everything about the geometry stayed where it was: with one horse per team a
+## team is still one body, so the pass ladder, the crossing, the ride-out and
+## the turnaround are unchanged from M3.
 
 ## The local peer now owns [param rider]. This is the cue for the client layer
 ## to attach input and a camera; it can fire well after the scene is up.
 signal local_rider_assigned(rider: Rider)
 
-## A lane changed hands, including to nobody (peer 0).
-signal lane_assigned(lane: int, peer_id: int)
+## A seat changed hands, including to nobody (peer 0). Carries the target id.
+signal seat_assigned(target: int, peer_id: int)
 
-## Both lanes are occupied and the duel can be ridden.
+## Every seat the match needs is occupied and it can be ridden.
 signal lanes_filled()
 
 ## The charge begins on this tick, on every peer.
@@ -82,11 +91,12 @@ signal match_ended(winner_lane: int, wins: Dictionary)
 ## The score has been put back to nothing for a rematch.
 signal match_reset()
 
-## Who has declared themselves ready, by lane. Fires on every peer whenever the
-## host republishes it.
-signal ready_changed(lanes: Dictionary)
+## Who has declared themselves ready, by target id. Fires on every peer
+## whenever the host republishes it.
+signal ready_changed(seats: Dictionary)
 
-## Rounds were handed to both riders at this tick.
+## Rounds were handed to both teams at this tick. One chamber count per mount:
+## M5 decided a pair share their ammunition rather than passing it across.
 signal rounds_chambered(tick: int, rounds: int)
 
 ## A shot has just left a rifle. Fires on the peer that pulled the trigger, at
@@ -99,17 +109,19 @@ signal shot_fired(shot: Dictionary)
 ## authoritative answer: impacts, hit markers and - from M3 - damage.
 signal shot_resolved(shot: Dictionary)
 
-const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
+const MOUNT_SCENE := preload("res://scenes/rider/mount.tscn")
 const LANES := [RailsPath.LANE_A, RailsPath.LANE_B]
+## Every seat in the arena, as target ids, in the order the rewind walks them.
+const TARGETS := [0, 1, 2, 3]
 
-## Peer id standing for "this lane is filled by the host's own code, not by a
+## Peer id standing for "this seat is filled by the host's own code, not by a
 ## player". Negative so it can never collide with a real id - Godot 4.7 hands
 ## those out at random (M0 spike finding), and 0 already means unclaimed.
 ##
 ## Used by practice mode now (see [method fill_bot_lane]) and by M7's bots,
-## which is the point: a bot-filled lane is a lane with an owner that happens
-## not to be a person, so lane filling, the charge and the shot path all work
-## without knowing the difference.
+## which is the point: a bot-filled seat is a seat with an owner that happens
+## not to be a person, so filling the arena, the charge and the shot path all
+## work without knowing the difference.
 const BOT_PEER_ID := -1
 
 ## Predicted shots kept while waiting for the host's answer, keyed by fire tick,
@@ -146,13 +158,17 @@ var unlimited_ammo := false
 ## did when it got there.
 var damage_enabled := true
 
-## lane -> Rider
-var riders := {}
-## lane -> peer id, 0 meaning unclaimed. Authoritative on the host.
-var lane_peers := {RailsPath.LANE_A: 0, RailsPath.LANE_B: 0}
+## lane -> Mount
+var mounts := {}
+## target id -> peer id, 0 meaning the chair is empty. Authoritative on the
+## host, broadcast whole. See [method Hitboxes.target_id].
+var seat_peers := {0: 0, 1: 0, 2: 0, 3: 0}
 
 var rails: RailsPath
+## The seat this peer is riding, if any.
 var local_rider: Rider = null
+## The horse under it.
+var local_mount: Mount = null
 
 ## The round, as a timeline of phases keyed to ticks. Shared by reference with
 ## every rider: the phase a rider rides under and the phase the host decided are
@@ -175,9 +191,9 @@ var round_number := 1
 ## reason: there is nobody there to press anything.
 var require_ready := false
 
-## lane -> whether that rider has declared itself ready. Authoritative on the
-## host, broadcast whole for the three reasons the lane mapping is.
-var ready_lanes := {RailsPath.LANE_A: false, RailsPath.LANE_B: false}
+## target id -> whether that rider has declared itself ready. Authoritative on
+## the host, broadcast whole for the three reasons the seat mapping is.
+var ready_seats := {0: false, 1: false, 2: false, 3: false}
 
 ## When a closing pair earns its next round. Host-side: only the host knows both
 ## riders' authoritative positions, so only the host can decide.
@@ -297,7 +313,7 @@ func _ready() -> void:
 	# ArenaBuilder raises the grounds from. See StaticWorld.
 	world = StaticWorld.from_layout(layout)
 	lag = LagCompensation.create(rails, world, rifle_tuning)
-	_spawn_riders()
+	_spawn_mounts()
 
 	NetClock.peer_joined.connect(_on_peer_joined)
 	NetClock.peer_left.connect(_on_peer_left)
@@ -318,61 +334,44 @@ func _exit_tree() -> void:
 ## to be told, which removes an ordering race: the host may well have assigned
 ## the lane before the client had a MatchSim in the tree to hear about it, and
 ## that RPC would have gone nowhere.
-func begin(is_server: bool) -> void:
-	if not is_server:
-		_rpc_request_assignment.rpc_id(_server_peer_id())
-		return
-	_claim_lane(RailsPath.LANE_A, multiplayer.get_unique_id())
-	# Peers that connected before this scene was up still need a lane.
-	for peer_id in multiplayer.get_peers():
-		if _lane_of(peer_id) < 0:
-			var lane := _free_lane()
-			if lane >= 0:
-				_claim_lane(lane, peer_id)
-	_publish_assignment()
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_request_assignment() -> void:
-	if not NetClock.is_server:
-		return
-	var peer_id := multiplayer.get_remote_sender_id()
-	if _lane_of(peer_id) < 0:
-		var lane := _free_lane()
-		if lane < 0:
-			push_warning("[sim] peer %d asked for a lane and there is none" % peer_id)
-			return
-		_claim_lane(lane, peer_id)
-	_publish_assignment()
-
-
-func _spawn_riders() -> void:
+## Build the arena: one mount a lane, each carrying both its seats.
+##
+## [b]Both seats always exist, whatever the team size.[/b] netfox addresses
+## replicated state by node path, so the tree has to be identical on every peer -
+## and a client's [MatchRules] is only overwritten by the host's after this has
+## run. Spawning seats to suit a team size the client has not been told yet would
+## leave two peers with different trees and nothing to say so. So the shape is
+## fixed and [member MatchRules.team_size] decides only whether anybody is given
+## the second chair. See [method Mount.seats].
+func _spawn_mounts() -> void:
 	for lane: int in LANES:
-		var rider: Rider = RIDER_SCENE.instantiate()
-		rider.name = "Rider%s" % RailsPath.lane_name(lane)
-		rider.configure(lane, rails, tuning, rifle_tuning, round_tuning, flow)
-		add_child(rider)
-		# The rider itself stays the host's for its whole life, because it
-		# carries the authoritative state. Only its input node changes hands.
+		var mount: Mount = MOUNT_SCENE.instantiate()
+		mount.name = "Mount%s" % RailsPath.lane_name(lane)
+		mount.configure(lane, rails, tuning, rifle_tuning, round_tuning, flow)
+		add_child(mount)
+		# The mount and its seats stay the host's for their whole lives, because
+		# they carry the authoritative state. Only the input nodes change hands.
 		# See RiderInput for why those cannot be the same node.
-		rider.set_multiplayer_authority(_server_peer_id())
-		# Until the host says otherwise the host also fills in the input, which
-		# is the right resting state for an unclaimed lane and for a bot-filled
-		# one later (M7).
-		rider.input.set_multiplayer_authority(_server_peer_id())
-		rider.place_for_pass(layout.separation_for_pass(0))
-		riders[lane] = rider
-		_synchronizers[lane] = _attach_netfox(rider)
+		mount.set_multiplayer_authority(_server_peer_id())
+		for rider: Node in mount.seats():
+			rider.set_multiplayer_authority(_server_peer_id())
+			# Until the host says otherwise the host also fills in the input,
+			# which is the right resting state for an empty chair and for a
+			# bot-filled one later (M7).
+			(rider.input as Node).set_multiplayer_authority(_server_peer_id())
+		mount.place_for_pass(layout.separation_for_pass(0))
+		mounts[lane] = mount
+		_synchronizers[lane] = _attach_netfox(mount)
 		# Connected on every peer, though only the host has anything to rewind.
-		# A client simulates only the rider it owns, so that is all it ever
-		# records, and it never asks: its view of the rider it is shooting at is
-		# the latest authoritative state, sitting on the node. Gating this on
-		# NetClock.is_server would be wrong anyway - riders are spawned before the
+		# A client simulates only the mount it rides, so that is all it ever
+		# records, and it never asks: its view of what it is shooting at is the
+		# latest authoritative state, sitting on the nodes. Gating this on
+		# NetClock.is_server would be wrong anyway - mounts are spawned before the
 		# session exists, which is the ordering NetClock.request_host requires.
-		rider.simulated.connect(_on_rider_simulated.bind(rider))
+		mount.simulated.connect(_on_mount_simulated.bind(mount))
 
 
-## Record a rider's pose for the tick just simulated.
+## Record a mount's pose, and both its riders', for the tick just simulated.
 ##
 ## [b]Recorded under [code]tick + 1[/code], and that is not an off-by-one.[/b]
 ## netfox labels state by the tick it is the input to, not the tick that
@@ -381,8 +380,8 @@ func _spawn_riders() -> void:
 ## Since a client tells the host its view time in exactly that label, the
 ## history has to be keyed the same way or every rewind lands one tick out - a
 ## third of a metre at a gallop, which at 500 m is most of a head.
-func _on_rider_simulated(tick: int, rider: Rider) -> void:
-	lag.record(rider.lane, tick + 1, rider)
+func _on_mount_simulated(tick: int, mount: Mount) -> void:
+	lag.record(mount.lane, tick + 1, mount)
 
 
 ## Godot's MultiplayerAPI always reports the server as 1, whatever ENet handed
@@ -391,119 +390,258 @@ func _server_peer_id() -> int:
 	return 1
 
 
-## Predict a rider only on a peer that actually receives its input.
+## Whether this peer predicts [param mount]: the host, which receives everyone's
+## input, and a peer riding either of its seats.
 ##
+## [b]Predict a mount only on a peer that actually receives its input.[/b]
 ## Prediction means carrying the last known input forward when none has arrived
 ## for the tick yet. That is right for the host, which receives everyone's
-## input and must never stall, and right for a peer's own rider, which is what
-## client-side prediction is. It is actively wrong for a client's view of a
-## remote rider: input is sent to the host only, so the client has none to carry
-## forward, and predicting from nothing means inventing a rider that gallops
-## straight and level while the real one brakes and weaves - then snapping it
-## back every time authoritative state lands.
+## input and must never stall, and right for a peer's own team, which is what
+## client-side prediction is. It is actively wrong for a client's view of the
+## opposing mount: input is sent to the host only, so the client has none to
+## carry forward, and predicting from nothing means inventing a horse that
+## gallops straight and level while the real one brakes and weaves - then
+## snapping it back every time authoritative state lands.
 ##
 ## The first ride check measured that as the remote rider repeatedly jumping
-## about 21 m. With prediction off for those riders they are pure authoritative
+## about 21 m. With prediction off for those mounts they are pure authoritative
 ## state, smoothed by the interpolator, which is what docs/DESIGN.md's data flow
-## describes: predict your own rider, interpolate the others.
-func _set_prediction(sync: RollbackSynchronizer, rider: Rider) -> void:
-	sync.enable_prediction = NetClock.is_server or rider.input.is_multiplayer_authority()
+## describes: predict your own, interpolate the others.
+func _set_prediction(sync: RollbackSynchronizer, mount: Mount) -> void:
+	if NetClock.is_server:
+		sync.enable_prediction = true
+		return
+	for rider: Node in mount.seats():
+		if (rider.input as Node).is_multiplayer_authority():
+			sync.enable_prediction = true
+			return
+	sync.enable_prediction = false
 
 
-func _attach_netfox(rider: Rider) -> RollbackSynchronizer:
+## One synchronizer a mount, carrying the horse's state, both riders' state and
+## both riders' input.
+##
+## [b]Two players' input on one synchronizer, which netfox is built for.[/b]
+## [code]PropertyConfig.get_owned_properties()[/code] filters per [i]node[/i] -
+## a property belongs to whoever owns the node it is on - and
+## [code]_submit_input[/code] decodes an arriving packet against
+## [code]get_properties_owned_by(sender)[/code]. So each peer transmits only the
+## input node it owns, to the mount's authority, and the host decodes each
+## client's packet against that client's own set. This was read out of netfox
+## rather than assumed: M1 found four faults in exactly this layer and every one
+## of them left the game looking like it worked.
+##
+## The seats are rollback-aware too, so netfox ticks them as well as the mount -
+## [code]root.find_children("*")[/code] with the root pushed to the front, which
+## means the horse advances the rails before its riders advance their aim.
+func _attach_netfox(mount: Mount) -> RollbackSynchronizer:
 	var sync := RollbackSynchronizer.new()
 	sync.name = "RollbackSynchronizer"
-	sync.root = rider
-	# Input goes to the host only. Clients learn what a remote rider did from
+	sync.root = mount
+	# Input goes to the host only. Clients learn what a remote team did from
 	# authoritative state, which is the model in docs/DESIGN.md and saves
 	# sending every rider's input to everyone.
 	sync.enable_input_broadcast = false
-	rider.add_child(sync)
-	for property: String in Rider.STATE_PROPERTIES:
-		sync.add_state(rider, property)
-	for property: String in RiderInput.PROPERTIES:
-		sync.add_input(rider.input, property)
-	_set_prediction(sync, rider)
+	mount.add_child(sync)
+	for property: String in Mount.STATE_PROPERTIES:
+		sync.add_state(mount, property)
+	for rider: Node in mount.seats():
+		for property: String in Rider.STATE_PROPERTIES:
+			sync.add_state(rider, property)
+		for property: String in RiderInput.PROPERTIES:
+			sync.add_input(rider.input, property)
+	_set_prediction(sync, mount)
 	sync.process_settings()
 
 	# Interpolates the derived transform, not the rails scalars, so no frame has
 	# to re-derive it after the fact.
 	var interpolator := TickInterpolator.new()
 	interpolator.name = "TickInterpolator"
-	interpolator.root = rider
-	rider.add_child(interpolator)
-	for property: String in Rider.INTERPOLATED_PROPERTIES:
-		interpolator.add_property(rider, property)
+	interpolator.root = mount
+	mount.add_child(interpolator)
+	for property: String in Mount.INTERPOLATED_PROPERTIES:
+		interpolator.add_property(mount, property)
 	interpolator.process_settings()
 
 	return sync
 
 
-# --- Lane assignment, host side ---
+# --- Seat assignment, host side ---
 
 func _on_peer_joined(peer_id: int) -> void:
 	if not NetClock.is_server:
 		return
-	if _lane_of(peer_id) >= 0:
+	if _seat_of(peer_id) >= 0:
 		return
-	var lane := _free_lane()
-	if lane < 0:
-		push_warning("[sim] peer %d joined with no free lane" % peer_id)
+	var target := _free_seat()
+	if target < 0:
+		push_warning("[sim] peer %d joined with no free seat" % peer_id)
 		return
-	_claim_lane(lane, peer_id)
+	_claim_seat(target, peer_id)
 	_publish_assignment()
 
 
+## A peer left, so its chair is empty again.
+##
+## [b]The round carries on without it.[/b] docs/DESIGN.md's short-handed rule is
+## that a 2v2 a rider short rides 2v1 - an empty chair is an empty chair - so
+## this vacates the seat and republishes, and nothing stops. A team that has lost
+## its last occupant is a different matter, and is handled where a round ends.
 func _on_peer_left(peer_id: int) -> void:
 	if not NetClock.is_server:
 		return
-	for lane: int in LANES:
-		if lane_peers[lane] == peer_id:
-			_claim_lane(lane, 0)
+	var target := _seat_of(peer_id)
+	if target < 0:
+		return
+	_claim_seat(target, 0)
 	_publish_assignment()
 
 
-func _free_lane() -> int:
-	for lane: int in LANES:
-		if lane_peers[lane] == 0:
-			return lane
+func begin(is_server: bool) -> void:
+	if not is_server:
+		_rpc_request_assignment.rpc_id(_server_peer_id())
+		return
+	_claim_seat(_free_seat(), multiplayer.get_unique_id())
+	# Peers that connected before this scene was up still need a seat.
+	for peer_id in multiplayer.get_peers():
+		if _seat_of(peer_id) < 0:
+			var target := _free_seat()
+			if target >= 0:
+				_claim_seat(target, peer_id)
+	_publish_assignment()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_assignment() -> void:
+	if not NetClock.is_server:
+		return
+	var peer_id := multiplayer.get_remote_sender_id()
+	if _seat_of(peer_id) < 0:
+		var target := _free_seat()
+		if target < 0:
+			push_warning("[sim] peer %d asked for a seat and there is none" % peer_id)
+			return
+		_claim_seat(target, peer_id)
+	_publish_assignment()
+
+
+## Ask to move to a particular seat. Called by the lobby roster.
+##
+## [b]Players pick from a roster, and the host still seats a joiner first.[/b]
+## M5 decided the four chairs are claimed rather than dealt out - but an arena
+## nobody has sat down in cannot ride, and three of this project's harnesses have
+## no person in them to do the claiming. So a joining peer is given the first
+## balanced seat going, and this is how anybody moves afterwards. First come
+## wins: a seat already taken refuses the request rather than evicting its
+## occupant, and the asker is told by the republished mapping that nothing moved.
+func request_seat(target: int) -> void:
+	if NetClock.is_server:
+		_take_seat(multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 1, target)
+		return
+	_rpc_request_seat.rpc_id(_server_peer_id(), target)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_seat(target: int) -> void:
+	if not NetClock.is_server:
+		return
+	_take_seat(multiplayer.get_remote_sender_id(), target)
+
+
+## Move [param peer_id] into [param target], if it is free and offered. Host
+## only.
+func _take_seat(peer_id: int, target: int) -> void:
+	if not TARGETS.has(target) or not _seat_is_offered(target):
+		return
+	if int(seat_peers.get(target, 0)) != 0:
+		return
+	var held := _seat_of(peer_id)
+	if held == target:
+		return
+	if held >= 0:
+		_claim_seat(held, 0)
+	_claim_seat(target, peer_id)
+	_publish_assignment()
+
+
+## Whether a seat is part of this match at all.
+##
+## A second's chair is only offered in a 2v2, which is the whole of what
+## [member MatchRules.team_size] does: the nodes exist either way, and this is
+## what decides whether anybody may sit in them.
+func _seat_is_offered(target: int) -> bool:
+	return Hitboxes.seat_of_target(target) < rules.team_size
+
+
+## The next free seat, primaries before seconds so a partly-filled arena is
+## always balanced: two players meet as 1v1 rather than as one team of two.
+func _free_seat() -> int:
+	for seat: int in Hitboxes.SEATS:
+		for lane: int in LANES:
+			var target := Hitboxes.target_id(lane, seat)
+			if _seat_is_offered(target) and int(seat_peers.get(target, 0)) == 0:
+				return target
 	return -1
 
 
-## Whether both lanes currently have an owner.
+## Whether the match has everybody it needs to ride.
+##
+## [b]One living rider a side is enough, and that is docs/DESIGN.md's
+## short-handed rule.[/b] "The round rides 2v1": an empty second's chair is an
+## empty chair, so what a match waits for is a team on each side of the tilt and
+## never a full complement. A leaver therefore does not end anybody's match
+## either - the round carries on a rider short.
 func _is_filled() -> bool:
 	for lane: int in LANES:
-		if (riders[lane] as Rider).peer_id == 0:
+		if _occupants(lane) == 0:
 			return false
 	return true
 
 
-## Lane a peer already holds, or -1.
-func _lane_of(peer_id: int) -> int:
-	for lane: int in LANES:
-		if lane_peers[lane] == peer_id:
-			return lane
+## How many of a lane's chairs have somebody in them.
+func _occupants(lane: int) -> int:
+	var count := 0
+	for seat: int in Hitboxes.SEATS:
+		if int(seat_peers.get(Hitboxes.target_id(lane, seat), 0)) != 0:
+			count += 1
+	return count
+
+
+## Target id a peer already holds, or -1.
+func _seat_of(peer_id: int) -> int:
+	for target: int in TARGETS:
+		if int(seat_peers.get(target, 0)) == peer_id:
+			return target
 	return -1
 
 
-func _claim_lane(lane: int, peer_id: int) -> void:
-	lane_peers[lane] = peer_id
-	# Readiness belongs to whoever is sitting in the lane, so it goes when they
-	# do - and a lane filled by a bot or by practice mode has nobody to press
+## Lane a peer is riding for, or -1. What the score and the readiness prompt
+## want: a team, not a chair.
+func _lane_of(peer_id: int) -> int:
+	var target := _seat_of(peer_id)
+	return Hitboxes.lane_of_target(target) if target >= 0 else -1
+
+
+func _claim_seat(target: int, peer_id: int) -> void:
+	if target < 0:
+		return
+	seat_peers[target] = peer_id
+	# Readiness belongs to whoever is sitting in the chair, so it goes when they
+	# do - and a seat filled by a bot or by practice mode has nobody to press
 	# anything, so it arrives ready. See [member require_ready].
-	ready_lanes[lane] = peer_id == BOT_PEER_ID
+	ready_seats[target] = peer_id == BOT_PEER_ID
 
 
 func _publish_assignment() -> void:
 	# Reliable: a lost assignment would leave a client riding nothing, with no
 	# later message to correct it.
-	_rpc_assign_lanes.rpc(lane_peers)
-	_apply_assignment(lane_peers)
+	_rpc_assign_seats.rpc(seat_peers)
+	_apply_assignment(seat_peers)
 	# Sent on the same cadence, which is every time the arena's population
 	# changes, so a late joiner is told the rules without needing a path of its
 	# own. Idempotent, like the mapping: it is the whole choice, not a delta.
 	_publish_rules()
-	# And who is ready, for the same reason and in the same shape: a lane that
+	# And who is ready, for the same reason and in the same shape: a seat that
 	# just changed hands has lost whatever readiness its last occupant declared,
 	# and the peer that took it needs to be told what it is waiting for.
 	_publish_ready()
@@ -525,47 +663,44 @@ func _rpc_rules(data: Dictionary) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_assign_lanes(mapping: Dictionary) -> void:
+func _rpc_assign_seats(mapping: Dictionary) -> void:
 	_apply_assignment(mapping)
 
 
 func _apply_assignment(mapping: Dictionary) -> void:
 	var was_filled := _is_filled()
-	var filled := true
-	for lane: int in LANES:
-		var peer_id := int(mapping.get(lane, 0))
-		lane_peers[lane] = peer_id
-		var rider: Rider = riders[lane]
-		if rider.peer_id == peer_id:
-			if peer_id == 0:
-				filled = false
+	for target: int in TARGETS:
+		var peer_id := int(mapping.get(target, 0))
+		seat_peers[target] = peer_id
+		var rider := rider_for_target(target)
+		if rider == null or rider.peer_id == peer_id:
 			continue
 
 		rider.peer_id = peer_id
-		# The input node changes hands; the rider does not. An unclaimed lane
-		# falls back to the host, so somebody is always filling in its input.
-		# A lane nobody owns, and a lane a bot owns, both fall back to the host,
-		# so somebody is always filling in its input - and BOT_PEER_ID never
-		# reaches the multiplayer API, which refuses a negative id.
+		# The input node changes hands; the seat does not. A chair nobody owns,
+		# and a chair a bot owns, both fall back to the host, so somebody is
+		# always filling in its input - and BOT_PEER_ID never reaches the
+		# multiplayer API, which refuses a negative id.
 		rider.input.set_multiplayer_authority(peer_id if peer_id > 0 else _server_peer_id())
+		var lane := Hitboxes.lane_of_target(target)
 		var sync := _synchronizers[lane] as RollbackSynchronizer
 		sync.process_authority()
 		# Authority just changed hands, so whether this peer should predict this
-		# rider may have changed with it.
-		_set_prediction(sync, rider)
-		print("[sim] lane %s -> peer %d" % [RailsPath.lane_name(lane), peer_id])
-		lane_assigned.emit(lane, peer_id)
+		# mount may have changed with it.
+		_set_prediction(sync, mounts[lane])
+		print("[sim] lane %s %s -> peer %d" % [
+			RailsPath.lane_name(lane), Hitboxes.seat_name(Hitboxes.seat_of_target(target)), peer_id])
+		seat_assigned.emit(target, peer_id)
 
 		if peer_id > 0 and peer_id == multiplayer.get_unique_id():
 			local_rider = rider
+			local_mount = rider.mount
 			local_rider_assigned.emit(rider)
-		if peer_id == 0:
-			filled = false
 
 	# Only on the transition. The host republishes the whole mapping whenever
 	# anything changes, which is idempotent by design, so emitting on every
 	# application would fire this repeatedly at anything listening.
-	if filled and not was_filled:
+	if _is_filled() and not was_filled:
 		lanes_filled.emit()
 		# The host names the ticks and everyone obeys them, so no peer has to
 		# catch up to another's progress. See RoundFlow.
@@ -639,7 +774,10 @@ func _apply_round_boundary() -> void:
 	round_number = entry.round_number
 	_place_riders(0)
 	for lane: int in LANES:
-		(riders[lane] as Rider).clear_condition()
+		# Wounds, the horse's degrade, the bodies and both plates. A fresh plate
+		# every round is docs/DESIGN.md's "one per round, restored at round
+		# start".
+		(mounts[lane] as Mount).clear_condition()
 	if NetClock.is_server:
 		_economy.begin_pass(layout.separation_for_pass(0))
 		_armed_pass = 0
@@ -669,7 +807,7 @@ func _apply_pass_supply() -> void:
 	if rounds <= 0 and not replace:
 		return
 	for lane: int in LANES:
-		(riders[lane] as Rider).rifle.chamber(entry.tick, rounds, rifle_tuning.ammo_cap, replace)
+		(mounts[lane] as Mount).rifle.chamber(entry.tick, rounds, rifle_tuning.ammo_cap, replace)
 	print("[sim] pass %d: %d round(s) %s" % [
 		entry.pass_index + 1, rounds, "in the chamber" if replace else "handed over"])
 
@@ -677,11 +815,11 @@ func _apply_pass_supply() -> void:
 func _place_riders(pass_index: int) -> void:
 	var separation_m := layout.separation_for_pass(pass_index)
 	for lane: int in LANES:
-		var rider: Rider = riders[lane]
-		rider.place_for_pass(separation_m, pass_index)
-		var interpolator := rider.get_node_or_null("TickInterpolator") as TickInterpolator
+		var mount: Mount = mounts[lane]
+		mount.place_for_pass(separation_m, pass_index)
+		var interpolator := mount.get_node_or_null("TickInterpolator") as TickInterpolator
 		if interpolator != null:
-			# Otherwise the placement is interpolated and the rider slides the
+			# Otherwise the placement is interpolated and the horse slides the
 			# length of the arena to its new place.
 			interpolator.teleport()
 
@@ -757,10 +895,10 @@ func _advance_flow() -> void:
 		_economy.begin_pass(separation())
 		print("[sim] pass %d: re-armed at %.0f m (A d=%.1f side %d, B d=%.1f side %d)" % [
 			current.pass_index + 1, separation(),
-			(riders[RailsPath.LANE_A] as Rider).distance,
-			(riders[RailsPath.LANE_A] as Rider).side,
-			(riders[RailsPath.LANE_B] as Rider).distance,
-			(riders[RailsPath.LANE_B] as Rider).side])
+			(mounts[RailsPath.LANE_A] as Mount).distance,
+			(mounts[RailsPath.LANE_A] as Mount).side,
+			(mounts[RailsPath.LANE_B] as Mount).distance,
+			(mounts[RailsPath.LANE_B] as Mount).side])
 
 
 ## Whether both riders have withdrawn as far as the next pass's start line.
@@ -772,14 +910,14 @@ func _advance_flow() -> void:
 func _at_next_line(pass_index: int) -> bool:
 	var reach := layout.separation_for_pass(pass_index + 1) * 0.5 - layout.line_tolerance
 	for lane: int in LANES:
-		if _from_crossing(riders[lane] as Rider) < reach:
+		if _from_crossing(mounts[lane] as Mount) < reach:
 			return false
 	return true
 
 
-## How far a rider is from the crossing, in metres, whichever side it is on.
-func _from_crossing(rider: Rider) -> float:
-	return absf(rider.distance - rails.start_distance(0.0))
+## How far a mount is from the crossing, in metres, whichever side it is on.
+func _from_crossing(mount: Mount) -> float:
+	return absf(mount.distance - rails.start_distance(0.0))
 
 
 ## How far the furthest rider has to be brought back to reach the next pass's
@@ -788,10 +926,10 @@ func _haul_for(pass_index: int) -> float:
 	var line := rails.start_distance(layout.separation_for_pass(pass_index + 1))
 	var furthest := 0.0
 	for lane: int in LANES:
-		var rider: Rider = riders[lane]
-		# A rider measures from the far end once it has swapped sides, so the
+		var mount: Mount = mounts[lane]
+		# A mount measures from the far end once it has swapped sides, so the
 		# haul is from its mirrored distance to the line.
-		furthest = maxf(furthest, absf(rails.mirrored_distance(rider.distance) - line))
+		furthest = maxf(furthest, absf(rails.mirrored_distance(mount.distance) - line))
 	return furthest
 
 
@@ -799,13 +937,16 @@ func _haul_for(pass_index: int) -> float:
 func _lane_remaining() -> float:
 	var least := INF
 	for lane: int in LANES:
-		var rider: Rider = riders[lane]
-		least = minf(least, rider.lane_remaining())
+		least = minf(least, (mounts[lane] as Mount).lane_remaining())
 	return least
 
 
-## Hand both riders their next round when the gap falls through a threshold.
-## Host only; see [AmmoEconomy].
+## Hand both teams their next round when the gap falls through a threshold.
+##
+## One chamber count a mount, not one a rider: M5 decided a pair sharing a horse
+## share their ammunition rather than passing rounds across, which is why the
+## second's "pass a chambered round" is not a mechanic. Host only; see
+## [AmmoEconomy].
 func _chamber_rounds() -> void:
 	if not flow.rides_at(NetworkTime.tick):
 		return
@@ -823,23 +964,45 @@ func _rpc_chamber(tick: int, rounds: int) -> void:
 
 func _apply_chamber(tick: int, rounds: int) -> void:
 	for lane: int in LANES:
-		(riders[lane] as Rider).rifle.chamber(tick, rounds, rifle_tuning.ammo_cap)
+		(mounts[lane] as Mount).rifle.chamber(tick, rounds, rifle_tuning.ammo_cap)
 	rounds_chambered.emit(tick, rounds)
+
+
+## Whether a kill has settled the round, and who won it. Host only.
+##
+## [b]A round ends when a team is wiped out, which in 1v1 is one body and in 2v2
+## is two.[/b] docs/DESIGN.md's M5 decision: the second inherits the rifle when
+## its primary dies, so the round runs on until nobody on one side is up. That is
+## what makes the endgame the already-tuned duel rather than a new ruleset -
+## [method Mount.carrier_seat_at] hands the rifle over and nothing else changes.
+##
+## Returns the winning lane, or -1 if the round is still being ridden. The winner
+## is the surviving team rather than whoever fired, because a round can also end
+## with a team's last rider dying to its own side of the arithmetic - and because
+## crediting the shooter would credit it twice when both of a pair fall to the
+## same pass.
+func _round_decided_at(tick: int) -> int:
+	for lane: int in LANES:
+		if _occupants(lane) == 0:
+			continue
+		if not (mounts[lane] as Mount).is_alive_at(tick):
+			return RailsPath.opposing_lane(lane)
+	return -1
 
 
 ## End the round. Host only; the result is broadcast with the phase.
 ##
-## [b]The first kill decides it, and a later one in the same round changes
-## nothing.[/b] Two riders can kill each other a tick apart - measured, at a
-## closing pass where both had a round left - and the guard this replaced looked
+## [b]The first wipe decides it, and a later kill in the same round changes
+## nothing.[/b] Two teams can wipe each other a tick apart - measured in 1v1, at
+## a closing pass where both had a round left - and the guard this replaced looked
 ## at the phase [i]in force[/i], which is still CHARGE or CROSS because the end
-## is scheduled a little ahead. So both kills were credited and the score moved
-## for both riders: a draw by another name, and docs/DESIGN.md's whole reason for
+## is scheduled a little ahead. So both were credited and the score moved for
+## both lanes: a draw by another name, and docs/DESIGN.md's whole reason for
 ## the repeating 140 m pass is that no draw is reachable. Checking the newest
 ## [i]scheduled[/i] entry closes it.
 ##
-## The second rider still dies - the body is on the ground and
-## [method Damage.outcome] already declines to do anything to it - but the
+## The losing riders still die - the bodies are on the ground and
+## [method Damage.outcome] already declines to do anything to them - but the
 ## scoreboard is not a function of how many bodies.
 func _end_round(winner_lane: int, at_tick: int) -> void:
 	var entry := flow.at(at_tick)
@@ -929,7 +1092,8 @@ func restart_match() -> void:
 		return
 	for lane: int in LANES:
 		round_wins[lane] = 0
-		ready_lanes[lane] = lane_peers[lane] == BOT_PEER_ID
+	for target: int in TARGETS:
+		ready_seats[target] = int(seat_peers.get(target, 0)) == BOT_PEER_ID
 	round_number = 1
 	flow.schedule(NetworkTime.tick + round_tuning.phase_lead_ticks(),
 		RoundFlow.PHASE_FORMING, 0, 1)
@@ -959,12 +1123,12 @@ func _apply_match_reset(wins: Dictionary) -> void:
 ##
 ## Called by the client layer, which is the only part of the program that knows
 ## a key was pressed. On the host it is applied directly; on a client it is a
-## request, because readiness is scored by lane and only the host knows which
-## lane a peer holds.
+## request, because readiness is scored by seat and only the host knows which
+## seat a peer holds.
 func set_local_ready(ready: bool = true) -> void:
 	if NetClock.is_server:
-		var lane := _lane_of(multiplayer.get_unique_id()) if multiplayer.multiplayer_peer != null else RailsPath.LANE_A
-		_set_ready(lane, ready)
+		var target := _seat_of(multiplayer.get_unique_id()) if multiplayer.multiplayer_peer != null else 0
+		_set_ready(target, ready)
 		return
 	_rpc_declare_ready.rpc_id(_server_peer_id(), ready)
 
@@ -973,21 +1137,24 @@ func set_local_ready(ready: bool = true) -> void:
 func _rpc_declare_ready(ready: bool) -> void:
 	if not NetClock.is_server:
 		return
-	_set_ready(_lane_of(multiplayer.get_remote_sender_id()), ready)
+	_set_ready(_seat_of(multiplayer.get_remote_sender_id()), ready)
 
 
-func _set_ready(lane: int, ready: bool) -> void:
-	if lane < 0 or bool(ready_lanes.get(lane, false)) == ready:
+func _set_ready(target: int, ready: bool) -> void:
+	if target < 0 or bool(ready_seats.get(target, false)) == ready:
 		return
-	ready_lanes[lane] = ready
-	print("[sim] lane %s is %s" % [RailsPath.lane_name(lane), "ready" if ready else "not ready"])
+	ready_seats[target] = ready
+	print("[sim] lane %s %s is %s" % [
+		RailsPath.lane_name(Hitboxes.lane_of_target(target)),
+		Hitboxes.seat_name(Hitboxes.seat_of_target(target)),
+		"ready" if ready else "not ready"])
 	_publish_ready()
 	_try_start()
 
 
-## Whether this lane's rider has declared itself ready.
-func is_ready(lane: int) -> bool:
-	return bool(ready_lanes.get(lane, false))
+## Whether the rider in this seat has declared itself ready.
+func is_ready(target: int) -> bool:
+	return bool(ready_seats.get(target, false))
 
 
 ## Whether the local player still has to press anything before the first round.
@@ -998,32 +1165,32 @@ func awaiting_local_ready() -> bool:
 		return false
 	if flow.phase_at(NetworkTime.tick) != RoundFlow.PHASE_FORMING:
 		return false
-	return not is_ready(local_rider.lane)
+	return not is_ready(local_rider.target_id())
 
 
 func _publish_ready() -> void:
 	if not NetClock.is_server:
 		return
-	_rpc_ready.rpc(ready_lanes)
-	_apply_ready(ready_lanes)
+	_rpc_ready.rpc(ready_seats)
+	_apply_ready(ready_seats)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_ready(lanes: Dictionary) -> void:
-	_apply_ready(lanes)
+func _rpc_ready(seats: Dictionary) -> void:
+	_apply_ready(seats)
 
 
-func _apply_ready(lanes: Dictionary) -> void:
-	for lane: Variant in lanes:
-		ready_lanes[int(lane)] = bool(lanes[lane])
-	ready_changed.emit(ready_lanes)
+func _apply_ready(seats: Dictionary) -> void:
+	for target: Variant in seats:
+		ready_seats[int(target)] = bool(seats[target])
+	ready_changed.emit(ready_seats)
 
 
 ## Form the first round, if there is nothing in the way. Host only.
 ##
 ## Three things have to be true: this peer is the host, the arena is between
-## matches rather than mid-round, and both lanes are filled by someone who is
-## ready. Called from every event that could make the last of those true, and
+## matches rather than mid-round, and both sides of the tilt have somebody on
+## them who is ready. Called from every event that could make the last of those true, and
 ## harmless when it is not - which is what lets the callers stay ignorant of
 ## each other.
 func _try_start() -> void:
@@ -1035,8 +1202,10 @@ func _try_start() -> void:
 	if not _is_filled():
 		return
 	if require_ready:
-		for lane: int in LANES:
-			if not is_ready(lane):
+		# Every occupied chair, not every chair: an empty one has nobody in it to
+		# press anything, and a 2v2 a rider short still rides.
+		for target: int in TARGETS:
+			if int(seat_peers.get(target, 0)) != 0 and not is_ready(target):
 				return
 	_form_round(1)
 
@@ -1056,43 +1225,45 @@ func _try_start() -> void:
 ## Returns false if the shot cannot be taken, so the caller can play the right
 ## sound without having to ask twice.
 func fire(rider: Rider) -> bool:
-	if rider == null or lag == null or rider.rails == null:
+	if rider == null or lag == null or rider.mount == null or rider.mount.rails == null:
 		return false
 	var tick := NetworkTime.tick
 	if not can_fire(rider, tick):
 		return false
 
-	var line := rider.rifle.line_for(rider.heading, rider.pose(), tick,
-		rider.aim_yaw, rider.aim_pitch, rider.scope_time, rider.speed, tuning,
-		rider.wounds_at(tick), rider.graze_tick)
+	var mount := rider.mount
+	var line := mount.rifle.line_for(mount.heading, rider.pose_at(tick), tick,
+		rider.aim_yaw, rider.aim_pitch, rider.scope_time, mount.speed, tuning,
+		rider.wounds_at(tick), rider.graze_tick, rider.sight_offset_at(tick))
 	var origin: Vector3 = line[0]
 	var dir: Vector3 = line[1]
 
 	# The shooter's own answer, against the poses on its own screen. This is
 	# what the host's answer gets compared to.
-	var predicted := lag.resolve_live(rider.lane, riders, origin, dir, barrier_length_at(tick))
+	var predicted := lag.resolve_live(mount.lane, mounts, origin, dir, barrier_length_at(tick), tick)
 	shots_fired += 1
 
-	var view_tick := _view_tick_for(rider.lane, tick)
-	_predicted[Vector2i(rider.lane, tick)] = {"zone": predicted.zone, "target": predicted.lane}
+	var view_tick := _view_tick_for(mount.lane, tick)
+	_predicted[Vector2i(rider.target_id(), tick)] = {
+		"zone": predicted.zone, "target": predicted.lane, "seat": predicted.seat}
 	_forget_stale_predictions(tick)
 
-	var shot := _shot_info(rider.lane, tick, tick, view_tick, origin, dir, predicted)
+	var shot := _shot_info(rider.target_id(), tick, tick, view_tick, origin, dir, predicted)
 	shot["predicted"] = true
 	shot_fired.emit(shot)
 
 	if NetClock.is_server:
 		# The authoritative path charges the bolt itself, and would refuse the
 		# shot as "still cycling" if this peer had already charged it here.
-		_resolve_authoritatively(rider.lane, tick, view_tick,
-			rider.aim_yaw, rider.aim_pitch, rider.scope_time, rider.speed, origin)
+		_resolve_authoritatively(rider.target_id(), tick, view_tick,
+			rider.aim_yaw, rider.aim_pitch, rider.scope_time, mount.speed, origin)
 	else:
 		# Charged locally so the next trigger pull is gated without waiting a
 		# round trip. The host charges the same tick, so the two agree without
 		# the cooldown ever being sent.
-		rider.rifle.note_shot(tick)
+		mount.rifle.note_shot(tick)
 		_rpc_fire.rpc_id(_server_peer_id(), tick, view_tick,
-			rider.aim_yaw, rider.aim_pitch, rider.scope_time, rider.speed, origin)
+			rider.aim_yaw, rider.aim_pitch, rider.scope_time, mount.speed, origin)
 	return true
 
 
@@ -1106,9 +1277,15 @@ func fire(rider: Rider) -> bool:
 func can_fire(rider: Rider, tick: int) -> bool:
 	if not flow.armed_at(tick) or not rider.is_alive_at(tick):
 		return false
-	if not rider.rifle.can_fire(tick, rider.wounds_at(tick)):
+	# A second is not carrying the rifle, and nothing it does with the trigger
+	# should reach the shot path. The glass and the plate are its instruments;
+	# see Rider.holds_rifle_at, which is also what a handoff changes.
+	if not rider.holds_rifle_at(tick):
 		return false
-	return unlimited_ammo or rider.rifle.has_round()
+	var rifle := rider.mount.rifle
+	if not rifle.can_fire(tick, rider.wounds_at(tick)):
+		return false
+	return unlimited_ammo or rifle.has_round()
 
 
 ## The tick of the state this peer was looking at when it fired: the newest
@@ -1147,16 +1324,16 @@ func can_fire(rider: Rider, tick: int) -> bool:
 ## trade: the alternative is a host that has to lead its own extrapolation
 ## error to hit what it can plainly see.
 ##
-## The oldest across all targets, which in a duel is just the one. M5's 2v2 may
-## want a view time per target rather than one for the shot; taking the oldest
-## is the conservative reading until then, and never rewinds a target further
-## than the shooter's own view justifies.
+## The oldest across all targets, which with one mount per team is just the one
+## opposing horse - the pair on it share a transform, so there is one view time
+## for both of them. Taking the oldest never rewinds a target further than the
+## shooter's own view justifies.
 func _view_tick_for(shooter_lane: int, fire_tick: int) -> int:
 	var oldest := -1
 	for lane: int in LANES:
 		if lane == shooter_lane:
 			continue
-		var target: Rider = riders.get(lane)
+		var target: Mount = mounts.get(lane)
 		if target == null or target.is_multiplayer_authority():
 			continue
 		var sync := _synchronizers.get(lane) as RollbackSynchronizer
@@ -1175,14 +1352,14 @@ func _rpc_fire(fire_tick: int, view_tick: int, aim_yaw: float, aim_pitch: float,
 		scope_time: float, claimed_speed: float, claimed_origin: Vector3) -> void:
 	if not NetClock.is_server:
 		return
-	var lane := _lane_of(multiplayer.get_remote_sender_id())
-	if lane < 0:
-		# A peer with no lane has nothing to shoot with. Counted rather than
-		# ignored: it would mean lane assignment and firing had got out of step.
+	var target := _seat_of(multiplayer.get_remote_sender_id())
+	if target < 0:
+		# A peer with no seat has nothing to shoot with. Counted rather than
+		# ignored: it would mean seat assignment and firing had got out of step.
 		shot_rejections += 1
-		push_warning("[sim] peer %d fired without a lane" % multiplayer.get_remote_sender_id())
+		push_warning("[sim] peer %d fired without a seat" % multiplayer.get_remote_sender_id())
 		return
-	_resolve_authoritatively(lane, fire_tick, view_tick, aim_yaw, aim_pitch, scope_time,
+	_resolve_authoritatively(target, fire_tick, view_tick, aim_yaw, aim_pitch, scope_time,
 		claimed_speed, claimed_origin)
 
 
@@ -1206,12 +1383,16 @@ func _rpc_fire(fire_tick: int, view_tick: int, aim_yaw: float, aim_pitch: float,
 ##   What the shooter claimed is still measured, in
 ##   [member worst_origin_mismatch], because the shooter's prediction matching
 ##   the host's resolution depends on those two being the same point.
-func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
+func _resolve_authoritatively(shooter: int, fire_tick: int, view_tick: int,
 		aim_yaw: float, aim_pitch: float, scope_time: float, claimed_speed: float,
 		claimed_origin: Vector3) -> void:
-	var rider: Rider = riders.get(shooter_lane)
-	if rider == null:
+	var rider := rider_for_target(shooter)
+	if rider == null or rider.mount == null:
 		return
+	var shooter_lane := Hitboxes.lane_of_target(shooter)
+	var shooter_seat := Hitboxes.seat_of_target(shooter)
+	var mount: Mount = rider.mount
+	var rifle: Rifle = mount.rifle
 
 	var now := NetworkTime.tick
 	var limit := lag.rewind_limit()
@@ -1231,7 +1412,7 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 	# offset explains.
 	if fire_tick - now > limit:
 		shot_rejections += 1
-		_refuse(shooter_lane, fire_tick, "fired %d ticks ahead of the host" % (fire_tick - now))
+		_refuse(shooter, fire_tick, "fired %d ticks ahead of the host" % (fire_tick - now))
 		return
 
 	# [b]A shot older than the history is refused, not rewritten.[/b]
@@ -1256,25 +1437,32 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 	var oldest := history.oldest_tick()
 	if oldest >= 0 and fire_tick < oldest:
 		shots_too_late += 1
-		_refuse(shooter_lane, fire_tick, "arrived %d ticks late, past the %d the history holds"
+		_refuse(shooter, fire_tick, "arrived %d ticks late, past the %d the history holds"
 			% [now - fire_tick, now - oldest])
 		return
 
 	var tick := fire_tick
 	if not flow.armed_at(tick) or not rider.is_alive_at(tick):
 		shot_rejections += 1
-		_refuse(shooter_lane, fire_tick, "no shooting between passes")
+		_refuse(shooter, fire_tick, "no shooting between passes")
 		return
-	if not rider.rifle.can_fire(tick, rider.wounds_at(tick)):
+	# Whoever was holding the rifle at the fire tick, which a handoff changes.
+	# A second's trigger pull is refused here as well as at its own end, because
+	# the host trusts nothing about a shooter's role that it cannot derive.
+	if not rider.holds_rifle_at(tick):
 		shot_rejections += 1
-		_refuse(shooter_lane, fire_tick, "bolt still cycling")
+		_refuse(shooter, fire_tick, "not carrying the rifle")
+		return
+	if not rifle.can_fire(tick, rider.wounds_at(tick)):
+		shot_rejections += 1
+		_refuse(shooter, fire_tick, "bolt still cycling")
 		return
 	# Counted apart from a rejection: a client's count trails the host's by half
 	# a round trip, so a shot taken on the tick the last round went is refused by
 	# the clock rather than by the rules. See [member shots_dry].
-	if not unlimited_ammo and not rider.rifle.has_round():
+	if not unlimited_ammo and not rifle.has_round():
 		shots_dry += 1
-		_refuse(shooter_lane, fire_tick, "empty")
+		_refuse(shooter, fire_tick, "empty")
 		return
 
 	# How many ticks short of the fire tick the host's own record is. Zero once a
@@ -1287,7 +1475,7 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 		sample = history.nearest(tick)
 	if sample == null:
 		shot_rejections += 1
-		_refuse(shooter_lane, fire_tick, "no history for tick %d" % tick)
+		_refuse(shooter, fire_tick, "no history for tick %d" % tick)
 		return
 
 	# [b]The shooter describes its own state at the tick it fired, and the host
@@ -1306,7 +1494,12 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 	# fairness window and start denying shots at the top latency the design
 	# supports. Waiting buys exactness with the victim's protection.
 	var slack := float(lead + 2) * (tuning.max_speed + tuning.lateral_speed) / NetworkTime.tickrate
-	var host_origin: Vector3 = rider.rifle.origin_of(sample.pose(rails, shooter_lane))
+	# The shooter's own seat, as the host recorded it: a survivor who has
+	# reseated is in a different chair, and one standing in the stirrups over a
+	# second has a sight most of a metre higher. Both are read off the sample
+	# rather than off the rider as it stands now.
+	var shooter_sight: Vector3 = sample.sight_offset(shooter_seat)
+	var host_origin: Vector3 = rifle.origin_of(sample.pose(rails, shooter_lane), shooter_sight)
 	var origin := claimed_origin
 	var gap := claimed_origin.distance_to(host_origin)
 	worst_origin_mismatch = maxf(worst_origin_mismatch, gap)
@@ -1330,8 +1523,8 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 	# so there is no floor; but it cannot have come up faster than real time, so a
 	# client claiming a snap window the host never saw it enter is caught, and the
 	# catch tightens as the lead falls.
-	var scope := sample.scope_time
-	var scope_ceiling := sample.scope_time + float(lead) / NetworkTime.tickrate \
+	var scope: float = sample.scope_time_of(shooter_seat)
+	var scope_ceiling: float = scope + float(lead) / NetworkTime.tickrate \
 		+ rifle_tuning.max_scope_mismatch_ms * 0.001
 	if scope_time >= 0.0 and scope_time <= scope_ceiling:
 		scope = scope_time
@@ -1347,14 +1540,15 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 	# The shooter's condition at the fire tick, from the host's own history: a
 	# wound changes the sway, and a shot fired within half a round trip of one
 	# landing has to be derived from the condition the shooter really had then.
-	var dir: Vector3 = rider.rifle.line_for(sample.heading, sample.pose(rails, shooter_lane), tick,
-		aim.x, aim.y, scope, speed, tuning, sample.wounds, sample.graze_tick)[1]
+	var dir: Vector3 = rifle.line_for(sample.heading, sample.pose(rails, shooter_lane), tick,
+		aim.x, aim.y, scope, speed, tuning, sample.wounds_of(shooter_seat),
+		sample.graze_tick_of(shooter_seat), shooter_sight)[1]
 
 	var resolution := lag.resolve_at(shooter_lane, tick, view_tick, origin, dir,
 		barrier_length_at(tick))
-	rider.rifle.note_shot(tick)
+	rifle.note_shot(tick)
 
-	var shot := _shot_info(shooter_lane, fire_tick, tick, resolution.rewound_to,
+	var shot := _shot_info(shooter, fire_tick, tick, resolution.rewound_to,
 		origin, dir, resolution.hit)
 	shot["rewind"] = resolution.rewind_ticks
 	shot["clamped"] = resolution.clamped
@@ -1366,8 +1560,13 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 	shot["damage"] = _outcome_for(resolution.hit)
 	_rpc_shot_resolved.rpc(shot)
 
+	# A kill may or may not have settled the round: in 2v2 the first of a pair to
+	# fall hands the rifle to the other and the round carries on. So the question
+	# is asked of the arena rather than of the shot.
 	if Damage.is_lethal(int(shot["damage"])):
-		_end_round(shooter_lane, tick)
+		var winner := _round_decided_at(tick)
+		if winner >= 0:
+			_end_round(winner, tick)
 
 
 ## What a resolved hit does, given the target's condition now. Host only.
@@ -1382,7 +1581,11 @@ func _resolve_authoritatively(shooter_lane: int, fire_tick: int, view_tick: int,
 func _outcome_for(hit: Hitboxes.Hit) -> int:
 	if not damage_enabled or not hit.is_rider():
 		return Damage.OUTCOME_NONE
-	var target: Rider = riders.get(hit.lane)
+	# A hit on the horse belongs to no seat: the pair share the animal, so the
+	# outcome is about the mount and there is no condition to consult.
+	if not hit.is_seat():
+		return Damage.OUTCOME_NONE if mounts.get(hit.lane) == null else Damage.OUTCOME_HORSE
+	var target := rider_for_target(Hitboxes.target_id(hit.lane, hit.seat))
 	if target == null:
 		return Damage.OUTCOME_NONE
 	return Damage.outcome(hit.zone, target.wounds(), target.is_alive())
@@ -1390,11 +1593,11 @@ func _outcome_for(hit: Hitboxes.Hit) -> int:
 
 ## Tell the shooter its shot did not happen. Only the shooter: nobody else has
 ## anything to draw, and the host's own refusals never leave the process.
-func _refuse(shooter_lane: int, fire_tick: int, reason: String) -> void:
-	var shot := _shot_info(shooter_lane, fire_tick, fire_tick, fire_tick,
+func _refuse(shooter: int, fire_tick: int, reason: String) -> void:
+	var shot := _shot_info(shooter, fire_tick, fire_tick, fire_tick,
 		Vector3.ZERO, Vector3.FORWARD, Hitboxes.Hit.new())
 	shot["reject"] = reason
-	var peer := int(lane_peers.get(shooter_lane, 0))
+	var peer := int(seat_peers.get(shooter, 0))
 	if peer > 0 and peer != multiplayer.get_unique_id():
 		_rpc_shot_refused.rpc_id(peer, shot)
 	else:
@@ -1419,35 +1622,37 @@ func _rpc_shot_refused(shot: Dictionary) -> void:
 ## instead of just feeling wrong.
 func _apply_resolution(shot: Dictionary) -> void:
 	shots_resolved += 1
-	var lane := int(shot.get("lane", -1))
-	var rider: Rider = riders.get(lane)
-	if rider != null and shot.get("reject", "") == "":
+	var shooter := int(shot.get("shooter", -1))
+	var rider := rider_for_target(shooter)
+	if rider != null and rider.mount != null and shot.get("reject", "") == "":
 		# Keyed to the fire tick, so this is the same shot the shooter already
 		# charged itself for rather than a second one.
-		rider.rifle.note_shot(int(shot.get("tick", 0)))
+		rider.mount.rifle.note_shot(int(shot.get("tick", 0)))
 		# And the round it spent. Only here, never at the trigger: a refused
 		# shot has to leave the count alone. See [method Rifle.spend].
 		if not unlimited_ammo:
-			rider.rifle.spend(int(shot.get("tick", 0)))
+			rider.mount.rifle.spend(int(shot.get("tick", 0)))
 
 	var requested := int(shot.get("requested", 0))
-	var key := Vector2i(lane, requested)
+	var key := Vector2i(shooter, requested)
 	if _predicted.has(key):
 		var mine: Dictionary = _predicted[key]
 		_predicted.erase(key)
 		if shot.get("reject", "") != "":
 			print("[shot] refused: %s" % shot["reject"])
-		elif int(mine["zone"]) != int(shot.get("zone", 0)) or int(mine["target"]) != int(shot.get("target", -1)):
+		elif int(mine["zone"]) != int(shot.get("zone", 0)) \
+				or int(mine["target"]) != int(shot.get("target", -1)) \
+				or int(mine["seat"]) != int(shot.get("seat", -1)):
 			if shot.get("clamped", false):
 				shot_clamped_divergences += 1
 			else:
 				shot_divergences += 1
-			print("[shot] DIVERGED at tick %d: predicted %s on lane %s, host resolved %s on lane %s%s" % [
+			print("[shot] DIVERGED at tick %d: predicted %s on %s, host resolved %s on %s%s" % [
 				requested,
 				Hitboxes.ZONE_NAMES.get(int(mine["zone"]), "?"),
-				RailsPath.lane_name(int(mine["target"])) if int(mine["target"]) >= 0 else "-",
+				_name_target(int(mine["target"]), int(mine["seat"])),
 				Hitboxes.ZONE_NAMES.get(int(shot.get("zone", 0)), "?"),
-				RailsPath.lane_name(int(shot.get("target", -1))) if int(shot.get("target", -1)) >= 0 else "-",
+				_name_target(int(shot.get("target", -1)), int(shot.get("seat", -1))),
 				" (rewind clamped)" if shot.get("clamped", false) else "",
 			])
 
@@ -1470,24 +1675,47 @@ func _apply_damage(shot: Dictionary) -> void:
 	var result := int(shot.get("damage", Damage.OUTCOME_NONE))
 	if result == Damage.OUTCOME_NONE:
 		return
-	var target: Rider = riders.get(int(shot.get("target", -1)))
-	if target == null:
+	var lane := int(shot.get("target", -1))
+	var mount: Mount = mounts.get(lane)
+	if mount == null:
 		return
 	var tick := int(shot.get("tick", 0))
 	hits_applied += 1
+	# The horse is the pair's, so its degrade is applied to the mount and needs
+	# no seat. Everything else is one person's.
+	if result == Damage.OUTCOME_HORSE:
+		mount.take_horse_hit(tick)
+		print("[shot] horse on lane %s at tick %d" % [RailsPath.lane_name(lane), tick])
+		return
+	var seat := int(shot.get("seat", -1))
+	var target := rider_for_target(Hitboxes.target_id(lane, seat)) if seat >= 0 else null
+	if target == null:
+		return
 	match result:
-		Damage.OUTCOME_HORSE:
-			target.take_horse_hit(tick)
 		Damage.OUTCOME_GRAZE:
 			target.take_graze(tick)
 		Damage.OUTCOME_WOUND:
 			target.take_wound(tick)
+		Damage.OUTCOME_SHIELD:
+			# One shot and the plate is gone for the round. Keyed to the tick, so
+			# "was it there when this shot was fired" keeps one answer however
+			# often a resimulation asks. See Rider.shield_broken_tick.
+			target.break_shield(tick)
 		Damage.OUTCOME_KILL:
 			target.take_wound(tick)
 			target.die(tick)
 			kills_applied += 1
-	print("[shot] %s on lane %s at tick %d" % [
-		Damage.outcome_name(result), RailsPath.lane_name(target.lane), tick])
+	print("[shot] %s on %s at tick %d" % [
+		Damage.outcome_name(result), _name_target(lane, seat), tick])
+
+
+## A target in the form the logs and the divergence report read.
+func _name_target(lane: int, seat: int) -> String:
+	if lane < 0:
+		return "-"
+	if seat < 0:
+		return "lane %s horse" % RailsPath.lane_name(lane)
+	return "lane %s %s" % [RailsPath.lane_name(lane), Hitboxes.seat_name(seat)]
 
 
 ## One shot, in the shape that goes over the wire and out through the signals.
@@ -1497,10 +1725,14 @@ func _apply_damage(shot: Dictionary) -> void:
 ## Both are carried because the shooter matches the answer to its prediction by
 ## the tick it asked for, and would otherwise fail to match exactly the shots
 ## most worth looking at.
-func _shot_info(lane: int, requested: int, tick: int, view_tick: int,
+func _shot_info(shooter: int, requested: int, tick: int, view_tick: int,
 		origin: Vector3, dir: Vector3, hit: Hitboxes.Hit) -> Dictionary:
 	return {
-		"lane": lane,
+		# Who fired, as a target id, and the lane it fired for. Both, because
+		# the client layer wants a team and the shot path wants a person.
+		"shooter": shooter,
+		"lane": Hitboxes.lane_of_target(shooter),
+		"seat_of": Hitboxes.seat_of_target(shooter),
 		"requested": requested,
 		"tick": tick,
 		"view": view_tick,
@@ -1508,6 +1740,7 @@ func _shot_info(lane: int, requested: int, tick: int, view_tick: int,
 		"dir": dir,
 		"zone": hit.zone,
 		"target": hit.lane,
+		"seat": hit.seat,
 		"point": hit.point if hit.is_hit() else origin + dir * rifle_tuning.max_range_m,
 		"range": hit.distance if hit.is_hit() else rifle_tuning.max_range_m,
 		"rewind": 0,
@@ -1541,18 +1774,37 @@ func _forget_stale_predictions(now: int) -> void:
 func fill_bot_lane() -> int:
 	if not NetClock.is_server:
 		return -1
-	var lane := _free_lane()
-	if lane < 0:
+	var target := _free_seat()
+	if target < 0:
 		return -1
-	_claim_lane(lane, BOT_PEER_ID)
+	_claim_seat(target, BOT_PEER_ID)
 	_publish_assignment()
-	return lane
+	return Hitboxes.lane_of_target(target)
 
 
 # --- State ---
 
+## The mount riding a lane.
+func mount_for_lane(lane: int) -> Mount:
+	return mounts.get(lane)
+
+
+## The rider in a seat, by target id, whether or not anybody is in it.
+func rider_for_target(target: int) -> Rider:
+	var mount: Mount = mounts.get(Hitboxes.lane_of_target(target))
+	if mount == null:
+		return null
+	return mount.seat_at(Hitboxes.seat_of_target(target))
+
+
+## A lane's rifle carrier as things stand: in 1v1 its only rider, and in 2v2
+## whichever of the pair is holding the rifle now.
 func rider_for_lane(lane: int) -> Rider:
-	return riders.get(lane)
+	var mount: Mount = mounts.get(lane)
+	if mount == null:
+		return null
+	var carrier := mount.carrier_at(NetworkTime.tick)
+	return carrier if carrier != null else mount.seat_at(Hitboxes.SEAT_PRIMARY)
 
 
 ## How long the barrier is at [param tick], and so what a shot fired then was
@@ -1562,12 +1814,19 @@ func barrier_length_at(tick: int) -> float:
 	return flow.barrier_length_at(tick, layout, round_tuning)
 
 
-## Metres of ground between the two riders, whichever side of each other they
+## Metres of ground between the two teams, whichever side of each other they
 ## are on and whichever way they are riding.
+##
+## [b]Measured between each team's foremost rider, which with one horse per team
+## is the horse.[/b] That was the M5 decision, and this is where it collapses to
+## nothing: a pair share a transform, so a team's foremost rider is at the
+## mount's distance and the ladder, the crossing and the ammunition thresholds
+## read exactly the two numbers they read in M3. Had the second ridden its own
+## horse, this is the function that would have had to grow a maximum.
 func separation() -> float:
 	return rails.gap_between(
-		(riders[RailsPath.LANE_A] as Rider).distance,
-		(riders[RailsPath.LANE_B] as Rider).distance,
+		(mounts[RailsPath.LANE_A] as Mount).distance,
+		(mounts[RailsPath.LANE_B] as Mount).distance,
 	)
 
 
@@ -1575,8 +1834,8 @@ func separation() -> float:
 ## to find the crossing. See [method RailsPath.separation_between].
 func signed_separation() -> float:
 	return rails.separation_between(
-		(riders[RailsPath.LANE_A] as Rider).distance,
-		(riders[RailsPath.LANE_B] as Rider).distance,
+		(mounts[RailsPath.LANE_A] as Mount).distance,
+		(mounts[RailsPath.LANE_B] as Mount).distance,
 	)
 
 
@@ -1590,7 +1849,7 @@ func pass_index() -> int:
 
 
 func snapshot() -> MatchState:
-	var state := MatchState.capture(NetworkTime.tick, riders)
+	var state := MatchState.capture(NetworkTime.tick, mounts)
 	state.round_number = round_number
 	state.pass_index = pass_index()
 	state.round_wins = round_wins.duplicate()
@@ -1599,7 +1858,7 @@ func snapshot() -> MatchState:
 
 
 func restore(state: MatchState) -> void:
-	state.restore(riders)
+	state.restore(mounts)
 	round_number = state.round_number
 	round_wins = state.round_wins.duplicate()
 	if not state.timeline.is_empty():

@@ -54,6 +54,8 @@ var _caption: Label
 var _shot := {}
 ## The lane that fired it, and how far its scope was up on the tick it did.
 var _killer_lane := -1
+## Which seat on that mount pulled the trigger (M5).
+var _killer_seat := Hitboxes.SEAT_PRIMARY
 var _shot_scope := 0.0
 var _from_tick := 0
 var _to_tick := 0
@@ -113,13 +115,17 @@ func _play(shot: Dictionary) -> void:
 	if _playing:
 		stop()
 	var killer := int(shot.get("lane", -1))
-	if killer < 0 or not sim.riders.has(killer):
+	if killer < 0 or not sim.mounts.has(killer):
 		return
 	_shot = shot
 	_killer_lane = killer
+	# Which of the pair fired it. The shot already says, because the host
+	# resolved it for a seat and not for a team.
+	_killer_seat = int(shot.get("seat_of", Hitboxes.SEAT_PRIMARY))
 	_shot_tick = int(shot.get("tick", NetworkTime.tick))
 	var at_shot := recorder.sample(killer, _shot_tick)
-	_shot_scope = at_shot.scope_time if at_shot != null else 0.0
+	var seat_at_shot := at_shot.seat(_killer_seat) if at_shot != null else null
+	_shot_scope = seat_at_shot.scope_time if seat_at_shot != null else 0.0
 
 	# Shortened to what was actually recorded rather than opened on a frozen
 	# frame: a peer that joined moments ago has a buffer with only a second in
@@ -141,10 +147,13 @@ func _play(shot: Dictionary) -> void:
 	_advance_ghosts()
 	# Snapped to the opening pose rather than damped in from wherever the live
 	# camera was standing.
-	_rig.setup(_ghosts[killer])
+	# Pointed at the rider who fired, not at the horse: in 2v2 the two seats are
+	# 0.7 m apart and the scoped view is the shot line, exactly.
+	var ghost_killer := (_ghosts[killer] as Mount).seat_at(_killer_seat)
+	_rig.setup(ghost_killer)
 	_rig.clock_tick = _from_tick
 	_rig.make_current()
-	started.emit(_ghosts[killer], _rig)
+	started.emit(ghost_killer, _rig)
 
 
 func stop() -> void:
@@ -155,7 +164,7 @@ func stop() -> void:
 	if _caption != null:
 		_caption.visible = false
 	for lane: Variant in _ghosts:
-		(_ghosts[lane] as Rider).visible = false
+		(_ghosts[lane] as Mount).visible = false
 	# Hand the view back to the rig the player rides behind. Finding it through
 	# the signal rather than holding a reference keeps the killcam ignorant of
 	# how the arena is wired.
@@ -200,13 +209,17 @@ func _process(delta: float) -> void:
 func _advance_ghosts() -> void:
 	var tick := floori(_at)
 	for lane: Variant in _ghosts:
-		var ghost := _ghosts[lane] as Rider
+		var ghost := _ghosts[lane] as Mount
 		var sample := recorder.sample(int(lane), tick)
 		if sample == null:
 			continue
 		sample.apply_to(ghost)
 		if int(lane) == _killer_lane and tick > _shot_tick:
-			ghost.scope_time = _shot_scope
+			# Held on the killer's own rifle, which in 2v2 is whichever of the
+			# pair was carrying it - the same question the simulation asks.
+			var carrier := ghost.carrier_at(tick)
+			if carrier != null:
+				carrier.scope_time = _shot_scope
 		ghost.visible = true
 
 
@@ -214,14 +227,23 @@ func _spawn_ghosts() -> void:
 	if not _ghosts.is_empty():
 		return
 	for lane: int in MatchSim.LANES:
-		var ghost: Rider = MatchSim.RIDER_SCENE.instantiate()
+		var ghost: Mount = MatchSim.MOUNT_SCENE.instantiate()
 		ghost.name = "Ghost%s" % RailsPath.lane_name(lane)
-		# Configured exactly as a simulated rider is, so the pose function, the
-		# rifle mount and the banner are the real ones. Never added to MatchSim,
-		# so netfox never sees it: no synchronizer, no interpolator, no state.
+		# Configured exactly as a simulated mount is, so the pose function, the
+		# seat offsets, the rifle mount and the banner are the real ones. Never
+		# added to MatchSim, so netfox never sees it: no synchronizer, no
+		# interpolator, no state.
 		ghost.configure(lane, sim.rails, sim.tuning, sim.rifle_tuning, sim.round_tuning, sim.flow)
 		ghost.visible = false
 		add_child(ghost)
+		# A ghost has to know which chairs were filled, or it draws nobody: the
+		# views key off Rider.is_occupied, which is identity rather than state
+		# and so is copied across rather than replayed.
+		for seat: int in Hitboxes.SEATS:
+			var live := sim.rider_for_target(Hitboxes.target_id(lane, seat))
+			var seated := ghost.seat_at(seat)
+			if live != null and seated != null:
+				seated.peer_id = live.peer_id
 		_ghosts[lane] = ghost
 
 	_rig = CameraRig.new()
@@ -229,14 +251,14 @@ func _spawn_ghosts() -> void:
 	add_child(_rig)
 
 
-## The live riders are hidden for the replay rather than moved: they are
+## The live mounts are hidden for the replay rather than moved: they are
 ## authoritative nodes carrying state the next round is formed from, and the
 ## only thing a killcam is entitled to touch is what is drawn.
 func _hide_live_riders(hidden: bool) -> void:
 	for lane: int in MatchSim.LANES:
-		var rider := sim.rider_for_lane(lane)
-		if rider != null:
-			rider.visible = not hidden
+		var mount := sim.mount_for_lane(lane)
+		if mount != null:
+			mount.visible = not hidden
 
 
 func _show_caption(shot: Dictionary) -> void:

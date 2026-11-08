@@ -41,6 +41,23 @@ class_name RiderTuning
 @export var horse_speed_penalty := 0.20
 @export var horse_penalty_floor := 0.60
 
+@export_group("The second (M5)")
+## How fast the plate swings across its arc, in degrees per second. Not in
+## docs/DESIGN.md: 150 deg/s crosses the whole +/-60 degree arc in about 0.8 s,
+## slow enough that where the plate already is matters and fast enough to answer
+## a scope-in the second has seen coming.
+@export var shield_swing_rate_deg := 150.0
+## What one wound costs the plate's swing, as a fraction. docs/DESIGN.md's M5
+## decision: a wound costs the second what it actually does, which is this and
+## the glass.
+@export var wound_shield_penalty := 0.40
+## How far the ranged distance wanders, in metres at 500 m, before any wound.
+## The glass is a rough instrument; it is the difference between "about 400" and
+## a firing solution.
+@export var glass_wander_m := 4.0
+## What one wound adds to that wander, as a fraction.
+@export var wound_glass_bonus := 1.5
+
 @export_group("Aim")
 ## How far the aim may travel off the rails, in degrees. Generous on yaw so the
 ## TURN phase (M3) can be punished from the saddle; pitch is bounded by what a
@@ -97,3 +114,20 @@ func horse_scale(horse_hits: int) -> float:
 ## wrong, and the right time to split them is after a playtest asks for it.
 func handling_scale(horse_hits: int) -> float:
 	return horse_scale(horse_hits)
+
+
+## How fast the second's plate swings, in radians per second, with a wound
+## slowing it. See [method Rider._advance_shield].
+func shield_swing_rate(wounds: int = 0) -> float:
+	var scale := maxf(0.1, 1.0 - wound_shield_penalty * float(maxi(0, wounds)))
+	return deg_to_rad(shield_swing_rate_deg) * scale
+
+
+## How far a ranged distance may be out, in metres, at [param range_m].
+##
+## Scaled with the range because that is what a glass does: the same angular
+## error is more metres the further away it is read. A wound widens it, which is
+## the second half of what a wound costs a second.
+func glass_wander(range_m: float, wounds: int = 0) -> float:
+	var scale := 1.0 + wound_glass_bonus * float(maxi(0, wounds))
+	return glass_wander_m * scale * maxf(0.0, range_m) / 500.0

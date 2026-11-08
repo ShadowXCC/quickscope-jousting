@@ -105,6 +105,19 @@ class_name RoundTuning
 ## barrier.
 @export var barrier_clear_ms := 300.0
 
+@export_group("The handoff (M5)")
+## How long after a primary's death the survivor takes to clamber into the
+## saddle, in milliseconds.
+##
+## [b]A netcode number dressed as an animation.[/b] The reseat moves a rider's
+## hitboxes, and a client learns of a death half a round trip after it happened -
+## so a seat that moved [i]on[/i] the death tick would be a pose the shooter and
+## the host disagree about for as long as that message was in flight, which is
+## precisely the divergence M2's done-when keeps at zero. 500 ms is twice the
+## 250 ms round trip at the top of the design's sweep, so by the time the seat
+## moves every peer knows why it moved. See [method Mount.reseated_at].
+@export var reseat_ms := 500.0
+
 @export_group("Safety")
 ## Metres of lane that must remain ahead of a rider during the ride-out. Inside
 ## this, the turn is called early whether or not the riders are clear of the
@@ -130,6 +143,11 @@ func round_end_ticks() -> int:
 
 func phase_lead_ticks() -> int:
 	return _ticks(phase_lead_ms)
+
+
+## The handoff delay in ticks. See [member reseat_ms].
+func reseat_ticks() -> int:
+	return _ticks(reseat_ms)
 
 
 func brake_ticks() -> int:

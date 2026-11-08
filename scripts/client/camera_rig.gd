@@ -125,9 +125,11 @@ func sway() -> Vector2:
 
 
 func _process(delta: float) -> void:
-	if rider == null or not is_instance_valid(rider) or rider.rails == null:
+	if rider == null or not is_instance_valid(rider) or rider.mount == null \
+			or rider.mount.rails == null:
 		return
 
+	var mount: Mount = rider.mount
 	var rifle := rider.rifle
 	var rifle_tuning := rider.rifle_tuning
 	var tick := NetworkTime.tick if clock_tick < 0 else clock_tick
@@ -136,17 +138,22 @@ func _process(delta: float) -> void:
 	# share one sway value. At 60 Hz a 0.37 Hz sine moves by hundredths of a
 	# percent a tick, so this needs no interpolating to look smooth.
 	_sway = rifle.sway_at(float(tick) / NetworkTime.tickrate,
-		rifle.total_sway_scale(rider.scope_time, rider.speed, rider.tuning,
+		rifle.total_sway_scale(rider.scope_time, mount.speed, rider.tuning,
 			tick, rider.wounds(), rider.graze_tick))
 
-	# The rider the camera is inside does not draw the parts it is inside. Done
-	# here rather than in RiderView because only the rig knows whose eyes these
-	# are, and how far in they have come.
+	# The rider the camera is inside does not draw the parts it is inside, and
+	# the horse under it does not fly its banner through the view. Done here
+	# rather than in the views because only the rig knows whose eyes these are,
+	# and how far in they have come.
+	var hidden := _blend > hide_own_parts_blend
 	var view := rider.get_node_or_null("Visual") as RiderView
 	if view != null:
-		view.set_own_parts_hidden(_blend > hide_own_parts_blend)
+		view.set_own_parts_hidden(hidden)
+	var horse := mount.get_node_or_null("Visual") as MountView
+	if horse != null:
+		horse.set_banner_hidden(hidden)
 
-	var heading := rider.heading
+	var heading: float = mount.heading
 	var aim_yaw := heading + rider.aim_yaw + _sway.x
 	var aim_pitch := rider.aim_pitch + _sway.y
 
@@ -163,6 +170,8 @@ func _process(delta: float) -> void:
 		_yaw = lerp_angle(_yaw, aim_yaw, blend)
 		_pitch = lerpf(_pitch, aim_pitch, blend)
 
+	# The seat's own position, so the orbit sits behind the person the camera is
+	# following rather than behind the horse - which in 2v2 are 0.7 m apart.
 	var pivot := rider.global_position + Vector3(0.0, look_height, 0.0)
 	var orbit := Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
 	var want := pivot + orbit * Vector3(shoulder_offset, follow_height, follow_distance)
@@ -175,7 +184,13 @@ func _process(delta: float) -> void:
 	var third_basis := Transform3D(Basis.IDENTITY, _third_position).looking_at(pivot, Vector3.UP).basis
 
 	# --- first person: the sight, looking down the shot line ---
-	var sight := rider.global_transform * rifle_tuning.sight_offset
+	# [b]The mount's transform with the seat's own sight offset, which is exactly
+	# what the simulation uses.[/b] The seat node already carries its offset, so
+	# multiplying the seat's transform by the sight would count that offset
+	# twice - and the camera being anywhere but on the shot line is the one thing
+	# this whole rig exists to prevent. See Rider.sight_offset_at, which is also
+	# what raises the sight when a second is riding in front.
+	var sight := mount.global_transform * rider.sight_offset_at(tick)
 	var aim_basis := Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0))
 
 	_camera.global_position = _third_position.lerp(sight, minf(1.0, _blend * position_lead))

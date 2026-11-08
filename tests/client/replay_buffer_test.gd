@@ -15,13 +15,14 @@ extends GdUnitTestSuite
 ## skip. The first implementation closed those gaps up, which left every sample
 ## older than the first gap answering with its neighbour's pose.
 
-## Instantiated rather than constructed: a Rider reaches for its own Rifle and
-## Input nodes, which only the scene has. The killcam's ghosts are built the same
-## way, from MatchSim.RIDER_SCENE.
-const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
+## Instantiated rather than constructed: a Mount reaches for its own Rifle and
+## seat nodes, and a seat for its Input, which only the scene has. The killcam's
+## ghosts are built the same way, from MatchSim.MOUNT_SCENE.
+const MOUNT_SCENE := preload("res://scenes/rider/mount.tscn")
 
 var _rails: RailsPath
 var _tuning: RiderTuning
+var _mount: Mount
 var _rider: Rider
 
 
@@ -29,18 +30,20 @@ func before_test() -> void:
 	var layout := ArenaLayout.new()
 	_rails = RailsPath.with_layout(layout)
 	_tuning = RiderTuning.new()
-	_rider = auto_free(RIDER_SCENE.instantiate()) as Rider
-	_rider.configure(RailsPath.LANE_A, _rails, _tuning)
-	add_child(_rider)
+	_mount = auto_free(MOUNT_SCENE.instantiate()) as Mount
+	_mount.configure(RailsPath.LANE_A, _rails, _tuning)
+	add_child(_mount)
+	_rider = _mount.seat_at(Hitboxes.SEAT_PRIMARY)
+	_rider.peer_id = 1
 
 
-## Record the rider at [param tick] with a distance that identifies it, so a
+## Record the team at [param tick] with a distance that identifies it, so a
 ## sample read back can be checked against the tick it claims to be.
 func _record(buffer: ReplayBuffer, tick: int) -> void:
-	_rider.distance = float(tick) * 2.0
-	_rider.lateral = 3.0
-	_rider.heading = 0.25
-	buffer.record(_rider, tick)
+	_mount.distance = float(tick) * 2.0
+	_mount.lateral = 3.0
+	_mount.heading = 0.25
+	buffer.record(_mount, tick)
 
 
 # --- Reading back what was recorded ---
@@ -161,9 +164,9 @@ func test_a_tick_recorded_twice_keeps_the_pose_that_was_drawn() -> void:
 	var buffer := ReplayBuffer.with_capacity(60)
 	_record(buffer, 10)
 	_record(buffer, 11)
-	_rider.distance = -999.0
-	buffer.record(_rider, 11)
-	buffer.record(_rider, 10)
+	_mount.distance = -999.0
+	buffer.record(_mount, 11)
+	buffer.record(_mount, 10)
 	assert_float(buffer.at(11).distance).is_equal_approx(22.0, 0.0001)
 	assert_float(buffer.at(10).distance).is_equal_approx(20.0, 0.0001)
 	assert_int(buffer.last_tick()).is_equal(11)
@@ -193,26 +196,31 @@ func test_an_empty_buffer_answers_nothing_rather_than_guessing() -> void:
 	assert_bool(buffer.covers(0, 1)).is_false()
 
 
-# --- Putting a pose back on a rider ---
+# --- Putting a pose back on a team ---
 
 func test_a_sample_puts_a_ghost_exactly_where_the_rider_was() -> void:
-	# The killcam's ghosts are real Rider nodes driven by hand, so a sample has
+	# The killcam's ghosts are real Mount nodes driven by hand, so a sample has
 	# to reproduce the transform the simulation derived - not approximately,
 	# because the tracer it is staged against was resolved against that pose.
 	var buffer := ReplayBuffer.with_capacity(60)
-	_rider.distance = 123.5
-	_rider.lateral = 4.25
-	_rider.lean = 0.3
-	_rider.heading = 1.1
+	_mount.distance = 123.5
+	_mount.lateral = 4.25
+	_mount.lean = 0.3
+	_mount.heading = 1.1
+	_mount.side = RailsPath.LANE_B
 	_rider.aim_yaw = -0.2
 	_rider.aim_pitch = 0.05
 	_rider.scope_time = 0.18
-	_rider.side = RailsPath.LANE_B
-	_rider.apply_transform()
-	var was := _rider.global_transform
-	buffer.record(_rider, 500)
+	# The second's plate, which M5 added to the recording: a replay that lost it
+	# would show a round stopping on nothing.
+	var second := _mount.seat_at(Hitboxes.SEAT_SECOND) as Rider
+	second.peer_id = 2
+	second.shield_yaw = 0.31
+	_mount.apply_transform()
+	var was := _mount.global_transform
+	buffer.record(_mount, 500)
 
-	var ghost := auto_free(RIDER_SCENE.instantiate()) as Rider
+	var ghost := auto_free(MOUNT_SCENE.instantiate()) as Mount
 	ghost.configure(RailsPath.LANE_A, _rails, _tuning)
 	add_child(ghost)
 	buffer.at(500).apply_to(ghost)
@@ -220,7 +228,10 @@ func test_a_sample_puts_a_ghost_exactly_where_the_rider_was() -> void:
 	assert_vector(ghost.global_position).is_equal_approx(was.origin, Vector3.ONE * 0.0001)
 	assert_float(ghost.rotation.y).is_equal_approx(1.1, 0.0001)
 	assert_float(ghost.rotation.z).is_equal_approx(0.3, 0.0001)
-	assert_float(ghost.aim_yaw).is_equal_approx(-0.2, 0.0001)
-	assert_float(ghost.aim_pitch).is_equal_approx(0.05, 0.0001)
-	assert_float(ghost.scope_time).is_equal_approx(0.18, 0.0001)
 	assert_int(ghost.side).is_equal(RailsPath.LANE_B)
+	var ghost_primary := ghost.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+	assert_float(ghost_primary.aim_yaw).is_equal_approx(-0.2, 0.0001)
+	assert_float(ghost_primary.aim_pitch).is_equal_approx(0.05, 0.0001)
+	assert_float(ghost_primary.scope_time).is_equal_approx(0.18, 0.0001)
+	assert_float((ghost.seat_at(Hitboxes.SEAT_SECOND) as Rider).shield_yaw) \
+		.is_equal_approx(0.31, 0.0001)

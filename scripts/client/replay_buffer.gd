@@ -24,8 +24,12 @@ class_name ReplayBuffer
 ## ticks by the caller; at 60 Hz and eight floats a rider, four seconds of two
 ## riders is about 15 kB and no allocation during a pass.
 
-## One rider at one tick: everything [method Hitboxes.pose_of] and [RiderView]
-## need to put it back exactly where it was.
+## One team at one tick: everything [method Hitboxes.pose_of], [MountView] and
+## [RiderView] need to put the pair back exactly where they were.
+##
+## [b]One sample for the horse and both riders, as the rewind history is.[/b]
+## Two riders on one mount share a transform, so only the aim, the scope, the
+## plate and the pulse differ between them - see [SeatSample].
 class Sample extends RefCounted:
 	var tick := -1
 	var distance := 0.0
@@ -33,38 +37,78 @@ class Sample extends RefCounted:
 	var side := RailsPath.LANE_A
 	var lean := 0.0
 	var heading := 0.0
-	var aim_yaw := 0.0
-	var aim_pitch := 0.0
-	var scope_time := 0.0
+	var seats: Array[SeatSample] = []
+
+	func _init() -> void:
+		for _i in Hitboxes.SEATS_PER_MOUNT:
+			seats.append(SeatSample.new())
+
+	func read_from(mount: Mount, p_tick: int) -> void:
+		tick = p_tick
+		distance = mount.distance
+		lateral = mount.lateral
+		side = mount.side
+		lean = mount.lean
+		heading = mount.heading
+		for seat: int in Hitboxes.SEATS:
+			(seats[seat] as SeatSample).read_from(mount.seat_at(seat), p_tick)
+
+	## Write this sample onto a mount that is not part of the simulation - a
+	## replay ghost - and derive its transform the way the sim does.
+	func apply_to(mount: Mount) -> void:
+		mount.distance = distance
+		mount.lateral = lateral
+		mount.side = side
+		mount.lean = lean
+		mount.heading = heading
+		for seat: int in Hitboxes.SEATS:
+			(seats[seat] as SeatSample).apply_to(mount.seat_at(seat))
+		if mount.rails != null:
+			mount.apply_transform()
+
+	func seat(index: int) -> SeatSample:
+		return seats[index] if index >= 0 and index < seats.size() else null
+
+	## Whether anybody on the horse was still up. What the replay dims.
+	func alive() -> bool:
+		for sample in seats:
+			if sample.occupied and sample.alive:
+				return true
+		return false
+
+
+## One rider on the horse at one tick.
+class SeatSample extends RefCounted:
+	var occupied := false
 	## Whether the rider was still up. The replay dims a body rather than
 	## pretending it is still riding.
 	var alive := true
+	var aim_yaw := 0.0
+	var aim_pitch := 0.0
+	var scope_time := 0.0
+	var shield_yaw := 0.0
+	var shield_pitch := 0.0
 
-	func read_from(rider: Rider, p_tick: int) -> void:
-		tick = p_tick
-		distance = rider.distance
-		lateral = rider.lateral
-		side = rider.side
-		lean = rider.lean
-		heading = rider.heading
+	func read_from(rider: Node, p_tick: int) -> void:
+		if rider == null:
+			occupied = false
+			return
+		occupied = rider.is_occupied()
+		alive = rider.is_alive_at(p_tick)
 		aim_yaw = rider.aim_yaw
 		aim_pitch = rider.aim_pitch
 		scope_time = rider.scope_time
-		alive = rider.is_alive_at(p_tick)
+		shield_yaw = rider.shield_yaw
+		shield_pitch = rider.shield_pitch
 
-	## Write this sample onto a rider that is not part of the simulation - a
-	## replay ghost - and derive its transform the way the sim does.
-	func apply_to(rider: Rider) -> void:
-		rider.distance = distance
-		rider.lateral = lateral
-		rider.side = side
-		rider.lean = lean
-		rider.heading = heading
+	func apply_to(rider: Node) -> void:
+		if rider == null:
+			return
 		rider.aim_yaw = aim_yaw
 		rider.aim_pitch = aim_pitch
 		rider.scope_time = scope_time
-		if rider.rails != null:
-			rider.apply_transform()
+		rider.shield_yaw = shield_yaw
+		rider.shield_pitch = shield_pitch
 
 
 ## Ticks held. Four seconds at 60 Hz, which comfortably covers the killcam's
@@ -102,7 +146,7 @@ func clear() -> void:
 	_newest = -1
 
 
-## Record a rider as it stands at [param tick].
+## Record a team as it stands at [param tick].
 ##
 ## Out-of-order and repeated ticks are ignored rather than stored: netfox
 ## resimulates, so the same tick can come round twice, and a replay that held two
@@ -119,7 +163,7 @@ func clear() -> void:
 ## be walked past rather than closed up, leaving slots that answer for nothing.
 ## Without this, every sample older than the first gap is addressed one slot out
 ## and the replay plays somebody else's pose.
-func record(rider: Rider, tick: int) -> void:
+func record(mount: Mount, tick: int) -> void:
 	if tick <= _newest:
 		return
 	if _newest >= 0:
@@ -129,7 +173,7 @@ func record(rider: Rider, tick: int) -> void:
 		for i in gap:
 			(_samples[_next] as Sample).tick = -1
 			_next = (_next + 1) % capacity
-	(_samples[_next] as Sample).read_from(rider, tick)
+	(_samples[_next] as Sample).read_from(mount, tick)
 	if _first < 0:
 		_first = tick
 	_newest = tick

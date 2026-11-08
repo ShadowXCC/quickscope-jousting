@@ -8,7 +8,7 @@ extends GdUnitTestSuite
 ## rider's legs, the head has to be reachable above the torso, and leaning has
 ## to move the sight without moving the aim.
 
-const RIDER_SCENE := preload("res://scenes/rider/rider.tscn")
+const MOUNT_SCENE := preload("res://scenes/rider/mount.tscn")
 
 var _layout: ArenaLayout
 var _rails: RailsPath
@@ -21,16 +21,27 @@ func before_test() -> void:
 	_rifle_tuning = RifleTuning.new()
 
 
-func _rider(lane: int, distance: float, lateral: float) -> Rider:
-	# The real scene, so that a node added to the rider cannot silently stop
-	# being part of what the tests cover.
-	var rider: Rider = auto_free(RIDER_SCENE.instantiate())
-	rider.configure(lane, _rails, RiderTuning.new(), _rifle_tuning)
-	add_child(rider)
-	rider.distance = distance
-	rider.lateral = lateral
-	rider.apply_transform()
-	return rider
+## A lone rider on a horse: the 1v1 case, and the one every zone claim below is
+## stated against.
+func _rider(lane: int, distance: float, lateral: float) -> Mount:
+	return _mount(lane, distance, lateral, false)
+
+
+## A horse with somebody in [param seats] many chairs. The second, when there is
+## one, rides in front - which is what makes the vertical stack a screen.
+func _mount(lane: int, distance: float, lateral: float, with_second: bool) -> Mount:
+	# The real scene, so that a node added to the mount or a seat cannot silently
+	# stop being part of what the tests cover.
+	var mount: Mount = auto_free(MOUNT_SCENE.instantiate())
+	mount.configure(lane, _rails, RiderTuning.new(), _rifle_tuning)
+	add_child(mount)
+	(mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider).peer_id = 1
+	if with_second:
+		(mount.seat_at(Hitboxes.SEAT_SECOND) as Rider).peer_id = 2
+	mount.distance = distance
+	mount.lateral = lateral
+	mount.apply_transform()
+	return mount
 
 
 ## A ray from [param from] toward [param to], as the resolver wants it.
@@ -47,7 +58,7 @@ func test_the_pose_is_the_transform_the_rider_is_drawn_at() -> void:
 	var rider := _rider(RailsPath.LANE_A, 123.0, 4.5)
 	rider.lean = deg_to_rad(18.0)
 	rider.apply_transform()
-	var pose := rider.pose()
+	var pose: Transform3D = rider.pose()
 	assert_vector(pose.origin).is_equal_approx(rider.position, Vector3.ONE * 0.0001)
 	assert_vector(pose.basis * Vector3.UP).is_equal_approx(
 		rider.global_transform.basis * Vector3.UP, Vector3.ONE * 0.0001)
@@ -55,7 +66,7 @@ func test_the_pose_is_the_transform_the_rider_is_drawn_at() -> void:
 
 func test_the_head_is_reachable_from_in_front() -> void:
 	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
-	var pose := rider.pose()
+	var pose: Transform3D = rider.pose()
 	var from: Vector3 = pose * Vector3(0.0, 2.86, -40.0)
 	var hit := _shoot_at(pose, from, Hitboxes.HEAD_CENTRE)
 	assert_int(hit.zone).override_failure_message("a level shot at the head resolved as %s" % hit.zone_name()) \
@@ -69,7 +80,7 @@ func test_the_head_is_reachable_from_in_front() -> void:
 func test_the_upper_torso_is_reachable_from_in_front() -> void:
 	# Above the horse's neck (see below) and below the head.
 	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
-	var pose := rider.pose()
+	var pose: Transform3D = rider.pose()
 	var chest := Vector3(0.0, 2.5, 0.1)
 	var from: Vector3 = pose * (chest + Vector3(0.0, 0.0, -40.0))
 	var hit := _shoot_at(pose, from, chest)
@@ -86,7 +97,7 @@ func test_the_horses_neck_is_cover_for_the_riders_chest() -> void:
 	# ahead is a horse hit - and a frontal target is the head plus the band of
 	# torso above the neck, which is what makes the scope worth having.
 	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
-	var pose := rider.pose()
+	var pose: Transform3D = rider.pose()
 	var chest := (Hitboxes.TORSO_A + Hitboxes.TORSO_B) * 0.5
 	var from: Vector3 = pose * (chest + Vector3(0.0, 0.0, -40.0))
 	var hit := _shoot_at(pose, from, chest)
@@ -97,7 +108,7 @@ func test_the_horses_neck_is_cover_for_the_riders_chest() -> void:
 
 func test_the_horse_is_what_a_low_shot_finds() -> void:
 	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
-	var pose := rider.pose()
+	var pose: Transform3D = rider.pose()
 	var from: Vector3 = pose * Vector3(0.0, 1.05, -40.0)
 	assert_int(_shoot_at(pose, from, Vector3(0.0, 1.05, 0.0)).zone).is_equal(Hitboxes.ZONE_HORSE)
 
@@ -109,7 +120,7 @@ func test_a_riders_legs_are_inside_the_horse_that_carries_them() -> void:
 	# one would sit inside the horse capsule and never resolve - so a shot where a
 	# thigh is has to come back as a horse hit.
 	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
-	var pose := rider.pose()
+	var pose: Transform3D = rider.pose()
 	var thigh := Vector3(0.0, 1.3, 0.15)
 	var from: Vector3 = pose * (thigh + Vector3(-30.0, 0.0, 0.0))
 	var hit := _shoot_at(pose, from, thigh)
@@ -120,7 +131,7 @@ func test_a_riders_legs_are_inside_the_horse_that_carries_them() -> void:
 
 func test_an_arm_is_reachable_from_the_side() -> void:
 	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
-	var pose := rider.pose()
+	var pose: Transform3D = rider.pose()
 	var arm: Vector3 = (Hitboxes.ARMS[0][0] as Vector3)
 	var from: Vector3 = pose * (arm + Vector3(30.0, 0.0, 0.0))
 	assert_int(_shoot_at(pose, from, arm).zone).is_equal(Hitboxes.ZONE_LIMB)
@@ -130,7 +141,7 @@ func test_a_shot_at_nothing_is_an_unmistakable_miss() -> void:
 	# settle() has to turn the range the ray was tested out to back into
 	# infinity, or a miss reads as a hit at exactly maximum range.
 	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
-	var pose := rider.pose()
+	var pose: Transform3D = rider.pose()
 	var hit := Hitboxes.resolve_rider(pose.origin + Vector3(0.0, 40.0, 0.0), Vector3.UP,
 		pose, RailsPath.LANE_B, 900.0)
 	assert_int(hit.zone).is_equal(Hitboxes.ZONE_NONE)

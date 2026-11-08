@@ -100,6 +100,19 @@ class_name RifleTuning
 ## [RailsPath]), so this sits on the rifle shoulder, reaching across the horse's
 ## neck the way a lance would.
 @export var sight_offset := Vector3(0.22, 2.12, -0.42)
+
+## Where the sight sits when the primary is standing in the stirrups, shooting
+## over a second seated in front of it (M5).
+##
+## [b]Above that rider's head, which is what fixes the height.[/b] A head is a
+## 0.17 m sphere centred at 2.86 m, so its top is 3.03 m; the sight clears it at
+## 3.12 m with room for the scope body. Without this the primary would spend
+## every quickscope looking at the back of its own teammate - and worse, would be
+## resolving a shot line that starts inside them.
+##
+## The lateral and fore-aft offsets are unchanged: standing up in the stirrups
+## raises a rider, it does not move them along the horse.
+@export var sight_offset_raised := Vector3(0.22, 3.12, -0.42)
 ## How far a shot is traced, in metres. Longer than the 700 m lane so a shot
 ## down the full length of it still resolves against the far end.
 @export var max_range_m := 900.0

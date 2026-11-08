@@ -1,0 +1,50 @@
+[gd_scene load_steps=9 format=3 uid="uid://cq1mount0m5a"]
+
+[ext_resource type="Script" path="res://scripts/sim/mount.gd" id="1_mount"]
+[ext_resource type="Script" path="res://scripts/client/mount_view.gd" id="2_view"]
+[ext_resource type="Script" path="res://scripts/sim/rifle.gd" id="3_rifle"]
+[ext_resource type="PackedScene" uid="uid://cq1seat0m5a" path="res://scenes/rider/seat.tscn" id="4_seat"]
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_horse"]
+radius = 0.55
+height = 2.7
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_neck"]
+radius = 0.26
+height = 1.5
+
+[sub_resource type="BoxMesh" id="BoxMesh_banner"]
+size = Vector3(0.08, 2.6, 0.72)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pole"]
+size = Vector3(0.09, 3.6, 0.09)
+
+[node name="Mount" type="Node3D"]
+script = ExtResource("1_mount")
+
+[node name="Rifle" type="Node" parent="."]
+script = ExtResource("3_rifle")
+
+[node name="Visual" type="Node3D" parent="."]
+script = ExtResource("2_view")
+
+[node name="Horse" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 1.05, 0)
+mesh = SubResource("CapsuleMesh_horse")
+
+[node name="Neck" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 0.766044, -0.642788, 0, 0.642788, 0.766044, 0, 1.5, -1.15)
+mesh = SubResource("CapsuleMesh_neck")
+
+[node name="BannerPole" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.6, 0.62)
+mesh = SubResource("BoxMesh_pole")
+
+[node name="Banner" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.5, 0.98)
+mesh = SubResource("BoxMesh_banner")
+
+[node name="Primary" parent="." instance=ExtResource("4_seat")]
+
+[node name="Second" parent="." instance=ExtResource("4_seat")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.7)

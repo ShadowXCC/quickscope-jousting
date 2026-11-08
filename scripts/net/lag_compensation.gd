@@ -26,10 +26,17 @@ class_name LagCompensation
 ## [b]Where the two peers meet.[/b] The shooter resolves its own shot the moment
 ## it fires, against the poses on its screen, through [method resolve_live]. The
 ## host resolves the same shot against its history through [method resolve_at].
-## Both funnel into the same accumulation in the same order, so if the shooter
-## saw what the host had sent them, the two answers are the same zone - not
+## Both walk the volumes in the same order, so if the shooter saw what the host
+## had sent them, the two answers are the same zone on the same rider - not
 ## within a tolerance, the same. That equality is M2's done-when, and
 ## disagreements are counted rather than smoothed over.
+##
+## [b]A shooter is never resolved against its own horse.[/b] The whole opposing
+## mount is what a shot is tested against, which in 2v2 means a primary cannot
+## hit the second riding in front of it. That is deliberate rather than an
+## oversight: the screen is cover, not an obstacle, and a game in which standing
+## up in the stirrups could shoot your own teammate in the back would make the
+## role unplayable. It is also what lets the two seats share one view time.
 
 ## Why a shot was resolved where it was, alongside the hit itself. Carried back
 ## so divergence can be reported rather than guessed at.
@@ -76,8 +83,8 @@ func history_for(lane: int) -> HitboxHistory:
 	return histories[lane]
 
 
-func record(lane: int, tick: int, rider: Rider) -> void:
-	history_for(lane).record(tick, rider)
+func record(lane: int, tick: int, mount: Mount) -> void:
+	history_for(lane).record(tick, mount)
 
 
 ## The rewind cap, in ticks.
@@ -101,7 +108,7 @@ func resolve_at(shooter_lane: int, fire_tick: int, view_tick: int,
 	result.rewound_to = maxi(wanted, oldest_allowed)
 	result.rewind_ticks = maxi(0, fire_tick - result.rewound_to)
 
-	var poses := {}
+	var samples := {}
 	for lane: int in histories:
 		if lane == shooter_lane:
 			continue
@@ -112,47 +119,90 @@ func resolve_at(shooter_lane: int, fire_tick: int, view_tick: int,
 			if sample == null:
 				continue
 			result.approximated = true
-		poses[lane] = sample.pose(rails, lane)
+		samples[lane] = sample
 
-	result.hit = _resolve(origin, dir, poses, tilt_length)
+	result.hit = _resolve_samples(origin, dir, samples, tilt_length)
 	return result
 
 
 ## Resolve a shot against poses as they are right now: what the shooter's own
 ## screen was showing. The prediction half of the pair.
-func resolve_live(shooter_lane: int, riders: Dictionary, origin: Vector3, dir: Vector3,
-		tilt_length: float) -> Hitboxes.Hit:
-	var poses := {}
-	for lane: int in riders:
-		if lane == shooter_lane:
-			continue
-		var rider: Rider = riders[lane]
-		poses[lane] = Hitboxes.pose_of(rails, rider.side, rider.distance, rider.lateral,
-			rider.lean, rider.heading)
-	return _resolve(origin, dir, poses, tilt_length)
-
-
-## The one accumulation, shared by both paths above.
 ##
-## Riders in ascending lane order and then the world, always, because
-## [method Hitboxes.consider] breaks a distance tie in favour of whatever was
-## tested first. Two peers resolving the same shot in different orders would
-## agree on every shot except the ones that graze two volumes at once - which is
-## precisely the class of shot an argument about hit registration is ever about.
-func _resolve(origin: Vector3, dir: Vector3, poses: Dictionary, tilt_length: float) -> Hitboxes.Hit:
+## [param tick] is what the role questions are asked at - who is holding the
+## plate, who has reseated - so that the shooter asks them at exactly the tick
+## the host will ask them for the same shot.
+func resolve_live(shooter_lane: int, p_mounts: Dictionary, origin: Vector3, dir: Vector3,
+		tilt_length: float, tick: int) -> Hitboxes.Hit:
 	var best := Hitboxes.Hit.new()
 	best.distance = tuning.max_range_m
 
-	var lanes := poses.keys()
+	var lanes := p_mounts.keys()
 	lanes.sort()
 	for lane: int in lanes:
-		Hitboxes.consider_rider(best, origin, dir, poses[lane], lane)
+		if lane == shooter_lane:
+			continue
+		var mount: Mount = p_mounts[lane]
+		var pose := mount.pose()
+		Hitboxes.consider_mount(best, origin, dir, pose, lane)
+		for seat: int in Hitboxes.SEATS:
+			var rider := mount.seat_at(seat)
+			if rider == null or not rider.is_occupied() or not rider.is_alive_at(tick):
+				continue
+			if rider.holds_shield_at(tick):
+				Hitboxes.consider_shield(best, origin, dir,
+					pose * Transform3D(Basis(), rider.seat_offset_at(tick)),
+					lane, seat, rider.shield_yaw, rider.shield_pitch)
+			Hitboxes.consider_seat(best, origin, dir, pose, lane, seat,
+				rider.seat_offset_at(tick))
 
-	if world != null:
-		# The barrier as it stood on the tick being resolved: it is as long as
-		# the pass and gone through a turnaround, so a fixed one would resolve a
-		# rear shot against cover that was not there. See
-		# RoundFlow.barrier_length_at.
-		world.consider(best, origin, dir, tilt_length)
-
+	_consider_world(best, origin, dir, tilt_length)
 	return Hitboxes.settle(best, origin, dir)
+
+
+## The accumulation the host's path uses, over recorded samples.
+##
+## [b]The order is total, and that is the whole of why it is written out.[/b]
+## [method Hitboxes.consider] breaks a distance tie in favour of whatever was
+## tested first, so two peers resolving the same shot must walk the same
+## sequence. With four bodies on two horses that sequence is: each mount in
+## ascending lane order, and within a mount the horse, then the plate, then each
+## seat in ascending seat order - and the world last, as it always was.
+##
+## Two peers resolving in different orders would agree on every shot except the
+## ones that graze two volumes at once, which is precisely the class of shot an
+## argument about hit registration is ever about. In 2v2 that class got larger,
+## not smaller: a second's chest sits directly in front of its primary's, so a
+## level shot at a chest is exactly the shot that touches two volumes.
+func _resolve_samples(origin: Vector3, dir: Vector3, samples: Dictionary,
+		tilt_length: float) -> Hitboxes.Hit:
+	var best := Hitboxes.Hit.new()
+	best.distance = tuning.max_range_m
+
+	var lanes := samples.keys()
+	lanes.sort()
+	for lane: int in lanes:
+		var sample: HitboxHistory.Sample = samples[lane]
+		var pose := sample.pose(rails, lane)
+		Hitboxes.consider_mount(best, origin, dir, pose, lane)
+		for seat: int in Hitboxes.SEATS:
+			var seat_sample := sample.seat(seat)
+			if seat_sample == null or not seat_sample.is_target():
+				continue
+			if seat_sample.has_shield:
+				Hitboxes.consider_shield(best, origin, dir,
+					pose * Transform3D(Basis(), seat_sample.seat_offset),
+					lane, seat, seat_sample.shield_yaw, seat_sample.shield_pitch)
+			Hitboxes.consider_seat(best, origin, dir, pose, lane, seat,
+				seat_sample.seat_offset)
+
+	_consider_world(best, origin, dir, tilt_length)
+	return Hitboxes.settle(best, origin, dir)
+
+
+## The barrier as it stood on the tick being resolved: it is as long as the pass
+## and gone through a turnaround, so a fixed one would resolve a rear shot
+## against cover that was not there. See [method RoundFlow.barrier_length_at].
+func _consider_world(best: Hitboxes.Hit, origin: Vector3, dir: Vector3,
+		tilt_length: float) -> void:
+	if world != null:
+		world.consider(best, origin, dir, tilt_length)

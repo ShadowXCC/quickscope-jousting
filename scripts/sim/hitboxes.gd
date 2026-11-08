@@ -46,6 +46,63 @@ const ZONE_NAMES := {
 	ZONE_WORLD: "world",
 }
 
+## --- Seats (M5) ---
+##
+## [b]Two riders share a horse, and the second sits in front.[/b] A mount
+## carries up to two seats: the primary in the saddle and the second over the
+## withers, ahead of it. The volumes below are written once, in seat-local
+## space, and a seat's own volumes are those constants translated by its offset -
+## so there is one description of a rider's body and two places to stand it.
+const SEAT_PRIMARY := 0
+const SEAT_SECOND := 1
+const SEATS := [SEAT_PRIMARY, SEAT_SECOND]
+const SEATS_PER_MOUNT := 2
+
+## Where each seat sits, in mount-local metres. Forward is -Z, so the second is
+## ahead of the primary.
+##
+## [b]0.70 m is chosen so the stack lands where M3 found the neck.[/b] M3's
+## finding was that the horse's neck (top 2.135 m) sits above the centre of the
+## chest (2.05 m) and below its upper edge, so a level shot at the chest is the
+## horse's to take. A second seated here puts its own chest capsule in that same
+## band, which is what makes it a screen: while it lives, a level shot at the
+## primary's chest meets the neck, then the second's chest, then the primary's.
+## Only the primary's head stays clear. See docs/DESIGN.md, "The second (2v2)".
+##
+## Offsets are along local Z only, which matters: lean is a roll about Z, so a
+## seat offset is unaffected by it and the two riders lean together as one.
+const SEAT_OFFSETS := [Vector3.ZERO, Vector3(0.0, 0.0, -0.70)]
+
+const SEAT_NAMES := {SEAT_PRIMARY: "primary", SEAT_SECOND: "second"}
+
+
+## A rider's identity: which mount, and which seat on it.
+##
+## [b]One number, because the rewind needs a total order.[/b]
+## [method LagCompensation._resolve] considers targets in ascending order and
+## breaks a distance tie in favour of whatever was tested first, so two peers
+## resolving the same shot must walk the same sequence. Keying by
+## [code]lane * 2 + seat[/code] means an ordinary sort of the keys produces
+## mounts in lane order and, within a mount, seats front to back - which is the
+## order docs/DESIGN.md fixes.
+static func target_id(lane: int, seat: int) -> int:
+	return lane * SEATS_PER_MOUNT + seat
+
+
+static func lane_of_target(target: int) -> int:
+	@warning_ignore("integer_division")
+	var lane := target / SEATS_PER_MOUNT
+	return lane
+
+
+static func seat_of_target(target: int) -> int:
+	return target % SEATS_PER_MOUNT
+
+
+static func seat_name(seat: int) -> String:
+	return SEAT_NAMES.get(seat, "?")
+
+
 ## The head, as a sphere just above the torso capsule. 0.17 m: a 500 m shot has
 ## to put the ray inside 0.019 degrees of the centre, which is what makes the
 ## scope matter.
@@ -77,6 +134,41 @@ const HORSE_NECK_A := Vector3(0.0, 1.125, -1.465)
 const HORSE_NECK_B := Vector3(0.0, 1.875, -0.835)
 const HORSE_NECK_RADIUS := 0.26
 
+## The second's plate (M5): a one-shot shield swung through an arc.
+##
+## docs/DESIGN.md: ~1.2 x 1.0 m, swingable through a +/-60 degree arc, blocks
+## exactly one shot and is then ripped away. It hangs off the second's shoulder
+## and its facing follows that rider's own aim, clamped to the arc - so it is one
+## plate with one job per shot, and the second chooses every pass whether it
+## covers its primary's exposed head or its own chest.
+##
+## Thin on purpose: a plate is a plate, and giving it depth would let a shot
+## clip its edge from behind.
+const SHIELD_PIVOT := Vector3(0.0, 2.15, -0.35)
+const SHIELD_REACH := 0.55
+const SHIELD_HALF := Vector3(0.6, 0.5, 0.04)
+## How far off the rider's own heading the plate can be swung, in radians.
+const SHIELD_ARC := PI / 3.0
+
+
+## The plate's basis and centre, in world space, for a seat at [param pose].
+##
+## [param yaw] and [param pitch] are the second's aim, which this clamps to the
+## arc rather than trusting - the same discipline [method Rider.clamped_aim]
+## applies to the rifle, and for the same reason: the shooter's prediction and
+## the host's resolution have to derive the plate from one function.
+##
+## Returns [code][basis, centre][/code].
+static func shield_plate(pose: Transform3D, yaw: float, pitch: float) -> Array:
+	var swing := Basis.from_euler(Vector3(
+		clampf(pitch, -SHIELD_ARC, SHIELD_ARC),
+		clampf(yaw, -SHIELD_ARC, SHIELD_ARC),
+		0.0))
+	var pivot := pose * SHIELD_PIVOT
+	var basis := pose.basis * swing
+	return [basis, pivot + basis * Vector3(0.0, 0.0, -SHIELD_REACH)]
+
+
 ## The banner has no hitbox. It is a spotting aid (docs/DESIGN.md, "Spotting at
 ## range"), and cloth on a pole stops nothing, so shooting it has to pass
 ## through to whatever is behind.
@@ -86,17 +178,26 @@ const HORSE_NECK_RADIUS := 0.26
 ## itself stays allocation-free.
 class Hit extends RefCounted:
 	var zone := ZONE_NONE
-	## Lane of the rider hit, or -1 for the world and for a miss.
+	## Lane of the mount hit, or -1 for the world and for a miss.
 	var lane := -1
+	## Seat hit (M5), or -1 when the volume belongs to the mount itself - the
+	## horse - or to the world. A horse hit degrades the horse, which the pair
+	## share, so it is deliberately nobody's seat.
+	var seat := -1
 	var distance := INF
 	var point := Vector3.ZERO
 
 	func is_hit() -> bool:
 		return zone != ZONE_NONE
 
-	## Whether this is a hit on a rider, as opposed to the world or nothing.
+	## Whether this is a hit on a rider or its horse, as opposed to the world or
+	## nothing.
 	func is_rider() -> bool:
 		return lane >= 0
+
+	## Whether a particular person was hit, as opposed to the horse under them.
+	func is_seat() -> bool:
+		return lane >= 0 and seat >= 0
 
 	func zone_name() -> String:
 		return ZONE_NAMES.get(zone, "?")
@@ -106,7 +207,10 @@ class Hit extends RefCounted:
 			return "miss"
 		if lane < 0:
 			return "%s at %.1f m" % [zone_name(), distance]
-		return "lane %s %s at %.1f m" % [RailsPath.lane_name(lane), zone_name(), distance]
+		if seat < 0:
+			return "lane %s %s at %.1f m" % [RailsPath.lane_name(lane), zone_name(), distance]
+		return "lane %s %s %s at %.1f m" % [
+			RailsPath.lane_name(lane), Hitboxes.seat_name(seat), zone_name(), distance]
 
 
 ## The transform a rider's hitboxes hang off, rebuilt from the rails scalars.
@@ -132,46 +236,77 @@ static func pose_of(rails: RailsPath, side: int, distance: float, lateral: float
 	)
 
 
-## Nearest hit on one rider, or a miss. The standalone form, for tests and for
-## a client resolving against a live pose.
+## Nearest hit on one lone rider and its horse, or a miss. The standalone form,
+## for tests and for a client resolving against a live pose.
 static func resolve_rider(origin: Vector3, dir: Vector3, pose: Transform3D, lane: int, max_range: float) -> Hit:
 	var best := Hit.new()
 	best.distance = max_range
-	consider_rider(best, origin, dir, pose, lane)
+	consider_mount(best, origin, dir, pose, lane)
+	consider_seat(best, origin, dir, pose, lane, SEAT_PRIMARY)
 	return settle(best, origin, dir)
 
 
-## Keep the nearest hit on one rider in [param best], which may already hold a
-## nearer hit on another rider or on the world.
+## Keep the nearest hit on the [b]horse[/b] in [param best].
+##
+## Split from the seats in M5 because the horse is shared: two riders on one
+## mount have one set of these volumes between them, and a hit here degrades the
+## animal rather than touching either person. So it resolves to no seat at all.
+static func consider_mount(best: Hit, origin: Vector3, dir: Vector3, pose: Transform3D, lane: int) -> void:
+	consider(best, RayMath.ray_capsule(origin, dir, pose * HORSE_BODY_A, pose * HORSE_BODY_B, HORSE_BODY_RADIUS),
+		ZONE_HORSE, lane, -1)
+	consider(best, RayMath.ray_capsule(origin, dir, pose * HORSE_NECK_A, pose * HORSE_NECK_B, HORSE_NECK_RADIUS),
+		ZONE_HORSE, lane, -1)
+
+
+## Keep the nearest hit on the rider in [param seat] in [param best], which may
+## already hold a nearer hit on another target or on the world.
+##
+## [param pose] is the [b]mount's[/b] transform and [param seat_offset] moves the
+## body to its own saddle, so one description of a rider serves both seats. In
+## 1v1, and for a survivor who has reseated after a handoff, that offset is zero
+## and the volumes are exactly the ones M1 to M4 were tuned against.
 ##
 ## The volumes are tested in a fixed order and ties go to the first, so two
 ## volumes touched at exactly the same distance always resolve the same way on
 ## every peer. Head first is also the right priority on its own terms: a ray
 ## grazing the join between head and torso should be the headshot.
-static func consider_rider(best: Hit, origin: Vector3, dir: Vector3, pose: Transform3D, lane: int) -> void:
-	consider(best, RayMath.ray_sphere(origin, dir, pose * HEAD_CENTRE, HEAD_RADIUS), ZONE_HEAD, lane)
+static func consider_seat(best: Hit, origin: Vector3, dir: Vector3, pose: Transform3D,
+		lane: int, seat: int, seat_offset: Vector3 = Vector3.ZERO) -> void:
+	consider(best, RayMath.ray_sphere(origin, dir, pose * (seat_offset + HEAD_CENTRE), HEAD_RADIUS),
+		ZONE_HEAD, lane, seat)
 
-	consider(best, RayMath.ray_capsule(origin, dir, pose * TORSO_A, pose * TORSO_B, TORSO_RADIUS),
-		ZONE_TORSO, lane)
+	consider(best, RayMath.ray_capsule(origin, dir, pose * (seat_offset + TORSO_A),
+		pose * (seat_offset + TORSO_B), TORSO_RADIUS), ZONE_TORSO, lane, seat)
 
 	for arm: Array in ARMS:
 		consider(best, RayMath.ray_capsule(origin, dir,
-			pose * (arm[0] as Vector3), pose * (arm[1] as Vector3), ARM_RADIUS), ZONE_LIMB, lane)
+			pose * (seat_offset + (arm[0] as Vector3)),
+			pose * (seat_offset + (arm[1] as Vector3)), ARM_RADIUS), ZONE_LIMB, lane, seat)
 
-	consider(best, RayMath.ray_capsule(origin, dir, pose * HORSE_BODY_A, pose * HORSE_BODY_B, HORSE_BODY_RADIUS),
-		ZONE_HORSE, lane)
-	consider(best, RayMath.ray_capsule(origin, dir, pose * HORSE_NECK_A, pose * HORSE_NECK_B, HORSE_NECK_RADIUS),
-		ZONE_HORSE, lane)
+
+## Keep a hit on the second's plate in [param best] (M5).
+##
+## Attributed to the seat holding it, because a blocked round is that rider's
+## plate being ripped away and nobody else's. The caller only calls this while
+## the plate is intact at the tick being resolved - see
+## [method Rider.shield_intact_at], which is a tick and not a flag for the same
+## reason a wound is.
+static func consider_shield(best: Hit, origin: Vector3, dir: Vector3, pose: Transform3D,
+		lane: int, seat: int, yaw: float, pitch: float) -> void:
+	var plate := shield_plate(pose, yaw, pitch)
+	consider(best, RayMath.ray_obb(origin, dir, plate[0] as Basis, plate[1] as Vector3, SHIELD_HALF),
+		ZONE_SHIELD, lane, seat)
 
 
 ## Keep [param candidate] if it is nearer than what is already in [param best].
 ## Strictly nearer, so the order volumes are tested in decides ties.
-static func consider(best: Hit, candidate: float, zone: int, lane: int) -> void:
+static func consider(best: Hit, candidate: float, zone: int, lane: int, seat: int = -1) -> void:
 	if not RayMath.is_hit(candidate) or candidate >= best.distance:
 		return
 	best.distance = candidate
 	best.zone = zone
 	best.lane = lane
+	best.seat = seat
 
 
 ## Finish a hit: fill in the impact point, or make a miss unmistakable.
@@ -183,6 +318,7 @@ static func settle(best: Hit, origin: Vector3, dir: Vector3) -> Hit:
 	if best.zone == ZONE_NONE:
 		best.distance = INF
 		best.lane = -1
+		best.seat = -1
 	else:
 		best.point = origin + dir * best.distance
 	return best

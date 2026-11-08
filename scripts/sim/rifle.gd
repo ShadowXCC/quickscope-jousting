@@ -39,8 +39,9 @@ class_name Rifle
 const NEVER := -1000000
 
 var tuning: RifleTuning
-## Which rider this rifle belongs to. Only its lane is used, as the seed that
-## makes the two riders' sway and spread differ.
+## Which team this rifle belongs to. One rifle a mount from M5, inherited rather
+## than handed over, so the lane is both the owner and the seed that makes the
+## two teams' sway and spread differ.
 var lane := RailsPath.LANE_A
 
 ## Tick the last shot was fired on - the tick the [i]shooter[/i] pulled the
@@ -256,15 +257,22 @@ func _unit(tick: int, salt: int) -> float:
 
 # --- The shot line ---
 
-## Where a shot starts: the sight, carried by the rider's pose.
+## Where a shot starts: the sight, carried by the mount's pose.
 ##
 ## Lean moves this and does not move [method direction_of]: a roll about the
 ## direction you are looking does not change where you are looking, but it does
 ## swing the sight down and in toward the tilt. So leaning changes where you
 ## shoot from, not where you shoot - which is what makes it cover rather than a
 ## penalty.
-func origin_of(pose: Transform3D) -> Vector3:
-	return pose * tuning.sight_offset
+##
+## [b][param sight] is passed in from M5 rather than read off the tuning.[/b]
+## Where the sight sits is no longer one number: it depends on which seat the
+## carrier is in and on whether it is standing in the stirrups to shoot over a
+## second in front of it (see [method Rider.sight_offset_at]). The shooter and
+## the host both derive it from the same two facts and hand it here, so there is
+## still exactly one place a shot's origin is computed.
+func origin_of(pose: Transform3D, sight: Vector3 = Vector3.INF) -> Vector3:
+	return pose * (tuning.sight_offset if sight == Vector3.INF else sight)
 
 
 ## The direction a shot leaves on: the rider's aim, plus wherever sway has
@@ -283,11 +291,12 @@ func direction_of(heading_yaw: float, aim_yaw: float, aim_pitch: float, offset: 
 ## however many times it is asked, on whichever peer.
 func line_for(heading: float, pose: Transform3D, tick: int,
 		aim_yaw: float, aim_pitch: float, scope_time: float, speed: float,
-		rider_tuning: RiderTuning, wounds: int = 0, graze_tick: int = -1) -> Array:
+		rider_tuning: RiderTuning, wounds: int = 0, graze_tick: int = -1,
+		sight: Vector3 = Vector3.INF) -> Array:
 	var sway := sway_at(float(tick) / NetworkTime.tickrate,
 		total_sway_scale(scope_time, speed, rider_tuning, tick, wounds, graze_tick))
 	var cone := cone_deviation(tick, cone_deg(scope_time))
-	return [origin_of(pose), direction_of(heading, aim_yaw, aim_pitch, sway + cone)]
+	return [origin_of(pose, sight), direction_of(heading, aim_yaw, aim_pitch, sway + cone)]
 
 
 ## Everything that decides how much the aim is wandering, as one number.

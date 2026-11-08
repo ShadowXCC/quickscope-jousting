@@ -1,15 +1,16 @@
 extends Node
 class_name ReplayRecorder
-## Keeps the last few seconds of every rider, for the killcam to replay.
+## Keeps the last few seconds of every team, for the killcam to replay.
 ##
-## One [ReplayBuffer] a lane, written once a tick loop from whatever this peer
-## currently believes - which for the local rider is its own prediction and for
-## the other is the newest authoritative state, exactly as both are being drawn.
+## One [ReplayBuffer] a lane - which from M5 is one a mount, both riders
+## included - written once a tick loop from whatever this peer currently
+## believes: for the local team its own prediction, and for the other the newest
+## authoritative state, exactly as both are being drawn.
 ## That is the right thing to record: a killcam should show what was on this
 ## screen, not a reconstruction of what the host would have drawn if it had a
 ## screen.
 ##
-## [b]Recorded after the tick loop, with the live riders, and that is the whole
+## [b]Recorded after the tick loop, with the live mounts, and that is the whole
 ## job.[/b] It is deliberately separate from the killcam that reads it, because
 ## recording has to run every tick of every pass while a killcam runs for three
 ## seconds after a kill. Keeping them apart also means the recorder has nothing
@@ -31,7 +32,7 @@ func setup(sim: MatchSim) -> void:
 	var capacity := maxi(1, roundi(seconds * NetworkTime.tickrate))
 	for lane: int in MatchSim.LANES:
 		_buffers[lane] = ReplayBuffer.with_capacity(capacity)
-	# After the rollback has run and the riders carry the state netfox labels
+	# After the rollback has run and the mounts carry the state netfox labels
 	# with this tick - the same moment MatchSim records its hitbox history and
 	# the same label a shot is resolved under. A recording keyed to any other
 	# moment would replay the kill a tick off the shot that caused it.
@@ -48,12 +49,12 @@ func _on_after_tick_loop() -> void:
 		return
 	var tick := NetworkTime.tick
 	for lane: int in MatchSim.LANES:
-		var rider := _sim.rider_for_lane(lane)
-		if rider != null and rider.rails != null:
-			(_buffers[lane] as ReplayBuffer).record(rider, tick)
+		var mount := _sim.mount_for_lane(lane)
+		if mount != null and mount.rails != null:
+			(_buffers[lane] as ReplayBuffer).record(mount, tick)
 
 
-## A rider's pose at a tick, or the nearest one before it.
+## A team's pose at a tick, or the nearest one before it.
 ##
 ## Nearest-before rather than exact, because the recorder runs once a frame and
 ## a frame can span several ticks: the gaps that leaves are held across rather
