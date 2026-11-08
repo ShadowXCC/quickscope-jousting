@@ -1009,7 +1009,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M3** | ✅ **Done** (v0.4.0) — Round/pass flow, progressive separation, ammo economy, wounds, horse blocking | A full 1v1 round plays to a kill — verified: `tools/round_check.sh` rides two passes and a turnaround to a headshot kill at 80 ms / 5%, with host and client agreeing on phase, pass, round and both riders' sides at every one of 320 sample ticks |
 | **M4** | ✅ **Done** (v0.5.0) — Complete 1v1 match loop, HUD, killcam, lobby | A first-to-3 match plays start to finish — verified: `tools/match_check.sh` plays one to its end as two processes and then a rematch, at 80 ms and at 250 ms, with both peers stopping on the same tick at the same score. Deck profiling still owed |
 | **M5** | ✅ **Done** (v0.6.0) — 2v2 + second role: two riders to a horse, ranging, shield, rifle inheritance | 2v2 playable, handoff collapses cleanly into 1v1 rules — verified: `tools/team_check.sh` plays a 2v2 round as **four** real processes, one to a chair, at 80 ms and at 250 ms; all four agree at every sample tick about phase, pass, round, both sides and the score, the handoff is dated identically everywhere, and a round ends only on a wipe. Deck profiling still owed |
-| **M6** | 2P splitscreen; splitscreen pair joins an online match | Two local players fill one online 2v2 team |
+| **M6** | ✅ **Done** (v0.7.0) — 2P splitscreen side by side, devices claimed rather than assigned, a local pair joins an online match | Two local players fill one online 2v2 team — verified: `tools/split_check.sh` plays a 2v2 as **three** processes, lane B being one machine with two players, at 80 ms and at 250 ms. All three peers agree lane B's two chairs are one peer's, the pair's chairs carry 40° of separate aim, every trigger resolves for the chair that pulled it, the round waits for all four chairs, and all three agree at every sample tick. Deck profiling is now measurable from the shipped build (`--profile`); the numbers are still owed |
 | **M7** | Bots + practice mode (dummies / mobile / firing duel bot w/ tiers) | All three practice tiers usable; bots fill offline match slots |
 | **M8** | Progression, stats, camo shader + definitions, armory UI | Camos applied to horse and rifle, stats persisting |
 | **M9** | Host migration | Host quits mid-round and the match continues |
@@ -1028,6 +1028,7 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - Verify the rewind window clamp: a 400 ms-ping client must not be able to kill someone who reached cover 300 ms ago.
 - Host migration: kill the host process mid-round and confirm the match resumes with identical scores, ammo, wounds, and shield state.
 - **2v2 (M5):** four real processes, one per seat, at 80 ms / 5% loss. Both seats of both teams must agree about phase, pass, round, sides, score, the plate and every seat's condition — and the handoff must land on the same tick everywhere, since it moves a rider's hitboxes.
+- **Splitscreen (M6):** three real processes for four seats, the third holding two. Every peer must agree that the pair's two chairs belong to one peer; the two must carry visibly different input; every shot must resolve for the chair that fired it; and the round must wait for both of them. A pair that was quietly driving one rider twice rides, shoots and replicates perfectly, so "it looked fine" is not evidence here.
 
 **Pure logic (GUT unit tests, no window needed):**
 - `ammo_economy` — correct chambering at each threshold, cap respected, re-arm on pass reset.
@@ -1037,6 +1038,8 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - `round_flow` — pass separations descend as specified and clamp at 140m; no draw state is reachable.
 - `shield` (M5) — the plate blocks exactly once, is gone for the rest of the round, comes back at round start, and answers "was it there at tick N" the same way every time.
 - The vertical stack (M5) — with a second seated in front, a level shot at the primary's chest is screened and the head is still a kill, stated in metres at each separation on the ladder.
+- `seat_table` (M6) — a peer may hold two chairs; a move relocates the player who asked and not their team-mate; a disconnect empties both; a joining second player sits beside the first in a 2v2 and in the other lane in a duel; and both halves of the mapping survive the wire.
+- `input_device` (M6) — a pad player's actions resolve to the pad events of one pad id and a keyboard player's to keys and mouse buttons, with neither seeing the other's bindings, and the deadzone coming from the action.
 
 > **M4 result: the match loop is closed, and the killcam found two bugs in a
 > camera that had been playtested twice.**
@@ -1194,6 +1197,77 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 > pass docs/DESIGN.md gates on M5 playtesting has not happened. Three milestones
 > now owe Deck profiling.
 
+> **M6 result: splitscreen works, and everything it broke was something that
+> had only ever been true because a peer was a player.**
+>
+> **The done-when is `tools/split_check.sh`**, three processes for four chairs.
+> At 80 ms / 5% loss and again at 250 ms, all three peers agreed that lane B's
+> two chairs belonged to one peer, agreed which peer, and agreed at every sample
+> tick about phase, pass, round, both sides and the score; every trigger pulled
+> was resolved for the chair that pulled it; and the first round formed only
+> once all four chairs had declared themselves ready.
+>
+> **The hardest thing to test was that two players are two players.** A pair
+> quietly driving one rider twice rides, shoots, replicates and looks completely
+> normal from every other peer - there is no divergence, because there is nothing
+> to diverge. So the check measures the angle between the pair's two riders' aim
+> and requires it to be large: its second sweeps its plate while its primary
+> tracks a rider, and the two swing 40 degrees apart. The first version instead
+> gave the two players different *targets*, and the two chairs of an enemy mount
+> are 0.7 m apart - a tenth of a degree at 300 m. It reported 1.1 degrees and
+> could not have told two players from one.
+>
+> **Three faults that had been there since M5, all found by looking rather than
+> by a harness.** The common cause is worth naming: every one of them lived on a
+> path no automated check runs. The harnesses write `Rider.input` directly and
+> aim with `AimAssist.aim_from`; the screenshot tool frees the `LocalPlayer`
+> before it captures anything. So nothing had executed the real input path, or
+> rendered a second's view, since the milestone that created both.
+> [br]1. **`AimAssist.aim_at` still called `Rider.pose()`**, which M5 deleted when
+>    it split the horse out as a `Mount` - and the flat `sight_offset` it used
+>    stopped being the whole answer when a primary gained a raised sight.
+>    Magnetism had been throwing on every frame a local player aimed, for a whole
+>    milestone.
+> [br]2. **A second's own plate filled its own glass.** It holds a 1.2 x 1.0 m
+>    plate at arm's length in the direction it is aiming, so a camera at its
+>    sight looks into the back of it. The role shipped unplayable from the one
+>    seat it is played from, and nothing had drawn that seat's view.
+> [br]3. **The cone ring on a second's glass described its primary's rifle**,
+>    because the rifle belongs to the mount. A number about somebody else's shot,
+>    on your own glass.
+>
+> **And one the new check found: `seat_assigned` fired mid-mutation.** One
+> application of the seat mapping can move several chairs - a pair arriving moves
+> two - and a listener told about the first while the rest were still being
+> applied saw a half-reseated arena. The harness readied every chair the machine
+> held when the arena filled, was told the last chair was claimed before
+> `local_riders` had been rebuilt, and so readied one of a pair's two players.
+> The round then waited for ever for a key nobody could press. Signals are now
+> emitted once the whole table, the authorities and the prediction have settled.
+>
+> **Every view is a `SubViewport` now, single player included**, and that was a
+> deliberate trade. The alternative - the one view on the root viewport and two
+> in subviewports - is two rendering paths, where the one most people play is
+> the one the splitscreen checks never touch. The cost is a full-screen blit.
+> The first attempt rendered nothing at all, because the manager was a `Control`
+> parented to a `Node3D`: it is never given a rect to anchor against, sits at
+> zero by zero for the life of the scene, and looks exactly like a broken camera.
+>
+> **Still not claimed: Deck-class hardware, again - but the instrument is built
+> and shipped.** `--profile=SECONDS` is a flag on the exported binary rather than
+> a harness in `tools/`, because a Deck has no checkout, no pinned engine and no
+> shell, and the export filter leaves that directory out. On this desktop (RTX
+> 3080, Mobile, 1280x800) one view costs 0.46 ms mean and 1.72 ms at the 99th
+> percentile, and two cost 0.62 ms and 1.97 ms, the second viewport costing about
+> as much GPU time as the first. That is a measurement of a desktop and the
+> target is a Deck. Three milestones owe the number; what is owed is now a run
+> rather than a tool.
+>
+> **Also not claimed: the feel of any of it.** Nobody has played splitscreen.
+> Whether 62 degrees of horizontal view is enough to judge the tilt by, whether
+> a 0.78-scale HUD reads at 640 px, and whether two people on one sofa can both
+> find a 500 m silhouette are all questions for a sitting with two pads.
+
 > **M3 result: both are settled, and the draw needed a second guard.**
 > The ladder and the clamp are arithmetic
 > (`tests/sim/round_flow_test.gd`). The draw is not: a pair that drifted off
@@ -1306,7 +1380,7 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 **Feel and performance (manual, every milestone):**
 - Quickscope rhythm on **both** mouse and controller — the snap window must be hittable on a Deck.
 - Silhouette read test: can you spot and range an opponent at 500m, scoped and unscoped?
-- Deck-class profiling at each of M4, M6, M11: 1v1 and 2P splitscreen, frame time and GPU budget. **M4 did not do this** - its frames were captured at 1280x800 on a desktop GPU, which is the layout question and not the performance one.
+- Deck-class profiling at each of M4, M6, M11: 1v1 and 2P splitscreen, frame time and GPU budget. **M4 did not do this** - its frames were captured at 1280x800 on a desktop GPU, which is the layout question and not the performance one. **M6 built the instrument but has not run it on the hardware**: `--profile=SECONDS` is a flag on the shipped binary, so a Deck needs no checkout and no harness, and `tools/perf_check.sh` documents the two commands. What is owed is now a measurement rather than a tool.
 - Run the game from a Windows export, not just the editor, before closing any milestone. **M5 did**: the Linux export hosted a 2v2 on the GPU (`Vulkan 1.4.351 - Forward Mobile`) and the Windows export under Wine joined it over an 80 ms / 5% link, both agreeing on the charge tick and riding three passes with no script errors on either side.
 
 ---

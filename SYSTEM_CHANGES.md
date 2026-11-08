@@ -52,3 +52,15 @@ below record the places where that was a real choice rather than an accident.
   **four** Godot processes rather than two, which is the one way this check is
   heavier on the machine than its predecessors; all four exit when it finishes.
   Logs go to a temp folder, or to `OUT` if set.
+- **M6's split test binds UDP ports** on `127.0.0.1`, only while it runs:
+  `tools/split_check.sh` uses 47975 by default, overridable with `PORT`. Three
+  Godot processes rather than four. Logs go to a temp folder, or to `OUT` if
+  set.
+- **M6's profiler turns vsync off** for the process it runs in
+  (`--profile=SECONDS`), so that it measures the frame rather than the monitor.
+  It is a window flag on that one process and nothing system-wide; closing the
+  game restores whatever the compositor was doing. Nothing is written to disk -
+  the report goes to stdout.
+- **Two new input actions** in `project.godot`: `local_join` (P) and
+  `seat_cycle` (Tab, or the pad's D-pad right). Inside the project file, not in
+  any system-wide input configuration.

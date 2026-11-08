@@ -1,5 +1,107 @@
 # Changes
 
+## 0.7.0 — M6: two players, one machine (2026-11-08)
+
+Two people can now play on one screen, side by side, and join an online 2v2
+together as one team. The milestone is mostly about a single assumption that had
+been true since M1 and stopped being true: that a peer is a player.
+
+**A seat's owner becomes a peer and a slot**
+- `SeatTable` is the one place the rule lives, and it is tested without a
+  window, a session or four processes. A peer may now hold two chairs, told
+  apart by which of its players is in them.
+- **The shot names its seat**, and the host checks the sender owns it. It used
+  to derive the shooter from the sender — unambiguous while a peer had one
+  chair, and a quiet disaster with two: the second player's shots would all have
+  been resolved from the first player's rifle, at the first player's position,
+  with the first player's aim. Both halves of the screen would have looked
+  right.
+- **Readiness is per chair.** A machine with two players waiting is two chairs
+  not ready; declared by the machine, a pair would have put one chair on the
+  line and the round would never have formed.
+- **A leaving peer empties every chair it held**, not the first one found.
+- A joining second player **sits beside the first** by default. The plain
+  balanced order hands out primaries before seconds, which in a half-filled 2v2
+  would have seated two people on one sofa on opposite teams.
+
+**Side by side, which is a decision about the scope and is arithmetic**
+- `Camera3D.fov` is vertical and `KEEP_HEIGHT` is the default, so a viewport's
+  *height* maps degrees to pixels. Two halves of 640×800 leave the vertical
+  field of view at 75° over the full 800 px: a rider at 500 m is exactly as tall
+  on screen as in single player. Stacking them would have halved it, in the one
+  mode where somebody is sitting next to you making the shot harder.
+- The cost is horizontal view, about 62° instead of 96°. Spent deliberately: the
+  tilt barrier is judged by its distance rather than read at range.
+- **Every view is a `SubViewport`, single player included.** The alternative is
+  two rendering paths, where the one most people play is the one the splitscreen
+  checks never touch.
+
+**A device is a filter over the action map, not a second set of actions**
+- `InputDevice` keeps only the events of `project.godot`'s existing bindings
+  that belong to one pair of hands, and polls them through `Input`'s per-device
+  primitives. An action that gains a binding gains it for both players at once.
+- **Nothing in the client layer may use `Input.is_action_just_pressed`.** It is
+  global: either player's trigger reports as both players' trigger, and the bug
+  it makes is not a crash — it is two riders firing at once, which reads as a
+  netcode fault and is not one.
+- Devices are **claimed, not assigned**: the keyboard holds the left chair by
+  default and `P` frees it, a pad takes the next free chair with any face
+  button and gives it back with Back. Mouse-and-pad, two pads and one player all
+  work without configuration.
+- A local pair may take **any two free chairs** — one team for the online 2v2,
+  or opposite lanes for a couch duel.
+
+**Hiding a rider's own parts becomes a cull mask**
+- M4 stopped a rider drawing its own torso once the camera stood inside it, with
+  `visible = false`. That is correct with one camera and wrong with two: it would
+  blank a body the other player can legitimately see, and in a 2v2 that body may
+  be the second riding 0.7 m in front of them. Each hideable part now has a
+  render layer and each view clears the bits of the rider it is following.
+
+**Three faults found by looking, all of them older than this milestone**
+- **The second's own plate filled its own glass.** A second holds a 1.2 × 1.0 m
+  plate at arm's length in the direction it is aiming, so a camera at its sight
+  looks straight into it. Nothing had ever drawn that view — M5's second rode in
+  a headless harness, and the screenshot tool only ever rendered a primary — so
+  the role shipped unplayable from the one seat it is played from. The plate now
+  goes with the torso, and only while the glass is up, which M5 already froze it
+  for.
+- **The ring on a second's glass described its primary's rifle.** The cone ring
+  is how wrong the next shot might be, and a second has no next shot; drawn
+  anyway it showed somebody else's cone, because the rifle belongs to the mount.
+- **Magnetism had been throwing every frame since M5.** `AimAssist.aim_at` still
+  called `Rider.pose()`, which the M5 Mount/Rider split removed, and the flat
+  tuning offset it used stopped being the whole answer when a primary gained a
+  raised sight. Every harness aims with `aim_from` directly and the screenshot
+  tool frees the `LocalPlayer`, so the first thing to run the real input path
+  since M5 was M6.
+- And one found by the new check: **`seat_assigned` fired mid-mutation.** A
+  listener was told the last chair had been claimed before the local seats had
+  been rebuilt, so a pair readied one of its two players.
+
+**Three processes to four chairs**
+- `tools/split_check.sh` is M6's done-when: a splitscreen pair joins an online
+  2v2 and fills lane B, played at 80 ms / 5% loss and again at 250 ms. All three
+  peers agree that lane B's two chairs belong to one peer; the pair's two chairs
+  aim up to 40° apart, which is the only evidence from outside the process that
+  it is two players and not one played twice; every trigger is resolved for the
+  chair that pulled it; and the round waits for all four chairs.
+- The pair **joins** rather than hosts, deliberately: a pair hosting proves the
+  two windows, and only a pair at the far end of a link proves the ownership.
+
+**The frame budget, measured inside the shipped build**
+- `--profile=SECONDS` is a flag on the game, not a harness in `tools/`: a Deck
+  has no checkout, no pinned engine and no shell, and the export filter leaves
+  `tools/` out. It reports frame-time percentiles and per-viewport GPU and CPU
+  render time. `tools/perf_check.sh` runs one view against two.
+- **Vsync is turned off while measuring**, or it measures the monitor: the first
+  desktop run read 6.06 ms mean and 6.06 ms median, which is a 165 Hz panel.
+- On this desktop (RTX 3080, Mobile renderer, 1280×800): one view 0.46 ms mean
+  and 1.72 ms at the 99th percentile; two views 0.62 ms and 1.97 ms, with the
+  second viewport costing about as much GPU time as the first. **This says
+  nothing about a Deck**, which is what the target is written against and what
+  is still owed.
+
 ## 0.6.0 — M5: two riders to a horse (2026-11-08)
 
 A team is now a pair sharing one mount: a primary who drives and shoots, and a

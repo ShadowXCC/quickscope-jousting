@@ -44,3 +44,10 @@ Build output, safe to delete any time: `export/`, `.godot/`.
 four-process team check are all GDScript written in this repo, and
 `tools/team_check.sh` runs four of the same Godot processes the M1-M4 checks
 already ran. Nothing new was installed with apt, snap, flatpak or pip.
+
+**M6 added no software.** The splitscreen views, the per-device input, the
+frame profiler and the three-process split check are all GDScript written in
+this repo. `tools/split_check.sh` runs three of the same Godot processes the
+M1-M5 checks already ran - one fewer than M5, because two of the four chairs are
+two players in one process. Nothing new was installed with apt, snap, flatpak or
+pip.
