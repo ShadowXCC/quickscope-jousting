@@ -86,6 +86,11 @@ func _process(_delta: float) -> void:
 	# the click that recaptures the cursor must not also be a shot.
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
+	# A second has no trigger. The sim refuses the shot anyway
+	# ([method MatchSim.can_fire]), but latching a pull it can never spend would
+	# leave the buffer ticking down for nothing every time the player pressed it.
+	if rider != null and not rider.holds_rifle_at(NetworkTime.tick):
+		return
 	if Input.is_action_just_pressed(&"fire"):
 		_fire_wanted_tick = NetworkTime.tick
 
@@ -105,6 +110,10 @@ func _sample() -> void:
 	# rider's left all match, so this needs no per-pass flip. See
 	# [method RailsPath.side_for].
 	rider.input.lean = Input.get_axis(&"ride_lean_out", &"ride_lean_in")
+	# For a rifle carrier this is the scope coming up; for a second it raises the
+	# spyglass instead, and freezes the plate where it stands. One input, because
+	# it is the same gesture: bring the instrument to the eye. See
+	# [method Rider.glass_up_at].
 	rider.input.scope = Input.is_action_pressed(&"scope")
 
 	_advance_aim()
@@ -155,9 +164,14 @@ func _advance_aim() -> void:
 
 	# Magnetism, on this machine only and before the aim becomes input. See
 	# AimAssist for why that is the only place it can go.
+	#
+	# [b]A second gets none of it.[/b] Magnetism exists to make a rifle hittable
+	# on a thumbstick; a second is pointing a plate and a glass, and sticking its
+	# aim to the enemy's chest would fight it every time it tried to cover its
+	# own primary's head.
 	var aim := Vector2(_aim_yaw, _aim_pitch)
-	if assist != null and sim != null:
-		aim = assist.adjust(rider, sim.riders, aim, wanted, tick_delta)
+	if assist != null and sim != null and rider.holds_rifle_at(NetworkTime.tick):
+		aim = assist.adjust(rider, sim.mounts, aim, wanted, tick_delta)
 	else:
 		aim += wanted
 

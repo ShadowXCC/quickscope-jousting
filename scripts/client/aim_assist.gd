@@ -38,11 +38,11 @@ static func with_tuning(p_rails: RailsPath, p_tuning: RifleTuning) -> AimAssist:
 ## [param aim] is where the player is looking now, [param aim_delta] is what
 ## their mouse and stick just asked for, both in radians relative to the lane
 ## heading.
-func adjust(rider: Rider, riders: Dictionary, aim: Vector2, aim_delta: Vector2, delta: float) -> Vector2:
+func adjust(rider: Rider, mounts: Dictionary, aim: Vector2, aim_delta: Vector2, delta: float) -> Vector2:
 	if tuning == null or rider == null or rider.rails == null:
 		return aim + aim_delta
 
-	var target := _nearest_target(rider, riders, aim)
+	var target := _nearest_target(rider, mounts, aim)
 	var radius := deg_to_rad(tuning.magnetism_radius_deg)
 	if target == null or radius <= 0.0:
 		return aim + aim_delta
@@ -66,19 +66,30 @@ func adjust(rider: Rider, riders: Dictionary, aim: Vector2, aim_delta: Vector2, 
 
 ## Whichever rider the aim is nearest to, or null if there is nobody to assist
 ## toward.
-func _nearest_target(rider: Rider, riders: Dictionary, aim: Vector2) -> Rider:
+##
+## [b]Every opposing rider, not every opposing horse.[/b] From M5 a team can have
+## two people on one mount and they are 0.7 m apart, so the one the aim is
+## nearest to is a real question - and the answer has to be the rider a shot
+## would actually find. A dead body and an empty chair are not targets, for the
+## same reason [method LagCompensation.resolve_live] skips them.
+func _nearest_target(rider: Rider, mounts: Dictionary, aim: Vector2) -> Rider:
 	var best: Rider = null
 	var best_angle := INF
-	for lane: int in riders:
+	var tick := NetworkTime.tick
+	for lane: int in mounts:
 		if lane == rider.lane:
 			continue
-		var target: Rider = riders[lane]
-		if target == null or not is_instance_valid(target):
+		var mount: Mount = mounts[lane]
+		if mount == null or not is_instance_valid(mount):
 			continue
-		var angle := offset_to(rider, target, aim).length()
-		if angle < best_angle:
-			best_angle = angle
-			best = target
+		for seat: int in Hitboxes.SEATS:
+			var target := mount.seat_at(seat) as Rider
+			if target == null or not target.is_occupied() or not target.is_alive_at(tick):
+				continue
+			var angle := offset_to(rider, target, aim).length()
+			if angle < best_angle:
+				best_angle = angle
+				best = target
 	return best
 
 
@@ -88,8 +99,8 @@ func _nearest_target(rider: Rider, riders: Dictionary, aim: Vector2) -> Rider:
 ## handed out as a feature. The headshot has to be the player's, which is the
 ## whole point of a game about quickscoping.
 func offset_to(rider: Rider, target: Rider, aim: Vector2) -> Vector2:
-	var pose := Hitboxes.pose_of(rails, target.side, target.distance, target.lateral,
-		target.lean, target.heading)
+	# The target's own seat, which in 2v2 is not the horse's origin.
+	var pose := target.pose_at(NetworkTime.tick)
 	var centre: Vector3 = pose * ((Hitboxes.TORSO_A + Hitboxes.TORSO_B) * 0.5)
 	var wanted := aim_at(rider, centre)
 	# Yaw wraps, so the difference has to as well - at the turnaround (M3) a

@@ -33,6 +33,9 @@ signal join_requested(address: String)
 @onready var _ammo: OptionButton = $Backdrop/Panel/Rules/Ammo/Choice
 @onready var _rounds: SpinBox = $Backdrop/Panel/Rules/Rounds/Value
 @onready var _wins: SpinBox = $Backdrop/Panel/Rules/Wins/Value
+## Riders a team: the 1v1 duel or docs/DESIGN.md's 2v2 (M5). A choice and not a
+## tuning number, which is why it sits here with the ammunition rule.
+@onready var _teams: OptionButton = $Backdrop/Panel/Rules/Teams/Choice
 @onready var _address: LineEdit = $Backdrop/Panel/Ride/JoinRow/Address
 @onready var _host_button: Button = $Backdrop/Panel/Ride/Host
 @onready var _practice_button: Button = $Backdrop/Panel/Ride/Practice
@@ -48,6 +51,12 @@ func _ready() -> void:
 			MatchRules.AmmoMode.DRIP_STRICT]:
 		_ammo.add_item(MatchRules.mode_name(mode), mode)
 	_ammo.item_selected.connect(_on_ammo_selected)
+
+	# The id is the number of riders, so neither side keeps a mapping.
+	_teams.clear()
+	_teams.add_item("1v1 — the duel", 1)
+	_teams.add_item("2v2 — a second on each horse", 2)
+	_teams.item_selected.connect(_on_teams_selected)
 
 	_host_button.pressed.connect(func() -> void: host_requested.emit(false))
 	_practice_button.pressed.connect(func() -> void: host_requested.emit(true))
@@ -69,14 +78,16 @@ func show_rules(rules: MatchRules) -> void:
 	_ammo.select(maxi(0, _ammo.get_item_index(int(rules.ammo_mode))))
 	_rounds.value = rules.rounds_per_pass
 	_wins.value = rules.rounds_to_win
+	_teams.select(maxi(0, _teams.get_item_index(rules.team_size)))
 	_on_ammo_selected(_ammo.selected)
+	_on_teams_selected(_teams.selected)
 
 
 ## The rules as the panel now stands. [Boot] reads this when a button is
 ## pressed, rather than the panel writing into anything.
 func rules() -> MatchRules:
 	return MatchRules.of(_ammo.get_item_id(_ammo.selected) as MatchRules.AmmoMode,
-		int(_rounds.value), int(_wins.value))
+		int(_rounds.value), int(_wins.value), _teams.get_item_id(_teams.selected))
 
 
 func show_address(address: String) -> void:
@@ -99,3 +110,14 @@ func _on_ammo_selected(index: int) -> void:
 	var fixed := _ammo.get_item_id(index) == MatchRules.AmmoMode.FIXED_PER_PASS
 	_rounds.editable = fixed
 	($Backdrop/Panel/Rules/Rounds as Control).modulate.a = 1.0 if fixed else 0.45
+
+
+## A 2v2 needs four people, and saying so here saves somebody hosting one alone
+## and wondering why their second chair is empty. It is not a bar: an empty chair
+## simply rides 2v1 (docs/DESIGN.md), and seats are claimed on the line with the
+## number keys rather than in this panel.
+func _on_teams_selected(index: int) -> void:
+	if _teams.get_item_id(index) > 1:
+		say("2v2: four riders, two to a horse. Claim a chair on the line with 1-4.")
+	else:
+		say("")

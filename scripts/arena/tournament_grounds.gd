@@ -35,7 +35,7 @@ func _ready() -> void:
 	_arena.build(LAYOUT)
 
 	_sim.local_rider_assigned.connect(_on_local_rider_assigned)
-	_sim.lane_assigned.connect(_on_lane_assigned)
+	_sim.seat_assigned.connect(_on_seat_assigned)
 	# A person is watching, so the first round waits to be asked for. See the
 	# class comment, and MatchSim.require_ready for why this is not the default.
 	_sim.require_ready = true
@@ -130,17 +130,19 @@ func _on_local_rider_assigned(rider: Rider) -> void:
 ## its input, and that something is host-side. Wired from the assignment signal
 ## rather than from [method _fill_practice_lane] so that it also covers a lane
 ## the host fills later - and so M7's bots have one place to appear.
-func _on_lane_assigned(lane: int, peer_id: int) -> void:
+func _on_seat_assigned(target: int, peer_id: int) -> void:
 	if peer_id != MatchSim.BOT_PEER_ID or not NetClock.is_server:
 		return
 	if _target != null:
 		_target.queue_free()
-	var rider := _sim.rider_for_lane(lane)
+	var rider := _sim.rider_for_target(target)
 	_target = TargetRider.new()
 	_target.name = "TargetRider"
 	_target.setup(rider)
 	rider.add_child(_target)
-	print("[arena] lane %s filled by a practice target" % RailsPath.lane_name(lane))
+	print("[arena] lane %s %s filled by a practice target" % [
+		RailsPath.lane_name(Hitboxes.lane_of_target(target)),
+		Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
 
 
 func _fill_practice_lane() -> void:
@@ -177,6 +179,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Ignored by the sim unless it is actually waiting on this peer, so it
 		# costs nothing to send and needs no state here.
 		_sim.set_local_ready(true)
+	elif event.is_action_pressed(&"seat_1") or event.is_action_pressed(&"seat_2") \
+			or event.is_action_pressed(&"seat_3") or event.is_action_pressed(&"seat_4"):
+		# [b]The roster, asked for on the line rather than in the menu.[/b] M5
+		# decided players claim the chair they want, and the lobby cannot offer
+		# that: it runs before the session exists, so it does not know how many
+		# people there are, let alone which chairs they are in. The arena does,
+		# and it is where the other riders are visible - the same reasoning that
+		# put readiness here (see MatchSim.require_ready).
+		#
+		# Refused by the host unless the chair is free and offered by the team
+		# size, so pressing a key for a seat somebody else is in does nothing.
+		for i in MatchSim.TARGETS.size():
+			if event.is_action_pressed(StringName("seat_%d" % (i + 1))):
+				_sim.request_seat(MatchSim.TARGETS[i])
+				break
 	elif event.is_action_pressed(&"killcam_skip"):
 		if _killcam != null:
 			_killcam.skip()

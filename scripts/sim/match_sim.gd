@@ -1211,6 +1211,25 @@ func is_ready(target: int) -> bool:
 	return bool(ready_seats.get(target, false))
 
 
+## How many riders a lane has, as applied. What the HUD dims a pennant on.
+func occupants_of(lane: int) -> int:
+	return _occupants(lane)
+
+
+## Whether every occupied chair on a lane has declared itself ready, and there is
+## at least one. An empty chair has nobody in it to press anything.
+func lane_is_ready(lane: int) -> bool:
+	var seated := false
+	for seat: int in Hitboxes.SEATS:
+		var target := Hitboxes.target_id(lane, seat)
+		if int(seat_peers.get(target, 0)) == 0:
+			continue
+		seated = true
+		if not is_ready(target):
+			return false
+	return seated
+
+
 ## Whether the local player still has to press anything before the first round.
 ## False once the match is under way, so a HUD prompt does not come back between
 ## rounds.

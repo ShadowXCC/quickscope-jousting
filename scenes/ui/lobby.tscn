@@ -90,6 +90,18 @@ min_value = 1.0
 max_value = 5.0
 value = 3.0
 
+[node name="Teams" type="HBoxContainer" parent="Backdrop/Panel/Rules"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Backdrop/Panel/Rules/Teams"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Riders a team"
+
+[node name="Choice" type="OptionButton" parent="Backdrop/Panel/Rules/Teams"]
+layout_mode = 2
+size_flags_horizontal = 3
+
 [node name="Separator" type="HSeparator" parent="Backdrop/Panel"]
 layout_mode = 2
 

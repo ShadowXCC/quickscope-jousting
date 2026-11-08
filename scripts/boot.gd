@@ -24,6 +24,7 @@ extends Node3D
 ##   --ammo=MODE             supply rule: fixed (default), carry, strict
 ##   --rounds=N              rounds a pass starts with, under --ammo=fixed
 ##   --wins=N                round wins that take the match, default 3
+##   --team=N                riders a team: 1 for the duel, 2 for 2v2 (M5)
 ##   --ready                 declare ready on arrival, for an unattended run
 ##
 ## Example, two local instances on an 80 ms round trip with 5% loss - which is
@@ -145,6 +146,9 @@ func _parse_args() -> String:
 			_rules.rounds_per_pass = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--wins="):
 			_rules.rounds_to_win = maxi(1, int(arg.split("=", true, 1)[1]))
+		elif arg.begins_with("--team="):
+			_rules.team_size = clampi(int(arg.split("=", true, 1)[1]), 1,
+				Hitboxes.SEATS_PER_MOUNT)
 		elif arg == "--ready":
 			_auto_ready = true
 	return auto

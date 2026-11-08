@@ -54,6 +54,9 @@ var _banner := ""
 @onready var _condition_label: Label = $Condition
 @onready var _bolt_label: Label = $Ammo/Bolt
 @onready var _pip_row: HBoxContainer = $Ammo/Pips
+## The second's line (M5): its own plate and glass, or - for a primary - the
+## range its second is reading for it.
+@onready var _glass_label: Label = $Glass
 
 
 func _ready() -> void:
@@ -192,6 +195,7 @@ func _process(delta: float) -> void:
 	_tick_herald(delta)
 	_refresh_pass()
 	_refresh_ammo()
+	_refresh_glass()
 	_refresh_condition()
 	_refresh_banner()
 
@@ -221,17 +225,29 @@ func _refresh_pass() -> void:
 				entry.pass_index + 1, sim.layout.separation_for_pass(entry.pass_index)]
 
 
+## The chamber, which a second does not have.
+##
+## [b]The count is the team's.[/b] M5 decided a pair sharing a horse share their
+## ammunition, so these pips are the mount's chamber and both riders are looking
+## at the same number. A second sees them too, which is the point: knowing the
+## rifle is empty is half of knowing when to put the glass up.
 func _refresh_ammo() -> void:
 	var visible_ammo := _rider != null
 	_pip_row.visible = visible_ammo
 	_bolt_label.visible = visible_ammo
 	if not visible_ammo:
 		return
+	var carrying := _rider.holds_rifle_at(NetworkTime.tick)
+	# Dimmed rather than hidden for a second: the rounds are still its team's.
+	_pip_row.modulate.a = 1.0 if carrying else 0.5
 	var rifle := _rider.rifle
 	var ammo := rifle.ammo
 	for i in _pips.size():
 		var pip := _pips[i]
 		pip.color = _lane_colour(_rider.lane) if i < ammo else PENNANT_EMPTY
+	if not carrying:
+		_bolt_label.text = ""
+		return
 	var bolt := rifle.bolt_remaining(NetworkTime.tick, _rider.wounds())
 	if bolt > 0:
 		_bolt_label.text = "BOLT"
@@ -239,6 +255,46 @@ func _refresh_ammo() -> void:
 		_bolt_label.text = "EMPTY"
 	else:
 		_bolt_label.text = ""
+
+
+## The second's line: what it is holding, or what it is reading for its primary.
+##
+## [b]Derived, not sent.[/b] A glass reading is a pure function of the second's
+## aim, its scope and the poses - all replicated - so the primary's own machine
+## works it out from its teammate's state. Nothing about the mark crosses the
+## wire, which is the same reason the killcam sends nothing.
+func _refresh_glass() -> void:
+	if _rider == null or sim == null or _rider.mount == null:
+		_glass_label.text = ""
+		return
+	var tick := NetworkTime.tick
+	var mount: Mount = _rider.mount
+	var second := mount.occupant(Hitboxes.SEAT_SECOND) as Rider
+	var parts := PackedStringArray()
+
+	if _rider.holds_rifle_at(tick):
+		# A primary reads what its second is holding up for it.
+		if second != null and second != _rider:
+			var reading := Spyglass.read(second, sim.mounts, tick, _rider.tuning)
+			if reading.found:
+				parts.append("RANGE %.0f m" % reading.range_m)
+				if absf(reading.lead_m) >= 0.1:
+					parts.append("LEAD %.1f m %s" % [
+						absf(reading.lead_m), "RIGHT" if reading.lead_m > 0.0 else "LEFT"])
+			elif second.is_alive_at(tick):
+				parts.append("NO RANGE")
+	else:
+		# A second reads its own glass, and is told about its plate.
+		var reading := Spyglass.read(_rider, sim.mounts, tick, _rider.tuning)
+		if reading.found:
+			parts.append("RANGE %.0f m" % reading.range_m)
+		elif _rider.glass_up_at(tick):
+			parts.append("GLASS UP")
+		if _rider.shield_intact_at(tick):
+			parts.append("PLATE" if not _rider.glass_up_at(tick) else "PLATE HELD")
+		else:
+			parts.append("PLATE GONE")
+	_glass_label.text = "  ·  ".join(parts)
 
 
 func _refresh_condition() -> void:
@@ -280,13 +336,38 @@ func _refresh_banner() -> void:
 ## What the arena is waiting for, on the line before the first round.
 func _forming_prompt() -> String:
 	if sim.awaiting_local_ready():
-		return "ENTER — READY"
+		return "ENTER — READY%s" % _roster_hint()
 	var theirs := RailsPath.opposing_lane(_mine())
-	if int(sim.lane_peers.get(theirs, 0)) == 0:
-		return "WAITING FOR A CHALLENGER"
-	if not sim.is_ready(theirs):
+	if sim.occupants_of(theirs) == 0:
+		return "WAITING FOR A CHALLENGER%s" % _roster_hint()
+	if not sim.lane_is_ready(theirs):
 		return "WAITING FOR THEM"
 	return ""
+
+
+## The roster, while the lists are still being set.
+##
+## Only in a 2v2: in a duel there is one chair a side and nothing to choose, so
+## offering the keys would be noise. Shown on the line rather than in the lobby
+## because that is where the other riders are - see
+## [method TournamentGrounds._unhandled_input].
+func _roster_hint() -> String:
+	if sim.rules == null or not sim.rules.is_teams():
+		return ""
+	var chairs := PackedStringArray()
+	for i in MatchSim.TARGETS.size():
+		var target: int = MatchSim.TARGETS[i]
+		var rider := sim.rider_for_target(target)
+		var taken := rider != null and rider.is_occupied()
+		var mine := rider != null and rider == _rider
+		chairs.append("%d %s%s%s" % [
+			i + 1,
+			"%s-%s" % [RailsPath.lane_name(Hitboxes.lane_of_target(target)).to_upper(),
+				Hitboxes.seat_name(Hitboxes.seat_of_target(target)).to_upper()],
+			"" if not taken else ("*" if mine else "+"),
+			"",
+		])
+	return "        1-4 — CHAIR:  %s" % "   ".join(chairs)
 
 
 func _rematch_prompt() -> String:
@@ -342,7 +423,7 @@ func _lane_present(lane: int) -> bool:
 		return false
 	if sim.flow.phase_at(NetworkTime.tick) != RoundFlow.PHASE_FORMING:
 		return true
-	return int(sim.lane_peers.get(lane, 0)) != 0 and sim.is_ready(lane)
+	return sim.occupants_of(lane) > 0 and sim.lane_is_ready(lane)
 
 
 func _rebuild_pips() -> void:
