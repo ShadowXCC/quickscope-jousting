@@ -28,6 +28,7 @@ extends Node3D
 ##   --players=N             local players: 1, or 2 for splitscreen (M6)
 ##   --pads=A,B              which pad drives each local player; k for keyboard
 ##   --render-scale=F        3D resolution per viewport, 0.5 to 1.0 (M6)
+##   --profile[=SECONDS]     measure frame time and GPU budget, then print it
 ##   --ready                 declare ready on arrival, for an unattended run
 ##
 ## Example, two local instances on an 80 ms round trip with 5% loss - which is
@@ -44,6 +45,15 @@ extends Node3D
 ## done-when, and the thing the flags exist to make unattended:
 ##
 ##   tools/godot.sh -- --join --team=2 --players=2 --pads=k,0
+##
+## And the profiling docs/DESIGN.md schedules at M4, M6 and M11, which has to be
+## runnable on a Deck - so it is a flag on the shipped build rather than a
+## harness in tools/, which the export filter leaves out. The bare [code]--[/code]
+## is required: an exported binary gives the engine everything before it, so
+## without the separator none of this reaches [method OS.get_cmdline_user_args]
+## and the game boots to the menu instead.
+##
+##   ./QuickscopeJousting.x86_64 -- --profile=20 --players=2 --team=2
 
 const ARENA := "res://scenes/arena/tournament_grounds.tscn"
 const LOBBY := preload("res://scenes/ui/lobby.tscn")
@@ -63,6 +73,9 @@ var _practice := false
 var _devices: Array = [{"kind": InputDevice.Kind.KEYBOARD, "pad": -1}]
 ## 3D resolution per viewport. See [member NetClock.requested_render_scale].
 var _render_scale := 1.0
+## Seconds to measure the frame budget for, or 0 for not at all. See
+## [FrameProfiler].
+var _profile_sec := 0.0
 ## Declare ready without being asked. See [member NetClock.requested_ready].
 var _auto_ready := false
 ## The match rules the host will play under, as the command line left them. The
@@ -77,6 +90,8 @@ func _ready() -> void:
 	NetClock.session_failed.connect(_on_session_failed)
 
 	var auto := _parse_args()
+	if _profile_sec > 0.0:
+		_start_profiler()
 	_build_lobby()
 	_refresh()
 	print("\n".join(_report()))
@@ -103,6 +118,7 @@ func _build_lobby() -> void:
 	$UI.add_child(_lobby)
 	_lobby.show_rules(_rules)
 	_lobby.show_address(_join_address)
+	_lobby.show_devices(_devices)
 	_lobby.host_requested.connect(_on_host_requested)
 	_lobby.join_requested.connect(_on_join_requested)
 
@@ -169,9 +185,30 @@ func _parse_args() -> String:
 			_set_pads(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--render-scale="):
 			_render_scale = clampf(float(arg.split("=", true, 1)[1]), 0.5, 1.0)
+		elif arg == "--profile" or arg.begins_with("--profile="):
+			_profile_sec = float(arg.split("=", true, 1)[1]) if arg.contains("=") else 20.0
+			# A profiling run is unattended by definition: it is a number being
+			# measured, not a match being played, so it rides on arrival and
+			# fills the other chairs itself.
+			auto = "host"
+			_practice = true
+			_auto_ready = true
 		elif arg == "--ready":
 			_auto_ready = true
 	return auto
+
+
+## Put the profiler somewhere that survives the change to the arena.
+##
+## On the tree root rather than in this scene: [method Node.add_child] on the
+## root outlives [method SceneTree.change_scene_to_file], which frees the current
+## scene and everything under it. The same problem [member NetClock.requested_practice]
+## solves for the session intent, solved the way a node has to solve it.
+func _start_profiler() -> void:
+	var profiler := FrameProfiler.new()
+	profiler.name = "FrameProfiler"
+	profiler.seconds = _profile_sec
+	get_tree().root.add_child.call_deferred(profiler)
 
 
 ## How many players are at this machine, keeping whatever devices have already

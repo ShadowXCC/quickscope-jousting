@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Frame time and GPU budget, at one viewport and at two.
+#
+# docs/DESIGN.md schedules Deck-class profiling at M4, M6 and M11, and sets the
+# target: 1v1 at 60 fps at 1280x800 on a Deck, and 2P splitscreen at 60 fps with
+# resolution scaling. M4 skipped it. This is the harness that answers it.
+#
+# What it measures is built into the shipped binary (--profile), not into this
+# script - a Deck has no checkout, no pinned engine and no shell harness, and
+# the export filter leaves tools/ out. So this runs the same measurement a Deck
+# runs, on whatever machine it is called from, and prints the two side by side.
+#
+#   tools/perf_check.sh                  # 1280x800, one view then two
+#   SECONDS_EACH=30 tools/perf_check.sh  # longer samples
+#   RES=1920x1080 tools/perf_check.sh    # a desktop screen
+#   SCALE=0.8 tools/perf_check.sh        # with resolution scaling
+#
+# ON A DECK, from an exported build (tools/export.sh), run these two and paste
+# the PERF lines back. The bare -- is required and is not a typo: an exported
+# binary hands the engine everything before it, so without the separator these
+# flags never reach the game and it boots to the menu and sits there.
+#
+#   ./QuickscopeJousting.x86_64 -- --profile=20 --team=1
+#   ./QuickscopeJousting.x86_64 -- --profile=20 --team=2 --players=2
+#
+# A Deck runs its own panel at 1280x800, so no --resolution is needed there, and
+# the profiler drives the riders itself, so no pad has to be claimed.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+RES="${RES:-1280x800}"
+SECONDS_EACH="${SECONDS_EACH:-20}"
+SCALE="${SCALE:-1.0}"
+OUT="${OUT:-$(mktemp -d)}"
+mkdir -p "$OUT"
+
+echo "== frame budget at $RES, ${SECONDS_EACH}s a run, render scale $SCALE"
+echo "   logs in $OUT"
+
+run() { # name, players, team
+	local name="$1" players="$2" team="$3"
+	echo
+	echo "-- $name --"
+	timeout $((SECONDS_EACH + 90)) "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
+		-- "--profile=$SECONDS_EACH" "--players=$players" "--team=$team" \
+		"--render-scale=$SCALE" >"$OUT/$name.log" 2>&1
+	if ! grep -q "^PERF done" "$OUT/$name.log"; then
+		echo "   FAILED to produce a report; see $OUT/$name.log"
+		grep -E "SCRIPT ERROR|Parse Error" "$OUT/$name.log" | head -3
+		return 1
+	fi
+	grep -E "^PERF (gpu_name|renderer|resolution|viewports|scale|frame_|fps_|under_|window_|view)" \
+		"$OUT/$name.log" | sed 's/^PERF /   /'
+}
+
+problems=0
+run "one-view" 1 1 || problems=$((problems + 1))
+run "two-views" 2 2 || problems=$((problems + 1))
+
+echo
+echo "== what this says"
+mean() { grep -m1 "^PERF frame_mean_ms=" "$OUT/$1.log" | cut -d= -f2; }
+p99() { grep -m1 "^PERF frame_p99_ms=" "$OUT/$1.log" | cut -d= -f2; }
+made() { grep -m1 "^PERF under_60hz_pct=" "$OUT/$1.log" | cut -d= -f2; }
+
+for name in one-view two-views; do
+	[[ -f "$OUT/$name.log" ]] || continue
+	printf '   %-10s mean %s ms · p99 %s ms · %s%% of frames inside 16.67 ms\n' \
+		"$name" "$(mean "$name")" "$(p99 "$name")" "$(made "$name")"
+done
+
+echo
+echo "   The 60 Hz budget is 16.67 ms. These numbers are this machine's, and"
+echo "   docs/DESIGN.md's target is a Deck's - see the header for the two"
+echo "   commands to run there."
+
+[[ $problems -eq 0 ]] || exit 1

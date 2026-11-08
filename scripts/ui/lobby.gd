@@ -159,6 +159,43 @@ func _refresh_players() -> void:
 			line.text = ""
 
 
+## Seat the players the command line asked for.
+##
+## [b]The flags set the starting state and the panel is the authority, which is
+## exactly how the rules work.[/b] Without this, [code]--players=2[/code] on a
+## machine with a window was silently ignored: the panel built its own roster
+## from whoever had pressed something, which at that point was nobody, and
+## [method devices] handed back one keyboard. An unattended profiling run then
+## measured a single viewport while reporting that it had asked for two.
+##
+## A pad named by a flag that is not plugged in is still seated. It drives
+## nothing, which is the honest outcome - the alternative is quietly giving that
+## chair to somebody else's keyboard.
+func show_devices(specs: Array) -> void:
+	if specs.is_empty():
+		return
+	_devices.clear()
+	for spec: Dictionary in specs:
+		var wanted := InputDevice.from_spec(spec as Dictionary)
+		var offered := _offer(wanted)
+		if not _devices.any(func(d: InputDevice) -> bool: return d.same_as(offered)):
+			_devices.append(offered)
+	_refresh_players()
+
+
+## The offered device matching [param wanted], adding it to the roster if this
+## machine did not report it - a pad can be plugged in after the menu is up, or
+## named by a flag and not present at all.
+func _offer(wanted: InputDevice) -> InputDevice:
+	for device: InputDevice in _offered:
+		if device.same_as(wanted):
+			wanted.free()
+			return device
+	add_child(wanted)
+	_offered.append(wanted)
+	return wanted
+
+
 ## The devices the players at this machine are holding, in slot order, as specs
 ## the arena can rebuild. [Boot] reads this when a button is pressed.
 ##
