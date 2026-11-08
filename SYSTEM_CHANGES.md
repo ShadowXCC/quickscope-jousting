@@ -47,3 +47,8 @@ below record the places where that was a real choice rather than an accident.
 - **`/tmp/quickscope-shots/`** is where `tools/screenshot.sh` writes its PNGs by
   default (M4). Outside the repo and outside `user://`; `rm -rf
   /tmp/quickscope-shots` clears it, and `OUT=` puts them somewhere else.
+- **M5's team test binds UDP ports** on `127.0.0.1`, only while it runs:
+  `tools/team_check.sh` uses 47970 by default, overridable with `PORT`. It runs
+  **four** Godot processes rather than two, which is the one way this check is
+  heavier on the machine than its predecessors; all four exit when it finishes.
+  Logs go to a temp folder, or to `OUT` if set.

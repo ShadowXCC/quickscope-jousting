@@ -149,9 +149,22 @@ func _on_seat_assigned(target: int, peer_id: int) -> void:
 		Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
 
 
+## Fill every chair nobody is in, so practice is the match the rules describe.
+##
+## [b]Every chair, not one.[/b] In a duel that is the other lane and nothing
+## else. In a 2v2 it is three riders - the second beside you and the pair
+## opposite - and filling only the first would leave a lone host riding a 2v2
+## with no screen of its own and half an enemy team. docs/DESIGN.md insists
+## practice is "host a match with one player and a bot" rather than a separate
+## code path, and a match with three empty chairs is a different match.
 func _fill_practice_lane() -> void:
-	if _sim.fill_bot_lane() < 0:
-		print("[arena] no free lane for a practice target")
+	var filled := 0
+	while _sim.fill_bot_lane() >= 0:
+		filled += 1
+	if filled == 0:
+		print("[arena] no free chair for a practice target")
+	else:
+		print("[arena] %d practice target(s) on the line" % filled)
 
 
 ## For the length of a replay the scope belongs to the killer, not to the

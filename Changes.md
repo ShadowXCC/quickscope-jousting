@@ -1,5 +1,84 @@
 # Changes
 
+## 0.6.0 — M5: two riders to a horse (2026-11-08)
+
+A team is now a pair sharing one mount: a primary who drives and shoots, and a
+second crouched in front of it with a plate and a glass. The round runs until a
+whole team is down, and the survivor inherits the rifle.
+
+**Two riders, one horse**
+- The horse became a `Mount` carrying M1's rails scalars, and a `Rider` became a
+  **seat** on it. 1v1 is a mount with the second chair empty, and all 210 of
+  M4's unit tests pass unchanged through the split.
+- **Both chairs always exist**, whatever the team size. netfox addresses
+  replicated state by node path, and a client is told the team size only after
+  its arena is built — so the tree is fixed and `MatchRules.team_size` decides
+  only whether anybody is offered the second chair. It is also what makes a
+  short-handed 2v2 ride 2v1 for free.
+- Who drives and who carries the rifle are **functions of the tick**, not
+  authorities. A handoff moves no objects and changes nobody's ownership: the
+  survivor simply starts answering yes.
+
+**The vertical stack, which the geometry had to be argued with**
+- The decision was that a second screens its primary's chest and leaves its head
+  reachable. Two identical bodies in line cannot do that — a torso tops out at
+  2.70 m and a head starts at 2.69 m — and the first build produced a primary
+  that could not be shot at all from the front.
+- So **the second crouches 0.50 m**, which is the posture the role describes
+  anyway. Its silhouette stops at 2.53 m: the primary's head is clear by 0.16 m,
+  its chest is screened, and a hand's breadth of shoulder is clear too.
+- The consequence is better than the decision asked for: **a round aimed at the
+  screened chest is a round aimed at the screen's head.** Baiting the plate and
+  killing the second are the same shot.
+- **The rifle comes up, not the rider.** The sight sits at 2.70 m, clear of the
+  second and still below the primary's own head — because a rider cannot both
+  look over somebody and hide behind them.
+
+**The second's kit**
+- **A spyglass, held**, ranging whatever it is pointed at. Derived from
+  replicated state on every peer and never sent, with a wander that is a pure
+  function of the tick — so it needs no message, no RNG stream and nothing to
+  carry through a host migration.
+- **A plate** that is held flat to what is coming and carried through its arc,
+  not tilted into it: a plate tilted 60° up presents its edge and stops nothing.
+  One per round, spent by the first round it stops, remembered as a tick.
+- **Passing a round was dropped.** Sharing a horse means sharing the chamber, so
+  the pair have one count between them and the hand-off is not a mechanic.
+- A wound costs the second what it actually does: a slower swing and an
+  unsteadier glass.
+
+**Four processes, four chairs**
+- `tools/team_check.sh` is M5's done-when: a 2v2 round played by four real
+  processes at 80 ms / 5% loss and again at 250 ms. All four agree at every
+  sample tick about phase, pass, round, both sides and the score; the round's
+  three deaths are dated identically everywhere, which is what the handoff hangs
+  off; the plate is spent, the glass read, and no peer sees an unexplained shot
+  divergence.
+- Chairs are claimed on the line with `1`–`4`, where the other riders are
+  visible — the same reasoning that put readiness there rather than in the menu.
+
+**Three netfox faults, all of which looked already solved**
+- **A synchronizer's input history holds one owner's input.** `record_input`
+  replaces the snapshot rather than merging it, so the host's recording for an
+  empty second chair wiped the client's submitted input every tick and the host
+  rode that whole team at a flat 14.000 m/s. A mount now carries one
+  synchronizer per rider.
+- **A per-tick guard that remembered across rollback loops skipped a tick**,
+  because netfox resimulates overlapping ranges. It cost three quickscopes in
+  thirteen their snap window.
+- **Prediction is set for every synchronizer on every assignment.** On a client
+  the arena is built before the session exists, so every seat starts out looking
+  locally owned; correcting only the seats that changed hands left an unclaimed
+  chair predicting the opposing mount for the life of the match.
+- And the round timeline was only broadcast when it *changed*, so a peer joining
+  a round already under way sat in FORMING for the rest of it.
+
+**Seen on the GPU**
+- `tools/screenshot.sh TEAM=2` rides a 2v2 to a wipe at the Deck's 1280×800: the
+  plate takes a round, the screen dies, the primary follows. Looking at the
+  frames found the roster running off both edges of the screen and the glass
+  line printing `NO RANGE` across the killcam's own caption.
+
 ## 0.5.0 — M4: the match, the HUD and the killcam (2026-11-06)
 
 A match now starts in a menu, plays to first-to-3, shows the player what they

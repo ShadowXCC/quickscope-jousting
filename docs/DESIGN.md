@@ -933,7 +933,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M2** | ✅ **Done** (v0.3.1) — Rifle, scope, snap window, magnetism, lag-compensated hitscan | Hit registration verified honest at 0/40/80/150/250 ms — verified: zero unexplained divergences across the sweep, plus the rewind cap exercised at 600 ms. Played on mouse and controller, which found the window's trailing edge too soft; retuned. Deck-class hardware is still untried |
 | **M3** | ✅ **Done** (v0.4.0) — Round/pass flow, progressive separation, ammo economy, wounds, horse blocking | A full 1v1 round plays to a kill — verified: `tools/round_check.sh` rides two passes and a turnaround to a headshot kill at 80 ms / 5%, with host and client agreeing on phase, pass, round and both riders' sides at every one of 320 sample ticks |
 | **M4** | ✅ **Done** (v0.5.0) — Complete 1v1 match loop, HUD, killcam, lobby | A first-to-3 match plays start to finish — verified: `tools/match_check.sh` plays one to its end as two processes and then a rematch, at 80 ms and at 250 ms, with both peers stopping on the same tick at the same score. Deck profiling still owed |
-| **M5** | 2v2 + second role: ranging, round-passing, shield, rifle inheritance | 2v2 playable, handoff collapses cleanly into 1v1 rules |
+| **M5** | ✅ **Done** (v0.6.0) — 2v2 + second role: two riders to a horse, ranging, shield, rifle inheritance | 2v2 playable, handoff collapses cleanly into 1v1 rules — verified: `tools/team_check.sh` plays a 2v2 round as **four** real processes, one to a chair, at 80 ms and at 250 ms; all four agree at every sample tick about phase, pass, round, both sides and the score, the handoff is dated identically everywhere, and a round ends only on a wipe. Deck profiling still owed |
 | **M6** | 2P splitscreen; splitscreen pair joins an online match | Two local players fill one online 2v2 team |
 | **M7** | Bots + practice mode (dummies / mobile / firing duel bot w/ tiers) | All three practice tiers usable; bots fill offline match slots |
 | **M8** | Progression, stats, camo shader + definitions, armory UI | Camos applied to horse and rifle, stats persisting |
@@ -1048,6 +1048,77 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 > and says nothing about frame time on the machine that matters. Two milestones
 > now owe it.
 
+> **M5 result: 2v2 plays, and the two faults that cost most were both about
+> something that looked already solved.**
+>
+> **The done-when is `tools/team_check.sh`**, four Godot processes to four
+> chairs. At 80 ms / 5% loss and again at 250 ms, all four peers agreed at every
+> sample tick about phase, pass, round, both mounts' sides and the score; the
+> three deaths of the round were dated identically on all four, which is what the
+> handoff is derived from; the plate was spent and the glass read; and no peer
+> saw an unexplained shot divergence. The round it plays is the one the role was
+> designed for: the plate takes a round, the screen dies, the primary follows.
+>
+> **netfox's input history holds one owner's input per synchronizer, and nothing
+> says so.** M5 began with one synchronizer a mount carrying the horse's state,
+> both riders' state and both riders' input — which netfox looks built for, since
+> `_submit_input` decodes an arriving packet against
+> `get_properties_owned_by(sender)` and `get_owned_properties()` filters per
+> node. It is not.
+> `_RollbackHistoryRecorder.record_input` extracts the properties the *local*
+> peer owns and writes them with `set_snapshot` — a replace, not a merge, though
+> the buffer has a `merge` the author wrote for something. So on the host,
+> recording its own input for the **empty second chair** overwrote, every tick,
+> the snapshot the client's `_submit_input` had just stored for the primary.
+>
+> It presented exactly as M1's first fault did, and deserves measuring the same
+> way: the client's horse rode a flat gallop on the host at **14.000 m/s and lean
+> 0.0000**, passing d=117.500, 145.500, 173.500 at 120-tick intervals, while on
+> its own screen it was weaving and braking. No warning, no divergence counter,
+> nothing in either log. **Two players on one authoritative body is outside what
+> one synchronizer does**, so a mount now carries one per rider: the primary's
+> holds the rails as well, because the rails are what a driver's input moves.
+>
+> **A guard that remembered across rollback loops skipped a tick for real.** Both
+> synchronizers have the mount in their node list, so both offer it every tick
+> and `Mount._rollback_tick` takes the first offer. Keyed to a single last-tick
+> it also dropped the *first* tick of the next loop, because netfox resimulates
+> overlapping ranges — so that tick was restored from authoritative state and
+> never advanced, and everything after it in that loop was computed from a stale
+> pose. What it corrupted most visibly was scope time: three quickscopes in
+> thirteen missed their window. It is cleared per loop.
+>
+> **And prediction has to be set for every synchronizer on every assignment, not
+> only for the seats that change hands.** On a client the arena is built before
+> the session exists, so `multiplayer.get_unique_id()` is still 1 and every
+> seat's input authority is 1 — every synchronizer therefore starts out
+> predicting. Correcting only the seats whose peer id moved left the ones that
+> never move predicting for the life of the match: an unclaimed second's chair is
+> *always* peer 0, so in a 1v1 its synchronizer kept predicting the opposing
+> mount, which advanced it four ticks past the state the client had been sent.
+> One quickscope in thirteen resolved a chest hit against a rider the host had
+> half a metre further back. M1's second fault, re-entering through a stale
+> initial value rather than through the wiring.
+>
+> **The timeline was broadcast only when it changed**, so a peer joining a round
+> already under way sat in FORMING for the rest of the match while everyone else
+> rode. Found by the third process of a four-process check. It now goes out with
+> the seat mapping, which is what "a late joiner needs no catch-up path" was
+> always supposed to mean.
+>
+> **The geometry did not survive measurement, and is better for it** — see "The
+> second (2v2)" above. Two upright riders in line screen a head as surely as a
+> chest, so the second crouches; a plate tilted up presents its edge and stops
+> nothing, so it is held flat and only moved; and at 1.2 m the plate is wider
+> than its own arc, so what the second chooses is whether it is up rather than
+> which teammate it covers.
+>
+> **Still not claimed:** the feel of any of it, and Deck-class hardware. Nobody
+> has ridden a second on a stick. The crouch, the raised sight, the glass's
+> wander and the plate's swing rate are all unplayed numbers, and the balance
+> pass docs/DESIGN.md gates on M5 playtesting has not happened. Three milestones
+> now owe Deck profiling.
+
 > **M3 result: both are settled, and the draw needed a second guard.**
 > The ladder and the clamp are arithmetic
 > (`tests/sim/round_flow_test.gd`). The draw is not: a pair that drifted off
@@ -1161,7 +1232,7 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - Quickscope rhythm on **both** mouse and controller — the snap window must be hittable on a Deck.
 - Silhouette read test: can you spot and range an opponent at 500m, scoped and unscoped?
 - Deck-class profiling at each of M4, M6, M11: 1v1 and 2P splitscreen, frame time and GPU budget. **M4 did not do this** - its frames were captured at 1280x800 on a desktop GPU, which is the layout question and not the performance one.
-- Run the game from a Windows export, not just the editor, before closing any milestone.
+- Run the game from a Windows export, not just the editor, before closing any milestone. **M5 did**: the Linux export hosted a 2v2 on the GPU (`Vulkan 1.4.351 - Forward Mobile`) and the Windows export under Wine joined it over an 80 ms / 5% link, both agreeing on the charge tick and riding three passes with no script errors on either side.
 
 ---
 

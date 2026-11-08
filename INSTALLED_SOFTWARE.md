@@ -39,3 +39,8 @@ already being used by the M1 and M2 checks.
 library Python only, no dependency to install.
 
 Build output, safe to delete any time: `export/`, `.godot/`.
+
+**M5 added no software.** Two riders to a horse, the spyglass, the plate and the
+four-process team check are all GDScript written in this repo, and
+`tools/team_check.sh` runs four of the same Godot processes the M1-M4 checks
+already ran. Nothing new was installed with apt, snap, flatpak or pip.
