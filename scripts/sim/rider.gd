@@ -158,6 +158,42 @@ func target_id() -> int:
 	return Hitboxes.target_id(lane, seat)
 
 
+# --- The horse's numbers, read through the rider on it ---
+#
+# [b]Read-only, and that is the whole point of them.[/b] "How fast is this rider
+# going" and "how fast is its horse going" are the same question, so the client
+# layer, the HUD and the harnesses ask it here rather than reaching for the
+# mount. Writing is a different matter: the rails state has one owner, and these
+# have no setters so an attempt to assign one fails loudly instead of vanishing
+# into a copy.
+#
+# The one number that is genuinely the rider's own is where its body is, and that
+# is the node's own transform - the seat node carries its offset - or
+# [method pose_at]. Neither is here.
+
+var distance: float:
+	get: return mount.distance if mount != null else 0.0
+var lateral: float:
+	get: return mount.lateral if mount != null else 0.0
+var lateral_velocity: float:
+	get: return mount.lateral_velocity if mount != null else 0.0
+var speed: float:
+	get: return mount.speed if mount != null else 0.0
+var lean: float:
+	get: return mount.lean if mount != null else 0.0
+var side: int:
+	get: return mount.side if mount != null else RailsPath.LANE_A
+var heading: float:
+	get: return mount.heading if mount != null else 0.0
+var rails: RailsPath:
+	get: return mount.rails if mount != null else null
+## Rollback health, which belongs to the synchronizer and so to the mount.
+var sim_ticks: int:
+	get: return mount.sim_ticks if mount != null else 0
+var resim_ticks: int:
+	get: return mount.resim_ticks if mount != null else 0
+
+
 ## Put the rider back to how it sits on the line. The mount calls this; the
 ## condition is cleared separately, because a pass start is not a round start.
 func place() -> void:
@@ -313,7 +349,16 @@ func sight_offset_at(tick: int) -> Vector3:
 
 ## Called by netfox's rollback loop, after the mount has advanced the rails for
 ## the same tick. Pure in (state, input, delta).
-func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
+## Advance this rider for [param tick], or put its instruments down.
+##
+## [b]Called by the mount, not by netfox.[/b] A [Rider] deliberately has no
+## [code]_rollback_tick[/code]: a mount is managed by two synchronizers, one per
+## rider (see [method MatchSim._attach_netfox]), and a node that is rollback-aware
+## under both would be simulated twice a tick. So the horse is the only
+## rollback-aware node on a team and it steps its riders itself - which is also
+## the order the simulation wants, the rails being current before an aim is
+## advanced against them.
+func step(delta: float, tick: int) -> void:
 	if mount == null:
 		return
 	if mount.is_riding(tick) and is_alive_at(tick):

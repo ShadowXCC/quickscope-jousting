@@ -289,7 +289,8 @@ var _predicted := {}
 var start_tick := -1
 
 
-var _synchronizers := {}  # lane -> RollbackSynchronizer
+## target id -> RollbackSynchronizer. One a rider; see [method _attach_netfox].
+var _synchronizers := {}
 
 
 func _ready() -> void:
@@ -361,7 +362,8 @@ func _spawn_mounts() -> void:
 			(rider.input as Node).set_multiplayer_authority(_server_peer_id())
 		mount.place_for_pass(layout.separation_for_pass(0))
 		mounts[lane] = mount
-		_synchronizers[lane] = _attach_netfox(mount)
+		for seat: int in Hitboxes.SEATS:
+			_synchronizers[Hitboxes.target_id(lane, seat)] = _attach_netfox(mount, seat)
 		# Connected on every peer, though only the host has anything to rewind.
 		# A client simulates only the mount it rides, so that is all it ever
 		# records, and it never asks: its view of what it is shooting at is the
@@ -390,78 +392,97 @@ func _server_peer_id() -> int:
 	return 1
 
 
-## Whether this peer predicts [param mount]: the host, which receives everyone's
-## input, and a peer riding either of its seats.
+## Whether this peer predicts the rider in [param target].
 ##
-## [b]Predict a mount only on a peer that actually receives its input.[/b]
+## [b]Predict a rider only on a peer that actually receives its input.[/b]
 ## Prediction means carrying the last known input forward when none has arrived
 ## for the tick yet. That is right for the host, which receives everyone's
-## input and must never stall, and right for a peer's own team, which is what
-## client-side prediction is. It is actively wrong for a client's view of the
-## opposing mount: input is sent to the host only, so the client has none to
+## input and must never stall, and right for a peer's own rider, which is what
+## client-side prediction is. It is actively wrong for a client's view of an
+## opposing rider: input is sent to the host only, so the client has none to
 ## carry forward, and predicting from nothing means inventing a horse that
 ## gallops straight and level while the real one brakes and weaves - then
 ## snapping it back every time authoritative state lands.
 ##
 ## The first ride check measured that as the remote rider repeatedly jumping
-## about 21 m. With prediction off for those mounts they are pure authoritative
+## about 21 m. With prediction off for those riders they are pure authoritative
 ## state, smoothed by the interpolator, which is what docs/DESIGN.md's data flow
 ## describes: predict your own, interpolate the others.
-func _set_prediction(sync: RollbackSynchronizer, mount: Mount) -> void:
-	if NetClock.is_server:
-		sync.enable_prediction = true
-		return
-	for rider: Node in mount.seats():
-		if (rider.input as Node).is_multiplayer_authority():
-			sync.enable_prediction = true
-			return
-	sync.enable_prediction = false
+func _set_prediction(sync: RollbackSynchronizer, rider: Node) -> void:
+	sync.enable_prediction = NetClock.is_server \
+		or (rider.input as Node).is_multiplayer_authority()
 
 
-## One synchronizer a mount, carrying the horse's state, both riders' state and
-## both riders' input.
+## One synchronizer per [b]rider[/b], not per horse.
 ##
-## [b]Two players' input on one synchronizer, which netfox is built for.[/b]
-## [code]PropertyConfig.get_owned_properties()[/code] filters per [i]node[/i] -
-## a property belongs to whoever owns the node it is on - and
+## [b]A synchronizer's input history holds one owner's input, and the sixth
+## netfox fault of this project was finding that out.[/b] M5 began with a single
+## synchronizer a mount carrying the horse's state, both riders' state and both
+## riders' input - which netfox looks built for, since
 ## [code]_submit_input[/code] decodes an arriving packet against
-## [code]get_properties_owned_by(sender)[/code]. So each peer transmits only the
-## input node it owns, to the mount's authority, and the host decodes each
-## client's packet against that client's own set. This was read out of netfox
-## rather than assumed: M1 found four faults in exactly this layer and every one
-## of them left the game looking like it worked.
+## [code]get_properties_owned_by(sender)[/code] and
+## [code]get_owned_properties()[/code] filters per node. It is not.
 ##
-## The seats are rollback-aware too, so netfox ticks them as well as the mount -
-## [code]root.find_children("*")[/code] with the root pushed to the front, which
-## means the horse advances the rails before its riders advance their aim.
-func _attach_netfox(mount: Mount) -> RollbackSynchronizer:
+## [code]_RollbackHistoryRecorder.record_input[/code] extracts the properties the
+## [i]local[/i] peer owns and writes them with
+## [code]_input_history.set_snapshot(tick, input)[/code] - a replace, not a
+## merge, though the buffer has a [code]merge[/code] the author wrote for
+## something. So on the host, recording its own input for the empty second chair
+## overwrote, every tick, the snapshot the client's [code]_submit_input[/code]
+## had just stored for the primary. The host then simulated that whole team from
+## nothing.
+##
+## It presented exactly as M1's first fault did, and is worth measuring the same
+## way: the client's horse rode a flat gallop on the host at
+## [b]14.000 m/s and lean 0.0000[/b], passing d=117.500, 145.500, 173.500 at
+## 120-tick intervals, while on its own screen it was weaving and braking. No
+## warning, no divergence counter, nothing in either log. Two players on one
+## authoritative body is simply outside what one synchronizer does.
+##
+## So each rider gets its own, and the split is by what each of them decides:
+##
+## [br]- [b]The primary's[/b] carries the horse's rails state as well as its own
+##   aim, scope and plate, because the rails are what a driver's input moves and
+##   the resimulation window for them should be the driver's.
+## [br]- [b]The second's[/b] carries only its own. Its aim moves a plate that
+##   stops bullets, so a late input has to resimulate it - and now it does,
+##   governed by its own input history rather than by its teammate's.
+##
+## Both are rooted at the mount, so both have it in their node list and both
+## offer it every tick; [method Mount._rollback_tick] takes the first offer and
+## drops the second. That is also why a [Rider] is not rollback-aware - under two
+## synchronizers it would be simulated twice.
+func _attach_netfox(mount: Mount, seat: int) -> RollbackSynchronizer:
+	var rider := mount.seat_at(seat)
 	var sync := RollbackSynchronizer.new()
-	sync.name = "RollbackSynchronizer"
+	sync.name = "Rollback%s" % Hitboxes.seat_name(seat).capitalize()
 	sync.root = mount
 	# Input goes to the host only. Clients learn what a remote team did from
 	# authoritative state, which is the model in docs/DESIGN.md and saves
 	# sending every rider's input to everyone.
 	sync.enable_input_broadcast = false
 	mount.add_child(sync)
-	for property: String in Mount.STATE_PROPERTIES:
-		sync.add_state(mount, property)
-	for rider: Node in mount.seats():
-		for property: String in Rider.STATE_PROPERTIES:
-			sync.add_state(rider, property)
-		for property: String in RiderInput.PROPERTIES:
-			sync.add_input(rider.input, property)
-	_set_prediction(sync, mount)
+	if seat == Hitboxes.SEAT_PRIMARY:
+		for property: String in Mount.STATE_PROPERTIES:
+			sync.add_state(mount, property)
+	for property: String in Rider.STATE_PROPERTIES:
+		sync.add_state(rider, property)
+	for property: String in RiderInput.PROPERTIES:
+		sync.add_input(rider.input, property)
+	_set_prediction(sync, rider)
 	sync.process_settings()
 
-	# Interpolates the derived transform, not the rails scalars, so no frame has
-	# to re-derive it after the fact.
-	var interpolator := TickInterpolator.new()
-	interpolator.name = "TickInterpolator"
-	interpolator.root = mount
-	mount.add_child(interpolator)
-	for property: String in Mount.INTERPOLATED_PROPERTIES:
-		interpolator.add_property(mount, property)
-	interpolator.process_settings()
+	if seat == Hitboxes.SEAT_PRIMARY:
+		# Interpolates the derived transform, not the rails scalars, so no frame
+		# has to re-derive it after the fact. One a mount: it is the horse that
+		# moves, and the seats ride its transform.
+		var interpolator := TickInterpolator.new()
+		interpolator.name = "TickInterpolator"
+		interpolator.root = mount
+		mount.add_child(interpolator)
+		for property: String in Mount.INTERPOLATED_PROPERTIES:
+			interpolator.add_property(mount, property)
+		interpolator.process_settings()
 
 	return sync
 
@@ -591,6 +612,14 @@ func _free_seat() -> int:
 ## empty chair, so what a match waits for is a team on each side of the tilt and
 ## never a full complement. A leaver therefore does not end anybody's match
 ## either - the round carries on a rider short.
+##
+## [b]Read off the seats and not off [member seat_peers], which is not
+## pedantry.[/b] The host mutates the mapping in [method _claim_seat] and only
+## then publishes it, so a question asked of the mapping is already answered
+## "yes" by the time [method _apply_assignment] runs - which made the
+## before-and-after comparison there always equal, and
+## [signal lanes_filled] never fire. The seats carry what has actually been
+## applied, on every peer, which is what that transition is about.
 func _is_filled() -> bool:
 	for lane: int in LANES:
 		if _occupants(lane) == 0:
@@ -598,11 +627,14 @@ func _is_filled() -> bool:
 	return true
 
 
-## How many of a lane's chairs have somebody in them.
+## How many of a lane's chairs have somebody in them, as applied.
 func _occupants(lane: int) -> int:
+	var mount: Mount = mounts.get(lane)
+	if mount == null:
+		return 0
 	var count := 0
 	for seat: int in Hitboxes.SEATS:
-		if int(seat_peers.get(Hitboxes.target_id(lane, seat), 0)) != 0:
+		if mount.occupant(seat) != null:
 			count += 1
 	return count
 
@@ -683,11 +715,11 @@ func _apply_assignment(mapping: Dictionary) -> void:
 		# multiplayer API, which refuses a negative id.
 		rider.input.set_multiplayer_authority(peer_id if peer_id > 0 else _server_peer_id())
 		var lane := Hitboxes.lane_of_target(target)
-		var sync := _synchronizers[lane] as RollbackSynchronizer
+		var sync := _synchronizers[target] as RollbackSynchronizer
 		sync.process_authority()
 		# Authority just changed hands, so whether this peer should predict this
-		# mount may have changed with it.
-		_set_prediction(sync, mounts[lane])
+		# rider may have changed with it.
+		_set_prediction(sync, rider)
 		print("[sim] lane %s %s -> peer %d" % [
 			RailsPath.lane_name(lane), Hitboxes.seat_name(Hitboxes.seat_of_target(target)), peer_id])
 		seat_assigned.emit(target, peer_id)
@@ -696,6 +728,28 @@ func _apply_assignment(mapping: Dictionary) -> void:
 			local_rider = rider
 			local_mount = rider.mount
 			local_rider_assigned.emit(rider)
+
+	# [b]Every synchronizer, every time, and not only the seats that changed
+	# hands.[/b] Prediction is "does this peer receive this rider's input", and
+	# the answer at spawn is a lie on a client: the arena is built before the
+	# session exists, [code]multiplayer.get_unique_id()[/code] is 1 until then,
+	# and every seat's input authority is 1 - so every seat looks locally owned
+	# and every synchronizer starts out predicting.
+	#
+	# Correcting only the seats whose peer id moved left the ones that never move
+	# predicting for the life of the match: an unclaimed second's chair is
+	# [i]always[/i] peer 0, so in a 1v1 its synchronizer kept predicting the
+	# opposing mount - and since both synchronizers on a mount offer the same
+	# node, that was enough to advance the opponent four ticks past the state the
+	# client had actually been sent. It cost one quickscope in thirteen: the
+	# client resolved a chest hit against a rider the host had half a metre
+	# further back, and the host answered "nothing". M1's second netfox fault,
+	# re-entering through a stale initial value rather than through the wiring.
+	for target: int in TARGETS:
+		var sync := _synchronizers.get(target) as RollbackSynchronizer
+		var seated := rider_for_target(target)
+		if sync != null and seated != null:
+			_set_prediction(sync, seated)
 
 	# Only on the transition. The host republishes the whole mapping whenever
 	# anything changes, which is idempotent by design, so emitting on every
@@ -1245,7 +1299,8 @@ func fire(rider: Rider) -> bool:
 
 	var view_tick := _view_tick_for(mount.lane, tick)
 	_predicted[Vector2i(rider.target_id(), tick)] = {
-		"zone": predicted.zone, "target": predicted.lane, "seat": predicted.seat}
+		"zone": predicted.zone, "target": predicted.lane, "seat": predicted.seat,
+		"range": predicted.distance, "origin": origin, "dir": dir, "view": view_tick}
 	_forget_stale_predictions(tick)
 
 	var shot := _shot_info(rider.target_id(), tick, tick, view_tick, origin, dir, predicted)
@@ -1336,7 +1391,10 @@ func _view_tick_for(shooter_lane: int, fire_tick: int) -> int:
 		var target: Mount = mounts.get(lane)
 		if target == null or target.is_multiplayer_authority():
 			continue
-		var sync := _synchronizers.get(lane) as RollbackSynchronizer
+		# The primary's, because that is the synchronizer carrying the rails -
+		# and a pair share a transform, so one view time covers both of them.
+		var sync := _synchronizers.get(Hitboxes.target_id(lane, Hitboxes.SEAT_PRIMARY)) \
+			as RollbackSynchronizer
 		if sync == null:
 			continue
 		var known := sync.get_last_known_state()
@@ -1655,6 +1713,16 @@ func _apply_resolution(shot: Dictionary) -> void:
 				_name_target(int(shot.get("target", -1)), int(shot.get("seat", -1))),
 				" (rewind clamped)" if shot.get("clamped", false) else "",
 			])
+			# Both accounts of the same shot, because a zone name alone never
+			# says whether the two peers disagreed about the line or about what
+			# was standing in it.
+			print("[shot]   mine: range %.3f view %d origin %v dir %v" % [
+				float(mine.get("range", 0.0)), int(mine.get("view", -1)),
+				mine.get("origin", Vector3.ZERO), mine.get("dir", Vector3.ZERO)])
+			print("[shot]   host: range %.3f view %d rewind %d origin %v dir %v" % [
+				float(shot.get("range", 0.0)), int(shot.get("view", -1)),
+				int(shot.get("rewind", 0)), shot.get("origin", Vector3.ZERO),
+				shot.get("dir", Vector3.ZERO)])
 
 	if shot.get("clamped", false):
 		shot_clamps += 1

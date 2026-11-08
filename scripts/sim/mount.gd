@@ -132,6 +132,18 @@ var flow: RoundFlow
 var sim_ticks := 0
 var resim_ticks := 0
 
+## Ticks already simulated in the rollback loop now running, so the second
+## synchronizer's offer of a tick is dropped.
+##
+## [b]Cleared at the start of every loop, which is not a detail.[/b] A guard that
+## remembered across loops skipped a tick for real: netfox resimulates
+## overlapping ranges, so the first tick of one loop is routinely the last tick
+## of the one before - and that tick would then be restored from authoritative
+## state and never advanced, leaving every tick after it in that loop computed
+## from a stale pose. It cost three quickscopes in nine their snap window before
+## it was found, because what it corrupts most visibly is scope time.
+var _stepped := {}
+
 
 ## The properties netfox replicates for the mount. Named here rather than
 ## configured in the scene so a fresh checkout is reproducible, for the same
@@ -202,11 +214,19 @@ func _ready() -> void:
 	# TickInterpolator that MatchSim adds afterwards: the interpolator snapshots
 	# the transform on the same signal, and has to see the refreshed one.
 	NetworkTime.after_tick_loop.connect(_refresh_transform)
+	# Cleared per loop rather than per tick: see _stepped.
+	NetworkRollback.before_loop.connect(_on_before_loop)
 
 
 func _exit_tree() -> void:
 	if NetworkTime.after_tick_loop.is_connected(_refresh_transform):
 		NetworkTime.after_tick_loop.disconnect(_refresh_transform)
+	if NetworkRollback.before_loop.is_connected(_on_before_loop):
+		NetworkRollback.before_loop.disconnect(_on_before_loop)
+
+
+func _on_before_loop() -> void:
+	_stepped.clear()
 
 
 ## A mount this peer does not simulate still has to face the right way: netfox
@@ -468,11 +488,21 @@ func clear_input() -> void:
 
 ## Called by netfox's rollback loop. Pure in (state, input, delta).
 ##
-## Runs before the seats' own [method Rider._rollback_tick]: netfox collects
-## [code]root.find_children("*")[/code] with the root pushed to the front, so a
-## mount advances the rails and its riders then advance their aim against a pose
-## that is already current for the tick.
+## [b]Offered the same tick twice, and simulates it once.[/b] A mount is managed
+## by two [code]RollbackSynchronizer[/code]s, one per rider, because netfox's
+## input history holds one owner's input per synchronizer - see
+## [method MatchSim._attach_netfox] for what sharing one costs. Both of them have
+## this node in their list, so both offer it every tick, and the guard below is
+## what makes that one simulation rather than two. It is also why a [Rider] is
+## not rollback-aware: the horse steps its riders itself.
+##
+## Dropping the second call rather than the first is deliberate: both are made in
+## the same stage, after every synchronizer has restored its own state and input
+## for the tick, so the first call already has both riders' input in front of it.
 func _rollback_tick(delta: float, tick: int, is_fresh: bool) -> void:
+	if _stepped.has(tick):
+		return
+	_stepped[tick] = true
 	sim_ticks += 1
 	if not is_fresh:
 		resim_ticks += 1
@@ -489,6 +519,9 @@ func _rollback_tick(delta: float, tick: int, is_fresh: bool) -> void:
 		# hold_on_the_line, and one standing over a body keeps the heading and
 		# the side it stopped with.
 		apply_transform()
+	# Then the riders, against a pose that is already current for the tick.
+	for rider: Node in seats():
+		rider.step(delta, tick)
 	# Emitted whether or not the mount moved. A pair still on the line are still
 	# targets, and the host resolves shots against what this records.
 	simulated.emit(tick)
