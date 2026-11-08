@@ -761,6 +761,15 @@ func _rpc_assign_seats(mapping: Dictionary, slot_mapping: Dictionary) -> void:
 func _apply_assignment(mapping: Dictionary, slot_mapping: Dictionary) -> void:
 	var was_filled := _is_filled()
 	seats.apply(mapping, slot_mapping)
+	# [b]Collected, not announced as they are found.[/b] One application of the
+	# mapping can move several chairs - a pair arriving moves two at once - and a
+	# listener told about the first while the rest are still being applied is
+	# looking at a half-reseated arena. M6's split check found exactly that: the
+	# harness readies every chair this machine holds when the arena fills, was
+	# told the last chair had been claimed before [member local_riders] had been
+	# rebuilt, and so readied one of a pair's two players. The round then waited
+	# for ever for a key nobody could press.
+	var changed: Array[int] = []
 	for target: int in TARGETS:
 		var peer_id := seats.peer_of(target)
 		var rider := rider_for_target(target)
@@ -781,7 +790,7 @@ func _apply_assignment(mapping: Dictionary, slot_mapping: Dictionary) -> void:
 		_set_prediction(sync, rider)
 		print("[sim] lane %s %s -> peer %d" % [
 			RailsPath.lane_name(lane), Hitboxes.seat_name(Hitboxes.seat_of_target(target)), peer_id])
-		seat_assigned.emit(target, peer_id)
+		changed.append(target)
 
 	# [b]Every synchronizer, every time, and not only the seats that changed
 	# hands.[/b] Prediction is "does this peer receive this rider's input", and
@@ -806,6 +815,12 @@ func _apply_assignment(mapping: Dictionary, slot_mapping: Dictionary) -> void:
 			_set_prediction(sync, seated)
 
 	_apply_local_seats()
+
+	# Announced once the whole table, the authorities and the prediction are
+	# settled, so anything that asks the sim a question in a handler gets the
+	# answer the match has arrived at.
+	for target: int in changed:
+		seat_assigned.emit(target, seats.peer_of(target))
 
 	# Only on the transition. The host republishes the whole mapping whenever
 	# anything changes, which is idempotent by design, so emitting on every
