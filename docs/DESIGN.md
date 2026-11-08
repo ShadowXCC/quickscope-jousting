@@ -36,7 +36,7 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Hit registration | **Server-authoritative with lag compensation** (favor-the-shooter hitbox rewind) |
 | Transport | One interface, **ENet first** (LAN + direct IP), **Steam Networking slotted in later** |
 | Hosting | **Player-hosted listen server, with host migration** |
-| Splitscreen | **2 players local**, and a local pair can join an online match together |
+| Splitscreen | **2 players local, side by side**, devices claimed rather than assigned; a local pair can join an online match and may take any two free chairs (decided in M6) |
 | Practice | Static dummies + mobile non-firing bot + **firing duel bot** with difficulty tiers |
 | Build order | **Authoritative sim from the first commit**; every mode runs through it |
 | Language | **GDScript**; C++ GDExtension only if profiling on Deck demands it |
@@ -707,6 +707,81 @@ seat order — and the world last, as before. Keying the pose table by
 game.** `shield_broken_tick` rather than a boolean, so "was the plate there at
 tick N" has one answer however many times a resimulation asks it — the same
 reason wounds are ticks and not counts.
+
+### Two players on one machine (M6)
+
+Splitscreen is the first thing in this project that breaks a **one-to-one**
+assumption running through every layer since M1: that a peer is a player. The
+sim keyed a seat to a peer id, the fire RPC derived the shooter from the
+*sender*, readiness was declared by a machine, and the client layer built one
+camera, one scope and one HUD. None of that is wrong for 1v1 or for M5's four
+processes; all of it has to learn to count.
+
+**Decided in M6**, these being the questions the milestone was built to:
+
+| Question | Decision |
+|---|---|
+| Split orientation | **Side by side.** Each half keeps the full screen height, so a 500 m silhouette keeps every pixel of its height in the scope |
+| How many local players | **Two**, and the second is optional at every stage: one player sees exactly the game M5 shipped |
+| Device assignment | **Press to claim.** No fixed pairing; the device that presses the join key takes the chair, be it keyboard + mouse or any pad |
+| Where bindings live | **`project.godot`, unchanged.** A device is a *filter* over the existing action map, not a second set of actions |
+| Which chairs a pair may take | **Any two free ones.** One team for the online 2v2 the milestone asks for, or opposing lanes for a couch duel |
+| Seat ownership | **`(peer, slot)`, not `peer`.** A `SeatTable` holds it, and it is the one place the "one peer, two chairs" rule is written |
+| Who fires | **The shot names its seat.** The host validates that the sender owns that seat rather than deriving it from the sender |
+| Who is ready | **Per seat.** A machine with two players waiting is two chairs not ready, and the round forms when both have pressed |
+| Hiding a rider's own torso | **Per camera, by cull mask.** Visibility is a property of a mesh and splitscreen has two cameras looking at it |
+| The killcam | **One replay, two windows.** Both players watch the same kill from the killer's eye, one rig per half; either may skip it |
+| The score and the herald | **Per half.** Each player reads their own chamber, condition and glass; the pennants are the same on both |
+
+**Side by side is a decision about the scope, and it is arithmetic.** Godot's
+`Camera3D.fov` is vertical and `keep_height` is the default, so a viewport's
+*height* is what maps degrees to pixels. Two halves of 640×800 leave the
+vertical field of view at 75° over the full 800 px, and a rider at 500 m is
+exactly as tall on screen as in single player. Stacking them instead gives
+1280×400 and halves that: the silhouette the whole art direction is built to
+keep readable loses half its pixels, in the one game mode where a second player
+is sitting next to you making the shot harder. The cost is horizontal view —
+about 62° instead of 96° — which takes some of the tilt barrier out of frame
+and is the right thing to spend, because the barrier is judged by its distance
+rather than read at range.
+
+**A device is a filter over the action map, and that is what keeps the
+bindings honest.** The naive splitscreen input is a second set of actions —
+`ride_left_p2` and so on — which doubles every binding and gives two players
+subtly different controls the first time one is edited. Instead `InputDevice`
+reads `InputMap.action_get_events()` and keeps only the events belonging to one
+device: key and mouse events for the keyboard-and-mouse player, and the
+`InputEventJoypadButton`/`InputEventJoypadMotion` events of **one pad id** for a
+pad player. It then polls those through `Input.is_physical_key_pressed`,
+`Input.is_joy_button_pressed` and `Input.get_joy_axis`, with the action's own
+deadzone. So the bindings in `project.godot` remain the single place a control
+is defined, and an action that gains an event gains it for both players at once.
+
+**`Input.is_action_just_pressed` cannot be used at all**, and this is the part
+that bites. It is global, so either player's trigger reports as both players'
+trigger. Every edge in the client layer — the trigger, the seat keys, ready,
+skip — therefore goes through a device, which tracks its own previous frame.
+The one genuinely shared input is the mouse, which exists once: it belongs to
+whichever player claimed it, and `InputEventMouseMotion` is routed by the same
+filter.
+
+**Hiding a rider's own torso becomes a cull mask, because visibility is not a
+per-camera property.** M4 stopped a rider drawing its own torso and banner once
+the camera was standing inside them. With one camera that is `visible = false`;
+with two it would blank a body the *other* player can legitimately see — and in
+a 2v2 the other player may be the second sitting 0.7 m in front of it. So each
+seat's own parts are put on their own render layer (`2 + target_id`), every
+camera draws every layer by default, and a view clears exactly the bit of the
+rider it is following while that rider is scoped. One mesh, two cameras, two
+answers.
+
+**Nothing about the wire changes shape.** A splitscreen pair is one peer holding
+two seats, so it sends two input sets through the one `RollbackSynchronizer` its
+mount already has — the same path M5's two separate processes used, because
+netfox filters owned properties per *node* and both input nodes have the same
+authority. The host decodes one packet carrying both. That is why the done-when
+is a pair *joining*: a pair hosting proves the views, and only a pair on the far
+end of a link proves the ownership.
 
 ### Netcode foundation — spike first
 
