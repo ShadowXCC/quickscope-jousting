@@ -58,9 +58,16 @@ class_name MatchSim
 ## team is still one body, so the pass ladder, the crossing, the ride-out and
 ## the turnaround are unchanged from M3.
 
-## The local peer now owns [param rider]. This is the cue for the client layer
-## to attach input and a camera; it can fire well after the scene is up.
-signal local_rider_assigned(rider: Rider)
+## One of this machine's players now owns [param rider]. This is the cue for the
+## client layer to attach input and a camera; it can fire well after the scene is
+## up.
+##
+## [b][param slot] is which of this machine's players, and it is why the signal
+## carries two things from M6.[/b] A splitscreen pair is one peer holding two
+## chairs, so "the local rider" is no longer a single answer: the client layer
+## has to know which half of the screen to wire the rider to. Slot 0 is the
+## player who was there first.
+signal local_rider_assigned(rider: Rider, slot: int)
 
 ## A seat changed hands, including to nobody (peer 0). Carries the target id.
 signal seat_assigned(target: int, peer_id: int)
@@ -112,7 +119,7 @@ signal shot_resolved(shot: Dictionary)
 const MOUNT_SCENE := preload("res://scenes/rider/mount.tscn")
 const LANES := [RailsPath.LANE_A, RailsPath.LANE_B]
 ## Every seat in the arena, as target ids, in the order the rewind walks them.
-const TARGETS := [0, 1, 2, 3]
+const TARGETS := SeatTable.TARGETS
 
 ## Peer id standing for "this seat is filled by the host's own code, not by a
 ## player". Negative so it can never collide with a real id - Godot 4.7 hands
@@ -160,15 +167,33 @@ var damage_enabled := true
 
 ## lane -> Mount
 var mounts := {}
-## target id -> peer id, 0 meaning the chair is empty. Authoritative on the
-## host, broadcast whole. See [method Hitboxes.target_id].
-var seat_peers := {0: 0, 1: 0, 2: 0, 3: 0}
+## Who is in which chair. Authoritative on the host, broadcast whole. From M6 an
+## owner is a peer [i]and[/i] a slot on it, so that one machine's two players can
+## be told apart; see [SeatTable], which is where that rule lives.
+var seats := SeatTable.new()
 
 var rails: RailsPath
-## The seat this peer is riding, if any.
+## The seats this machine is riding, by slot. Empty until one is assigned, one
+## entry long for an ordinary peer, two for a splitscreen pair.
+var local_riders: Array[Rider] = []
+## The first of them, which is the whole answer on any machine with one player.
+##
+## [b]Kept as the plain singular it always was, and that is not laziness.[/b]
+## Everything that is about [i]this machine[/i] rather than about a particular
+## player - the debug overlay's "(you)", the harnesses that drive one chair - is
+## asking about slot 0 and should not have to say so. What had to change is
+## everything that is about a [i]player[/i]: see [member local_riders].
 var local_rider: Rider = null
 ## The horse under it.
 var local_mount: Mount = null
+
+## How many players are sitting at this machine.
+##
+## Set by the client layer before [method begin], and sent to the host with the
+## request for a chair, so a joining pair is seated in one message rather than
+## in two round trips. The sim never discovers this for itself: how many people
+## are on a sofa is not a thing a simulation can know.
+var local_players := 1
 
 ## The round, as a timeline of phases keyed to ticks. Shared by reference with
 ## every rider: the phase a rider rides under and the phase the host decided are
@@ -492,13 +517,18 @@ func _attach_netfox(mount: Mount, seat: int) -> RollbackSynchronizer:
 func _on_peer_joined(peer_id: int) -> void:
 	if not NetClock.is_server:
 		return
-	if _seat_of(peer_id) >= 0:
+	if not seats.seats_of(peer_id).is_empty():
 		return
-	var target := _free_seat()
+	# One chair on arrival, because that is all the host knows to give: how many
+	# players are at the far end is something only that machine can say, and it
+	# says so in [method _rpc_request_assignment]. A pair therefore lands in one
+	# chair for as long as the request is in flight, and is topped up when it
+	# arrives - which is the same ordering a single player has always had.
+	var target := seats.free_seat(rules.team_size)
 	if target < 0:
 		push_warning("[sim] peer %d joined with no free seat" % peer_id)
 		return
-	_claim_seat(target, peer_id)
+	_claim_seat(target, peer_id, 0)
 	_publish_assignment()
 
 
@@ -511,39 +541,65 @@ func _on_peer_joined(peer_id: int) -> void:
 func _on_peer_left(peer_id: int) -> void:
 	if not NetClock.is_server:
 		return
-	var target := _seat_of(peer_id)
-	if target < 0:
+	# Every chair the peer held, which is the splitscreen half of this. A pair
+	# that pulls its cable would otherwise leave its second player on the horse
+	# for the rest of the match, driving nothing and blocking the chair.
+	if seats.vacate_peer(peer_id).is_empty():
 		return
-	_claim_seat(target, 0)
 	_publish_assignment()
 
 
 func begin(is_server: bool) -> void:
 	if not is_server:
-		_rpc_request_assignment.rpc_id(_server_peer_id())
+		_rpc_request_assignment.rpc_id(_server_peer_id(), local_players)
 		return
-	_claim_seat(_free_seat(), multiplayer.get_unique_id())
-	# Peers that connected before this scene was up still need a seat.
+	_seat_local_players(_own_peer_id(), local_players)
+	# Peers that connected before this scene was up still need a seat. One each:
+	# a pair among them asks for its second chair itself, and has not been able
+	# to yet.
 	for peer_id in multiplayer.get_peers():
-		if _seat_of(peer_id) < 0:
-			var target := _free_seat()
+		if seats.seats_of(peer_id).is_empty():
+			var target := seats.free_seat(rules.team_size)
 			if target >= 0:
-				_claim_seat(target, peer_id)
+				_claim_seat(target, peer_id, 0)
 	_publish_assignment()
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_request_assignment() -> void:
+func _rpc_request_assignment(wanted: int = 1) -> void:
 	if not NetClock.is_server:
 		return
-	var peer_id := multiplayer.get_remote_sender_id()
-	if _seat_of(peer_id) < 0:
-		var target := _free_seat()
-		if target < 0:
-			push_warning("[sim] peer %d asked for a seat and there is none" % peer_id)
-			return
-		_claim_seat(target, peer_id)
+	_seat_local_players(multiplayer.get_remote_sender_id(), wanted)
 	_publish_assignment()
+
+
+## Give [param peer_id] a chair for each of its [param wanted] players, host
+## side, keeping whatever it already holds.
+##
+## [b]The chairs a pair is given are beside each other, and that is a decision
+## rather than an accident of ordering.[/b] See
+## [method SeatTable.free_seat_beside]: the balanced order hands out primaries
+## before seconds, which would seat two people on one sofa on opposite teams.
+##
+## Idempotent, like every other seating path here: a repeated request from a peer
+## that is already seated changes nothing, which is what lets this be the
+## reply-to-anything handler it is.
+func _seat_local_players(peer_id: int, wanted: int) -> void:
+	# Clamped, because this number arrives over the wire. A peer claiming four
+	# players would otherwise fill the arena on its own and lock everybody else
+	# out of a match it is not even hosting.
+	for slot in range(clampi(wanted, 1, Hitboxes.SEATS_PER_MOUNT)):
+		if seats.seat_of(peer_id, slot) >= 0:
+			continue
+		var target := seats.free_seat_beside(seats.seat_of(peer_id, 0), rules.team_size)
+		if target < 0:
+			# Named rather than ignored: a pair that could only be half seated
+			# has a player holding a controller that does nothing, and the one
+			# thing worse than telling them is not telling them.
+			push_warning("[sim] peer %d asked for %d chair(s); the arena has %d free" % [
+				peer_id, wanted, slot])
+			return
+		_claim_seat(target, peer_id, slot)
 
 
 ## Ask to move to a particular seat. Called by the lobby roster.
@@ -555,33 +611,41 @@ func _rpc_request_assignment() -> void:
 ## balanced seat going, and this is how anybody moves afterwards. First come
 ## wins: a seat already taken refuses the request rather than evicting its
 ## occupant, and the asker is told by the republished mapping that nothing moved.
-func request_seat(target: int) -> void:
+func request_seat(target: int, slot: int = 0) -> void:
 	if NetClock.is_server:
-		_take_seat(multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 1, target)
+		_take_seat(_own_peer_id(), target, slot)
 		return
-	_rpc_request_seat.rpc_id(_server_peer_id(), target)
+	_rpc_request_seat.rpc_id(_server_peer_id(), target, slot)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_request_seat(target: int) -> void:
+func _rpc_request_seat(target: int, slot: int = 0) -> void:
 	if not NetClock.is_server:
 		return
-	_take_seat(multiplayer.get_remote_sender_id(), target)
+	_take_seat(multiplayer.get_remote_sender_id(), target, slot)
 
 
-## Move [param peer_id] into [param target], if it is free and offered. Host
-## only.
-func _take_seat(peer_id: int, target: int) -> void:
+## Move [param peer_id]'s player [param slot] into [param target], if it is free
+## and offered. Host only.
+##
+## [b]It is the slot that moves, not the machine.[/b] Before M6 this vacated
+## whatever chair the peer held - the only one it could hold - and that is
+## exactly the line that would have thrown a splitscreen player's team-mate out
+## of the arena every time they changed chairs. A move now empties the chair
+## belonging to the player who asked, and leaves the other one alone.
+func _take_seat(peer_id: int, target: int, slot: int = 0) -> void:
 	if not TARGETS.has(target) or not _seat_is_offered(target):
 		return
-	if int(seat_peers.get(target, 0)) != 0:
+	if not seats.is_free(target):
 		return
-	var held := _seat_of(peer_id)
+	slot = clampi(slot, 0, Hitboxes.SEATS_PER_MOUNT - 1)
+	var held := seats.seat_of(peer_id, slot)
 	if held == target:
 		return
 	if held >= 0:
-		_claim_seat(held, 0)
-	_claim_seat(target, peer_id)
+		seats.vacate(held)
+		ready_seats[held] = false
+	_claim_seat(target, peer_id, slot)
 	_publish_assignment()
 
 
@@ -591,18 +655,7 @@ func _take_seat(peer_id: int, target: int) -> void:
 ## [member MatchRules.team_size] does: the nodes exist either way, and this is
 ## what decides whether anybody may sit in them.
 func _seat_is_offered(target: int) -> bool:
-	return Hitboxes.seat_of_target(target) < rules.team_size
-
-
-## The next free seat, primaries before seconds so a partly-filled arena is
-## always balanced: two players meet as 1v1 rather than as one team of two.
-func _free_seat() -> int:
-	for seat: int in Hitboxes.SEATS:
-		for lane: int in LANES:
-			var target := Hitboxes.target_id(lane, seat)
-			if _seat_is_offered(target) and int(seat_peers.get(target, 0)) == 0:
-				return target
-	return -1
+	return SeatTable.is_offered(target, rules.team_size)
 
 
 ## Whether the match has everybody it needs to ride.
@@ -613,7 +666,7 @@ func _free_seat() -> int:
 ## never a full complement. A leaver therefore does not end anybody's match
 ## either - the round carries on a rider short.
 ##
-## [b]Read off the seats and not off [member seat_peers], which is not
+## [b]Read off the seats and not off [member seats], which is not
 ## pedantry.[/b] The host mutates the mapping in [method _claim_seat] and only
 ## then publishes it, so a question asked of the mapping is already answered
 ## "yes" by the time [method _apply_assignment] runs - which made the
@@ -639,25 +692,16 @@ func _occupants(lane: int) -> int:
 	return count
 
 
-## Target id a peer already holds, or -1.
-func _seat_of(peer_id: int) -> int:
-	for target: int in TARGETS:
-		if int(seat_peers.get(target, 0)) == peer_id:
-			return target
-	return -1
+## This peer's own id, or 1 where there is no session - which is how three of
+## this project's harnesses and every unit test run.
+func _own_peer_id() -> int:
+	return multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 1
 
 
-## Lane a peer is riding for, or -1. What the score and the readiness prompt
-## want: a team, not a chair.
-func _lane_of(peer_id: int) -> int:
-	var target := _seat_of(peer_id)
-	return Hitboxes.lane_of_target(target) if target >= 0 else -1
-
-
-func _claim_seat(target: int, peer_id: int) -> void:
+func _claim_seat(target: int, peer_id: int, slot: int = 0) -> void:
 	if target < 0:
 		return
-	seat_peers[target] = peer_id
+	seats.claim(target, peer_id, slot)
 	# Readiness belongs to whoever is sitting in the chair, so it goes when they
 	# do - and a seat filled by a bot or by practice mode has nobody to press
 	# anything, so it arrives ready. See [member require_ready].
@@ -667,8 +711,14 @@ func _claim_seat(target: int, peer_id: int) -> void:
 func _publish_assignment() -> void:
 	# Reliable: a lost assignment would leave a client riding nothing, with no
 	# later message to correct it.
-	_rpc_assign_seats.rpc(seat_peers)
-	_apply_assignment(seat_peers)
+	#
+	# Both halves of the table travel, because from M6 an owner is a peer and a
+	# slot: sent without the slots, a pair's two chairs arrive looking like one
+	# player sitting in two places, and the far end would wire both halves of its
+	# screen to the same rider.
+	var wire := seats.to_dicts()
+	_rpc_assign_seats.rpc(wire[0], wire[1])
+	_apply_assignment(wire[0], wire[1])
 	# Sent on the same cadence, which is every time the arena's population
 	# changes, so a late joiner is told the rules without needing a path of its
 	# own. Idempotent, like the mapping: it is the whole choice, not a delta.
@@ -704,15 +754,15 @@ func _rpc_rules(data: Dictionary) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_assign_seats(mapping: Dictionary) -> void:
-	_apply_assignment(mapping)
+func _rpc_assign_seats(mapping: Dictionary, slot_mapping: Dictionary) -> void:
+	_apply_assignment(mapping, slot_mapping)
 
 
-func _apply_assignment(mapping: Dictionary) -> void:
+func _apply_assignment(mapping: Dictionary, slot_mapping: Dictionary) -> void:
 	var was_filled := _is_filled()
+	seats.apply(mapping, slot_mapping)
 	for target: int in TARGETS:
-		var peer_id := int(mapping.get(target, 0))
-		seat_peers[target] = peer_id
+		var peer_id := seats.peer_of(target)
 		var rider := rider_for_target(target)
 		if rider == null or rider.peer_id == peer_id:
 			continue
@@ -732,11 +782,6 @@ func _apply_assignment(mapping: Dictionary) -> void:
 		print("[sim] lane %s %s -> peer %d" % [
 			RailsPath.lane_name(lane), Hitboxes.seat_name(Hitboxes.seat_of_target(target)), peer_id])
 		seat_assigned.emit(target, peer_id)
-
-		if peer_id > 0 and peer_id == multiplayer.get_unique_id():
-			local_rider = rider
-			local_mount = rider.mount
-			local_rider_assigned.emit(rider)
 
 	# [b]Every synchronizer, every time, and not only the seats that changed
 	# hands.[/b] Prediction is "does this peer receive this rider's input", and
@@ -760,6 +805,8 @@ func _apply_assignment(mapping: Dictionary) -> void:
 		if sync != null and seated != null:
 			_set_prediction(sync, seated)
 
+	_apply_local_seats()
+
 	# Only on the transition. The host republishes the whole mapping whenever
 	# anything changes, which is idempotent by design, so emitting on every
 	# application would fire this repeatedly at anything listening.
@@ -768,6 +815,40 @@ func _apply_assignment(mapping: Dictionary) -> void:
 		# The host names the ticks and everyone obeys them, so no peer has to
 		# catch up to another's progress. See RoundFlow.
 		_try_start()
+
+
+## Work out which riders this machine's players are in, and tell the client
+## layer about any that moved.
+##
+## [b]Rebuilt from the table rather than patched where a seat changes hands, and
+## that is the M6 lesson about this function.[/b] The old version set
+## [member local_rider] inside the per-seat loop, which was right while a machine
+## could own one chair: the seat that changed hands was the only seat it could
+## have been. With two players a single application of the mapping can move both
+## of them - a pair swapping chairs with each other does exactly that - and a
+## loop that assigns as it goes would leave slot 1 reading whichever of the two
+## happened to be visited last.
+func _apply_local_seats() -> void:
+	var before := local_riders.duplicate()
+	local_riders.clear()
+	var me := _own_peer_id()
+	for slot in Hitboxes.SEATS_PER_MOUNT:
+		var target := seats.seat_of(me, slot)
+		if target < 0:
+			break
+		var rider := rider_for_target(target)
+		if rider == null:
+			break
+		local_riders.append(rider)
+	local_rider = local_riders[0] if not local_riders.is_empty() else null
+	local_mount = local_rider.mount if local_rider != null else null
+
+	# Announced after the whole table is applied, so a listener that asks the sim
+	# a question in the handler gets the answer the match has settled on rather
+	# than one from half way through a reseating.
+	for slot in local_riders.size():
+		if slot >= before.size() or before[slot] != local_riders[slot]:
+			local_rider_assigned.emit(local_riders[slot], slot)
 
 
 # --- The round ---
@@ -1156,7 +1237,7 @@ func restart_match() -> void:
 	for lane: int in LANES:
 		round_wins[lane] = 0
 	for target: int in TARGETS:
-		ready_seats[target] = int(seat_peers.get(target, 0)) == BOT_PEER_ID
+		ready_seats[target] = seats.peer_of(target) == BOT_PEER_ID
 	round_number = 1
 	flow.schedule(NetworkTime.tick + round_tuning.phase_lead_ticks(),
 		RoundFlow.PHASE_FORMING, 0, 1)
@@ -1182,25 +1263,41 @@ func _apply_match_reset(wins: Dictionary) -> void:
 
 # --- Ready ---
 
-## Say that the player on this machine is ready to ride.
+## Say that one of this machine's players is ready to ride.
 ##
 ## Called by the client layer, which is the only part of the program that knows
 ## a key was pressed. On the host it is applied directly; on a client it is a
-## request, because readiness is scored by seat and only the host knows which
-## seat a peer holds.
-func set_local_ready(ready: bool = true) -> void:
+## request, because readiness is scored by seat and the host is the arbiter of
+## who is sitting where.
+##
+## [b]A machine with two players is two chairs not ready, and that is the whole
+## of the M6 change here.[/b] Readiness was something a machine declared, which
+## means a pair would have put one chair on the line and left the other waiting
+## for a key nobody could press - and the round would never have formed.
+func set_local_ready(ready: bool = true, slot: int = 0) -> void:
+	var target := seats.seat_of(_own_peer_id(), slot)
+	if target < 0:
+		return
 	if NetClock.is_server:
-		var target := _seat_of(multiplayer.get_unique_id()) if multiplayer.multiplayer_peer != null else 0
 		_set_ready(target, ready)
 		return
-	_rpc_declare_ready.rpc_id(_server_peer_id(), ready)
+	_rpc_declare_ready.rpc_id(_server_peer_id(), ready, target)
 
 
+## [param target] is named by the asker and checked here, rather than derived
+## from the sender. A pair's two chairs are both "the sender's", so deriving it
+## would have made one player's key press land in whichever chair the host looked
+## at first.
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_declare_ready(ready: bool) -> void:
+func _rpc_declare_ready(ready: bool, target: int = -1) -> void:
 	if not NetClock.is_server:
 		return
-	_set_ready(_seat_of(multiplayer.get_remote_sender_id()), ready)
+	var peer_id := multiplayer.get_remote_sender_id()
+	if not seats.holds(peer_id, target):
+		push_warning("[sim] peer %d declared ready for a chair it is not in (%d)" % [
+			peer_id, target])
+		return
+	_set_ready(target, ready)
 
 
 func _set_ready(target: int, ready: bool) -> void:
@@ -1231,7 +1328,7 @@ func lane_is_ready(lane: int) -> bool:
 	var seated := false
 	for seat: int in Hitboxes.SEATS:
 		var target := Hitboxes.target_id(lane, seat)
-		if int(seat_peers.get(target, 0)) == 0:
+		if seats.is_free(target):
 			continue
 		seated = true
 		if not is_ready(target):
@@ -1239,15 +1336,26 @@ func lane_is_ready(lane: int) -> bool:
 	return seated
 
 
-## Whether the local player still has to press anything before the first round.
-## False once the match is under way, so a HUD prompt does not come back between
-## rounds.
-func awaiting_local_ready() -> bool:
-	if not require_ready or local_rider == null:
+## Whether the player in [param slot] still has to press anything before the
+## first round. False once the match is under way, so a HUD prompt does not come
+## back between rounds.
+func awaiting_ready(slot: int = 0) -> bool:
+	if not require_ready or slot >= local_riders.size():
 		return false
 	if flow.phase_at(NetworkTime.tick) != RoundFlow.PHASE_FORMING:
 		return false
-	return not is_ready(local_rider.target_id())
+	return not is_ready(local_riders[slot].target_id())
+
+
+## Whether anybody at this machine still has to press something. What a shared
+## prompt asks; a HUD on one half of a splitscreen asks [method awaiting_ready]
+## about its own player instead, because the two answers differ for as long as
+## one of them has pressed and the other has not.
+func awaiting_local_ready() -> bool:
+	for slot in local_riders.size():
+		if awaiting_ready(slot):
+			return true
+	return false
 
 
 func _publish_ready() -> void:
@@ -1287,7 +1395,7 @@ func _try_start() -> void:
 		# Every occupied chair, not every chair: an empty one has nobody in it to
 		# press anything, and a 2v2 a rider short still rides.
 		for target: int in TARGETS:
-			if int(seat_peers.get(target, 0)) != 0 and not is_ready(target):
+			if not seats.is_free(target) and not is_ready(target):
 				return
 	_form_round(1)
 
@@ -1345,7 +1453,7 @@ func fire(rider: Rider) -> bool:
 		# round trip. The host charges the same tick, so the two agree without
 		# the cooldown ever being sent.
 		mount.rifle.note_shot(tick)
-		_rpc_fire.rpc_id(_server_peer_id(), tick, view_tick,
+		_rpc_fire.rpc_id(_server_peer_id(), rider.target_id(), tick, view_tick,
 			rider.aim_yaw, rider.aim_pitch, rider.scope_time, mount.speed, origin)
 	return true
 
@@ -1434,16 +1542,23 @@ func _view_tick_for(shooter_lane: int, fire_tick: int) -> int:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_fire(fire_tick: int, view_tick: int, aim_yaw: float, aim_pitch: float,
+func _rpc_fire(target: int, fire_tick: int, view_tick: int, aim_yaw: float, aim_pitch: float,
 		scope_time: float, claimed_speed: float, claimed_origin: Vector3) -> void:
 	if not NetClock.is_server:
 		return
-	var target := _seat_of(multiplayer.get_remote_sender_id())
-	if target < 0:
-		# A peer with no seat has nothing to shoot with. Counted rather than
-		# ignored: it would mean seat assignment and firing had got out of step.
+	# [b]The shot names its seat, and the host checks the sender owns it.[/b]
+	# This used to derive the seat from the sender, which was sound while a peer
+	# could only be in one chair - and would have been a quiet disaster with two:
+	# a splitscreen pair's second player's shots would all have been resolved
+	# from the first player's rifle, with the first player's aim, at the first
+	# player's position. Both halves of the screen would have looked plausible.
+	var peer_id := multiplayer.get_remote_sender_id()
+	if not seats.holds(peer_id, target):
+		# A peer shooting from a chair it is not in. Counted rather than ignored:
+		# it means seat assignment and firing have got out of step, or somebody
+		# is firing somebody else's rifle.
 		shot_rejections += 1
-		push_warning("[sim] peer %d fired without a seat" % multiplayer.get_remote_sender_id())
+		push_warning("[sim] peer %d fired from a chair it is not in (%d)" % [peer_id, target])
 		return
 	_resolve_authoritatively(target, fire_tick, view_tick, aim_yaw, aim_pitch, scope_time,
 		claimed_speed, claimed_origin)
@@ -1683,7 +1798,7 @@ func _refuse(shooter: int, fire_tick: int, reason: String) -> void:
 	var shot := _shot_info(shooter, fire_tick, fire_tick, fire_tick,
 		Vector3.ZERO, Vector3.FORWARD, Hitboxes.Hit.new())
 	shot["reject"] = reason
-	var peer := int(seat_peers.get(shooter, 0))
+	var peer := seats.peer_of(shooter)
 	if peer > 0 and peer != multiplayer.get_unique_id():
 		_rpc_shot_refused.rpc_id(peer, shot)
 	else:
@@ -1870,7 +1985,7 @@ func _forget_stale_predictions(now: int) -> void:
 func fill_bot_lane() -> int:
 	if not NetClock.is_server:
 		return -1
-	var target := _free_seat()
+	var target := seats.free_seat(rules.team_size)
 	if target < 0:
 		return -1
 	_claim_seat(target, BOT_PEER_ID)
