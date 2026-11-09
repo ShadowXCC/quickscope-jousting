@@ -339,6 +339,7 @@ func _ready() -> void:
 	# ArenaBuilder raises the grounds from. See StaticWorld.
 	world = StaticWorld.from_layout(layout)
 	lag = LagCompensation.create(rails, world, rifle_tuning)
+	_apply_practice_range()
 	_spawn_mounts()
 
 	NetClock.peer_joined.connect(_on_peer_joined)
@@ -749,6 +750,12 @@ func _publish_rules() -> void:
 func _rpc_rules(data: Dictionary) -> void:
 	rules = MatchRules.from_dict(data)
 	_economy.rules = rules
+	# [b]The dummies are part of what a shot is resolved against, so they have to
+	# arrive with the rules and not after them.[/b] A client that built its shot
+	# path before the host told it what match this was would predict against an
+	# arena with no range in it, and every shot at a dummy would come back from
+	# the host as a hit the shooter had called a miss. See PracticeRange.
+	_apply_practice_range()
 	print("[sim] %s" % rules.describe())
 	rules_published.emit(rules)
 
@@ -1967,6 +1974,10 @@ func _shot_info(shooter: int, requested: int, tick: int, view_tick: int,
 		"zone": hit.zone,
 		"target": hit.lane,
 		"seat": hit.seat,
+		# Which standing dummy, or -1 (M7). Carried separately from the lane
+		# because a dummy is nobody's rider: it gives a zone and a range and no
+		# consequence at all, which is exactly what a zeroing target is.
+		"dummy": hit.dummy,
 		"point": hit.point if hit.is_hit() else origin + dir * rifle_tuning.max_range_m,
 		"range": hit.distance if hit.is_hit() else rifle_tuning.max_range_m,
 		"rewind": 0,
@@ -2006,6 +2017,45 @@ func fill_bot_lane() -> int:
 	_claim_seat(target, BOT_PEER_ID)
 	_publish_assignment()
 	return Hitboxes.lane_of_target(target)
+
+
+## Put the standing dummies in the shot path, or take them out, to match the
+## rules this peer now holds (M7).
+##
+## [b]Every peer, not just the host.[/b] The shooter predicts its own shot and
+## the host resolves it, and M2's done-when is that the two answer with the same
+## zone on the same target rather than within a tolerance - so a target one of
+## them cannot see is a divergence by construction. Derived from
+## [ArenaLayout] on both sides rather than sent, because it is a function of
+## numbers they already share.
+func _apply_practice_range() -> void:
+	if lag == null:
+		return
+	if rules != null and rules.practice_range:
+		lag.practice = PracticeRange.from_layout(layout)
+	else:
+		lag.practice = null
+
+
+## Every chair with nobody in it, filled. Returns how many.
+##
+## [b]Every chair, not one.[/b] In a duel that is the other lane and nothing
+## else; in a 2v2 it is three riders - the second beside you and the pair
+## opposite - and filling only the first would leave a lone host riding a 2v2
+## with no screen of its own and half an enemy team. docs/DESIGN.md insists
+## practice is "host a match with one player and a bot" rather than a separate
+## code path, and a match with three empty chairs is a different match.
+func fill_bot_seats() -> int:
+	var filled := 0
+	while fill_bot_lane() >= 0:
+		filled += 1
+	return filled
+
+
+## The chairs a bot is sitting in, as target ids. A bot is an owner like any
+## other, so this is the ordinary question asked of the ordinary mapping.
+func bot_seats() -> Array[int]:
+	return seats.seats_of(BOT_PEER_ID)
 
 
 # --- State ---

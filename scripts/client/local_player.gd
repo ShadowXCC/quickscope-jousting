@@ -194,6 +194,11 @@ func _advance_aim() -> void:
 	# Clamped here as well as in the sim: the sim's clamp is what authority
 	# enforces, this one stops the local value drifting past it and then
 	# feeling dead until it winds back.
-	var clamped := rider.clamped_aim(aim.x, aim.y)
+	#
+	# By the instrument, not by the rifle (M7): a second holding the plate may
+	# bring it to the plate's own arc, and clamping to a rifle's pitch here would
+	# leave the simulation willing to swing a plate the player cannot ask for.
+	# See Rider.clamped_aim_at.
+	var clamped := rider.clamped_aim_at(aim.x, aim.y, NetworkTime.tick)
 	_aim_yaw = clamped.x
 	_aim_pitch = clamped.y

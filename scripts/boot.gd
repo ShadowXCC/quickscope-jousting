@@ -25,6 +25,9 @@ extends Node3D
 ##   --rounds=N              rounds a pass starts with, under --ammo=fixed
 ##   --wins=N                round wins that take the match, default 3
 ##   --team=N                riders a team: 1 for the duel, 2 for 2v2 (M5)
+##   --bot=KIND              what fills an empty chair (M7): dummy, mobile,
+##                           squire, knight, champion
+##   --range[=on|off]        stand the practice dummies at each pass range (M7)
 ##   --players=N             local players: 1, or 2 for splitscreen (M6)
 ##   --pads=A,B              which pad drives each local player; k for keyboard
 ##   --render-scale=F        3D resolution per viewport, 0.5 to 1.0 (M6)
@@ -40,6 +43,12 @@ extends Node3D
 ## And to tune the quickscope on one machine, which is what M2 needs most:
 ##
 ##   tools/godot.sh -- --solo
+##
+## Practice against something that shoots back, which is M7's done-when - and
+## with the standing dummies out, for learning what a range looks like:
+##
+##   tools/godot.sh -- --solo --bot=knight
+##   tools/godot.sh -- --solo --bot=dummy --range
 ##
 ## Two players on one machine, joining a 2v2 as a team - which is M6's
 ## done-when, and the thing the flags exist to make unattended:
@@ -178,6 +187,19 @@ func _parse_args() -> String:
 		elif arg.begins_with("--team="):
 			_rules.team_size = clampi(int(arg.split("=", true, 1)[1]), 1,
 				Hitboxes.SEATS_PER_MOUNT)
+		elif arg.begins_with("--bot="):
+			var bot_key := arg.split("=", true, 1)[1].strip_edges().to_lower()
+			if not BotDifficulty.KEYS.has(bot_key):
+				# Named rather than ignored, for the reason an unknown --ammo is:
+				# quietly practising against a different opponent from the one
+				# asked for is how a tier comparison measures nothing.
+				push_error("[boot] unknown --bot=%s; expected one of %s" % [
+					bot_key, ", ".join(BotDifficulty.KEYS.keys())])
+			else:
+				_rules.bot_key = bot_key
+		elif arg == "--range" or arg.begins_with("--range="):
+			var value := arg.split("=", true, 1)[1].to_lower() if arg.contains("=") else "on"
+			_rules.practice_range = value != "off" and value != "0" and value != "false"
 		elif arg.begins_with("--players="):
 			_set_players(clampi(int(arg.split("=", true, 1)[1]), 1,
 				Hitboxes.SEATS_PER_MOUNT))
@@ -318,7 +340,7 @@ func _report() -> PackedStringArray:
 			ProjectSettings.get_setting("application/config/name", "?"),
 			ProjectSettings.get_setting("application/config/version", "?"),
 		],
-		"M6 — two players, one machine",
+		"M7 — bots and practice",
 		"Godot %s" % Engine.get_version_info()["string"],
 		"Renderer: %s" % RenderingServer.get_current_rendering_method(),
 		"GPU: %s" % RenderingServer.get_video_adapter_name(),

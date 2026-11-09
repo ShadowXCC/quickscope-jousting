@@ -30,10 +30,10 @@ var _split: SplitscreenManager
 var _shots: ShotView
 var _recorder: ReplayRecorder
 var _killcam: Killcam
-## Practice targets, one per bot-filled chair. A list rather than one, because a
-## 2v2 can have three of them: an arena that kept only the last would leave two
-## riders sitting still.
-var _targets: Array[TargetRider] = []
+## The bots on the line, one per bot-filled chair. A list rather than one,
+## because a 2v2 can have three of them: an arena that kept only the last would
+## leave two riders sitting still.
+var _bots: Array[BotRider] = []
 
 
 func _ready() -> void:
@@ -87,6 +87,12 @@ func _ready() -> void:
 			return
 	_sim.begin(NetClock.is_server)
 
+	# The dummies are the host's choice and arrive with the rules, so they go up
+	# once the session is up rather than with the grounds. On a client that is
+	# after the host has said what match this is; see MatchSim._apply_practice_range.
+	_sim.rules_published.connect(_on_rules_published)
+	_raise_dummies()
+
 	if NetClock.requested_practice:
 		_fill_practice_lane()
 	# A chair claimed before this scene finished coming up has already fired the
@@ -134,42 +140,57 @@ func _on_local_rider_assigned(_rider: Rider, slot: int) -> void:
 		_sim.set_local_ready(true, slot)
 
 
-## A lane claimed by [constant MatchSim.BOT_PEER_ID] needs something filling in
+## A chair claimed by [constant MatchSim.BOT_PEER_ID] needs something filling in
 ## its input, and that something is host-side. Wired from the assignment signal
-## rather than from [method _fill_practice_lane] so that it also covers a lane
-## the host fills later - and so M7's bots have one place to appear.
+## rather than from [method _fill_practice_lane] so that it also covers a chair
+## the host fills later - which is the one place M7's bots appear, exactly where
+## M2's note said they would.
+##
+## [b]What kind of bot is the rules' business, not this scene's.[/b] The host
+## picked it in the lobby or on the command line and broadcast it with the seat
+## mapping, so every peer can say what it is watching and a bot cannot differ
+## between two accounts of the same match. See [member MatchRules.bot_key].
 func _on_seat_assigned(target: int, peer_id: int) -> void:
 	if peer_id != MatchSim.BOT_PEER_ID or not NetClock.is_server:
 		return
 	var rider := _sim.rider_for_target(target)
-	if rider == null or rider.get_node_or_null("TargetRider") != null:
+	if rider == null or rider.get_node_or_null("BotRider") != null:
 		return
-	var driver := TargetRider.new()
-	driver.name = "TargetRider"
-	driver.setup(rider)
+	var bot := _sim.rules.bot()
+	var driver := BotRider.new()
+	driver.name = "BotRider"
+	driver.setup(rider, _sim, bot)
 	rider.add_child(driver)
-	_targets.append(driver)
-	print("[arena] lane %s %s filled by a practice target" % [
+	_bots.append(driver)
+	print("[arena] lane %s %s: %s" % [
 		RailsPath.lane_name(Hitboxes.lane_of_target(target)),
-		Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
+		Hitboxes.seat_name(Hitboxes.seat_of_target(target)),
+		bot.key()])
 
 
 ## Fill every chair nobody is in, so practice is the match the rules describe.
-##
-## [b]Every chair, not one.[/b] In a duel that is the other lane and nothing
-## else. In a 2v2 it is three riders - the second beside you and the pair
-## opposite - and filling only the first would leave a lone host riding a 2v2
-## with no screen of its own and half an enemy team. docs/DESIGN.md insists
-## practice is "host a match with one player and a bot" rather than a separate
-## code path, and a match with three empty chairs is a different match.
 func _fill_practice_lane() -> void:
-	var filled := 0
-	while _sim.fill_bot_lane() >= 0:
-		filled += 1
+	var filled := _sim.fill_bot_seats()
 	if filled == 0:
-		print("[arena] no free chair for a practice target")
+		print("[arena] no free chair for a bot")
 	else:
-		print("[arena] %d practice target(s) on the line" % filled)
+		print("[arena] %d bot(s) on the line: %s" % [filled, _sim.rules.bot().key()])
+
+
+## Stand the practice dummies up, or take them down, to match the rules.
+##
+## The simulation already holds them - they are part of what a shot resolves
+## against ([member LagCompensation.practice]) - so this is only the meshes. They
+## are built from the same [PracticeRange] the rays are tested against, which is
+## the discipline [ArenaBuilder] already keeps for the barrier and the rails.
+func _raise_dummies() -> void:
+	if _arena == null or _sim == null or _sim.lag == null:
+		return
+	_arena.build_dummies(_sim.lag.practice)
+
+
+func _on_rules_published(_rules: MatchRules) -> void:
+	_raise_dummies()
 
 
 ## A player pressed ready. Ignored by the sim unless it is actually waiting on
@@ -199,7 +220,7 @@ func _on_skip_requested() -> void:
 
 
 ## The keys that belong to the machine rather than to a player: leaving,
-## resetting the round, and adding a practice target.
+## resetting the round, and adding a bot.
 ##
 ## [b]Readiness, the roster and the killcam skip have moved out of here.[/b] They
 ## are per-player, and this function cannot be: an [InputEvent] arriving at the
@@ -229,8 +250,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_sim.restart_round()
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo \
 			and (event as InputEventKey).keycode == KEY_B:
-		# Add a practice target to a host already running, for when the second
-		# player has not turned up.
+		# Add a bot to a host already running, for when the second player has
+		# not turned up.
 		_fill_practice_lane()
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _split != null \

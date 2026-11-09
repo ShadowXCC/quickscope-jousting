@@ -386,14 +386,14 @@ func step(delta: float, tick: int) -> void:
 ##
 ## Runs after the mount has advanced the rails for the same tick.
 func advance(delta: float, tick: int) -> void:
-	_advance_aim()
+	_advance_aim(tick)
 	_advance_scope(delta)
 	_advance_shield(delta, tick)
 	apply_seat_transform()
 
 
-func _advance_aim() -> void:
-	var aim := clamped_aim(input.aim_yaw, input.aim_pitch)
+func _advance_aim(tick: int) -> void:
+	var aim := clamped_aim_at(input.aim_yaw, input.aim_pitch, tick)
 	aim_yaw = aim.x
 	aim_pitch = aim.y
 
@@ -409,6 +409,39 @@ func clamped_aim(yaw: float, pitch: float) -> Vector2:
 	return Vector2(
 		clampf(yaw, -yaw_limit, yaw_limit),
 		clampf(pitch, deg_to_rad(tuning.aim_pitch_min_deg), deg_to_rad(tuning.aim_pitch_max_deg)),
+	)
+
+
+## The same, with the limits of whatever this rider is actually holding at
+## [param tick]: a rifle, or a plate.
+##
+## [b]M7 found that the plate could not reach what M5 says it covers.[/b]
+## docs/DESIGN.md's M5 decision is that the plate covers the primary's head
+## [i]or[/i] the second's chest, and tests/sim/second_test.gd pins both - but it
+## pins them by writing [member shield_pitch] directly. Through input the plate
+## could only ever reach the first of them: [method _advance_shield] swings
+## toward the [i]clamped[/i] aim, and a rifle's pitch stops at
+## [member RiderTuning.aim_pitch_max_deg], 25 degrees. The plate's own arc is 60.
+## From a pivot at 1.95 m and a 0.55 m arm that is a plate topping out at 2.68 m
+## against a head at 2.86 - 0.18 m short, every time, for the whole of M5 and M6.
+## It took a bot second asking for the cover to show it, because a person would
+## read it as the plate simply not working and swing it somewhere else.
+##
+## [b]So the limit follows the instrument.[/b] What a rifle can be brought to is
+## a fact about a rifle, and an arm holding a plate overhead is not holding a
+## rifle. The cost is paid honestly: aim is also where a rider is looking, so a
+## second screening high is looking high, and cannot read the field or the glass
+## while it does. That is a trade the role should have.
+##
+## Yaw is left alone. The plate's arc is narrower than the rifle's travel, and
+## [method _advance_shield] already clamps the swing to it.
+func clamped_aim_at(yaw: float, pitch: float, tick: int) -> Vector2:
+	if not holds_shield_at(tick):
+		return clamped_aim(yaw, pitch)
+	var yaw_limit := deg_to_rad(tuning.aim_yaw_limit_deg)
+	return Vector2(
+		clampf(yaw, -yaw_limit, yaw_limit),
+		clampf(pitch, -Hitboxes.SHIELD_ARC, Hitboxes.SHIELD_ARC),
 	)
 
 

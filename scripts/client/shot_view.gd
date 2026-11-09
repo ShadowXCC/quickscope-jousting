@@ -130,7 +130,10 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 		_tracer(shot)
 	_impact(shot)
 
-	if int(shot.get("target", -1)) < 0:
+	# A rider, or a standing dummy (M7). A dummy is nobody's rider and takes no
+	# damage, but it is a body that was hit, and telling the player so is the
+	# entire reason to stand one at a known range.
+	if int(shot.get("target", -1)) < 0 and int(shot.get("dummy", -1)) < 0:
 		return
 	# To the chair that fired it, if that chair is at this machine. The host
 	# resolved the shot for a seat and not for a team, which is what makes this
@@ -168,7 +171,7 @@ func _impact(shot: Dictionary) -> void:
 	var node := _take(_impacts)
 	if node == null:
 		return
-	var on_rider := int(shot.get("target", -1)) >= 0
+	var on_rider := int(shot.get("target", -1)) >= 0 or int(shot.get("dummy", -1)) >= 0
 	(node.material_override as StandardMaterial3D).albedo_color = IMPACT_RIDER if on_rider else IMPACT_WORLD
 	node.scale = Vector3.ONE
 	node.global_position = shot.get("point", Vector3.ZERO)

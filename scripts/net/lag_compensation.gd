@@ -65,6 +65,14 @@ class Resolution extends RefCounted:
 var rails: RailsPath
 var world: StaticWorld
 var tuning: RifleTuning
+## The standing dummies, when practice has asked for them (M7), or null.
+##
+## [b]It sits beside the world rather than beside the riders, because that is
+## what it is.[/b] A dummy never moves, so there is no history to keep and
+## nothing to rewind: both halves of the shot path test the same volumes in the
+## same places, and the shooter's prediction and the host's resolution cannot
+## disagree about one however late the packet was. See [PracticeRange].
+var practice: PracticeRange
 ## lane -> HitboxHistory. Host-side; see [HitboxHistory].
 var histories := {}
 
@@ -155,7 +163,7 @@ func resolve_live(shooter_lane: int, p_mounts: Dictionary, origin: Vector3, dir:
 			Hitboxes.consider_seat(best, origin, dir, pose, lane, seat,
 				rider.seat_offset_at(tick))
 
-	_consider_world(best, origin, dir, tilt_length)
+	_consider_static(best, origin, dir, tilt_length)
 	return Hitboxes.settle(best, origin, dir)
 
 
@@ -195,14 +203,26 @@ func _resolve_samples(origin: Vector3, dir: Vector3, samples: Dictionary,
 			Hitboxes.consider_seat(best, origin, dir, pose, lane, seat,
 				seat_sample.seat_offset)
 
-	_consider_world(best, origin, dir, tilt_length)
+	_consider_static(best, origin, dir, tilt_length)
 	return Hitboxes.settle(best, origin, dir)
 
 
-## The barrier as it stood on the tick being resolved: it is as long as the pass
-## and gone through a turnaround, so a fixed one would resolve a rear shot
-## against cover that was not there. See [method RoundFlow.barrier_length_at].
-func _consider_world(best: Hitboxes.Hit, origin: Vector3, dir: Vector3,
+## Everything that does not move, tested last: the arena, and the practice
+## dummies when there are any.
+##
+## The barrier is passed in as it stood on the tick being resolved - it is as
+## long as the pass and gone through a turnaround, so a fixed one would resolve a
+## rear shot against cover that was not there. See
+## [method RoundFlow.barrier_length_at].
+##
+## [b]One function, called from both resolution paths.[/b] That is the only
+## reason it is worth having: the shooter's live resolve and the host's rewound
+## one walk the same list in the same order, which is what keeps M2's done-when -
+## the two agreeing on a zone rather than within a tolerance - true of anything
+## new added here.
+func _consider_static(best: Hitboxes.Hit, origin: Vector3, dir: Vector3,
 		tilt_length: float) -> void:
 	if world != null:
 		world.consider(best, origin, dir, tilt_length)
+	if practice != null:
+		practice.consider(best, origin, dir)

@@ -76,8 +76,8 @@ func _ready() -> void:
 		_capture_in(1.8, "quit")
 		return
 
-	# Practice, so one process is a whole match: the other lane is filled by a
-	# TargetRider that rides and never fires.
+	# Practice, so one process is a whole match: the other chairs are filled by
+	# whatever bot the rules name (M7), a mobile target by default.
 	NetClock.request_host(NetTransport.DEFAULT_PORT + 70, 4, null, true, _rules)
 	# Who is at this machine, which is what decides how many windows the arena
 	# builds. The second player is given a pad it does not need: nothing here

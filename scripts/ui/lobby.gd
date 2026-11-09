@@ -30,8 +30,8 @@ class_name Lobby
 ## match starts, and this is the only screen there is to press it on. So the
 ## panel carries a roster of devices: see [method devices].
 
-## Host a match on this machine. [param practice] fills the other lane with a
-## target rider instead of waiting for somebody.
+## Host a match on this machine. [param practice] fills every empty chair with
+## whatever bot the panel names, instead of waiting for somebody.
 signal host_requested(practice: bool)
 ## Join the host at [param address].
 signal join_requested(address: String)
@@ -42,6 +42,11 @@ signal join_requested(address: String)
 ## Riders a team: the 1v1 duel or docs/DESIGN.md's 2v2 (M5). A choice and not a
 ## tuning number, which is why it sits here with the ammunition rule.
 @onready var _teams: OptionButton = $Backdrop/Panel/Rules/Teams/Choice
+## What fills a chair nobody is in (M7), and whether the standing dummies are
+## out. Both are rules rather than tuning - a choice made once, before anyone
+## rides - which is why they sit here with the supply and the team size.
+@onready var _bots: OptionButton = $Backdrop/Panel/Rules/Bots/Choice
+@onready var _range: CheckBox = $Backdrop/Panel/Rules/Range/Value
 @onready var _address: LineEdit = $Backdrop/Panel/Ride/JoinRow/Address
 @onready var _host_button: Button = $Backdrop/Panel/Ride/Host
 @onready var _practice_button: Button = $Backdrop/Panel/Ride/Practice
@@ -77,6 +82,16 @@ func _ready() -> void:
 	_teams.add_item("1v1 — the duel", 1)
 	_teams.add_item("2v2 — a second on each horse", 2)
 	_teams.item_selected.connect(_on_teams_selected)
+
+	# In the order they get harder, which is the order somebody reading the list
+	# expects. The item's metadata is the key, so neither side keeps a mapping -
+	# the same trick the ammunition and team rows use with their ids.
+	_bots.clear()
+	for key: String in ["dummy", "mobile", "squire", "knight", "champion"]:
+		_bots.add_item(_bot_label(key))
+		_bots.set_item_metadata(_bots.item_count - 1, key)
+	_bots.item_selected.connect(_on_bot_selected)
+	_range.toggled.connect(_on_range_toggled)
 
 	_host_button.pressed.connect(func() -> void: host_requested.emit(false))
 	_practice_button.pressed.connect(func() -> void: host_requested.emit(true))
@@ -223,15 +238,63 @@ func show_rules(rules: MatchRules) -> void:
 	_rounds.value = rules.rounds_per_pass
 	_wins.value = rules.rounds_to_win
 	_teams.select(maxi(0, _teams.get_item_index(rules.team_size)))
+	_select_bot(rules.bot_key)
+	_range.button_pressed = rules.practice_range
 	_on_ammo_selected(_ammo.selected)
 	_on_teams_selected(_teams.selected)
+
+
+func _select_bot(key: String) -> void:
+	for i in _bots.item_count:
+		if str(_bots.get_item_metadata(i)) == key:
+			_bots.select(i)
+			return
+	_bots.select(0)
+
+
+func _bot_key() -> String:
+	var index := _bots.selected
+	if index < 0 or index >= _bots.item_count:
+		return "mobile"
+	return str(_bots.get_item_metadata(index))
+
+
+## What each choice is, in one line. Short, because a menu is read at a glance.
+static func _bot_label(key: String) -> String:
+	match key:
+		"dummy":
+			return "dummies — ride, nothing else"
+		"mobile":
+			return "mobile — weave, no rifle"
+		"squire":
+			return "squire — shoots back, loosely"
+		"knight":
+			return "knight — a real duel"
+		_:
+			return "champion — takes the head"
+
+
+## Say what the choice means while there is still time to change it. A firing
+## bot in an empty chair is a different match from a target, and somebody who
+## picked one by accident should find out here rather than at 140 m.
+func _on_bot_selected(_index: int) -> void:
+	var key := _bot_key()
+	if key == "dummy" or key == "mobile":
+		say("Empty chairs ride and never fire.")
+	else:
+		say("Empty chairs shoot back at %s." % key)
+
+
+func _on_range_toggled(on: bool) -> void:
+	say("Dummies stand off the rails at each pass range." if on else "")
 
 
 ## The rules as the panel now stands. [Boot] reads this when a button is
 ## pressed, rather than the panel writing into anything.
 func rules() -> MatchRules:
 	return MatchRules.of(_ammo.get_item_id(_ammo.selected) as MatchRules.AmmoMode,
-		int(_rounds.value), int(_wins.value), _teams.get_item_id(_teams.selected))
+		int(_rounds.value), int(_wins.value), _teams.get_item_id(_teams.selected),
+		_bot_key(), _range.button_pressed)
 
 
 func show_address(address: String) -> void:

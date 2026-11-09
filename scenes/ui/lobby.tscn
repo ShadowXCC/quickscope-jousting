@@ -102,6 +102,31 @@ text = "Riders a team"
 layout_mode = 2
 size_flags_horizontal = 3
 
+[node name="Bots" type="HBoxContainer" parent="Backdrop/Panel/Rules"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Backdrop/Panel/Rules/Bots"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Empty chairs"
+
+[node name="Choice" type="OptionButton" parent="Backdrop/Panel/Rules/Bots"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Range" type="HBoxContainer" parent="Backdrop/Panel/Rules"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Backdrop/Panel/Rules/Range"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Range dummies"
+
+[node name="Value" type="CheckBox" parent="Backdrop/Panel/Rules/Range"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "at 500 / 380 / 280 / 200 / 140 m"
+
 [node name="Separator" type="HSeparator" parent="Backdrop/Panel"]
 layout_mode = 2
 

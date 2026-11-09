@@ -29,15 +29,109 @@ var layout: ArenaLayout
 ## The barrier, kept so its length can be changed per pass. See
 ## [method set_barrier_length].
 var _tilt: Node3D
+## The standing dummies, kept so practice can put them up and take them down
+## without rebuilding the arena.
+var _dummies: Node3D
 
 
 func build(p_layout: ArenaLayout) -> void:
 	layout = p_layout
 	for child in get_children():
 		child.queue_free()
+	_tilt = null
+	_dummies = null
 	_build_solids()
 	_build_range_markers()
 	_build_lighting()
+
+
+## Raise a body for every dummy on [param practice], or clear them with null
+## (M7).
+##
+## [b]Built from the hitbox constants, for the reason the solids are built from
+## [StaticWorld].[/b] A dummy exists to teach a player what a head and a chest
+## look like at a known range, so a mesh that sat anywhere other than exactly
+## where the volumes are would be teaching the wrong lesson. The volumes come
+## from [Hitboxes], which is also where rider.tscn's greybox was measured from -
+## so a dummy, a rider and the ray that resolves against either are one
+## description.
+func build_dummies(practice: PracticeRange) -> void:
+	if _dummies != null:
+		_dummies.queue_free()
+		_dummies = null
+	if practice == null or practice.count() == 0:
+		return
+	_dummies = Node3D.new()
+	_dummies.name = "PracticeDummies"
+	add_child(_dummies)
+	for dummy: PracticeRange.Dummy in practice.dummies:
+		_dummies.add_child(_build_dummy(dummy))
+
+
+func _build_dummy(dummy: PracticeRange.Dummy) -> Node3D:
+	var node := Node3D.new()
+	node.name = "Dummy%.0f%s" % [dummy.range_m, RailsPath.lane_name(dummy.side)]
+	node.transform = dummy.pose
+
+	var body := _material(Color(0.52, 0.42, 0.32))
+	var mark := _material(Color(0.78, 0.66, 0.40))
+
+	# The post it stands on, from the ground to the bottom of the torso. Not a
+	# target: the shootable part begins where a rider's body does.
+	var post := MeshInstance3D.new()
+	var post_mesh := BoxMesh.new()
+	post_mesh.size = Vector3(0.18, Hitboxes.TORSO_A.y, 0.18)
+	post.mesh = post_mesh
+	post.material_override = body
+	post.position = Vector3(0.0, Hitboxes.TORSO_A.y * 0.5, 0.0)
+	node.add_child(post)
+
+	var torso := MeshInstance3D.new()
+	var torso_mesh := CapsuleMesh.new()
+	torso_mesh.radius = Hitboxes.TORSO_RADIUS
+	torso_mesh.height = Hitboxes.TORSO_A.distance_to(Hitboxes.TORSO_B) + Hitboxes.TORSO_RADIUS * 2.0
+	torso.mesh = torso_mesh
+	torso.material_override = body
+	torso.position = (Hitboxes.TORSO_A + Hitboxes.TORSO_B) * 0.5
+	node.add_child(torso)
+
+	var head := MeshInstance3D.new()
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = Hitboxes.HEAD_RADIUS
+	head_mesh.height = Hitboxes.HEAD_RADIUS * 2.0
+	head.mesh = head_mesh
+	head.material_override = mark
+	head.position = Hitboxes.HEAD_CENTRE
+	node.add_child(head)
+
+	for arm: Array in Hitboxes.ARMS:
+		var limb := MeshInstance3D.new()
+		var limb_mesh := CapsuleMesh.new()
+		limb_mesh.radius = Hitboxes.ARM_RADIUS
+		var a := arm[0] as Vector3
+		var b := arm[1] as Vector3
+		limb_mesh.height = a.distance_to(b) + Hitboxes.ARM_RADIUS * 2.0
+		limb.mesh = limb_mesh
+		limb.material_override = body
+		limb.position = (a + b) * 0.5
+		limb.look_at_from_position((a + b) * 0.5, b, Vector3.UP)
+		# A capsule's length is its Y, and look_at points -Z, so turn it onto
+		# the axis it was measured along.
+		limb.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+		node.add_child(limb)
+
+	# What range this one is, because knowing it is the entire point of standing
+	# here. Fixed size so it stays readable down the whole arena.
+	var label := Label3D.new()
+	label.text = "%.0f m" % dummy.range_m
+	label.font_size = 48
+	label.fixed_size = true
+	label.pixel_size = 0.0007
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.modulate = Color(0.95, 0.88, 0.62)
+	label.position = Vector3(0.0, Hitboxes.HEAD_CENTRE.y + 0.6, 0.0)
+	node.add_child(label)
+	return node
 
 
 func _material(colour: Color, roughness: float = 0.9) -> StandardMaterial3D:

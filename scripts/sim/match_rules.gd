@@ -91,11 +91,36 @@ const MODE_KEYS := {
 ## second chair, which is also why a 2v2 a rider short simply rides 2v1.
 @export_range(1, 2) var team_size := 1
 
+## What fills a chair nobody is in (M7), as a [BotDifficulty] key.
+##
+## [b]A rule, for the reason the team size is one.[/b] It is a choice made once,
+## before anyone rides, that changes what the match is - and it is the host's,
+## because a bot is driven host-side and nobody else could answer for it. So it
+## travels with the seat mapping, which also means a client watching a practice
+## match knows what it is watching, and M9's migration can hand the bots over
+## along with the score.
+##
+## [b]One key for the kind and the tier together.[/b] A tier only means anything
+## for a bot that shoots, so [code]dummy[/code], [code]mobile[/code],
+## [code]squire[/code], [code]knight[/code] and [code]champion[/code] are five
+## choices rather than two crossed dimensions. See [constant BotDifficulty.KEYS].
+@export var bot_key := "mobile"
 
-static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3, team: int = 1) -> MatchRules:
+## Whether the standing dummies are on the line (M7).
+##
+## Separate from [member bot_key] because they answer a different question: a bot
+## in a chair is an opponent, and a dummy at 380 m is a ruler. M7 decided to have
+## both rather than make one of them mean the other. See [PracticeRange].
+@export var practice_range := false
+
+
+static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3, team: int = 1,
+		bot: String = "mobile", with_range: bool = false) -> MatchRules:
 	var rules := MatchRules.new()
 	rules.ammo_mode = mode
 	rules.rounds_per_pass = rounds
+	rules.bot_key = bot
+	rules.practice_range = with_range
 	# A match to nought rounds is over before it starts, and would leave the
 	# host forming no round at all.
 	rules.rounds_to_win = maxi(1, wins)
@@ -106,6 +131,19 @@ static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3, team: int = 1) ->
 ## Whether this is a 2v2, which is the one question most callers actually have.
 func is_teams() -> bool:
 	return team_size > 1
+
+
+## The bot these rules put in an empty chair (M7).
+##
+## Built on demand rather than stored, so the rule stays a string on the wire and
+## there is one place the table is read - the same reason the ammunition rule is
+## an enum here and a supply decision in [method pass_start_supply].
+func bot() -> BotDifficulty:
+	var difficulty := BotDifficulty.from_key(bot_key)
+	if difficulty != null:
+		return difficulty
+	push_warning("[rules] unknown bot '%s', filling chairs with mobile targets" % bot_key)
+	return BotDifficulty.of(BotDifficulty.Kind.MOBILE)
 
 
 ## Parse a mode written as [code]--ammo=fixed[/code]. Returns -1 for anything
@@ -121,7 +159,9 @@ static func mode_name(mode: int) -> String:
 
 func describe() -> String:
 	var supply := "ammo: %s (%d)" % [mode_name(ammo_mode), rounds_per_pass] if ammo_mode == AmmoMode.FIXED_PER_PASS else "ammo: %s" % mode_name(ammo_mode)
-	return "%dv%d  ·  first to %d  ·  %s" % [team_size, team_size, rounds_to_win, supply]
+	var line := "%dv%d  ·  first to %d  ·  %s  ·  %s" % [
+		team_size, team_size, rounds_to_win, supply, bot().describe()]
+	return line + "  ·  range" if practice_range else line
 
 
 # --- The match, as arithmetic ---
@@ -191,6 +231,7 @@ func to_dict() -> Dictionary:
 	return {
 		"ammo": int(ammo_mode), "rounds": rounds_per_pass,
 		"wins": rounds_to_win, "team": team_size,
+		"bot": bot_key, "range": practice_range,
 	}
 
 
@@ -199,5 +240,12 @@ static func from_dict(d: Dictionary) -> MatchRules:
 	if not MODE_NAMES.has(mode):
 		push_warning("[rules] unknown ammo mode %d, playing the default" % mode)
 		mode = AmmoMode.FIXED_PER_PASS
+	# The bot key is checked here rather than trusted, because it decides what
+	# every peer draws on the line: a key this build does not know would leave a
+	# client watching chairs it has no account of.
+	var key := str(d.get("bot", "mobile"))
+	if not BotDifficulty.KEYS.has(key):
+		push_warning("[rules] unknown bot '%s' from the host, using mobile" % key)
+		key = "mobile"
 	return MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)), int(d.get("wins", 3)),
-		int(d.get("team", 1)))
+		int(d.get("team", 1)), key, bool(d.get("range", false)))

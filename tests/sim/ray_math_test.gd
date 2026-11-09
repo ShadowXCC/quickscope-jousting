@@ -162,3 +162,110 @@ func test_nearer_prefers_the_closer_hit_and_tolerates_misses() -> void:
 func test_a_hit_at_zero_counts_as_a_hit() -> void:
 	assert_bool(RayMath.is_hit(0.0)).is_true()
 	assert_bool(RayMath.is_hit(RayMath.MISS)).is_false()
+
+
+# --- Precision at the ranges the game is actually played at (M7) ---
+#
+# [b]These are the regression M7 found, and they are not edge cases: they are
+# the game's signature shot.[/b] docs/DESIGN.md opens a round at 500 m and
+# Hitboxes puts a 0.17 m head there, 0.019 degrees of aim wide, and calls that
+# the reason the scope matters. The textbook discriminant could not resolve it:
+# Vector3 holds 32-bit components, so at 500 m a dot product of positions lands
+# where representable values are 0.031 apart, and the entire answer for a head
+# is 0.029. Whether a long headshot registered came down to rounding.
+#
+# Nothing above caught it, because every case above is written at a handful of
+# metres with the volume dead ahead - where the two large numbers being
+# subtracted are identical and cancel exactly. It takes range and an angle
+# together, which is what the practice dummies at 500 m turned out to be.
+
+## A 500 m shot at a volume, offset [param off] metres across the line of sight,
+## taken from a position that is not dead ahead of it - so the arithmetic has
+## something to lose.
+func _long_shot(off: float) -> Vector3:
+	return Vector3(12.0, 1.9, 0.0) - Vector3(off, 0.0, 500.0)
+
+
+func test_a_head_at_500_m_resolves_by_aim_and_not_by_rounding() -> void:
+	var centre := Vector3(0.0, 2.86, -500.0)
+	var from := Vector3(12.0, 1.9, 0.0)
+	# Walked across the head in centimetres: every point inside the radius has
+	# to hit and every point outside has to miss, with the change happening at
+	# the radius rather than somewhere rounding put it.
+	for step in 25:
+		var off := float(step) * 0.01
+		var at := centre + Vector3(off, 0.0, 0.0)
+		var dir := (at - from).normalized()
+		var hit := RayMath.ray_sphere(from, dir, centre, Hitboxes.HEAD_RADIUS)
+		# The ray is aimed at a point `off` across the head, so its miss distance
+		# from the centre is `off` very nearly exactly at this range.
+		var expected := off < Hitboxes.HEAD_RADIUS - 0.005
+		var refused := off > Hitboxes.HEAD_RADIUS + 0.005
+		if expected:
+			assert_bool(RayMath.is_hit(hit)).override_failure_message(
+				"a head at 500 m, %.2f m off its centre and inside a %.2f m radius, missed"
+				% [off, Hitboxes.HEAD_RADIUS]).is_true()
+		elif refused:
+			assert_bool(RayMath.is_hit(hit)).override_failure_message(
+				"a head at 500 m was hit %.2f m off centre, outside its %.2f m radius"
+				% [off, Hitboxes.HEAD_RADIUS]).is_false()
+
+
+func test_a_long_hit_comes_back_at_the_right_range() -> void:
+	# Not just hit or miss: the distance is what the HUD prints, what the killcam
+	# stages and what M8's stats record, so it has to survive the range too.
+	var centre := Vector3(0.0, 2.86, -500.0)
+	var from := Vector3(12.0, 1.9, 0.0)
+	var dir := (centre - from).normalized()
+	var hit := RayMath.ray_sphere(from, dir, centre, Hitboxes.HEAD_RADIUS)
+	assert_float(hit).is_equal_approx(from.distance_to(centre) - Hitboxes.HEAD_RADIUS, 0.01)
+
+
+func test_an_arm_at_500_m_is_hit_dead_centre() -> void:
+	# 0.12 m is the thinnest volume in the game, and the one the old form lost
+	# outright: a ray through the middle of the capsule's axis came back a miss.
+	var a := Vector3(0.36, 2.26, -500.0)
+	var b := Vector3(0.40, 1.98, -500.5)
+	var mid := (a + b) * 0.5
+	var from := Vector3(12.0, 1.9, 0.0)
+	var dir := (mid - from).normalized()
+	assert_bool(RayMath.is_hit(RayMath.ray_capsule(from, dir, a, b, Hitboxes.ARM_RADIUS))) \
+		.override_failure_message("an arm at 500 m missed through its own axis").is_true()
+
+
+func test_a_torso_at_every_pass_range_resolves_the_same_way() -> void:
+	# Across the whole ladder, because a fault that only appears at the far end
+	# would read as "long shots feel wrong" rather than as a bug.
+	for range_m: float in [140.0, 200.0, 280.0, 380.0, 500.0]:
+		var a := Vector3(0.0, 1.72, -range_m)
+		var b := Vector3(0.0, 2.38, -range_m)
+		var from := Vector3(12.0, 1.9, 0.0)
+		for off: float in [0.0, 0.2, 0.31]:
+			var dir := ((a + b) * 0.5 + Vector3(off, 0.0, 0.0) - from).normalized()
+			assert_bool(RayMath.is_hit(
+				RayMath.ray_capsule(from, dir, a, b, Hitboxes.TORSO_RADIUS))) \
+				.override_failure_message("a torso at %.0f m missed %.2f m off centre"
+					% [range_m, off]).is_true()
+		# And a clear miss stays a miss at every range.
+		var wide := ((a + b) * 0.5 + Vector3(1.0, 0.0, 0.0) - from).normalized()
+		assert_bool(RayMath.is_hit(
+			RayMath.ray_capsule(from, wide, a, b, Hitboxes.TORSO_RADIUS))) \
+			.override_failure_message("a torso at %.0f m was hit a metre wide" % range_m) \
+			.is_false()
+
+
+func test_the_discriminant_has_resolution_left_inside_a_head() -> void:
+	# The measurement itself, kept as a test: stepping across the head in
+	# millimetres has to change the answer. The old form returned the same three
+	# values for the whole width of it, which is what "no resolution" means.
+	var centre := Vector3(0.0, 2.86, -500.0)
+	var from := Vector3(12.0, 1.9, 0.0)
+	var distinct := {}
+	for step in 20:
+		var at := centre + Vector3(float(step) * 0.008, 0.0, 0.0)
+		var hit := RayMath.ray_sphere(from, (at - from).normalized(), centre, Hitboxes.HEAD_RADIUS)
+		if RayMath.is_hit(hit):
+			distinct[snappedf(hit, 0.0001)] = true
+	assert_int(distinct.size()).override_failure_message(
+		"stepping across a head at 500 m gave only %d distinct ranges" % distinct.size()) \
+		.is_greater(10)

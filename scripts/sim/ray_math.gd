@@ -52,17 +52,46 @@ static func nearer(a: float, b: float) -> float:
 
 # --- Sphere: the head ---
 
+## [b]The discriminant is the radius against the ray's perpendicular miss
+## distance, and it must be computed that way rather than as the textbook
+## [code]b*b - (mm - rr)[/code].[/b] M7 found this, and it was load-bearing.
+##
+## Godot's [Vector3] holds 32-bit components, so every dot product here carries
+## about seven significant figures. At 500 m, [code]mm[/code] and
+## [code]b*b[/code] are both around 250,000, where the spacing between
+## representable values is 0.031 - and the whole answer for a head is
+## [code]rr[/code], which is 0.029. Subtracting the two large numbers therefore
+## threw away the entire result: measured against a 0.17 m head at 500 m, the old
+## form returned +0.031 dead centre, exactly 0.000 at 0.14 m and 0.169 m off, and
+## -0.031 at 0.25 m off. It had no resolution at all inside the head, so whether
+## a 500 m headshot registered was decided by rounding rather than by aim.
+##
+## That is the shot the game is named after: [Hitboxes] puts a 0.17 m head at
+## 0.019 degrees of aim at 500 m and calls it the reason the scope matters. It
+## was arriving as float noise, in the quietest possible way - the zone came back
+## plausible, the shooter and the host agreed (they ran the same broken
+## arithmetic, so M2's done-when was satisfied), and the only symptom was long
+## shots that felt like they should have landed.
+##
+## [code]m - dir * b[/code] cancels the large components as a [b]vector[/b],
+## which is exact to the inputs, and leaves a quantity the size of the miss
+## itself. The new form tracks the true answer smoothly and changes sign exactly
+## at the radius: +0.0289 dead centre, +0.00036 at 0.169 m off, -0.00032 at
+## 0.171 m off. Mathematically it is the same equation - [code]mm - b*b[/code] is
+## the squared perpendicular distance - so nothing about the hit model moved.
 static func ray_sphere(origin: Vector3, dir: Vector3, centre: Vector3, radius: float) -> float:
 	var m := origin - centre
-	var mm := m.length_squared()
 	var rr := radius * radius
-	if mm <= rr:
+	if m.length_squared() <= rr:
 		return 0.0
 	var b := m.dot(dir)
 	if b > 0.0:
 		# Outside and pointing away.
 		return MISS
-	var disc := b * b - (mm - rr)
+	# How far the ray passes from the centre, squared, without ever forming a
+	# number larger than the volume being tested.
+	var perp := m - dir * b
+	var disc := rr - perp.length_squared()
 	if disc < 0.0:
 		return MISS
 	# Outside and pointing at it, so the near root is always ahead of us.
@@ -94,12 +123,26 @@ static func ray_capsule(origin: Vector3, dir: Vector3, a: Vector3, b: Vector3, r
 	var oa := origin - a
 	var bard := ba.dot(dir)
 	var baoa := ba.dot(oa)
-	var rdoa := dir.dot(oa)
-	var oaoa := oa.length_squared()
 
-	var qa := baba - bard * bard
-	var qb := baba * rdoa - baoa * bard
-	var qc := baba * oaoa - baoa * baoa - radius * radius * baba
+	# [b]The same quadratic as the textbook one, written as cross products so
+	# that nothing large is ever subtracted from anything large.[/b] See
+	# [method ray_sphere] for what M7 measured: at 500 m a dot product of
+	# positions is around 250,000, and a 0.12 m arm asks for an answer of 0.014,
+	# which is four orders of magnitude below the precision left in it. The old
+	# form lost a dead-centre hit on an arm at 500 m outright.
+	#
+	# The identities, with [code]|dir| = 1[/code]:
+	# [br]- [code]|ba x dir|^2 = baba - bard^2[/code]
+	# [br]- [code](ba x dir) . (ba x oa) = baba * (dir . oa) - bard * baoa[/code]
+	# [br]- [code]|ba x oa|^2 = baba * oaoa - baoa^2[/code]
+	#
+	# Every component of a cross product here is one small number times one large
+	# one, so there is no cancellation to lose.
+	var bad := ba.cross(dir)
+	var bao := ba.cross(oa)
+	var qa := bad.length_squared()
+	var qb := bad.dot(bao)
+	var qc := bao.length_squared() - radius * radius * baba
 
 	var best := MISS
 	# qa is zero when the ray runs parallel to the axis; then only the caps can

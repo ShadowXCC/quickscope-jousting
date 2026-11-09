@@ -207,6 +207,14 @@ class Hit extends RefCounted:
 	## horse - or to the world. A horse hit degrades the horse, which the pair
 	## share, so it is deliberately nobody's seat.
 	var seat := -1
+	## Which [PracticeRange] dummy was hit (M7), or -1 for anything else.
+	##
+	## [b]A dummy is deliberately not a lane.[/b] It has a rider's volumes and a
+	## rider's zones, so "head at 280 m" means on the range what it means in a
+	## duel - but it has nobody's condition, so [method Hit.is_rider] stays false
+	## and [method MatchSim._outcome_for] has nothing to apply the hit to. That is
+	## the whole of why a zeroing target cannot be killed, wounded or scored.
+	var dummy := -1
 	var distance := INF
 	var point := Vector3.ZERO
 
@@ -218,6 +226,11 @@ class Hit extends RefCounted:
 	func is_rider() -> bool:
 		return lane >= 0
 
+	## Whether this landed on a standing dummy (M7): a body with zones and no
+	## consequences.
+	func is_dummy() -> bool:
+		return dummy >= 0
+
 	## Whether a particular person was hit, as opposed to the horse under them.
 	func is_seat() -> bool:
 		return lane >= 0 and seat >= 0
@@ -228,6 +241,8 @@ class Hit extends RefCounted:
 	func describe() -> String:
 		if zone == ZONE_NONE:
 			return "miss"
+		if dummy >= 0:
+			return "dummy %d %s at %.1f m" % [dummy, zone_name(), distance]
 		if lane < 0:
 			return "%s at %.1f m" % [zone_name(), distance]
 		if seat < 0:
@@ -293,18 +308,23 @@ static func consider_mount(best: Hit, origin: Vector3, dir: Vector3, pose: Trans
 ## volumes touched at exactly the same distance always resolve the same way on
 ## every peer. Head first is also the right priority on its own terms: a ray
 ## grazing the join between head and torso should be the headshot.
+## [param dummy] is how [PracticeRange] reuses this (M7): a standing target has
+## a rider's body and a rider's zones but no lane and no seat, so it passes -1
+## for both and names itself here instead. One description of a body, two things
+## wearing it - which is the same reason a seat offset is an argument rather than
+## a second copy of the volumes.
 static func consider_seat(best: Hit, origin: Vector3, dir: Vector3, pose: Transform3D,
-		lane: int, seat: int, seat_offset: Vector3 = Vector3.ZERO) -> void:
+		lane: int, seat: int, seat_offset: Vector3 = Vector3.ZERO, dummy: int = -1) -> void:
 	consider(best, RayMath.ray_sphere(origin, dir, pose * (seat_offset + HEAD_CENTRE), HEAD_RADIUS),
-		ZONE_HEAD, lane, seat)
+		ZONE_HEAD, lane, seat, dummy)
 
 	consider(best, RayMath.ray_capsule(origin, dir, pose * (seat_offset + TORSO_A),
-		pose * (seat_offset + TORSO_B), TORSO_RADIUS), ZONE_TORSO, lane, seat)
+		pose * (seat_offset + TORSO_B), TORSO_RADIUS), ZONE_TORSO, lane, seat, dummy)
 
 	for arm: Array in ARMS:
 		consider(best, RayMath.ray_capsule(origin, dir,
 			pose * (seat_offset + (arm[0] as Vector3)),
-			pose * (seat_offset + (arm[1] as Vector3)), ARM_RADIUS), ZONE_LIMB, lane, seat)
+			pose * (seat_offset + (arm[1] as Vector3)), ARM_RADIUS), ZONE_LIMB, lane, seat, dummy)
 
 
 ## Keep a hit on the second's plate in [param best] (M5).
@@ -323,13 +343,19 @@ static func consider_shield(best: Hit, origin: Vector3, dir: Vector3, pose: Tran
 
 ## Keep [param candidate] if it is nearer than what is already in [param best].
 ## Strictly nearer, so the order volumes are tested in decides ties.
-static func consider(best: Hit, candidate: float, zone: int, lane: int, seat: int = -1) -> void:
+## [param dummy] defaults to -1, which is what makes every call that predates
+## M7 correct without being touched: a nearer hit on a rider or on the world
+## clears the dummy index as it overwrites the rest, so a stale one cannot
+## survive into an answer about something else.
+static func consider(best: Hit, candidate: float, zone: int, lane: int, seat: int = -1,
+		dummy: int = -1) -> void:
 	if not RayMath.is_hit(candidate) or candidate >= best.distance:
 		return
 	best.distance = candidate
 	best.zone = zone
 	best.lane = lane
 	best.seat = seat
+	best.dummy = dummy
 
 
 ## Finish a hit: fill in the impact point, or make a miss unmistakable.
@@ -342,6 +368,7 @@ static func settle(best: Hit, origin: Vector3, dir: Vector3) -> Hit:
 		best.distance = INF
 		best.lane = -1
 		best.seat = -1
+		best.dummy = -1
 	else:
 		best.point = origin + dir * best.distance
 	return best
