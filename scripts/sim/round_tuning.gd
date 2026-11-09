@@ -39,6 +39,19 @@ class_name RoundTuning
 ## promise.
 @export var phase_lead_ms := 200.0
 
+## How long the pair are held on the line after a host migration, before the
+## pass is re-ridden (M9), in milliseconds.
+##
+## [b]Sized by the rewind window, not by how long the handover takes.[/b] A
+## migrated host inherits an empty [HitboxHistory] for every mount but the one
+## it was riding - the old host's samples died with it - so a shot taken in the
+## first moments after a takeover would be resolved against a past the new host
+## cannot account for. The reform is deliberately longer than
+## [member RifleTuning.rewind_window_ms] so the history has refilled past the
+## deepest legal rewind before anybody can pull a trigger, and it is also what
+## gives a survivor dialling in time to arrive before the charge.
+@export var reform_ms := 1500.0
+
 @export_group("Turnaround")
 ## The turnaround, in four movements. The first two take a fixed time, the third
 ## takes however long it has to, and the fourth is the hand-back.
@@ -143,6 +156,11 @@ func round_end_ticks() -> int:
 
 func phase_lead_ticks() -> int:
 	return _ticks(phase_lead_ms)
+
+
+## The hold on the line after a migration, in ticks. See [member reform_ms].
+func reform_ticks() -> int:
+	return maxi(1, _ticks(reform_ms))
 
 
 ## The handoff delay in ticks. See [member reseat_ms].

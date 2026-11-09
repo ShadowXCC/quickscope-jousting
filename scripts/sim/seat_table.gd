@@ -28,6 +28,15 @@ class_name SeatTable
 ## unassigned entry decodes to, and because Godot never hands out peer id 0.
 const NOBODY := 0
 
+## What stands in a chair's token when the host is filling it itself - a bot, or
+## practice (M9). Angle brackets so it can never collide with a minted one.
+##
+## [b]Declared here rather than in [HostMigration], for the reason [constant
+## LANES] is declared here.[/b] This class is where a chair's owner is written
+## down and both [MatchSim] and the migration read it; a constant owned by either
+## of them would make the three a parse-time cycle.
+const BOT_TOKEN := "<bot>"
+
 ## The lanes and every chair in the arena, as target ids.
 ##
 ## [b]Declared here rather than taken from [MatchSim], which is deliberate.[/b]
@@ -44,25 +53,64 @@ var peers := {}
 ## target id -> slot on that peer. Meaningless where the chair is empty, and
 ## always 0 for a bot, which has no local players to tell apart.
 var slots := {}
+## target id -> what the occupant calls itself, which outlives its peer id (M9).
+##
+## [b]A third name for an owner, because the first two do not survive a host
+## migration.[/b] A peer id is issued by the session - Godot 4.7 draws them at
+## random, and a reconnection draws fresh ones - so the moment the host changes,
+## every id in this table names nobody. The token is minted by the machine
+## itself and presented again on the way back in, which is what lets a migrated
+## host put people back on the horses they were already riding instead of
+## dealing the arena out again. See [member NetClock.player_token].
+##
+## Empty for an empty chair and [constant BOT_TOKEN] for one the
+## host is filling itself, so a bot-held chair is as recognisable after a
+## handover as a person's.
+var tokens := {}
 
 
 func _init(targets: Array = TARGETS) -> void:
 	for target: int in targets:
 		peers[target] = NOBODY
 		slots[target] = 0
+		tokens[target] = ""
 
 
 ## Put [param peer] in [param target]. A seat is claimed outright, so this is
 ## also how a chair is emptied - with [constant NOBODY].
-func claim(target: int, peer: int, slot: int = 0) -> void:
+func claim(target: int, peer: int, slot: int = 0, token: String = "") -> void:
 	if target < 0 or not peers.has(target):
 		return
 	peers[target] = peer
 	slots[target] = slot if peer != NOBODY else 0
+	tokens[target] = token if peer != NOBODY else ""
 
 
 func vacate(target: int) -> void:
 	claim(target, NOBODY)
+
+
+## Empty the chair but keep its owner's name and slot on it (M9).
+##
+## [b]The difference between a chair whose occupant has gone and one whose
+## occupant is on their way back.[/b] After a host migration the new host knows
+## from the snapshot who was in every chair, but not yet which peer id any of
+## them will arrive as - so the chairs are held: unoccupied, so a short-handed
+## round rides without them, and still named, so
+## [method MatchSim._reclaim_seats] can hand each one back to the person who was
+## in it rather than dealing the arena out again.
+##
+## [method claim] cannot do this: it drops the slot and the token when the peer
+## is [constant NOBODY], which is right for a chair somebody left and wrong for
+## one being kept warm. A splitscreen pair is the case that proves it - both of
+## its chairs carry the same token and differ only by slot, so a hold that lost
+## the slot would put both players back in one chair.
+func hold(target: int, slot: int, token: String) -> void:
+	if target < 0 or not peers.has(target):
+		return
+	peers[target] = NOBODY
+	slots[target] = slot
+	tokens[target] = token
 
 
 ## Empty every chair [param peer] is sitting in, and say which they were.
@@ -84,6 +132,33 @@ func peer_of(target: int) -> int:
 
 func slot_of(target: int) -> int:
 	return int(slots.get(target, 0))
+
+
+func token_of(target: int) -> String:
+	return String(tokens.get(target, ""))
+
+
+## The chair [param token] held for [param slot], or -1. The post-migration
+## equivalent of [method seat_of]: same question, asked by a name that lasted.
+func seat_of_token(token: String, slot: int = 0) -> int:
+	if token.is_empty():
+		return -1
+	for target: Variant in peers:
+		if token_of(int(target)) == token and slot_of(int(target)) == slot:
+			return int(target)
+	return -1
+
+
+## Every chair [param token] holds, in ascending target order.
+func seats_of_token(token: String) -> Array[int]:
+	var found: Array[int] = []
+	if token.is_empty():
+		return found
+	for target: Variant in peers:
+		if token_of(int(target)) == token:
+			found.append(int(target))
+	found.sort()
+	return found
 
 
 func is_free(target: int) -> bool:
@@ -195,13 +270,29 @@ func lanes_of(peer: int) -> Array[int]:
 ## Both halves, for the wire. Published whole rather than as deltas, for the
 ## three reasons [method MatchSim._publish_assignment] gives.
 func to_dicts() -> Array[Dictionary]:
-	return [peers.duplicate(), slots.duplicate()]
+	return [peers.duplicate(), slots.duplicate(), tokens.duplicate()]
 
 
-func apply(p_peers: Dictionary, p_slots: Dictionary) -> void:
+func apply(p_peers: Dictionary, p_slots: Dictionary, p_tokens: Dictionary = {}) -> void:
 	for target: Variant in peers:
 		peers[target] = int(p_peers.get(target, NOBODY))
 		slots[target] = int(p_slots.get(target, 0))
+		# Nothing off the wire is trusted: anything that is not a string reads as
+		# no token, which is an unnamed chair rather than a crash. The same rule
+		# M8's loadouts arrive under.
+		var token: Variant = p_tokens.get(target, "")
+		tokens[target] = token if token is String else ""
+
+
+## What [MatchState] records about every chair: who, and which of their players.
+## See [method MatchState.capture].
+func to_owners() -> Dictionary:
+	var owners := {}
+	for target: Variant in peers:
+		owners[int(target)] = {
+			"token": token_of(int(target)), "slot": slot_of(int(target)),
+		}
+	return owners
 
 
 func describe() -> String:
@@ -209,9 +300,18 @@ func describe() -> String:
 	for target: Variant in peers:
 		var peer := peer_of(int(target))
 		if peer == NOBODY:
+			# A chair held open for somebody on their way back is worth printing
+			# even though nobody is in it; an ordinary empty one is not. See
+			# [method hold].
+			if not token_of(int(target)).is_empty():
+				parts.append("%s %s: held for %s/%d" % [
+					RailsPath.lane_name(Hitboxes.lane_of_target(int(target))),
+					Hitboxes.seat_name(Hitboxes.seat_of_target(int(target))),
+					token_of(int(target)), slot_of(int(target))])
 			continue
-		parts.append("%s %s: peer %d/%d" % [
+		parts.append("%s %s: peer %d/%d%s" % [
 			RailsPath.lane_name(Hitboxes.lane_of_target(int(target))),
 			Hitboxes.seat_name(Hitboxes.seat_of_target(int(target))),
-			peer, slot_of(int(target))])
+			peer, slot_of(int(target)),
+			" %s" % token_of(int(target)) if not token_of(int(target)).is_empty() else ""])
 	return "empty" if parts.is_empty() else ", ".join(parts)

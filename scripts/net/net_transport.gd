@@ -41,6 +41,24 @@ func is_server() -> bool:
 	return _is_server
 
 
+## A peer has connected to this server. A carrier that has per-link settings to
+## apply gets its chance here; most have none.
+func watch(_peer_id: int) -> void:
+	pass
+
+
+## Where this server sees [param peer_id] coming from, or empty if the carrier
+## cannot say.
+##
+## [b]Part of the interface because host migration needs it of whatever carries
+## the match (M9).[/b] A successor has to be dialable by the other survivors, and
+## only the host knows where they all are. ENet answers with an IP; Steam (M10)
+## would answer with a lobby member's id, which is the same question with a
+## different kind of address.
+func address_of(_peer_id: int) -> String:
+	return ""
+
+
 func is_up() -> bool:
 	return _peer != null and _peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED
 

@@ -21,9 +21,25 @@ class_name MatchState
 ## format 3 added the round timeline and the condition M3 keeps on a rider,
 ## format 4 added [member RiderSnapshot.side], the rail its distance is measured
 ## along, and format 5 split a rider into a mount and its seats when M5 put two
-## players on one horse.
+## players on one horse. Format 6 added [member SeatSnapshot.token] and
+## [method rebase], which are what M9 finally needed of all this.
+##
+## [b]M9 found two things the snapshot could not say, and both are about
+## identity rather than about state.[/b]
+##
+## [br]1. [b]A peer id does not survive a migration.[/b] Godot 4.7 hands them out
+##    at random (the M0 spike finding) and a reconnection draws fresh ones, so
+##    [member SeatSnapshot.peer_id] names nobody once the host it was issued by
+##    is gone. The chair therefore also remembers a
+##    [member SeatSnapshot.token] - a name its occupant chose for itself and
+##    keeps across the reconnect - and that is what a new host seats people by.
+## [br]2. [b]A tick does not survive one either.[/b] netfox resets its counter to
+##    zero in [method _NetworkTime.start], and every condition in this game is
+##    remembered as the tick it landed on. Restored as they stand, a snapshot's
+##    wounds are a thousand ticks in the future and nobody is hurt. See
+##    [method rebase].
 
-const FORMAT := 5
+const FORMAT := 6
 
 
 ## One mount's state, and both its riders'. Mirrors [Mount]'s replicated
@@ -53,7 +69,9 @@ class RiderSnapshot extends RefCounted:
 	## Both chairs, in seat order.
 	var seats: Array[SeatSnapshot] = []
 
-	static func of(mount: Mount) -> RiderSnapshot:
+	## [param p_owners] names chairs by target id; see
+	## [method MatchState.capture].
+	static func of(mount: Mount, p_owners: Dictionary = {}) -> RiderSnapshot:
 		var s := RiderSnapshot.new()
 		s.lane = mount.lane
 		s.side = mount.side
@@ -66,26 +84,46 @@ class RiderSnapshot extends RefCounted:
 		s.ammo = mount.rifle.ammo if mount.rifle != null else 0
 		s.horse_hit_ticks = mount.horse_hit_ticks.duplicate()
 		for seat: int in Hitboxes.SEATS:
-			s.seats.append(SeatSnapshot.of(mount.seat_at(seat), seat))
+			var target := Hitboxes.target_id(mount.lane, seat)
+			s.seats.append(SeatSnapshot.of(mount.seat_at(seat), seat,
+				p_owners.get(target, {})))
 		return s
 
 	## Write this snapshot back onto a mount, including the derived transform.
-	func apply_to(mount: Mount) -> void:
+	##
+	## [param with_position] false leaves the rails scalars - where the horse is,
+	## which way it faces and how fast it is going - as the mount already has
+	## them, and restores only what the pair have [i]done[/i]: the ammunition,
+	## the horse's degrade and both seats' condition. That is the half a
+	## migration wants (M9): the pass is re-ridden from its line, so the line is
+	## where the horses belong, while the wounds and the chambered rounds have to
+	## be exactly what the old host had. Restoring the position as well would put
+	## the pair back mid-pass for the ticks before the hold took hold.
+	func apply_to(mount: Mount, with_position: bool = true) -> void:
 		mount.lane = lane
-		mount.side = side
-		mount.distance = distance
-		mount.lateral = lateral
-		mount.speed = speed
-		mount.lateral_velocity = lateral_velocity
-		mount.lean = lean
-		mount.heading = heading
+		if with_position:
+			mount.side = side
+			mount.distance = distance
+			mount.lateral = lateral
+			mount.speed = speed
+			mount.lateral_velocity = lateral_velocity
+			mount.lean = lean
+			mount.heading = heading
 		mount.horse_hit_ticks = horse_hit_ticks.duplicate()
 		if mount.rifle != null:
 			mount.rifle.ammo = ammo
 		for snapshot in seats:
-			snapshot.apply_to(mount.seat_at(snapshot.seat))
-		if mount.rails != null:
+			snapshot.apply_to(mount.seat_at(snapshot.seat), with_position)
+		if with_position and mount.rails != null:
 			mount.apply_transform()
+
+
+	## Move every tick this snapshot remembers by [param offset]. See
+	## [method MatchState.rebase].
+	func rebase(offset: int) -> void:
+		horse_hit_ticks = MatchState.shift_ticks(horse_hit_ticks, offset)
+		for snapshot in seats:
+			snapshot.rebase(offset)
 
 	func to_dict() -> Dictionary:
 		var seat_dicts := []
@@ -120,6 +158,14 @@ class RiderSnapshot extends RefCounted:
 class SeatSnapshot extends RefCounted:
 	var seat := Hitboxes.SEAT_PRIMARY
 	var peer_id := 0
+	## What the occupant calls itself, surviving the reconnection its peer id
+	## does not (M9). Empty for an empty chair, and
+	## [constant SeatTable.BOT_TOKEN] for one a bot is filling.
+	var token := ""
+	## Which of that machine's players, for the reason [SeatTable] keeps one: a
+	## splitscreen pair is one token holding two chairs, and after a migration
+	## they have to go back to the same two.
+	var slot := 0
 	var aim_yaw := 0.0
 	var aim_pitch := 0.0
 	var scope_time := 0.0
@@ -133,12 +179,17 @@ class SeatSnapshot extends RefCounted:
 	## one: "was it there at tick N" has to have one answer.
 	var shield_broken_tick := -1
 
-	static func of(rider: Rider, index: int) -> SeatSnapshot:
+	## [param p_owner] is [code]{token, slot}[/code]; see
+	## [method MatchState.capture].
+	static func of(rider: Rider, index: int, p_owner: Dictionary = {}) -> SeatSnapshot:
 		var s := SeatSnapshot.new()
 		s.seat = index
 		if rider == null:
 			return s
 		s.peer_id = rider.peer_id
+		var token: Variant = p_owner.get("token", "")
+		s.token = token if token is String else ""
+		s.slot = int(p_owner.get("slot", 0))
 		s.aim_yaw = rider.aim_yaw
 		s.aim_pitch = rider.aim_pitch
 		s.scope_time = rider.scope_time
@@ -150,24 +201,39 @@ class SeatSnapshot extends RefCounted:
 		s.shield_broken_tick = rider.shield_broken_tick
 		return s
 
-	func apply_to(rider: Rider) -> void:
+	## [param with_position] false leaves the aim and the plate where they are
+	## and restores only the condition. See [method RiderSnapshot.apply_to].
+	##
+	## [b]The peer id is never written back.[/b] It is recorded so a snapshot is
+	## a complete account of the match it was taken in, but it names a session
+	## rather than a person: after a migration the chair's occupant has a new one
+	## and the host re-seats by [member token]. Writing the old id onto a live
+	## rider would hand the chair to nobody.
+	func apply_to(rider: Rider, with_position: bool = true) -> void:
 		if rider == null:
 			return
 		rider.seat = seat
-		rider.peer_id = peer_id
-		rider.aim_yaw = aim_yaw
-		rider.aim_pitch = aim_pitch
-		rider.scope_time = scope_time
-		rider.shield_yaw = shield_yaw
-		rider.shield_pitch = shield_pitch
+		if with_position:
+			rider.aim_yaw = aim_yaw
+			rider.aim_pitch = aim_pitch
+			rider.scope_time = scope_time
+			rider.shield_yaw = shield_yaw
+			rider.shield_pitch = shield_pitch
 		rider.wound_ticks = wound_ticks.duplicate()
 		rider.graze_tick = graze_tick
 		rider.death_tick = death_tick
 		rider.shield_broken_tick = shield_broken_tick
 
+
+	func rebase(offset: int) -> void:
+		wound_ticks = MatchState.shift_ticks(wound_ticks, offset)
+		graze_tick = MatchState.shift_tick(graze_tick, offset)
+		death_tick = MatchState.shift_tick(death_tick, offset)
+		shield_broken_tick = MatchState.shift_tick(shield_broken_tick, offset)
+
 	func to_dict() -> Dictionary:
 		return {
-			"seat": seat, "peer": peer_id,
+			"seat": seat, "peer": peer_id, "token": token, "slot": slot,
 			"ay": aim_yaw, "ap": aim_pitch, "scope": scope_time,
 			"sy": shield_yaw, "sp": shield_pitch,
 			"wounds": wound_ticks, "graze": graze_tick, "death": death_tick,
@@ -178,6 +244,12 @@ class SeatSnapshot extends RefCounted:
 		var s := SeatSnapshot.new()
 		s.seat = int(d.get("seat", Hitboxes.SEAT_PRIMARY))
 		s.peer_id = int(d.get("peer", 0))
+		# Anything that is not a string reads as no token at all, for the reason
+		# M8's loadouts do: this arrives over the wire, and a peer must not be
+		# able to stop another one by declaring nonsense.
+		var raw: Variant = d.get("token", "")
+		s.token = raw if raw is String else ""
+		s.slot = clampi(int(d.get("slot", 0)), 0, Hitboxes.SEATS_PER_MOUNT - 1)
 		s.aim_yaw = float(d.get("ay", 0.0))
 		s.aim_pitch = float(d.get("ap", 0.0))
 		s.scope_time = float(d.get("scope", 0.0))
@@ -208,21 +280,93 @@ var riders := {}
 var timeline := []
 
 
-static func capture(p_tick: int, p_mounts: Dictionary) -> MatchState:
+## [param p_owners] names each chair's occupant by target id, as
+## [code]{target: {"token": String, "slot": int}}[/code] - a name that survives
+## the reconnection a peer id does not, and which of that machine's players it
+## belongs to. [method SeatTable.to_owners] builds it. Omitted where nothing is
+## going to migrate: every unit test, and the disk format a ranked store would
+## validate.
+static func capture(p_tick: int, p_mounts: Dictionary, p_owners: Dictionary = {}) -> MatchState:
 	var state := MatchState.new()
 	state.tick = p_tick
 	for lane: int in p_mounts:
-		state.riders[lane] = RiderSnapshot.of(p_mounts[lane])
+		state.riders[lane] = RiderSnapshot.of(p_mounts[lane], p_owners)
 	return state
 
 
 ## Restore onto live riders. Lanes present in the snapshot but missing from
 ## [param p_riders] are ignored rather than fatal, so a migration into a
 ## differently-populated arena degrades instead of crashing.
-func restore(p_mounts: Dictionary) -> void:
+##
+## [param with_position] false restores only what the match did to the pair and
+## not where they are. See [method RiderSnapshot.apply_to].
+func restore(p_mounts: Dictionary, with_position: bool = true) -> void:
 	for lane: int in riders:
 		if p_mounts.has(lane):
-			(riders[lane] as RiderSnapshot).apply_to(p_mounts[lane])
+			(riders[lane] as RiderSnapshot).apply_to(p_mounts[lane], with_position)
+
+
+## Who was in the chair at [param target], as [code]{token, slot}[/code]. An
+## empty token means nobody.
+func owner_of(target: int) -> Dictionary:
+	var snapshot: RiderSnapshot = riders.get(Hitboxes.lane_of_target(target))
+	if snapshot == null:
+		return {"token": "", "slot": 0}
+	var seat := Hitboxes.seat_of_target(target)
+	for entry in snapshot.seats:
+		if entry.seat == seat:
+			return {"token": entry.token, "slot": entry.slot}
+	return {"token": "", "slot": 0}
+
+
+## What the chair at [param target] was called, or empty.
+func token_of(target: int) -> String:
+	return String(owner_of(target).get("token", ""))
+
+
+## Move every tick this snapshot remembers into a new epoch (M9).
+##
+## [b]Why a snapshot has an epoch at all.[/b] Everything discrete in this game is
+## remembered as the tick it happened on - a wound, a death, a ripped plate, a
+## scheduled phase - because keying to a tick is what makes an event idempotent
+## and rollback-safe. The ticks themselves are netfox's counter, and
+## [method _NetworkTime.start] sets that counter back to zero: a migrated host's
+## first tick is 0 however long the match has been running. So a snapshot taken
+## at tick 9000 and restored as it stands describes a match whose every wound
+## lands nine thousand ticks from now, which reads as a pair of unhurt riders
+## with full plates.
+##
+## Rebasing moves the whole account by one offset, which preserves what every
+## one of those ticks is actually asked: how long ago, and in what order. Ticks
+## that mean "never" ([code]-1[/code]) stay that way, and a scheduled phase still
+## in the future stays in the future.
+func rebase(offset: int) -> void:
+	if offset == 0:
+		return
+	tick += offset
+	for lane: int in riders:
+		(riders[lane] as RiderSnapshot).rebase(offset)
+	var moved := []
+	for item: Variant in timeline:
+		if item is not Array or (item as Array).is_empty():
+			moved.append(item)
+			continue
+		var entry := (item as Array).duplicate()
+		entry[0] = int(entry[0]) + offset
+		moved.append(entry)
+	timeline = moved
+
+
+## A tick moved into a new epoch, leaving "never" alone.
+static func shift_tick(value: int, offset: int) -> int:
+	return value if value < 0 else value + offset
+
+
+static func shift_ticks(values: PackedInt32Array, offset: int) -> PackedInt32Array:
+	var moved := PackedInt32Array()
+	for value: int in values:
+		moved.append(shift_tick(value, offset))
+	return moved
 
 
 func to_dict() -> Dictionary:

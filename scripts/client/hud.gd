@@ -160,6 +160,11 @@ func setup(p_sim: MatchSim, p_slot: int = 0) -> void:
 	sim.phase_scheduled.connect(_on_phase_scheduled)
 	sim.rounds_chambered.connect(_on_rounds_chambered)
 	sim.shot_resolved.connect(_on_shot_resolved)
+	sim.reform_started.connect(_on_reform_started)
+	sim.reform_ended.connect(_on_reform_ended)
+	if sim.migration != null:
+		sim.migration.migration_started.connect(_on_migration_started)
+		sim.migration.migration_failed.connect(_on_migration_failed)
 	_rebuild_pennants()
 	_rebuild_pips()
 
@@ -189,6 +194,34 @@ func _on_rules_published(_rules: MatchRules) -> void:
 
 func _on_ready_changed(_lanes: Dictionary) -> void:
 	_refresh_pennants()
+
+
+## The host has gone and the clock has stopped (M9).
+##
+## [b]Said on the banner rather than by the herald, because nothing is
+## moving.[/b] The herald fades on a timer driven by frames, and frames keep
+## coming - but a line that fades while the match is still frozen would leave a
+## player looking at a motionless arena with no explanation. The banner holds
+## until something replaces it.
+func _on_migration_started() -> void:
+	_banner = "HOST LOST — RE-FORMING"
+	_banner_label.text = _banner
+
+
+func _on_migration_failed(_reason: String) -> void:
+	_banner = "THE MATCH IS LOST"
+	_banner_label.text = _banner
+
+
+func _on_reform_started(_pass_index: int) -> void:
+	_banner = "NEW HOST — HOLD THE LINE"
+	_banner_label.text = _banner
+
+
+func _on_reform_ended(_at_tick: int) -> void:
+	_banner = ""
+	_banner_label.text = ""
+	say("RIDE ON")
 
 
 func _on_round_started(number: int) -> void:
@@ -238,6 +271,11 @@ func _on_phase_scheduled(entry: RoundFlow.Entry) -> void:
 			# The one phase worth a warning: the aim stays live through it, so a
 			# held shot can punish an exposed back - which cuts both ways.
 			say("WHEEL ABOUT — AIM LIVE")
+		RoundFlow.PHASE_REFORM:
+			# A migration landed (M9). What a player needs to know is that the
+			# pass is being ridden again rather than resumed, since they are
+			# about to find themselves back on a line they had left.
+			say("RE-FORM — PASS %d AGAIN" % (entry.pass_index + 1))
 
 
 func _on_rounds_chambered(_tick: int, rounds: int) -> void:
@@ -301,6 +339,8 @@ func _refresh_pass() -> void:
 			_pass_label.text = "THE LISTS ARE SET"
 		RoundFlow.PHASE_MATCH_END:
 			_pass_label.text = "THE MATCH IS RUN"
+		RoundFlow.PHASE_REFORM:
+			_pass_label.text = "NEW HOST — PASS %d AGAIN" % (entry.pass_index + 1)
 		_:
 			# The separation the pass began at, not the gap now. See the class
 			# comment: the live range is the second's to sell in M5.

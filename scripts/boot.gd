@@ -36,7 +36,18 @@ class_name Boot
 ##   --camo=HORSE,RIFLE      paint for the first local player (M8)
 ##   --camo2=HORSE,RIFLE     paint for the second
 ##   --stats-path=PATH       where the progression save lives (harness only)
+##   --migrate-port=N        port to listen on if elected host (M9)
+##   --token=NAME            what this peer calls itself across a migration
+##   --no-migrate            do not take a match over, and do not hand one on
 ##   --ready                 declare ready on arrival, for an unattended run
+##
+## And the handover M9's done-when kills a host mid-round to see. Four peers on
+## one machine cannot all listen on one port, so a successor is told which one is
+## its own; a player on a LAN needs neither flag, because the port the old host
+## was on is free the moment it goes:
+##
+##   tools/godot.sh -- --host --token=host
+##   tools/godot.sh -- --join --token=alice --migrate-port=47911
 ##
 ## Example, two local instances on an 80 ms round trip with 5% loss - which is
 ## the M1 done-when condition, so it is spelled out here:
@@ -91,6 +102,13 @@ var _practice := false
 var _devices: Array = [{"kind": InputDevice.Kind.KEYBOARD, "pad": -1}]
 ## 3D resolution per viewport. See [member NetClock.requested_render_scale].
 var _render_scale := 1.0
+## The port this peer would listen on if the host went away, and the name it
+## answers to across the handover (M9). Both left alone by anybody playing: the
+## default port is the one the session is already on, and the token is minted.
+var _migrate_port := 0
+var _token := ""
+## Whether this peer takes part in a handover at all. See [code]--no-migrate[/code].
+var _migrate := true
 ## Seconds to measure the frame budget for, or 0 for not at all. See
 ## [FrameProfiler].
 var _profile_sec := 0.0
@@ -319,6 +337,14 @@ func _parse_args() -> String:
 			_set_camo(1, arg.split("=", true, 1)[1])
 		elif arg.begins_with("--stats-path="):
 			_stats_path = arg.split("=", true, 1)[1]
+		elif arg.begins_with("--migrate-port="):
+			_migrate_port = clampi(int(arg.split("=", true, 1)[1]), 0, 65535)
+		elif arg.begins_with("--token="):
+			_token = arg.split("=", true, 1)[1].strip_edges()
+		elif arg == "--no-migrate":
+			# For measuring what a migration is worth: the same run with nothing
+			# standing by to take the match over. See HostMigration.
+			_migrate = false
 		elif arg == "--ready":
 			_auto_ready = true
 	return auto
@@ -422,6 +448,13 @@ func _hand_over_devices() -> void:
 	# it - which is the same store either way, so there is nothing to reconcile.
 	NetClock.requested_loadouts = _session_loadouts()
 	NetClock.requested_stats_path = _stats_path
+	# Identity and the successor's port, for a handover (M9). The token is only
+	# overridden when a flag named one: NetClock mints one for itself, and a
+	# harness names them so a log reads "alice" rather than a number.
+	NetClock.requested_migration_port = _migrate_port
+	if not _token.is_empty():
+		NetClock.player_token = _token
+	NetClock.migration_enabled = _migrate
 
 
 ## What this machine's players will wear this session.

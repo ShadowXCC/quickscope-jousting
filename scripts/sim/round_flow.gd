@@ -42,16 +42,44 @@ const PHASE_ROUND_END := 5
 ## is over" from the same function it reads "the horses are not moving" from.
 const PHASE_MATCH_END := 6
 
+## A new host has taken the match over and the pass is being re-ridden from its
+## line (M9).
+##
+## [b]A phase rather than a pause, for the reason every other decision here is
+## one.[/b] A migration is a thing the whole match has to agree about at a tick:
+## the riders go back to the line, nobody may shoot, and the charge comes a
+## moment later. Scheduling it means the new host says all of that once, in the
+## message it already republishes, and every peer derives it from the same
+## function of the same tick - including peers that are still dialling in, which
+## read it off the timeline the instant they arrive.
+##
+## [b]It is deliberately not armed.[/b] A migrated host's rewind history is
+## empty: it has been recording only the mount it was riding, and the other
+## team's samples died with the old host. The reform is as long as the window is
+## deep ([member RoundTuning.reform_ms]), so by the time anybody can pull a
+## trigger there is a history to resolve it against. The freeze is not a
+## courtesy - it is what keeps the first shot after a migration as honest as the
+## last one before it.
+const PHASE_REFORM := 7
+
 const PHASE_NAMES := {
 	PHASE_FORMING: "forming", PHASE_ROUND_START: "round start", PHASE_CHARGE: "charge",
 	PHASE_CROSS: "cross", PHASE_TURN: "turn", PHASE_ROUND_END: "round end",
-	PHASE_MATCH_END: "match end",
+	PHASE_MATCH_END: "match end", PHASE_REFORM: "re-forming",
 }
 
 ## Phases in which the horse is moving. The turn is in here: it moves the rider
 ## under a script rather than under the throttle, which is not the same as
 ## standing still.
 const RIDING_PHASES := [PHASE_CHARGE, PHASE_CROSS, PHASE_TURN]
+
+## Phases in which a mount is held on its pass's start line rather than left
+## where it stopped.
+##
+## [b]Both of them place for [member Entry.pass_index], not for pass 0.[/b] A
+## round start is always the first pass, so the distinction never mattered until
+## M9 put riders back on the line of whichever pass was being ridden.
+const LINE_PHASES := [PHASE_ROUND_START, PHASE_REFORM]
 
 ## Entries kept. A round of five passes schedules about a dozen, and only the
 ## last few can ever be asked about - a rewind reaches back a quarter of a
@@ -176,6 +204,15 @@ func span_at(tick: int) -> int:
 ## Whether the horses are moving at [param tick].
 func rides_at(tick: int) -> bool:
 	return RIDING_PHASES.has(phase_at(tick))
+
+
+## Whether a mount is held on its pass's start line at [param tick].
+##
+## Asked inside [method Mount._rollback_tick], so it has to be a pure function
+## of the tick: a placement written between tick loops is discarded the moment a
+## rollback spans it. See [method Mount.hold_on_the_line].
+func holds_line_at(tick: int) -> bool:
+	return LINE_PHASES.has(phase_at(tick))
 
 
 ## Whether the match is over at [param tick]: nothing more will be scheduled

@@ -58,7 +58,7 @@ func _process(_delta: float) -> void:
 
 func _lines() -> PackedStringArray:
 	var lines := PackedStringArray()
-	lines.append("%s  —  M8 progression, camo and the armory  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
+	lines.append("%s  —  M9 host migration  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
 	lines.append("%s  ·  %s" % [NetClock.describe(), _sim.rules.describe()])
 	lines.append("peer %d  tick %d  rtt %.0f ms  %.0f fps" % [
 		multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 0,
@@ -73,6 +73,12 @@ func _lines() -> PackedStringArray:
 		NetworkTime.tick - entry.tick, _sim.separation(),
 		int(_sim.round_wins[RailsPath.LANE_A]), int(_sim.round_wins[RailsPath.LANE_B]),
 	])
+	# The handover, and whether this peer could survive one: a succession order
+	# and a snapshot are what a migration is made of, and both are invisible
+	# until the moment they are needed. See HostMigration.
+	if _sim.migration != null:
+		lines.append("migrate: %s  ·  next %s" % [
+			_sim.migration.describe(), _sim.migration.describe_order()])
 
 	# Every chair, not every lane: a 2v2 has four people and the empty ones say
 	# so, which is how a short-handed team is read off the screen.

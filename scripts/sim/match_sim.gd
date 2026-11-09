@@ -140,6 +140,11 @@ signal shot_resolved(shot: Dictionary)
 ## exactly here, and the fault was in the check.
 signal loadouts_published(table: Dictionary)
 
+## The match is standing still while a new host takes it over (M9), and then
+## riding again. [param pass_index] is the pass about to be re-ridden.
+signal reform_started(pass_index: int)
+signal reform_ended(at_tick: int)
+
 const MOUNT_SCENE := preload("res://scenes/rider/mount.tscn")
 const LANES := [RailsPath.LANE_A, RailsPath.LANE_B]
 ## Every seat in the arena, as target ids, in the order the rewind walks them.
@@ -154,6 +159,19 @@ const TARGETS := SeatTable.TARGETS
 ## not to be a person, so filling the arena, the charge and the shot path all
 ## work without knowing the difference.
 const BOT_PEER_ID := -1
+
+## How long a re-forming host waits for the survivors before riding without them,
+## in ticks. Eight seconds at 60 Hz.
+##
+## [b]Generous on purpose, because what is being waited for is slow.[/b] A
+## survivor has to notice the dead host on an ENet timeout, wait out
+## [constant HostMigration.DIAL_DELAY], dial, and then complete netfox's clock
+## sync - which takes its samples over a second or more. Riding before they
+## arrive would mean their rider sits on the line while the pass happens around
+## it. Against that, a peer that is never coming back must not hold the match
+## up for ever, so there is a bound, and the pass rides on without them when it
+## expires - which is just the short-handed rule arriving late.
+const REJOIN_GRACE_TICKS := 480
 
 ## Predicted shots kept while waiting for the host's answer, keyed by fire tick,
 ## and how many ticks to keep them for. Three seconds is several round trips at
@@ -232,6 +250,20 @@ var _paint_dirty_tick := -1
 var _paint_declare_tick := -1
 ## The last table actually broadcast, so an unchanged one is not sent twice.
 var _paint_sent := {}
+
+## Host migration: the succession order, the snapshot heartbeat and the handover
+## (M9). A child rather than an autoload, because a migration is a thing that
+## happens to a match and there is no match outside this node.
+var migration: HostMigration
+
+## Host side, during a re-form: the tick the pair were put back on the line, or
+## -1. While this is set the host is waiting for the survivors to dial in and
+## nothing is scheduled past the hold. See [method assume_authority].
+var _reform_at := -1
+## The tokens a re-forming host is still waiting for a chair to be claimed by.
+var _reform_expecting: Array[String] = []
+## The pass being re-ridden.
+var _reform_pass := 0
 
 var rails: RailsPath
 ## The seats this machine is riding, by slot. Empty until one is assigned, one
@@ -417,6 +449,10 @@ func _ready() -> void:
 	lag = LagCompensation.create(rails, world, rifle_tuning)
 	_apply_practice_range()
 	_spawn_mounts()
+
+	migration = HostMigration.new()
+	migration.sim = self
+	add_child(migration)
 
 	NetClock.peer_joined.connect(_on_peer_joined)
 	NetClock.peer_left.connect(_on_peer_left)
@@ -630,11 +666,21 @@ func _on_peer_left(peer_id: int) -> void:
 	if held.is_empty():
 		return
 	_publish_assignment()
+	# A team with nobody left on it has not gone short-handed, it has gone. See
+	# _award_abandoned, which is also what stops a 1v1 whose opponent quit from
+	# riding on with nothing to decide it.
+	_award_abandoned()
 
 
 func begin(is_server: bool) -> void:
 	if not is_server:
-		_rpc_request_assignment.rpc_id(_server_peer_id(), local_players)
+		# Identity travels with the request for a chair rather than in a
+		# handshake of its own (M9). The host seats a peer the moment ENet
+		# reports the connection, so a token that arrived separately could land
+		# before or after the seating and the two would race; sent here they
+		# cannot, because this is the first thing a joining peer says.
+		_rpc_request_assignment.rpc_id(_server_peer_id(), local_players,
+			NetClock.player_token, NetClock.migration_port())
 		# Scheduled, not sent: a chair is the match and paint is paint, and only
 		# one of them belongs in a handshake. See
 		# [constant PAINT_SETTLE_TICKS].
@@ -654,11 +700,73 @@ func begin(is_server: bool) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_request_assignment(wanted: int = 1) -> void:
+func _rpc_request_assignment(wanted: int = 1, token: String = "", migrate_port: int = 0) -> void:
 	if not NetClock.is_server:
 		return
-	_seat_local_players(multiplayer.get_remote_sender_id(), wanted)
+	var peer_id := multiplayer.get_remote_sender_id()
+	# Noted before the seating, so a chair claimed below is stamped with the
+	# token that claimed it.
+	migration.note_peer(peer_id, token, migrate_port)
+	# And the chairs this peer was already given. [b]The host seats an arriving
+	# peer the moment ENet reports the connection, which is before this
+	# message - the one carrying its name - can possibly have arrived.[/b] So
+	# the chair dealt out on arrival is nameless, and nothing else would ever
+	# name it: the request below is answered by _seat_local_players, which is
+	# idempotent and deliberately leaves a peer that already has its chairs
+	# alone.
+	#
+	# Found by killing a host and watching the survivor hand both horses to
+	# nobody. Its own chair had no name in the snapshot, so the re-seating could
+	# not tell that the chair was its own - and an arena where nobody is sitting
+	# anywhere is also an arena with no empty lane to award the match to, so the
+	# match did not end either. One missing line, two silent failures.
+	_stamp_token(peer_id, token)
+	# [b]A rejoining peer is given the chairs its token already holds, not the
+	# next free ones.[/b] This is the whole of the re-handshake after a
+	# migration: the new host has already re-seated the arena from the snapshot,
+	# so the chairs are sitting there with the right tokens on them and no
+	# occupant, waiting for the ids to be filled in.
+	if not _reclaim_seats(peer_id, token):
+		_seat_local_players(peer_id, wanted)
 	_publish_assignment()
+	# After the mapping, so a peer told what it is riding is told in the same
+	# breath what has already happened to it.
+	_publish_restored_state(peer_id)
+
+
+## Write [param token] onto every chair [param peer_id] already holds, so the
+## seat table and every snapshot taken from it name their occupants. Host only.
+func _stamp_token(peer_id: int, token: String) -> void:
+	if token.is_empty():
+		return
+	for target: int in seats.seats_of(peer_id):
+		if seats.token_of(target) != token:
+			seats.claim(target, peer_id, seats.slot_of(target), token)
+
+
+## Put [param peer_id] back in whatever chairs [param token] was in, and say
+## whether there were any. Host only.
+##
+## [b]The peer id is the only thing that changes.[/b] The chair, the slot and the
+## token are the ones the snapshot restored, so a splitscreen pair comes back to
+## its own two chairs on its own team, and a rider comes back to the horse it was
+## already wounded on.
+func _reclaim_seats(peer_id: int, token: String) -> bool:
+	if token.is_empty() or token == SeatTable.BOT_TOKEN:
+		return false
+	var held := seats.seats_of_token(token)
+	var reclaimed := false
+	for target: int in held:
+		if seats.peer_of(target) != SeatTable.NOBODY:
+			continue
+		seats.claim(target, peer_id, seats.slot_of(target), token)
+		# Readiness is not asked for again: these people were already riding.
+		ready_seats[target] = true
+		reclaimed = true
+		print("[sim] %s returns to %s %s" % [token,
+			RailsPath.lane_name(Hitboxes.lane_of_target(target)),
+			Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
+	return reclaimed
 
 
 ## Give [param peer_id] a chair for each of its [param wanted] players, host
@@ -789,7 +897,7 @@ func _own_peer_id() -> int:
 func _claim_seat(target: int, peer_id: int, slot: int = 0) -> void:
 	if target < 0:
 		return
-	seats.claim(target, peer_id, slot)
+	seats.claim(target, peer_id, slot, migration.token_of_peer(peer_id))
 	# Readiness belongs to whoever is sitting in the chair, so it goes when they
 	# do - and a seat filled by a bot or by practice mode has nobody to press
 	# anything, so it arrives ready. See [member require_ready].
@@ -805,8 +913,8 @@ func _publish_assignment() -> void:
 	# player sitting in two places, and the far end would wire both halves of its
 	# screen to the same rider.
 	var wire := seats.to_dicts()
-	_rpc_assign_seats.rpc(wire[0], wire[1])
-	_apply_assignment(wire[0], wire[1])
+	_rpc_assign_seats.rpc(wire[0], wire[1], wire[2])
+	_apply_assignment(wire[0], wire[1], wire[2])
 	# Sent on the same cadence, which is every time the arena's population
 	# changes, so a late joiner is told the rules without needing a path of its
 	# own. Idempotent, like the mapping: it is the whole choice, not a delta.
@@ -972,14 +1080,20 @@ func _apply_loadouts(table: Dictionary) -> void:
 
 # --- Seating ---
 
+## The third dictionary is the tokens, added in M9. Sent on the same cadence and
+## for the same reason as the slots: without it a client's seat table names its
+## chairs by ids that will not survive a migration, and the one peer that needs
+## those names most is the one that has just become the host.
 @rpc("authority", "call_remote", "reliable")
-func _rpc_assign_seats(mapping: Dictionary, slot_mapping: Dictionary) -> void:
-	_apply_assignment(mapping, slot_mapping)
+func _rpc_assign_seats(mapping: Dictionary, slot_mapping: Dictionary,
+		token_mapping: Dictionary = {}) -> void:
+	_apply_assignment(mapping, slot_mapping, token_mapping)
 
 
-func _apply_assignment(mapping: Dictionary, slot_mapping: Dictionary) -> void:
+func _apply_assignment(mapping: Dictionary, slot_mapping: Dictionary,
+		token_mapping: Dictionary = {}) -> void:
 	var was_filled := _is_filled()
-	seats.apply(mapping, slot_mapping)
+	seats.apply(mapping, slot_mapping, token_mapping)
 	# [b]Collected, not announced as they are found.[/b] One application of the
 	# mapping can move several chairs - a pair arriving moves two at once - and a
 	# listener told about the first while the rest are still being applied is
@@ -1207,6 +1321,10 @@ func _on_after_tick_loop() -> void:
 	_apply_pass_supply()
 	_flush_paint()
 	if NetClock.is_server:
+		# Before the flow, because while a re-form is pending there is nothing
+		# for the flow to decide: the pair are being held on a line and the
+		# charge is named by the re-form itself, once the match is whole.
+		_advance_reform()
 		_advance_flow()
 		_chamber_rounds()
 
@@ -1220,6 +1338,12 @@ func _on_after_tick_loop() -> void:
 ## scheduled at the same moment as the turn itself, because a turnaround's
 ## length is known the instant it starts.
 func _advance_flow() -> void:
+	if _reform_at >= 0:
+		# A migration is being waited out. The hold is open-ended by design - the
+		# charge is scheduled by _advance_reform when the survivors are back -
+		# so there is deliberately nothing on the timeline after it for this to
+		# read, and nothing here to decide.
+		return
 	var now := NetworkTime.tick
 	var entry := flow.at(now)
 	# A transition is already on its way; nothing to decide until it lands.
@@ -1342,6 +1466,7 @@ func _rpc_chamber(tick: int, rounds: int) -> void:
 
 
 func _apply_chamber(tick: int, rounds: int) -> void:
+	_mark_dirty()
 	for lane: int in LANES:
 		(mounts[lane] as Mount).rifle.chamber(tick, rounds, rifle_tuning.ammo_cap)
 	rounds_chambered.emit(tick, rounds)
@@ -1403,6 +1528,7 @@ func _rpc_round_ended(winner_lane: int, wins: Dictionary) -> void:
 
 
 func _apply_round_ended(winner_lane: int, wins: Dictionary) -> void:
+	_mark_dirty()
 	for lane: Variant in wins:
 		round_wins[int(lane)] = int(wins[lane])
 	print("[sim] round %d to lane %s - %d:%d" % [
@@ -2122,6 +2248,20 @@ func _apply_resolution(shot: Dictionary) -> void:
 ## Keyed to the tick the shot was fired on, because that is what the effects are
 ## measured from: the sway spike of a graze fades from it, and a wound changes
 ## the speed and the bolt of the ticks after it and not of the ones before. It
+## Tell [HostMigration] that a snapshot taken now would say something new.
+##
+## [b]Cadence alone is not enough for the things that decide a match.[/b] A wound
+## that lands a tenth of a second before the host dies would be lost by a
+## heartbeat that goes out twice a second, and docs/DESIGN.md's done-when is
+## precisely that the wounds come through a migration identical. Damage, a round
+## won and a chambered round are rare and decisive, so each one forces a
+## heartbeat out and the window closes to nothing. The cadence is then only there
+## for what drifts, which is why it can be slow.
+func _mark_dirty() -> void:
+	if migration != null:
+		migration.mark_dirty()
+
+
 ## is also what makes this safe to apply twice.
 func _apply_damage(shot: Dictionary) -> void:
 	var result := int(shot.get("damage", Damage.OUTCOME_NONE))
@@ -2133,6 +2273,9 @@ func _apply_damage(shot: Dictionary) -> void:
 		return
 	var tick := int(shot.get("tick", 0))
 	hits_applied += 1
+	# Something a snapshot would now answer differently, and the one kind that a
+	# cadence alone could lose. See _mark_dirty.
+	_mark_dirty()
 	# The horse is the pair's, so its degrade is applied to the mount and needs
 	# no seat. Everything else is one person's.
 	if result == Damage.OUTCOME_HORSE:
@@ -2348,7 +2491,7 @@ func pass_index() -> int:
 
 
 func snapshot() -> MatchState:
-	var state := MatchState.capture(NetworkTime.tick, mounts)
+	var state := MatchState.capture(NetworkTime.tick, mounts, seats.to_owners())
 	state.round_number = round_number
 	state.pass_index = pass_index()
 	state.round_wins = round_wins.duplicate()
@@ -2362,6 +2505,326 @@ func restore(state: MatchState) -> void:
 	round_wins = state.round_wins.duplicate()
 	if not state.timeline.is_empty():
 		flow.from_array(state.timeline)
+
+
+# --- Host migration (M9) ---
+
+## Take over a match this peer was only playing in, from the newest snapshot it
+## was sent. Called by [HostMigration] once this peer is listening.
+##
+## [b]Everything here is in one of two groups, and telling them apart is the
+## whole job.[/b]
+##
+## [br]- [b]What the match has done[/b] - the score, the round, the pass, the
+##   chambered rounds, every wound and every ripped plate - comes from the
+##   snapshot, because it is the departed host's own account and nothing else
+##   is. docs/DESIGN.md's done-when is precisely that these come through
+##   identical.
+## [br]- [b]What the match is doing[/b] - where the horses are and how fast they
+##   are going - is thrown away, because the pass is re-ridden from its line.
+##   Restoring a position would put the pair back wherever they were when the old
+##   host died, which is a quarter of a second of staleness and a jump; putting
+##   them on the line is a thing a player can see the sense of.
+##
+## [b]And every tick in the snapshot is moved into this peer's epoch first.[/b]
+## netfox restarted its counter at zero when this peer began hosting, and every
+## condition in the game is remembered as the tick it landed on. See
+## [method MatchState.rebase].
+func assume_authority(state: MatchState) -> void:
+	if not NetClock.is_server:
+		return
+	var now := NetworkTime.tick
+	_reset_for_migration()
+
+	if state == null:
+		# No heartbeat ever arrived: the host died inside the first half-second
+		# of the round. Nothing is owed, because nothing had happened yet - put a
+		# fresh round on the line and let the survivors ready up.
+		push_warning("[sim] taking over with no snapshot; forming a fresh round")
+		_publish_assignment()
+		_form_round(round_number)
+		return
+
+	state.rebase(now - state.tick)
+	round_number = state.round_number
+	round_wins = state.round_wins.duplicate()
+	if not state.timeline.is_empty():
+		flow.from_array(state.timeline)
+	# Condition and ammunition, not position. See the note above.
+	state.restore(mounts, false)
+	_reseat_from(state)
+
+	var phase := flow.phase_at(now)
+	print("[sim] taking over at %s, round %d, score %d:%d · %s" % [
+		flow.describe_at(now), round_number,
+		round_wins[RailsPath.LANE_A], round_wins[RailsPath.LANE_B], seats.describe()])
+
+	match phase:
+		RoundFlow.PHASE_CHARGE:
+			_begin_reform(state.pass_index)
+		RoundFlow.PHASE_CROSS, RoundFlow.PHASE_TURN:
+			# The pair were on their way to the next line when the host died, so
+			# that is the line to re-form on: a ride-out or a turnaround cannot
+			# be re-ridden, since neither starts anywhere in particular.
+			_begin_reform(state.pass_index + 1)
+		RoundFlow.PHASE_ROUND_START:
+			# Already on the line, so the round simply starts again. The score
+			# is what the snapshot restored, which is the part that matters.
+			_publish_assignment()
+			_form_round(round_number)
+		_:
+			# FORMING, ROUND_END or MATCH_END: nothing is being ridden, and the
+			# restored timeline already says what happens next. The flow picks it
+			# up from where the old host left it.
+			_publish_assignment()
+			_publish_timeline()
+
+
+## Put the pair back on a pass's line and hold them there until the survivors
+## have dialled in. Host only.
+func _begin_reform(p_pass_index: int) -> void:
+	_reform_pass = maxi(0, p_pass_index)
+	var at := NetworkTime.tick + round_tuning.phase_lead_ticks()
+	flow.schedule(at, RoundFlow.PHASE_REFORM, _reform_pass, round_number)
+	_reform_at = at
+	# Once, for the teleport: the hold inside the tick function is what makes the
+	# placement survive a rollback, but it would be interpolated into from
+	# wherever the horse was, which is most of the arena. See _place_riders.
+	_place_riders(_reform_pass)
+	# The ammunition the placement just reset. Done in this order deliberately:
+	# Mount.place_for_pass empties the rifle, and what a migrated match owes is
+	# the rounds the old host had handed out.
+	if migration.snapshot != null:
+		migration.snapshot.restore(mounts, false)
+	# Nothing is supplied for this pass and nothing is re-armed: the pair are
+	# riding it again with what they had, not with a fresh pass's allowance.
+	_supplied_tick = flow.latest().tick
+	_armed_pass = _reform_pass
+	_reform_expecting = _owed_tokens()
+	_publish_assignment()
+	_publish_timeline()
+	print("[sim] re-forming on pass %d; waiting for %s" % [
+		_reform_pass + 1,
+		", ".join(_reform_expecting) if not _reform_expecting.is_empty() else "nobody"])
+	reform_started.emit(_reform_pass)
+
+
+## The chairs the snapshot says belong to peers that are expected back.
+##
+## The old host's own chairs are not in here, and that is the point: it is the
+## one peer that cannot return, so waiting for it would hold the match up for the
+## whole grace period every single time.
+func _owed_tokens() -> Array[String]:
+	var owed: Array[String] = []
+	for target: int in TARGETS:
+		var token := seats.token_of(target)
+		if seats.peer_of(target) != SeatTable.NOBODY:
+			continue
+		if migration.expects(token) and not owed.has(token):
+			owed.append(token)
+	return owed
+
+
+## Re-seat the arena from a snapshot: the chairs and their tokens as the old host
+## had them, with the peer ids left blank for everyone but this machine.
+##
+## [b]A chair is held open rather than reassigned.[/b] The token stays on it, so
+## when its owner dials in [method _reclaim_seats] hands it straight back. A
+## chair whose token nobody will present again - the old host's - is emptied, and
+## docs/DESIGN.md's short-handed rule takes over: an empty chair is an empty
+## chair, and the round rides a rider short.
+func _reseat_from(state: MatchState) -> void:
+	var me := _own_peer_id()
+	var mine := NetClock.player_token
+	for target: int in TARGETS:
+		var owner := state.owner_of(target)
+		var token := String(owner.get("token", ""))
+		var slot := int(owner.get("slot", 0))
+		if token.is_empty() or not _seat_is_offered(target):
+			seats.vacate(target)
+			ready_seats[target] = false
+		elif token == SeatTable.BOT_TOKEN:
+			# A bot was riding it and a bot rides it still: the chair is this
+			# host's to fill now, and the arena builds the rider off the
+			# assignment signal exactly as it did for the old host.
+			_claim_seat(target, BOT_PEER_ID, 0)
+		elif token == mine:
+			seats.claim(target, me, slot, token)
+			ready_seats[target] = true
+		else:
+			# Held open under its owner's name, with nobody in it yet. See
+			# SeatTable.hold for why this is not a claim by NOBODY.
+			seats.hold(target, slot, token)
+			ready_seats[target] = false
+
+
+## Everything a session change invalidates, which is more than it looks.
+func _reset_for_migration() -> void:
+	# The rewind history is keyed by ticks from an epoch that has just ended, and
+	# this peer only ever recorded the mount it was riding. Both reasons to
+	# start again: a stale sample under a fresh label is worse than none.
+	if lag != null:
+		for lane: int in LANES:
+			lag.history_for(lane).clear()
+	# Shots this peer predicted and was waiting on an answer for. The host that
+	# owed the answers is gone, and under the new epoch their fire ticks name
+	# other moments entirely.
+	_predicted.clear()
+	# Guards keyed to ticks from the old epoch, which would otherwise swallow the
+	# first boundary of the new one.
+	_placed_start_tick = -2
+	_supplied_tick = -2
+	_armed_pass = -1
+	start_tick = -1
+	# The bolt, which is also a tick: a rifle fired a moment before the handover
+	# would otherwise hold a cycle that expires thousands of ticks into the new
+	# epoch, and refuse every shot of the re-ridden pass. Zeroes the ammunition
+	# too, which the snapshot restores afterwards on both sides of the wire.
+	for lane: int in LANES:
+		var mount: Mount = mounts.get(lane)
+		if mount != null and mount.rifle != null:
+			mount.rifle.reset()
+	# netfox's own state and input buffers, for the same reason: they are keyed
+	# by tick, and every tick they hold is from before the handover.
+	for target: int in TARGETS:
+		var sync := _synchronizers.get(target) as RollbackSynchronizer
+		if sync == null:
+			continue
+		sync.process_settings()
+		sync.process_authority()
+		var seated := rider_for_target(target)
+		if seated != null:
+			_set_prediction(sync, seated)
+
+
+## Rejoin the handshake under whatever this peer has become. Called by
+## [HostMigration] once the new session is up.
+##
+## [b]The same two paths [method begin] has, and deliberately not that
+## function.[/b] What differs is everything about the second time: a host does
+## not seat itself, because [method assume_authority] has already put it back in
+## its own chairs from the snapshot, and a client has an epoch's worth of stale
+## tick-keyed state to throw away first.
+func resume_session(as_host: bool) -> void:
+	if as_host:
+		# Its own paint, which the published table is rebuilt from. The chairs
+		# themselves are assume_authority's business.
+		_accept_loadouts(_own_peer_id(), _loadout_wire())
+		return
+	_reset_for_migration()
+	_rpc_request_assignment.rpc_id(_server_peer_id(), local_players,
+		NetClock.player_token, NetClock.migration_port())
+	_paint_declare_tick = NetworkTime.tick + PAINT_SETTLE_TICKS
+
+
+## Send a rejoining peer the match as it now stands. Host only.
+##
+## [b]Reliable and whole, because a client cannot derive any of this.[/b] The
+## condition on a survivor's riders is remembered as ticks from an epoch that
+## ended when the old host did, so on its own screen every wound is thousands of
+## ticks in the future and both riders look unhurt - a divergence from the host
+## that nothing else would correct, and one that decides who dies in the pass
+## about to be ridden. The score and the round number go the same way: they are
+## broadcast when they [i]change[/i], and they have not changed, so a peer that
+## has just rebuilt its session has no other way to be told.
+##
+## Positions are deliberately not in it. The pair are held on the line by a
+## function of the shared timeline, which this peer applies for itself the moment
+## it has the timeline. See [method Mount.hold_on_the_line].
+func _publish_restored_state(peer_id: int) -> void:
+	if not NetClock.is_server or flow.phase_at(NetworkTime.tick) == RoundFlow.PHASE_FORMING:
+		return
+	_rpc_restored.rpc_id(peer_id, snapshot().to_bytes())
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_restored(bytes: PackedByteArray) -> void:
+	var state := MatchState.from_bytes(bytes)
+	if state == null:
+		push_warning("[sim] a restored match this build cannot read")
+		return
+	# Already in the host's epoch, which is this peer's epoch too: both clocks
+	# were started by the same session. Nothing to rebase.
+	state.restore(mounts, false)
+	round_number = state.round_number
+	round_wins = state.round_wins.duplicate()
+	if not state.timeline.is_empty():
+		_apply_timeline(state.timeline)
+	print("[sim] match restored: round %d, score %d:%d, %s" % [
+		round_number, round_wins[RailsPath.LANE_A], round_wins[RailsPath.LANE_B],
+		flow.describe_at(NetworkTime.tick)])
+
+
+## Host side, once a tick while a re-form is pending: is the match whole enough
+## to ride again?
+func _advance_reform() -> void:
+	if _reform_at < 0 or not NetClock.is_server:
+		return
+	var waited := NetworkTime.tick - _reform_at
+	# The hold is never shorter than the rewind window, whoever has arrived: a
+	# migrated host's hitbox history starts empty, and the first shot of the
+	# re-ridden pass has to be resolvable against a past it actually holds. See
+	# RoundTuning.reform_ms.
+	if waited < round_tuning.reform_ticks():
+		return
+	if not _everybody_back() and waited < REJOIN_GRACE_TICKS:
+		return
+	var at := NetworkTime.tick + round_tuning.phase_lead_ticks()
+	flow.schedule(at, RoundFlow.PHASE_CHARGE, _reform_pass, round_number)
+	_supplied_tick = at
+	_publish_timeline()
+	print("[sim] re-formed after %d ticks; pass %d rides again at %d%s" % [
+		waited, _reform_pass + 1, at,
+		"" if _everybody_back() else " without %s" % ", ".join(_missing_tokens())])
+	_reform_at = -1
+	_reform_expecting.clear()
+	reform_ended.emit(at)
+	# Only now, because a lane whose rider is still dialling in is not an empty
+	# lane. See _award_abandoned.
+	_award_abandoned()
+
+
+func _everybody_back() -> bool:
+	return _missing_tokens().is_empty()
+
+
+func _missing_tokens() -> Array[String]:
+	var missing: Array[String] = []
+	for token: String in _reform_expecting:
+		if seats.seats_of_token(token).any(func(t: int) -> bool:
+				return seats.peer_of(t) != SeatTable.NOBODY):
+			continue
+		missing.append(token)
+	return missing
+
+
+## A side with nobody on it loses the match. Host only.
+##
+## [b]The rule docs/DESIGN.md implies and the code did not have.[/b] The
+## short-handed rule says a 2v2 a rider short rides 2v1, and that is right - but
+## a side with [i]nobody[/i] on it is not short-handed, it is absent, and
+## [method _round_decided_at] skips an empty lane rather than deciding against
+## it. So a 1v1 whose only opponent quit would have ridden on for ever: nobody
+## left to kill, nothing to end the round, no result and no record of the match.
+##
+## Awarding it is the honest outcome, and it is also what makes a migrated 1v1 a
+## finished match rather than a lap of an empty arena: the survivor's save file
+## gains the win it was on course for (M8). Deliberately not called while a
+## re-form is pending, because a chair whose owner is still dialling in is not
+## empty yet.
+func _award_abandoned() -> void:
+	if not NetClock.is_server or match_over() or flow.phase_at(NetworkTime.tick) == RoundFlow.PHASE_FORMING:
+		return
+	var standing := []
+	for lane: int in LANES:
+		if _occupants(lane) > 0:
+			standing.append(lane)
+	if standing.size() != 1:
+		return
+	var winner: int = standing[0]
+	print("[sim] %s is alone in the lists; the match goes to them" % RailsPath.lane_name(winner))
+	round_wins[winner] = rules.rounds_to_win
+	_end_match(winner)
 
 
 ## Start the whole round again from the first pass. Host only - the key the

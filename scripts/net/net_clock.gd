@@ -16,7 +16,8 @@ extends Node
 ## which is why it is off ([code]netfox/events/enabled=false[/code]): with it on
 ## the clock gets started twice.
 
-## Session is up and the tick loop is running.
+## Session is up and the tick loop is running. Fires again after a migration,
+## on every peer, with whatever that peer has become.
 signal session_started(is_server: bool)
 
 ## Session could not be brought up, or went away. [param reason] is for logs.
@@ -27,8 +28,65 @@ signal session_failed(reason: String)
 signal peer_joined(peer_id: int)
 signal peer_left(peer_id: int)
 
+## The host went away while a match was in progress, and something is standing
+## by to take it over (M9).
+##
+## [b]Emitted instead of [signal session_failed], not as well as it.[/b] A host
+## that vanishes is the same event either way; what differs is whether anybody
+## can do anything about it. [HostMigration] arms this by setting
+## [member migration_armed] once it holds a succession roster, and from then on a
+## lost host is a handover rather than the end of the session. Unarmed - in the
+## lobby, in practice, before the roster has been published - the old behaviour
+## stands, because a failure nothing can recover from should be reported as one.
+signal host_lost()
+
 ## Seconds to wait for a connection before giving up.
 const CONNECT_TIMEOUT := 10.0
+
+## Seconds to wait when dialling a successor, which is much shorter.
+##
+## A migration walks the succession order until something answers, so a dead
+## candidate has to be given up on quickly - the next one is waiting. Three
+## seconds is several round trips at any latency this project supports and still
+## leaves the whole handover inside a few seconds.
+const MIGRATE_TIMEOUT := 3.0
+
+## What this machine's players are called, across a reconnection.
+##
+## [b]Peer ids do not survive a migration, so chairs cannot be keyed to
+## them.[/b] Godot 4.7 hands out random ids (the M0 spike finding) and a fresh
+## session draws fresh ones, so after a handover every id in the seat table
+## names nobody. This is the name a peer answers to instead: generated once per
+## process, sent with the request for a chair, remembered by the host in the seat
+## table and in every snapshot, and presented again on the way back in - which is
+## how a player gets the horse they were already riding rather than somebody
+## else's.
+##
+## Random rather than derived from anything: a token that was a function of the
+## machine would collide between two instances on one developer's desk, which is
+## exactly how every check in tools/ runs. [code]--token[/code] overrides it so a
+## harness log says "host" and "alice" instead of two numbers.
+var player_token := ""
+
+## The port this peer will listen on if it is elected host (M9). 0 means the
+## port the session is already using, which is what a player on a LAN wants:
+## the old host is gone, so its port is free.
+##
+## Set by [code]--migrate-port[/code], because every check in tools/ runs several
+## peers on one machine and they cannot all listen on the same one.
+var requested_migration_port := 0
+
+## Whether a lost host should be treated as a handover. Set by [HostMigration].
+var migration_armed := false
+
+## Whether this peer takes part in a handover at all.
+##
+## Off by [code]--no-migrate[/code], which exists so the behaviour M9 replaced
+## can still be run: a lost host is reported as a failed session, the way it was
+## before there was anywhere for the match to go. The check uses it as the
+## control arm - a run that is meant to end when the host dies, next to the one
+## that is meant to carry on.
+var migration_enabled := true
 
 var transport: NetTransport = null
 var is_server := false
@@ -102,6 +160,36 @@ var requested_stats_path := ""
 ## What to connect as, once somebody is ready for it. See [method request_host].
 var _pending := {}
 
+## The port this peer brought the session up on, so a successor can reuse it.
+var _session_port := NetTransport.DEFAULT_PORT
+
+## How the impaired link was configured, so a migrated session is carried over
+## the same one.
+##
+## [b]A migration must not quietly repair the link it is tested on.[/b] Every
+## check in tools/ runs over [DebugLatencyTransport], and a handover that brought
+## the new session up on plain ENet would measure a migration at 0 ms whatever
+## the run asked for - the one number the check is about. So the shape of the
+## transport is remembered rather than the instance, and rebuilt for each
+## session.
+var _link := {}
+
+
+func _ready() -> void:
+	if player_token.is_empty():
+		player_token = _mint_token()
+
+
+## A name for this machine's players that no other process is likely to pick.
+##
+## The process id alone would not do: a check that starts four peers and kills
+## one is entitled to see the operating system reuse a number. The random half is
+## what makes a collision a coincidence rather than a certainty.
+func _mint_token() -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	return "p%d-%04x" % [OS.get_process_id(), rng.randi() & 0xFFFF]
+
 
 ## Record the intent to host, without acting on it.
 ##
@@ -144,6 +232,8 @@ func start_pending() -> Error:
 ## [DebugLatencyTransport] to host over an impaired link.
 func host(port: int = NetTransport.DEFAULT_PORT, max_peers: int = 4, with_transport: NetTransport = null) -> Error:
 	var t := with_transport if with_transport != null else ENetTransport.new()
+	_remember_link(t)
+	_session_port = port
 	var err := t.host(port, max_peers)
 	if err != OK:
 		_report_failure("host on port %d failed: error %d" % [port, err])
@@ -154,6 +244,8 @@ func host(port: int = NetTransport.DEFAULT_PORT, max_peers: int = 4, with_transp
 ## Join a host. [param transport] defaults to plain ENet.
 func join(address: String, port: int = NetTransport.DEFAULT_PORT, with_transport: NetTransport = null) -> Error:
 	var t := with_transport if with_transport != null else ENetTransport.new()
+	_remember_link(t)
+	_session_port = port
 	var err := t.join(address, port)
 	if err != OK:
 		_report_failure("join %s:%d failed: error %d" % [address, port, err])
@@ -161,7 +253,87 @@ func join(address: String, port: int = NetTransport.DEFAULT_PORT, with_transport
 	return await _begin(t)
 
 
+# --- Host migration (M9) ---
+
+## The port this peer would listen on if elected. See
+## [member requested_migration_port].
+func migration_port() -> int:
+	return requested_migration_port if requested_migration_port > 0 else _session_port
+
+
+## Take the session down without reporting a failure, keeping what it would take
+## to bring another one up.
+##
+## [b]Stopping the clock is what freezes the match, and that is deliberate.[/b]
+## netfox emits no ticks while it is stopped, so every rider, every phase and
+## every timer in the simulation simply stands still for the length of the
+## handover - without a pause flag anywhere in [code]sim/[/code], and without a
+## single line that has to remember to check one. The arena is still standing and
+## nothing has been freed; it resumes mid-match when a new clock starts.
+func suspend() -> void:
+	if is_up:
+		NetworkTime.stop()
+	if transport != null:
+		transport.close()
+	transport = null
+	is_up = false
+	multiplayer.multiplayer_peer = null
+	_disconnect_session_signals()
+
+
+## Become the host of a session that already exists, on [param port].
+##
+## Called by [HostMigration] on the elected peer, after [method suspend].
+func become_host(port: int, max_peers: int = 4) -> Error:
+	var t := _rebuild_link()
+	_session_port = port
+	var err := t.host(port, max_peers)
+	if err != OK:
+		_report_failure("could not take the match over on port %d: error %d" % [port, err])
+		return err
+	print("[net] taking the match over as host on port %d" % port)
+	return await _begin(t)
+
+
+## Dial the peer that has taken the match over.
+##
+## The short timeout is the point: a migration walks the succession order, so a
+## candidate that does not answer has to be given up on rather than waited for.
+func rejoin(address: String, port: int) -> Error:
+	var t := _rebuild_link()
+	_session_port = port
+	var err := t.join(address, port)
+	if err != OK:
+		return err
+	return await _begin(t, MIGRATE_TIMEOUT)
+
+
+## Remember the shape of the link so a later session can be carried the same
+## way. See [member _link].
+func _remember_link(t: NetTransport) -> void:
+	var wrapper := t as DebugLatencyTransport
+	if wrapper == null:
+		_link = {}
+		return
+	_link = {
+		"delay": wrapper.one_way_delay_ms, "jitter": wrapper.jitter_ms,
+		"loss": wrapper.loss_pct, "seed": wrapper.rng_seed,
+	}
+
+
+func _rebuild_link() -> NetTransport:
+	if _link.is_empty():
+		return ENetTransport.new()
+	return DebugLatencyTransport.wrapping(ENetTransport.new(),
+		float(_link["delay"]), float(_link["jitter"]), float(_link["loss"]),
+		int(_link["seed"]))
+
+
+## Shut the session down on purpose. Unlike [method suspend], this is the end of
+## it: a migration is disarmed, so nothing tries to take over a match that is
+## being left deliberately.
 func close() -> void:
+	migration_armed = false
 	if not is_up and transport == null:
 		return
 	if is_up:
@@ -171,6 +343,7 @@ func close() -> void:
 	transport = null
 	is_up = false
 	multiplayer.multiplayer_peer = null
+	_disconnect_session_signals()
 
 
 func describe() -> String:
@@ -179,11 +352,14 @@ func describe() -> String:
 	return transport.describe()
 
 
-func _begin(t: NetTransport) -> Error:
+## [param connect_timeout] is how long a client waits for the far end. A
+## migration passes a short one: it has other candidates to try.
+func _begin(t: NetTransport, connect_timeout: float = CONNECT_TIMEOUT) -> Error:
 	transport = t
 	is_server = t.is_server()
 	multiplayer.multiplayer_peer = t.peer()
 
+	_disconnect_session_signals()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connection_failed.connect(_on_connection_failed)
@@ -194,12 +370,17 @@ func _begin(t: NetTransport) -> Error:
 	if not is_server:
 		# The clock sync below is an RPC, so the link has to be live first.
 		if multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
-			var timeout := get_tree().create_timer(CONNECT_TIMEOUT)
+			var timeout := get_tree().create_timer(connect_timeout)
 			# Whichever lands first wins; the timer is what turns a dead host
 			# into a reported failure instead of a hang.
 			await _race(multiplayer.connected_to_server, timeout.timeout)
 			if multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
-				_report_failure("no answer from the host after %.0fs" % CONNECT_TIMEOUT)
+				if connect_timeout < CONNECT_TIMEOUT:
+					# A candidate that did not answer. The caller has an order
+					# to walk, so this is a result rather than a failure.
+					suspend()
+					return ERR_TIMEOUT
+				_report_failure("no answer from the host after %.0fs" % connect_timeout)
 				return ERR_TIMEOUT
 
 	# Awaited because on a client this returns only once the initial sync is in.
@@ -224,8 +405,29 @@ func _race(a: Signal, b: Signal) -> void:
 		await get_tree().process_frame
 
 
+## Signals are reconnected for each session, so a migration does not leave the
+## previous one's connections behind. Godot's MultiplayerAPI keeps them across a
+## peer swap, and a second connect is an error rather than a no-op.
+func _disconnect_session_signals() -> void:
+	for pair: Array in [
+		[multiplayer.peer_connected, _on_peer_connected],
+		[multiplayer.peer_disconnected, _on_peer_disconnected],
+		[multiplayer.connection_failed, _on_connection_failed],
+		[multiplayer.server_disconnected, _on_server_disconnected],
+	]:
+		var sig: Signal = pair[0]
+		var handler: Callable = pair[1]
+		if sig.is_connected(handler):
+			sig.disconnect(handler)
+
+
 func _on_peer_connected(peer_id: int) -> void:
 	print("[net] peer %d joined" % peer_id)
+	# The carrier may have per-link settings to apply, and a server has no link
+	# to a peer until it arrives. See ENetTransport.TIMEOUT_MIN_MS, which is what
+	# decides how quickly this host would notice that peer going away.
+	if transport != null and is_server:
+		transport.watch(peer_id)
 	peer_joined.emit(peer_id)
 
 
@@ -238,7 +440,12 @@ func _on_connection_failed() -> void:
 	_report_failure("connection refused")
 
 
+## The host has gone. A handover if anything is standing by, a failure if not.
 func _on_server_disconnected() -> void:
+	if migration_armed:
+		print("[net] the host has gone; standing by to re-form")
+		host_lost.emit()
+		return
 	_report_failure("host went away")
 
 

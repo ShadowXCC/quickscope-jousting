@@ -512,7 +512,10 @@ func _rollback_tick(delta: float, tick: int, is_fresh: bool) -> void:
 		# A mount on the line is held there, inside the tick function, so that
 		# netfox's rollback cannot undo the placement. See hold_on_the_line.
 		var entry := flow.at(tick)
-		if entry.phase == RoundFlow.PHASE_ROUND_START and rails != null:
+		# A round start, and from M9 a re-form after a host migration: both put
+		# the pair back on a pass's line and both have to survive a rollback.
+		# See RoundFlow.LINE_PHASES.
+		if RoundFlow.LINE_PHASES.has(entry.phase) and rails != null:
 			hold_on_the_line(rails.layout.separation_for_pass(entry.pass_index),
 				entry.pass_index)
 		# Nothing else is touched: a mount on the line has been placed by

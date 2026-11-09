@@ -72,6 +72,17 @@ func _wrap(server: bool) -> void:
 	_is_server = server
 
 
+## Both forwarded to the real carrier: the impairment sits above ENet, so it is
+## ENet that holds the links and knows where they come from.
+func watch(peer_id: int) -> void:
+	if inner != null:
+		inner.watch(peer_id)
+
+
+func address_of(peer_id: int) -> String:
+	return inner.address_of(peer_id) if inner != null else ""
+
+
 ## Impairment counters, for test output. Empty before the link is up.
 func stats() -> Dictionary:
 	if _latency_peer == null:
