@@ -256,6 +256,68 @@ func test_a_centred_plate_takes_the_shot_the_body_would_have() -> void:
 	assert_int(hit.seat).is_equal(Hitboxes.SEAT_SECOND)
 
 
+func test_the_plate_can_be_swung_that_high_by_a_player(
+) -> void:
+	# [b]M7 found that it could not.[/b] The test below places the plate by
+	# writing [member Rider.shield_pitch] directly, which is the right way to
+	# test the geometry and the wrong way to find out whether anybody can ask
+	# for it. Through input they could not: [method Rider._advance_shield] swings
+	# toward the [i]clamped[/i] aim, and a rifle's pitch stops at
+	# [member RiderTuning.aim_pitch_max_deg] - 25 degrees, against an arc of 60.
+	# From a pivot at 1.95 m on a 0.55 m arm that is a plate topping out at
+	# 2.68 m against a head at 2.86: short by 0.18 m, for the whole of M5 and M6,
+	# with the unit test passing throughout.
+	#
+	# So this is the same claim as the one below, made through the only route a
+	# player has. See [method Rider.clamped_aim_at].
+	var mount := _mount(RailsPath.LANE_A, 300.0, 2, true)
+	var second := mount.seat_at(Hitboxes.SEAT_SECOND) as Rider
+	var primary := mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+	var head: Vector3 = primary.pose_at(0) * Hitboxes.HEAD_CENTRE
+	var from := head + mount.global_transform.basis * Vector3(0.0, 0.0, -300.0)
+	var dir := (head - from).normalized()
+
+	# What the plate has to reach, as a pitch, and what a rifle's clamp allows.
+	var pivot: Vector3 = second.pose_at(0) * Hitboxes.SHIELD_PIVOT
+	var needed := asin(clampf((head.y - pivot.y) / Hitboxes.SHIELD_REACH, -1.0, 1.0))
+	assert_float(needed).override_failure_message(
+		"covering the head needs %.1f degrees of pitch, inside the rifle's %.1f"
+		% [rad_to_deg(needed), (RiderTuning.new() as RiderTuning).aim_pitch_max_deg]) \
+		.is_greater(deg_to_rad((RiderTuning.new() as RiderTuning).aim_pitch_max_deg))
+
+	# Ask for it the way a player does: hold the aim up and let the arm swing.
+	# 150 deg/s needs about half a second to cross the arc.
+	second.input.aim_pitch = Hitboxes.SHIELD_ARC
+	second.input.aim_yaw = 0.0
+	for tick in 90:
+		second.advance(TICK, tick)
+
+	assert_float(second.shield_pitch).override_failure_message(
+		"the plate stopped at %.1f degrees, needing %.1f"
+		% [rad_to_deg(second.shield_pitch), rad_to_deg(needed)]) \
+		.is_greater_equal(minf(needed, Hitboxes.SHIELD_ARC) - 0.001)
+	var hit := _resolve(mount, from, dir, 0)
+	assert_int(hit.zone).override_failure_message(
+		"a plate swung up by input should screen the primary's head, got %s"
+		% hit.describe()).is_equal(Hitboxes.ZONE_SHIELD)
+	assert_int(hit.seat).is_equal(Hitboxes.SEAT_SECOND)
+
+
+func test_a_rifle_carrier_keeps_the_rifles_pitch_limits() -> void:
+	# The other half of the same change: widening the clamp for a plate must not
+	# widen it for the rifle, or every rider could suddenly aim 60 degrees up and
+	# the host's own clamp in the shot path would disagree with the simulation.
+	var mount := _mount(RailsPath.LANE_A, 300.0, 1)
+	var primary := mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+	var limit := deg_to_rad((RiderTuning.new() as RiderTuning).aim_pitch_max_deg)
+	var clamped := primary.clamped_aim_at(0.0, Hitboxes.SHIELD_ARC, 0)
+	assert_float(clamped.y).is_equal_approx(limit, 0.0001)
+	# And the plain form, which is what MatchSim uses to resolve a shot, is
+	# untouched for everybody.
+	assert_float(primary.clamped_aim(0.0, Hitboxes.SHIELD_ARC).y) \
+		.is_equal_approx(limit, 0.0001)
+
+
 func test_the_plate_is_only_ever_in_one_place() -> void:
 	# docs/DESIGN.md's M5 decision, as the thing it actually reduces to: one
 	# plate, one job per shot. It is a plate on an arm, not a wall, so it is

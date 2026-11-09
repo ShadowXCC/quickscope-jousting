@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1botch0m7a"]
+
+[ext_resource type="Script" path="res://tests/net/bot_check.gd" id="1_bot"]
+
+[node name="BotCheck" type="Node"]
+script = ExtResource("1_bot")

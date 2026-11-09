@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, gdUnit4 unit tests, the M6 split check, the
-# M5 team check, the M4 match check, the
+# Runs every check: scripts compile, gdUnit4 unit tests, the M7 bot check, the
+# M6 split check, the M5 team check, the M4 match check, the
 # M3 round check, the netfox spike, the M1 ride check and the M2 shot check
 # across the latency sweep docs/DESIGN.md calls for, both again through the
 # below-ENet proxy, the rewind-window clamp at a latency past the window, and a
@@ -38,6 +38,14 @@ step "gdUnit4: pure logic"
 $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
 	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
+
+step "M7 bot check: the three practice kinds, the tiers, and a bot second"
+# M7's done-when. QUICK skips the tier comparison and the duel, which are the
+# two long runs: they measure hit rates through the whole shot path, and a hit
+# rate needs shots.
+QUICK="$QUICK" tools/bot_check.sh 2>&1 | tail -3 | grep -E "bot check: (PASS|FAIL)" \
+	|| failed+=("bot check")
+sleep 3
 
 step "M6 split check: a splitscreen pair joins an online 2v2"
 # M6's done-when. Three processes rather than four, because two of the four

@@ -70,10 +70,10 @@ var _noticed_tick := -1
 ## shot's timing error is hashed from, so one attempt has one intended moment
 ## rather than a fresh one every tick.
 var _attempt_tick := -1
-## What a second is covering now, as a seat id, and when it last decided. A
-## second re-reads the threat on its reaction cadence rather than every tick -
-## which is what makes a squire's plate slow to answer a scope coming up.
+## What a second is covering now, as a seat id, and which pass it took that job
+## for. [b]One plate, one job, one pass[/b] - see [method _drive_second].
 var _covering := Hitboxes.SEAT_PRIMARY
+var _committed_pass := -1
 var _decided_tick := -1
 
 ## Shots this bot has fired and landed, for the harness and for M8's stats.
@@ -92,6 +92,22 @@ func is_lining_up() -> bool:
 ## second.
 func covering() -> int:
 	return _covering
+
+
+## The pass this bot took its current plate job for, or -1 before it has taken
+## one. A test asks this to tell a commitment from a coincidence.
+func committed_pass() -> int:
+	return _committed_pass
+
+
+## The point on this mount the plate is being asked to shadow right now.
+##
+## Public because the harness measures the screen against it: whether the plate
+## is doing the job the bot chose is a different question from whether the bot
+## chose the job the enemy happened to take, and only the first one is about
+## this code. See tools/bot_check.sh.
+func cover_point(tick: int) -> Vector3:
+	return _cover_point(_covering, tick)
 
 
 func setup(p_rider: Rider, p_sim: MatchSim = null, p_bot: BotDifficulty = null) -> void:
@@ -282,9 +298,10 @@ func _drive_duellist(tick: int) -> void:
 ##
 ## [b]It covers whichever of two things the enemy rifle is nearer to pointing
 ## at[/b] - its primary's exposed head, or its own chest - which is the decision
-## docs/DESIGN.md's M5 note says the role turns on every pass. The choice is
-## re-read on the bot's reaction cadence rather than every tick, so a slow tier's
-## plate is slow to answer a scope coming up and a champion's is not.
+## docs/DESIGN.md's M5 note says the role turns on every pass. It takes that job
+## once the threat is close enough for the reading to mean anything and then
+## keeps it for the pass; see [method _choose_a_job] for what re-reading it every
+## few ticks did instead.
 ##
 ## [b]And it puts the plate on the incoming line, not on the thing it is
 ## protecting.[/b] A plate is a plate, held flat to what is coming
@@ -294,20 +311,22 @@ func _drive_duellist(tick: int) -> void:
 func _drive_second(tick: int) -> void:
 	var input := rider.input
 	var threat := _threat_at(tick)
-
-	if tick - _decided_tick >= bot.reaction_ticks() or _decided_tick < 0:
-		_covering = _worth_covering(threat, tick)
-		_decided_tick = tick
+	_choose_a_job(threat, tick)
 
 	var plate := _plate_aim(threat, tick)
 	input.aim_yaw = plate.x
 	input.aim_pitch = plate.y
 
-	# The glass freezes the plate (Rider._advance_shield), so raising it is a
-	# choice to stop screening for a moment. Taken only when no rifle is up:
-	# reading a range is worth nothing if the round arrives while you are doing
-	# it.
-	input.scope = not _under_the_gun(tick) and _plate_is_set(plate)
+	# [b]The glass is a question about the gap, not about the enemy's scope.[/b]
+	# It freezes the plate, so raising it is a choice to stop screening - and the
+	# first version of this raised it whenever no rifle was currently up, which
+	# measured as a plate that never once got into the line: a quickscope is
+	# 300 ms from the hip, shorter than any tier's reaction, so "no rifle is up"
+	# was true almost always and the plate stayed frozen while the teams closed.
+	# A second that waits to see a scope has already been shot. So the plate's
+	# job starts at a range (see BotDifficulty.screen_from_m) and the scope only
+	# ever brings the glass down early.
+	input.scope = _gap_at(tick) > bot.screen_from_m() and not _under_the_gun(tick)
 
 	# The primary drives in a 2v2, so these are ignored while this bot is a
 	# second - and are written anyway, because the moment its primary dies it
@@ -439,12 +458,18 @@ func _sight_at(tick: int) -> Vector3:
 
 ## The point on a target this bot is trying to put the round through: the chest
 ## by default, the head once it is close enough to believe in it.
+##
+## [b]The upper chest, because the middle of the chest is the horse.[/b] The
+## first firing bot aimed at the torso capsule's centre and landed every single
+## hit on the animal - the neck screens that line at every separation on the
+## ladder. See [constant Hitboxes.CHEST_POINT]; the same measurement moved
+## [AimAssist]'s pull, which had the same point in it.
 func _aim_point(target: Rider, tick: int) -> Vector3:
 	var pose := target.pose_at(tick)
 	var origin := _sight_at(tick)
-	var torso: Vector3 = pose * ((Hitboxes.TORSO_A + Hitboxes.TORSO_B) * 0.5)
-	if not bot.takes_the_head_at(origin.distance_to(torso)):
-		return torso
+	var chest: Vector3 = pose * Hitboxes.CHEST_POINT
+	if not bot.takes_the_head_at(origin.distance_to(chest)):
+		return chest
 	return pose * Hitboxes.HEAD_CENTRE
 
 
@@ -458,13 +483,48 @@ static func _step_aim(from: Vector2, wanted: Vector2, step: float) -> Vector2:
 
 # --- The plate ---
 
-## Which seat's protection is worth the plate right now: this bot's own, or its
-## primary's head.
+## Take a job for this pass, and then hold it.
+##
+## [b]One plate, one job per pass - and it has to be per pass, which the first
+## build of this found out the hard way.[/b] docs/DESIGN.md's M5 note says the
+## second chooses [i]every pass[/i] whether it covers the primary's exposed head
+## or its own chest, and the first version read the threat again on every
+## reaction tick instead. The two candidate positions are a hundred degrees
+## apart, the plate swings at 150 deg/s, and an enemy's aim wanders across the
+## midpoint constantly - so the plate spent the whole pass in transit between two
+## places and arrived at neither. Measured as a screen that was in the line on 14
+## of 552 chances.
+##
+## So the choice is made once, when the threat first comes inside the range the
+## plate matters at, and kept until the pass changes. That is also the decision
+## the role is supposed to be about: committing, and living with it.
+func _choose_a_job(threat: Rider, tick: int) -> void:
+	var pass_index := rider.flow.pass_at(tick) if rider.flow != null else 0
+	if pass_index != _committed_pass:
+		# A new pass: the job is open again, and stays open until the rifles are
+		# close enough for the reading to mean anything.
+		_committed_pass = -1
+	if _committed_pass >= 0:
+		return
+	if threat == null or _gap_at(tick) > bot.screen_from_m():
+		# Nothing to read yet. Screen the primary in the meantime, which is the
+		# chair holding the rifle and the one the team cannot afford to lose.
+		_covering = Hitboxes.SEAT_PRIMARY
+		return
+	if _decided_tick < 0:
+		_decided_tick = tick
+	if tick - _decided_tick < bot.reaction_ticks():
+		return
+	_covering = _worth_covering(threat, tick)
+	_committed_pass = pass_index
+	_decided_tick = -1
+
+
+## Which seat's protection is worth the plate: this bot's own, or its primary's
+## head.
 ##
 ## Decided by where the enemy rifle is actually pointed, which is what a person
-## watching a scope come up is reading too. With no threat it screens its
-## primary, because that is the chair holding the rifle and the one the team
-## cannot afford to lose.
+## watching a scope come up is reading too.
 func _worth_covering(threat: Rider, tick: int) -> int:
 	if threat == null or rider == null or rider.mount == null:
 		return Hitboxes.SEAT_PRIMARY
@@ -516,42 +576,59 @@ func _plate_aim(threat: Rider, tick: int) -> Vector2:
 		* Transform3D(Basis(), rider.seat_offset_at(tick))
 	var pivot: Vector3 = pose * Hitboxes.SHIELD_PIVOT
 	var point := _cover_point(_covering, tick)
+	# Where the shot would come from. With no rifle on the field, from down the
+	# lane, which is where one comes from if one comes at all.
+	var origin := point + (point - pivot).normalized() * -100.0 if threat == null \
+		else threat.mount.pose() * threat.sight_offset_at(tick)
 
-	var dir: Vector3
-	if threat == null:
-		# Nothing to screen from: hold the plate between the covered point and
-		# down the lane, which is where a shot comes from if one comes at all.
-		dir = (point - pivot)
-		dir.y = absf(dir.y)
-		if dir.length() < 0.001:
-			dir = Vector3.FORWARD
-	else:
-		var origin: Vector3 = threat.mount.pose() * threat.sight_offset_at(tick)
-		var on_line := _nearest_on_segment(origin, point, pivot)
-		if pivot.distance_to(on_line) > PLATE_GIVE_UP_M:
-			return held
-		dir = on_line - pivot
-		if dir.length() < 0.001:
-			dir = (origin - pivot)
+	var on_line := _nearest_on_segment(origin, point, pivot)
+	if pivot.distance_to(on_line) > PLATE_GIVE_UP_M:
+		return held
 
-	# Into the seat's own frame, which carries the lean: a plate on a rider
-	# rolled toward the tilt is swung in that rolled frame, and the arc is
-	# measured there. See Hitboxes.shield_plate, which applies the swing in
-	# exactly this basis.
-	var local := (pose.basis.inverse() * dir).normalized()
-	var yaw := atan2(-local.x, -local.z)
-	var pitch := asin(clampf(local.y, -1.0, 1.0))
+	# [b]Into the seat's own frame, which carries the lean[/b]: a plate on a
+	# rider rolled toward the tilt is swung in that rolled frame, and the arc is
+	# measured there. See [method Hitboxes.shield_plate], which applies the swing
+	# in exactly this basis.
+	var basis := pose.basis.inverse()
+	var wanted := on_line - pivot
+	var pitch := 0.0
+	if wanted.length() > 0.001:
+		pitch = asin(clampf((basis * wanted).normalized().y, -1.0, 1.0))
+
+	# [b]The yaw comes from the bearing to the shot, not from the direction the
+	# plate is being asked to travel in - and that distinction was a real
+	# fault.[/b] Covering a head behind and above the pivot asks for a plate held
+	# almost vertically, and a vertical vector has no horizontal part worth
+	# taking an angle of: its yaw is float noise. It came out as PI, clamped to
+	# the edge of the arc, and left the plate parked at the corner of its travel,
+	# 0.48 m off to one side - where it blocked the line on a still horse and
+	# slid off it on a weaving one. Measured as a plate that got into the line on
+	# zero of 1190 chances over an impaired link.
+	#
+	# The bearing is the right number anyway: the plate's face is fixed to the
+	# rider ([method Hitboxes.shield_plate] swings its position, not its facing),
+	# so the yaw is where along the arc it stands, and the place to stand is
+	# between the muzzle and what it is covering.
+	var bearing := basis * (origin - pivot)
+	var yaw := 0.0
+	if Vector2(bearing.x, bearing.z).length() > 0.01:
+		yaw = atan2(-bearing.x, -bearing.z)
+
 	return Vector2(
 		clampf(yaw, -Hitboxes.SHIELD_ARC, Hitboxes.SHIELD_ARC),
 		clampf(pitch, -Hitboxes.SHIELD_ARC, Hitboxes.SHIELD_ARC),
 	)
 
 
-## Whether the plate has arrived where it was asked to go, within a few degrees.
-## What a second checks before spending a moment on the glass.
-func _plate_is_set(wanted: Vector2) -> bool:
-	return absf(wrapf(wanted.x - rider.shield_yaw, -PI, PI)) < deg_to_rad(6.0) \
-		and absf(wanted.y - rider.shield_pitch) < deg_to_rad(6.0)
+## Metres of ground between the two teams, as the bot can see it.
+##
+## Read off the mounts rather than asked of the simulation, so the brain stays
+## drivable by a test with two horses and no session.
+func _gap_at(_tick: int) -> float:
+	var enemy := _enemy_mount()
+	if rider == null or rider.mount == null or enemy == null or rider.rails == null:
+		return INF
+	return rider.rails.gap_between(rider.mount.distance, enemy.distance)
 
 
 ## The point on segment [param a]..[param b] nearest to [param p].

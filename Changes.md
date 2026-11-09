@@ -1,5 +1,127 @@
 # Changes
 
+## 0.8.0 — M7: bots and practice (2026-11-08)
+
+Practice is now a match you can lose. Every empty chair fills with a bot, and
+what sort of bot is a rule the host picks: dummies, mobile targets, or a duel
+bot that shoots back in three tiers. Standing dummies at every pass range are a
+separate switch, for learning what 380 m looks like through a scope.
+
+**A tier is a set of human limits, never a hit roll**
+- `BotDifficulty` is seven numbers a person has: how long it takes to notice,
+  how fast it can swing a rifle, how precisely it holds one, how well it times
+  the snap window, how much speed it gives up to settle the sway, how far out it
+  will try, and whether it believes it can take the head.
+- A bot writes the same `RiderInput` a player does and fires through
+  `MatchSim.fire`. There is no second kind of bullet: the same accuracy curve,
+  the same bolt, the same ammunition, the same rewind. Nothing downstream knows.
+- **Nothing is random.** Aim wander is a sum of sines in the tick and shot
+  timing is a hash of it, so a practice run is repeatable - otherwise a tier
+  that looked harder than another one was a tier that got luckier.
+- Nothing in the bot even reads its own hit count. A bot that knew its hit rate
+  would be a bot correcting toward one.
+- Measured through the shot path over the same seeded run: hit rates of 10%,
+  16% and 47%, and kills of 1, 3 and 9. A squire's shots land 133-350 ms into
+  the scope-in with half outside the window; a champion's sit at 233-250 ms and
+  every hit is a head.
+- No magnetism for bots. `AimAssist` exists so a thumbstick stays competitive,
+  and a bot has no thumbstick.
+
+**A head at 500 m was being decided by rounding, and had been since M2**
+- `Vector3` holds 32-bit components, so `b*b - (mm - rr)` at 500 m subtracts two
+  numbers near 250,000 - where representable values are 0.031 apart - to produce
+  an answer of 0.029. Against a 0.17 m head it returned +0.031 dead centre,
+  exactly 0.000 at 0.14 m **and** 0.169 m off, and -0.031 at 0.25 m off. No
+  resolution anywhere inside the head. A ray straight down the axis of a 0.12 m
+  arm at 500 m came back a clean miss.
+- It failed quietly: the zone was plausible, and the shooter and host always
+  agreed because both ran the same broken arithmetic - so M2's done-when was
+  satisfied the whole time. The only symptom was long shots that felt like they
+  should have landed.
+- Every existing ray test was written at a few metres with the volume dead
+  ahead, which is exactly where the cancellation is exact. It takes range and an
+  angle together, which is what a dummy standing at 500 m turned out to be.
+- The sphere now takes the perpendicular miss distance; the capsule is written
+  as cross products. Both change sign exactly at the radius.
+
+**The magnetism was pulling controller players onto the horse**
+- It aimed at the torso capsule's centre, 2.05 m. The horse's neck tops out at
+  2.135 m and a sight sits at 2.12 m, so that shot resolves as `ZONE_HORSE` at
+  500, 380, 280, 200 and 140 m - every separation on the ladder.
+- The feature exists so a thumbstick and a Deck stay competitive with a mouse,
+  and it was dragging the reticle onto cover. One named point,
+  `Hitboxes.CHEST_POINT`, now serves the assist and the bots. The bots found it
+  by landing every early hit on the animal.
+
+**The plate could not reach what M5 says it covers**
+- M5's decision is the primary's head *or* the second's chest, and the unit test
+  pins both - by writing `shield_pitch` directly. Through input neither a player
+  nor a bot could get there: the swing follows the clamped aim, a rifle's pitch
+  stops at 25 degrees, the plate's arc is 60. The plate topped out 0.18 m below
+  the head, for the whole of M5 and M6, with the test passing.
+- The clamp now follows the instrument. An arm holding a plate overhead is not
+  holding a rifle. The cost is honest: aim is also where you are looking, so a
+  second screening high cannot read the field while it does.
+
+**One plate, one job, one pass**
+- The first bot second chose what to cover every 320 ms. The two positions are
+  100 degrees apart and the plate swings at 150 deg/s, so it spent whole passes
+  in transit and arrived at neither: in the line on 14 of 552 chances.
+- docs/DESIGN.md already said it - the second chooses *every pass*. It now takes
+  a job when the threat comes inside the range a plate matters at and keeps it:
+  361 of 368 chances with the plate where it meant to be.
+- A second fault hid under the first. Covering a head behind and above the pivot
+  asks for a nearly vertical plate, and a vertical vector has no horizontal part
+  worth taking an angle of - the yaw was float noise, clamped to the edge of the
+  arc, parking the plate 0.48 m to one side. It comes from the bearing to the
+  muzzle now.
+- The glass is a question about range, not about the enemy's scope. The first
+  version raised it whenever no rifle was currently up, which is almost always:
+  a quickscope is 300 ms, shorter than any tier's reaction. A second that waits
+  to see a scope has already been shot.
+
+**Standing dummies, which are a different thing from a dummy in a chair**
+- A chair cannot stand still - `min_speed` is 8 m/s - so a dummy chair is a
+  rider on a known line at a known pace, for learning the damage zones.
+  `PracticeRange` is the other half: ten targets, one per pass range on each
+  outer edge, which really do not move.
+- They stand outside the rails, so switching the range on cannot change a duel.
+  A hit gives a zone and a range and nothing else: no lane, so no condition to
+  apply it to, so no kill and no score.
+- They are built from the hitbox constants and `ArenaBuilder` raises its meshes
+  from the same numbers, so what you see is what you shoot - the discipline the
+  barrier and the rails already kept.
+- Hit at 465-492 m in the check, with the shooter's prediction and the host's
+  resolution agreeing on every one.
+
+**Picking a bot is a rule, like the team size**
+- `MatchRules.bot_key` and `practice_range` travel with the seat mapping, so a
+  client watching a practice match knows what it is watching and M9's migration
+  can carry it. One key for the kind and the tier together: a tier means nothing
+  for a bot that does not shoot.
+- Lobby rows for both, and `--bot=KIND` and `--range` on the command line. An
+  unknown key is named rather than ignored.
+
+**Verified**
+- `tools/bot_check.sh`: nine runs. Dummies and mobile targets fill every chair,
+  fire nothing and die to the harness; the three tiers fire through the whole
+  shot path and get harder down the table; a knight and the harness kill each
+  other in one duel; the range resolves bodies with no score and no divergence;
+  and a 2v2 over an 80 ms / 5% link gives each player a bot second, with both
+  peers agreeing at every sample tick about the match and about the chair nobody
+  is sitting in.
+- 326 unit tests, including the tier table's ordering, the long-range ray
+  resolution, the assist's aim point at every separation, and the plate reaching
+  the head through input.
+
+**Not done in M7, by design**
+- **The feel of any of it.** Nobody has played against a champion. Whether 47%
+  with every hit a headshot is a fair fight or a wall is a question for a
+  sitting.
+- **Deck-class hardware**, now owed by four milestones. M7 is the first version
+  where the number might actually move: up to three bots to simulate and ten
+  dummies to draw.
+
 ## 0.7.0 — M6: two players, one machine (2026-11-08)
 
 Two people can now play on one screen, side by side, and join an online 2v2

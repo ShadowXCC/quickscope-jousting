@@ -51,3 +51,9 @@ this repo. `tools/split_check.sh` runs three of the same Godot processes the
 M1-M5 checks already ran - one fewer than M5, because two of the four chairs are
 two players in one process. Nothing new was installed with apt, snap, flatpak or
 pip.
+
+**M7 added no software.** The bots, the tier table, the standing dummies and the
+bot check are all GDScript written in this repo. `tools/bot_check.sh` runs the
+same Godot processes every check since M1 has run - mostly one at a time, since
+practice is a lone host, and two for the paired 2v2 at the end. Nothing new was
+installed with apt, snap, flatpak or pip.

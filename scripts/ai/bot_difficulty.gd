@@ -341,6 +341,25 @@ func aim_error(tick: int, range_m: float) -> Vector2:
 	return Vector2(yaw, pitch) * amp
 
 
+## The gap at which a second stops reading ranges and starts holding the plate
+## in the line, in metres.
+##
+## [b]A second cannot do both, which is the whole of the role.[/b] The glass
+## freezes the plate ([method Rider._advance_shield]), so every tick spent on a
+## range is a tick the screen is wherever it was left. The honest division is by
+## distance: far out nothing can reach you and a range is worth more than a
+## plate, and from here in it is the other way round.
+##
+## [b]Scaled by the tier, because knowing when to stop ranging is the skill.[/b]
+## A champion puts the glass down while the gap is still wide; a squire is still
+## reading numbers when the rifles are already in range of it. Which is also why
+## this is not keyed off the enemy's scope coming up: a quickscope is 300 ms from
+## the hip, and a bot that waited to see one has already been shot. See
+## [method BotRider._drive_second].
+func screen_from_m() -> float:
+	return lerpf(180.0, 420.0, clampf(cover_skill, 0.0, 1.0))
+
+
 ## The throttle a bot wants while it is lining up a shot: braking settles the
 ## sway, and how much of that it is willing to pay for is the tier's.
 func steady_throttle() -> float:

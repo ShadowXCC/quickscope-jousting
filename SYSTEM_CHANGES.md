@@ -64,3 +64,9 @@ below record the places where that was a real choice rather than an accident.
 - **Two new input actions** in `project.godot`: `local_join` (P) and
   `seat_cycle` (Tab, or the pad's D-pad right). Inside the project file, not in
   any system-wide input configuration.
+- **M7 changed nothing outside the repo.** The bots are nodes the host adds to
+  riders nobody is sitting in; the practice dummies are derived from
+  `ArenaLayout` and exist only while the rules ask for them. `tools/bot_check.sh`
+  writes its logs to a temp folder, or to `OUT` if set, like every other check.
+  No new input actions, no new project settings, nothing written outside the
+  working tree.

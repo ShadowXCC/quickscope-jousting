@@ -37,7 +37,7 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Transport | One interface, **ENet first** (LAN + direct IP), **Steam Networking slotted in later** |
 | Hosting | **Player-hosted listen server, with host migration** |
 | Splitscreen | **2 players local, side by side**, devices claimed rather than assigned; a local pair can join an online match and may take any two free chairs (decided in M6) |
-| Practice | Static dummies + mobile non-firing bot + **firing duel bot** with difficulty tiers |
+| Practice | Static dummies + mobile non-firing bot + **firing duel bot** with difficulty tiers; a tier is a set of human limits and never a hit roll, and the dummies are both a chair holding its line and a row of standing targets at every pass range (decided in M7) |
 | Build order | **Authoritative sim from the first commit**; every mode runs through it |
 | Language | **GDScript**; C++ GDExtension only if profiling on Deck demands it |
 | Art style | **Stylized mid-poly, crisp silhouettes**, optimized for reading a rider at 500m |
@@ -942,6 +942,11 @@ scripts/
     ray_math.gd                 # ray vs sphere / capsule / box / ground — added in
                                 #   M2, split out of lag_compensation.gd so the maths
                                 #   can be tested against hand-computed answers
+    practice_range.gd           # the standing dummies, at each separation on the
+                                #   ladder (M7). Never move, so both halves of the
+                                #   shot path test them unrewound; a rider's volumes
+                                #   and zones, and nobody's condition, so a hit on
+                                #   one is a zone and a range and no consequence
     static_world.gd             # the arena as solid boxes, from ArenaLayout — added
                                 #   in M2; arena_builder.gd raises its meshes from
                                 #   this list, so what you see, what you ride into
@@ -955,11 +960,17 @@ scripts/
     damage.gd                   # wound model
     hitboxes.gd                 # zone definitions
   ai/
-    target_rider.gd             # rides, never fires — added in M2 so the quickscope
-                                #   can be tuned without a second machine. Plugs in
-                                #   where bot_rider.gd will
-    bot_rider.gd
-    bot_difficulty.gd
+    bot_rider.gd                # what fills a chair nobody is in: rides, and in M7
+                                #   also tracks, scopes, times the window and pulls
+                                #   the trigger. Writes the same RiderInput a player
+                                #   does and fires through MatchSim.fire, so the
+                                #   simulation cannot tell. Host-side. Replaced M2's
+                                #   target_rider.gd, which rode and never fired —
+                                #   exactly where that file said M7 would plug in
+    bot_difficulty.gd           # the three kinds and the firing bot's three tiers,
+                                #   as a table of human limits: reaction, swing rate,
+                                #   aim error, window timing, cover, range. Never a
+                                #   hit roll (M7)
   client/
     local_player.gd             # input + prediction + reconciliation
     remote_rider_view.gd        # interpolation
@@ -1010,7 +1021,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M4** | ✅ **Done** (v0.5.0) — Complete 1v1 match loop, HUD, killcam, lobby | A first-to-3 match plays start to finish — verified: `tools/match_check.sh` plays one to its end as two processes and then a rematch, at 80 ms and at 250 ms, with both peers stopping on the same tick at the same score. Deck profiling still owed |
 | **M5** | ✅ **Done** (v0.6.0) — 2v2 + second role: two riders to a horse, ranging, shield, rifle inheritance | 2v2 playable, handoff collapses cleanly into 1v1 rules — verified: `tools/team_check.sh` plays a 2v2 round as **four** real processes, one to a chair, at 80 ms and at 250 ms; all four agree at every sample tick about phase, pass, round, both sides and the score, the handoff is dated identically everywhere, and a round ends only on a wipe. Deck profiling still owed |
 | **M6** | ✅ **Done** (v0.7.0) — 2P splitscreen side by side, devices claimed rather than assigned, a local pair joins an online match | Two local players fill one online 2v2 team — verified: `tools/split_check.sh` plays a 2v2 as **three** processes, lane B being one machine with two players, at 80 ms and at 250 ms. All three peers agree lane B's two chairs are one peer's, the pair's chairs carry 40° of separate aim, every trigger resolves for the chair that pulled it, the round waits for all four chairs, and all three agree at every sample tick. Deck profiling is now measurable from the shipped build (`--profile`); the numbers are still owed |
-| **M7** | Bots + practice mode (dummies / mobile / firing duel bot w/ tiers) | All three practice tiers usable; bots fill offline match slots |
+| **M7** | ✅ **Done** (v0.8.0) — Bots + practice mode: dummies, mobile targets, a firing duel bot in three tiers, a bot second that screens, and standing dummies at every pass range | All three practice tiers usable; bots fill offline match slots — verified: `tools/bot_check.sh` plays each kind as a real match. Dummies and mobile targets fill every empty chair, fire nothing and are killable; the three tiers fire through the whole shot path and get harder down the table (hit rate 10% / 16% / 47%, kills 1 / 3 / 9 over the same seeded run); a knight and the harness kill each other in one duel; the standing dummies resolve as bodies at 465–492 m with no score and no divergence; and a 2v2 over an 80 ms / 5% link has a bot second beside each player, its plate where it meant to be on 361 of 368 chances, with both peers agreeing at every sample tick about the match **and** about the chair nobody is sitting in |
 | **M8** | Progression, stats, camo shader + definitions, armory UI | Camos applied to horse and rifle, stats persisting |
 | **M9** | Host migration | Host quits mid-round and the match continues |
 | **M10** | Steam transport: `SteamTransport`, lobbies, friend invites | Internet match between two machines with no port forwarding |
@@ -1028,6 +1039,7 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - Verify the rewind window clamp: a 400 ms-ping client must not be able to kill someone who reached cover 300 ms ago.
 - Host migration: kill the host process mid-round and confirm the match resumes with identical scores, ammo, wounds, and shield state.
 - **2v2 (M5):** four real processes, one per seat, at 80 ms / 5% loss. Both seats of both teams must agree about phase, pass, round, sides, score, the plate and every seat's condition — and the handoff must land on the same tick everywhere, since it moves a rider's hitboxes.
+- **Bots (M7):** practice is a match, so it is checked as one. Each kind fills every empty chair through the ordinary seat mapping and the round forms with nobody pressing anything; the two that promise not to shoot are measured for shots fired and for how far they weave; the three firing tiers are measured for hit rate, kills, and where in the scope-in the trigger actually went. A bot second is measured against **the job it took**, not against the shot the enemy happened to take: one plate covers one of two things, so a plate exactly where it meant to be still lets the other round through. And one run is two processes, because a bot writes input the host owns — so a client's account of a chair nobody is sitting in is the claim that nothing downstream can tell a bot from a person.
 - **Splitscreen (M6):** three real processes for four seats, the third holding two. Every peer must agree that the pair's two chairs belong to one peer; the two must carry visibly different input; every shot must resolve for the chair that fired it; and the round must wait for both of them. A pair that was quietly driving one rider twice rides, shoots and replicates perfectly, so "it looked fine" is not evidence here.
 
 **Pure logic (GUT unit tests, no window needed):**
@@ -1040,6 +1052,11 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - The vertical stack (M5) — with a second seated in front, a level shot at the primary's chest is screened and the head is still a kill, stated in metres at each separation on the ladder.
 - `seat_table` (M6) — a peer may hold two chairs; a move relocates the player who asked and not their team-mate; a disconnect empties both; a joining second player sits beside the first in a 2v2 and in the other lane in a duel; and both halves of the mapping survive the wire.
 - `input_device` (M6) — a pad player's actions resolve to the pad events of one pad id and a keyboard player's to keys and mouse buttons, with neither seeing the other's bindings, and the deadzone coming from the action.
+- `bot_difficulty` (M7) — every capability moves the same way down the tier table, so a difficulty setting is not a playstyle; nothing is random, so the same tick makes the same mistake; the aim wander is smooth in time and passes through zero; and the angular half of the error costs more metres with range while the lead half does not.
+- `bot_rider` (M7) — a dummy holds its line, a mobile target weaves and never scopes, a duel bot waits out its reaction and brings the rifle onto the enemy's carrier rather than its screen, nobody scopes past the range they will fire at, and a bot second puts the plate in the line, keeps the glass down when it matters, and becomes a shooter the moment it inherits the rifle.
+- `practice_range` (M7) — a dummy named 380 m stands 380 m from the mark a rider holds at the start of a round, on ground nobody rides and no shot at an enemy crosses; it has a rider's zones and nobody's condition; and a nearer rider clears the dummy index as it takes the hit.
+- `ray_math` long range (M7) — a head at 500 m resolves by aim and not by rounding: stepping across it in centimetres changes hit to miss at the radius, and the returned distance survives the range. See the M7 result below for what this was before.
+- `aim_assist` (M7) — the point the magnetism pulls toward is a chest hit at every separation on the ladder, which the middle of the torso capsule is not; friction slows the player's own input without reversing it; the pull settles instead of oscillating; and a dead rider is not a target.
 
 > **M4 result: the match loop is closed, and the killcam found two bugs in a
 > camera that had been playtested twice.**
@@ -1267,6 +1284,117 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 > Whether 62 degrees of horizontal view is enough to judge the tilt by, whether
 > a 0.78-scale HUD reads at 640 px, and whether two people on one sofa can both
 > find a 500 m silhouette are all questions for a sitting with two pads.
+
+> **M7 result: the bots play, and three of the four faults they found were
+> older than they are.**
+>
+> **The done-when is `tools/bot_check.sh`**, which plays each practice kind as a
+> real match rather than asserting anything about one. Dummies and mobile targets
+> fill every empty chair through the ordinary seat mapping, fire nothing, and are
+> killed by the harness - which is also the proof that a bot is a rider in the
+> simulation and not a decoration. The three firing tiers go through the whole
+> shot path, and get harder down the table: over the same seeded run, hit rates
+> of 10%, 16% and 47% and kills of 1, 3 and 9. The shape of the difference is
+> visible in where the trigger went, measured off the scope-in: a squire's shots
+> land between 133 and 350 ms with half of them outside the 180-280 ms window, a
+> knight's are all inside it, and a champion's sit between 233 and 250 ms and all
+> nine of its hits are heads.
+>
+> **A tier is a set of human limits and never a hit roll.** That was the M7
+> decision and it is the one that shaped everything: reaction, swing rate, aim
+> error, window timing, how much speed it gives up to settle the sway, how far
+> out it is willing to try, and whether it believes it can take the head. A bot
+> could have been made harder by rolling against a target hit rate and bending
+> the round to match, in far less code - and the game would then have contained
+> two kinds of bullet, one resolved by `LagCompensation` and one by arithmetic.
+> Nothing in the bot's behaviour even reads its own hit count, because a bot that
+> knew its hit rate would be a bot correcting toward one.
+>
+> **A head at 500 m was being resolved by rounding, and had been since M2.**
+> `Vector3` holds 32-bit components, so every dot product in `RayMath` carries
+> about seven significant figures. The textbook sphere discriminant is
+> `b*b - (mm - rr)`, and at 500 m both of those terms are near 250,000 - where
+> representable values are 0.031 apart, while the entire answer for a 0.17 m head
+> is `rr`, 0.029. Measured against a head at 500 m, the old form returned +0.031
+> dead centre, exactly 0.000 at both 0.14 m and 0.169 m off, and -0.031 at 0.25 m
+> off: no resolution anywhere inside the head. The capsule form was worse - a ray
+> straight down the axis of a 0.12 m arm at 500 m came back a clean miss.
+>
+> This is the shot the game is named after, and it failed in the quietest
+> possible way. The zone that came back was always plausible; the shooter and the
+> host always agreed, because both ran the same broken arithmetic, so **M2's
+> done-when was satisfied throughout**; and the only symptom was long shots that
+> felt like they should have landed. Every case in
+> `tests/sim/ray_math_test.gd` was written at a handful of metres with the volume
+> dead ahead, which is exactly where the two large numbers are identical and
+> cancel exactly. It took range and an angle together to see it, which is what
+> the practice dummies at 500 m turned out to be. The sphere now takes the
+> perpendicular miss distance and the capsule is written as cross products, so
+> nothing large is ever subtracted from anything large; both track the true
+> answer smoothly and change sign exactly at the radius.
+>
+> **The magnetism was pulling controller players onto the horse.** `AimAssist`
+> aimed at the torso capsule's centre, 2.05 m. The horse's neck tops out at
+> 2.135 m and a rifle's sight sits at 2.12 m, so a level shot at that point
+> resolves as `ZONE_HORSE` at 500, 380, 280, 200 and 140 m - every separation on
+> the ladder. The one feature that exists so a thumbstick and a Deck stay
+> competitive with a mouse was dragging the reticle onto cover. The reachable
+> chest is the band above the neck, which M5 already knew (`second_test.gd` has
+> `test_a_lone_rider_can_be_shot_in_the_upper_chest`) and the assist was never
+> told. It is now one named constant, `Hitboxes.CHEST_POINT`, that both the assist
+> and the bots aim at - the bots found it by landing every single early hit on
+> the animal.
+>
+> **The plate could not reach what M5 says it covers.** The M5 decision is that
+> it covers the primary's head *or* the second's chest, and `second_test.gd` pins
+> both - by writing `shield_pitch` directly. Through input neither a player nor a
+> bot could get there: the swing follows the *clamped* aim, a rifle's pitch stops
+> at 25 degrees, and the plate's own arc is 60. From a pivot at 1.95 m on a 0.55 m
+> arm that is a plate topping out at 2.68 m against a head at 2.86 - short by
+> 0.18 m, every time, for the whole of M5 and M6, with the test passing
+> throughout. The clamp now follows the instrument: an arm holding a plate
+> overhead is not holding a rifle. The cost is paid honestly, because aim is also
+> where a rider is looking - a second screening high is looking high, and cannot
+> read the field while it does.
+>
+> **And one the bots found about themselves: a second that re-reads the threat
+> never arrives anywhere.** The first build chose what to cover on its reaction
+> cadence, every 320 ms. The two candidate positions are a hundred degrees apart,
+> the plate swings at 150 deg/s, and an enemy's aim wanders across the midpoint
+> constantly - so it spent entire passes in transit and arrived at neither,
+> measured as a plate in the line on 14 of 552 chances. The fix was already
+> written down: docs/DESIGN.md says the second chooses *every pass*. It now takes
+> a job when the threat first comes inside the range a plate matters at, and keeps
+> it until the pass changes - 361 of 368 chances with the plate where it meant to
+> be. The yaw had a second fault hiding under the first: covering a head behind
+> and above the pivot asks for a nearly vertical plate, and a vertical vector has
+> no horizontal part worth taking an angle of, so the yaw was float noise that
+> clamped to the edge of the arc and parked the plate 0.48 m off to one side. It
+> is taken from the bearing to the muzzle now, which is the right number anyway.
+>
+> **Measuring a screen means measuring the job it took, not the shot that
+> came.** One plate covers one of two things, so a plate exactly where it meant
+> to be still lets every round aimed at the other one through. The check therefore
+> asks whether the plate stands between the muzzle and the point *the bot chose*,
+> and counts separately how often it also happened to be in the way of the shot
+> actually being lined up (14 of 552, which is the luck). It also excludes the
+> ticks where the second has the glass up - it is reading a range and the plate is
+> frozen, which is the trade the role is built on - and the ticks where the rifle
+> is behind the pair after the crossing, which no position in a 60-degree arc can
+> answer.
+>
+> **Still not claimed: the feel of any of it.** Nobody has played against a
+> champion. Whether a 47% hit rate with every hit a headshot is a fair fight or a
+> wall, whether a squire is a useful first opponent or a joke, and whether the
+> standing dummies are where a person would want them are all questions for a
+> sitting. The numbers above say the tiers are different from each other; they say
+> nothing about whether any of them is fun.
+>
+> **Still not claimed: Deck-class hardware.** Four milestones now owe it. The
+> instrument has shipped since M6 (`--profile=SECONDS` on the exported binary),
+> and M7 adds up to three bots and ten standing dummies to the arena - which is
+> more to simulate and more to draw than anything measured so far, and therefore
+> the first version of this game where the number might actually move.
 
 > **M3 result: both are settled, and the draw needed a second guard.**
 > The ladder and the clamp are arithmetic

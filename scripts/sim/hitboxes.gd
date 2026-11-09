@@ -128,6 +128,21 @@ const TORSO_A := Vector3(0.0, 1.72, 0.1)
 const TORSO_B := Vector3(0.0, 2.38, 0.1)
 const TORSO_RADIUS := 0.32
 
+## [b]The part of the chest a level shot can actually reach.[/b]
+##
+## The horse's neck tops out at 2.135 m at the withers and a rifle's sight sits
+## at 2.12 m, so a level shot at the capsule's [i]centre[/i] - 2.05 m - is
+## stopped by the animal at every separation on the ladder: measured as
+## [constant ZONE_HORSE] at 500, 380, 280, 200 and 140 m. The reachable chest is
+## the band above the neck, and this is the point in the middle of it.
+##
+## [b]It is named because two things aim at it[/b] - [AimAssist]'s magnetism and
+## M7's bots - and both were aiming at the centre. For the assist that was worse
+## than a bot missing: magnetism exists so a thumbstick stays competitive
+## (docs/DESIGN.md, "Rifle & quickscoping"), and it was pulling a pad player's
+## reticle onto the one part of the target that is cover.
+const CHEST_POINT := Vector3(0.0, 2.38, 0.1)
+
 ## The arms. Local +X is away from the tilt on both lanes (see [RailsPath]), so
 ## the +X arm is the one on the rifle, reaching across the horse's neck the way
 ## a lance would. Set just outside the torso radius, or they would sit inside it

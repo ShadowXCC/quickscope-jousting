@@ -20,7 +20,7 @@ class_name AimAssist
 ##   last fraction of a degree, and it ramps hard inside the snap window, which
 ##   is where docs/DESIGN.md puts the strength.
 ##
-## It aims at the torso, never at the head - see [method offset_to].
+## It aims at the chest, never at the head - see [method offset_to].
 
 var tuning: RifleTuning
 var rails: RailsPath
@@ -93,15 +93,24 @@ func _nearest_target(rider: Rider, mounts: Dictionary, aim: Vector2) -> Rider:
 	return best
 
 
-## How far the aim is from a target's torso, in radians of yaw and pitch.
+## How far the aim is from a target's chest, in radians of yaw and pitch.
 ##
-## The torso centre, never the head: pulling toward the head would be an aimbot
-## handed out as a feature. The headshot has to be the player's, which is the
-## whole point of a game about quickscoping.
+## The chest, never the head: pulling toward the head would be an aimbot handed
+## out as a feature. The headshot has to be the player's, which is the whole
+## point of a game about quickscoping.
+##
+## [b]The upper chest, and M7 found out why that matters.[/b] This aimed at the
+## torso capsule's centre until then, which measures as a hit on the [i]horse[/i]
+## at every separation on the ladder: the neck tops out at 2.135 m, a sight sits
+## at 2.12 m, and the centre of the capsule is 2.05 m, so a level shot at it is
+## stopped by the animal. The assist was therefore dragging a pad player's
+## reticle onto cover - in the one feature that exists to keep a thumbstick and a
+## Deck competitive with a mouse. See [constant Hitboxes.CHEST_POINT], and
+## tests/client/aim_assist_test.gd, which states it in metres at each range.
 func offset_to(rider: Rider, target: Rider, aim: Vector2) -> Vector2:
 	# The target's own seat, which in 2v2 is not the horse's origin.
 	var pose := target.pose_at(NetworkTime.tick)
-	var centre: Vector3 = pose * ((Hitboxes.TORSO_A + Hitboxes.TORSO_B) * 0.5)
+	var centre: Vector3 = pose * Hitboxes.CHEST_POINT
 	var wanted := aim_at(rider, centre)
 	# Yaw wraps, so the difference has to as well - at the turnaround (M3) a
 	# rider can be looking almost backwards.
