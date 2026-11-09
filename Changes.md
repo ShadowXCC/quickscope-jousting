@@ -1,5 +1,213 @@
 # Changes
 
+## 0.9.0 — M8: progression, camo and the armory (2026-11-09)
+
+Paint, and a record of what you did. Camos go on the horse's hide and the
+rifle's barrel, chosen in a new armory screen with a live preview of each, and
+everyone in the match sees everyone's. A save file under `user://` remembers it,
+along with nine counters kept in two columns: one for matches of people, one for
+practice.
+
+**Only an id crosses the wire, because the camos are baked into the build**
+- A `Loadout` is two `StringName`s. Every peer has every `CamoDefinition` on
+  disk before the match starts, so the host collects one loadout per peer as it
+  seats it and republishes the whole table on the same cadence as the seat
+  mapping and the rules - whole rather than as a delta, so a late joiner needs no
+  catch-up path.
+- Nothing cosmetic enters `sim/` and the rewind has never heard of it. A camo is
+  never a hitbox, so a loadout arriving late, early or not at all cannot change
+  who got shot.
+- Every id is resolved against the library at **both** ends, not just the
+  host's. Two builds with different camo lists would otherwise leave a client
+  looking up an id it has never heard of.
+- Nothing off the wire is trusted: the array is clamped to the chairs a machine
+  could hold, and a peer sending `{"horse": []}` was a crash until a unit test
+  found it - `String()` has no constructor for an `Array`, so one peer could have
+  stopped another by declaring nonsense. Anything that is not a string now reads
+  as the empty id.
+- A chair wears the starter paint for about three seconds after its owner joins.
+  The host seats a peer the moment ENet reports the connection, but that peer
+  only declares in `MatchSim.begin`, which runs after netfox's clock sync. The
+  window closes before anybody rides, because a match waits to be readied.
+
+**The shader is triplanar in object space, and that is not interchangeable**
+- The greybox primitives have a UV layout that stretches a pattern along the
+  capsule caps and breaks it at every box seam. Triplanar needs no UVs, so M11
+  can swap in real models without re-authoring anything here.
+- Object space rather than world space: a world-space pattern is fixed to the
+  arena, so a galloping horse would slide through its own paint.
+- The mask value is **quantised** into a palette band, not interpolated. Camo is
+  flat shapes of colour; blending them gives tie-dye.
+- Patterns are procedural `NoiseTexture2D` inside each `.tres`, so no texture was
+  authored or downloaded. The palette is a `vec4[4]` whatever the camo declares -
+  a two-colour camo repeats its last - so every camo is one upload and one
+  pipeline.
+- One material per camo and base colour, shared by every mesh wearing it. Four
+  chairs on two horses is four materials, not twelve. Assigning the same instance
+  to the hide and the neck is also what makes the paint continuous across the
+  joint.
+
+**The banner, the body and the plate never take paint**
+- A rider at 500 m is about 20 px tall and the banner is what makes a team
+  readable at that range. The body is how you tell whose rider that is, and the
+  plate has to be findable at 400 m because baiting it out is the tactic it
+  exists for.
+- A camo is a silhouette-breaking device by definition, which is realistic and
+  exactly wrong here. Palettes are held to 0.35 of luminance spread, checked by a
+  unit test over every shipped camo.
+- This is the half of the done-when that needed a check rather than eyes: a camo
+  that leaked onto the heraldry would look fine in a screenshot. The check reads
+  it back off the meshes, and it was confirmed to fail when the banner was
+  deliberately painted.
+- The pair share one animal, so the **primary's** horse camo wins: it carries the
+  rifle at the start of a round, it is the chair the killcam frames, and it is
+  the only one that exists in a 1v1. The rifle is painted per chair instead,
+  which makes a handoff repaint it for free.
+
+**Two columns, because M7 made practice a match you can lose**
+- A kill off a champion bot goes through the whole shot path and is a real kill.
+  Counting it beside a kill off a person makes a lifetime record mean nothing;
+  throwing it away leaves anybody with nobody to play an empty armory for ever.
+- So every counter exists twice - `people` for a match where every chair held a
+  person, `practice` for anything with a bot in it, the range dummies included.
+  The bucket is latched per match and sticky: a match cannot be half of each.
+- `combined` is **derived, never stored**. Three numbers where two would do is
+  three numbers that can disagree.
+- Each peer records only its own chairs, off the host's authoritative answer. No
+  stat crosses the wire, and two peers cannot both count the same kill - the
+  paired run checks that the kills and the deaths add up to the same number.
+- A no-scope is a kill fired **before the snap window opens**, not merely outside
+  it. There are three ways to shoot here: at the hip, inside the window, or past
+  it into the sway. A shot taken after the window closed is a patient shot, and
+  if the window itself counted then every kill in the game would be a no-scope.
+- Committed at every round boundary, not only at the end, so a match somebody
+  walks out of still counts the rounds it finished.
+
+**A save is written through a temporary file, never over the live one**
+- The obvious implementation truncates the real file and then writes, so a crash
+  or a full disk in between leaves a zero-byte record. This is one of the few
+  places the game can lose something a player cannot get back.
+- The new content goes to a temporary path, is parsed back to prove it is
+  readable, the previous file is kept as a backup, and only then does the
+  temporary one take its place. `open()` falls back to the backup.
+- A file that will not parse is moved aside as `.corrupt`, not deleted and not
+  reused: refusing to save over it would mean a player whose file broke can never
+  save again, and deleting it throws away something somebody might repair.
+- JSON on purpose. A binary `Resource` would be smaller and would also make "are
+  the stats persisting" a question nobody can answer without the game running.
+
+**The armory**
+- `scenes/ui/armory.tscn`, reached from the lobby with a button or `A`, Esc back.
+  A **Camo** tab with horse and rifle pickers over two live turning previews -
+  two viewports, because the horse is 2.7 m and the barrel is 5 cm thick and in
+  one frame either the rifle is a line or the horse is off the edge - and a
+  **Record** tab showing both buckets, filterable by 1v1, 2v2 or combined.
+- A profile per local slot, because M6 made two people on one sofa genuinely
+  separate and their paint is the one thing that is purely theirs.
+- Flushed on every change rather than on the way out: a few hundred bytes, and
+  nobody should lose a camo to a closed window.
+- "Bare - no paint" is an entry at the end of each picker. It is what the game
+  looked like before M8 and somebody will prefer it.
+- Everything is unlocked, per the standing direction, behind
+  `UnlockRules.all_unlocked`. The criteria are authored on the shipped camos
+  anyway and `owns` already reads the **people** bucket, so turning unlocks on is
+  a flag and a backend. The unit tests drive it with the flag **off**, because
+  the shipped behaviour proves nothing about the day it is turned on.
+
+**Decided, and worth knowing**
+- `--camo=HORSE,RIFLE` overrides the save **without writing to it**. A flag is
+  for a screenshot or a harness run; the armory is where a choice is made. A flag
+  that rewrote the save would mean taking one screenshot silently changed what
+  you wear next time.
+- `--stats-path=PATH` points the save somewhere else, for a check that must not
+  play into the player's real record.
+- `CamoDresser` is a node of its own rather than code in the arena scene, so
+  `tools/armory_check.sh` exercises the same rule the game does. A reimplemented
+  rule is the one thing a check must not do.
+- `CamoLibrary` is an explicit list of paths, not a directory scan. The promise
+  that two peers have the same set of camos is what lets a loadout be an id, and
+  a scan of `res://` silently returns fewer camos in a packaged build than in the
+  editor.
+
+**A cosmetic change that moved the bullets**
+
+The one worth reading. M2's shot check started failing its own coverage floor -
+it requires 75% of resolved shots to find a rider, or it refuses to claim it
+tested hit registration - at 0 ms and at 250 ms. Hit registration itself was
+never in doubt: zero unexplained divergences at every latency, and both peers
+always agreed about every zone. But the sweep went from landing 13 to 15 hits in
+17 to landing 11, and the nearest hit moved from 286.6 m to 286.4 m.
+
+- It reproduced on an idle machine, three runs out of three, so it was not
+  contention and not noise. Stashing the milestone in the same tree put it back
+  to 15 of 17, which ruled out the environment and left the code.
+- It was **not** the paint crossing the wire: removing every loadout RPC changed
+  nothing. It was **not** the shader or the materials either.
+- It was `Loadout.starter()`. The views asked what the starter camo was in
+  `_ready`, which runs inside `MatchSim._spawn_mounts`, which runs **before the
+  session connects** - and answering it meant loading all eight camo
+  definitions. Eight resource loads on the match-startup path shifted the
+  handshake by enough to change the tick each peer recorded the lanes filling
+  on, which shifted its rider's input phase, which moved both riders. A purely
+  cosmetic lookup moved the geometry of the match.
+- Fixed in three parts. `CamoLibrary.STARTERS` names the starter ids as
+  constants, so "what is the default" loads nothing; `by_id` reads one file
+  instead of eight, found by file name; and the views paint flat greybox until a
+  table is actually published rather than asking for a default.
+- The loadout exchange is now **coalesced and deferred** by half a second
+  (`PAINT_SETTLE_TICKS`) rather than riding along with every republication of
+  the seat mapping. A handshake moved that mapping several times and each move
+  was its own broadcast of the same four camos. Nobody can ride during that
+  half-second, so there is nothing to see.
+- `tests/sim/camo_test.gd` now pins it: naming the starters must read **nothing**
+  off disk and painting one camo must read **one** file. Confirmed to fail, with
+  "naming the starters read 8 definition(s) off disk", when the eager version is
+  put back.
+- Measured after the fix: 14, 14 and 17 of 17 at 0 ms, and 15 and 16 of 17 with
+  no clamped rewinds at 250 ms, with the geometry back where M7 had it.
+
+**Three faults found while building the check**
+- The first paired run reported that the two peers disagreed about who was
+  wearing what. They did not: the host's table was being read **after** the
+  client disconnected, at which point the empty chair correctly reverts to the
+  starter paint. The check now reads the arena while every peer is still in it.
+- The second reported a client wearing the starter on its own chair. Also the
+  check: it finished a fixed 180 ticks after the lanes filled, and a peer's
+  declaration only lands after netfox's clock sync - a second or more later. That
+  is the worst kind of threshold, passing on a fast machine and failing on a
+  loaded one, so the run now **waits for the paint table to settle** and the tick
+  budget is only the timeout.
+- The armory's two preview cameras were positioned and then aimed with
+  `look_at` **before** being added to the tree. That call is an
+  `ERR_FAIL_COND` on a node outside the tree, so it did nothing and both cameras
+  kept pointing down their own -Z at empty space. Nothing could have caught it:
+  the check is headless and never opens the screen, and a screenshot would have
+  shown it only to somebody looking. `tests/client/armory_test.gd` now stands the
+  scene up headless and asserts each camera actually looks at its subject -
+  confirmed to fail, with the exact vectors, when the two lines are swapped back.
+
+**Verification** - `tools/armory_check.sh`, six runs, and M8's done-when
+- A 2v2 against bots: every mesh in the arena read back against the published
+  table. The hide and the barrel carry the camo's own pattern, palette and scale;
+  the banner, the pole, the body and the plate carry no paint at all.
+- `--camo=bare`: no paint really is the greybox the game had before M8, not a
+  dark camo.
+- Two processes wearing different camos over an 80 ms / 5% link: both end up
+  painting all four chairs **identically**, and each sees the other's choice.
+- A match against a knight, played to its end, then the save parsed off the disk
+  by code that did not write it: one match played, one kill, one headshot, one
+  round won, all in `practice` / `1v1`, with nothing in `people` and nothing in
+  `2v2`.
+- A second match into the same file: it holds two matches and the run still
+  claims only one, which is the accumulation claim a single run cannot make.
+- Two real players, no bots: the other bucket fills instead, and between them
+  they record exactly one match win, one kill and one death.
+- 408 unit tests, up from 374. No shot divergences in any run.
+- **Deck profiling is still owed.** M8 changed what the horse and the rifle are
+  drawn with, which is the first shader this project has put on a moving mesh, so
+  the numbers matter more than they did. `--profile` is in the shipped build; see
+  below for the command.
+
 ## 0.8.0 — M7: bots and practice (2026-11-08)
 
 Practice is now a match you can lose. Every empty chair fills with a bot, and

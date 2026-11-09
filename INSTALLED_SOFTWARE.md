@@ -52,6 +52,15 @@ M1-M5 checks already ran - one fewer than M5, because two of the four chairs are
 two players in one process. Nothing new was installed with apt, snap, flatpak or
 pip.
 
+**M8 added no software, and deliberately downloaded no textures.** The camo
+patterns are procedural `NoiseTexture2D` resources generated at load inside each
+`resources/camos/*.tres`, so there is no image file to licence, attribute or
+remove - which also means the whole cosmetic layer travels as two ids. The
+shader, the progression store, the armory screen and `tools/armory_check.sh` are
+GDScript and one `.gdshader` written in this repo; the check runs the same Godot
+processes every check since M1 has run, one at a time for the solo runs and two
+for the paired ones. Nothing new was installed with apt, snap, flatpak or pip.
+
 **M7 added no software.** The bots, the tier table, the standing dummies and the
 bot check are all GDScript written in this repo. `tools/bot_check.sh` runs the
 same Godot processes every check since M1 has run - mostly one at a time, since

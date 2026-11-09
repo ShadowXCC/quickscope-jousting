@@ -42,8 +42,19 @@ below record the places where that was a real choice rather than an accident.
   gitignored. `rm -rf reports` clears it.
 - **No packages were installed** with apt, snap, flatpak or pip.
 - **The game's `user://` folder** (`~/.local/share/QuickscopeJousting/`, from
-  `config/use_custom_user_dir`) does not exist yet: nothing in M0 writes a save
-  file. Once it does, `rm -rf ~/.local/share/QuickscopeJousting` clears it.
+  `config/use_custom_user_dir`) **now exists, as of M8.** It is the first thing
+  this project writes outside the repo. It holds `progression.json` - the camo
+  choices and the nine stat counters - plus `progression.json.bak`, the previous
+  save kept so an interrupted write is recoverable, and possibly
+  `progression.json.corrupt` if a save was ever moved aside as unreadable. A few
+  hundred bytes in total, and nothing else is stored there.
+  `rm -rf ~/.local/share/QuickscopeJousting` clears it, which resets the paint
+  and the record and nothing else - the game treats a missing file as a first
+  run, not as an error.
+  The unit tests write to `user://tests/` and delete what they write;
+  `rm -rf ~/.local/share/QuickscopeJousting/tests` clears any leftovers.
+  `--stats-path=PATH` puts the save somewhere else entirely, which is what
+  `tools/armory_check.sh` uses so a check never plays into the real record.
 - **`/tmp/quickscope-shots/`** is where `tools/screenshot.sh` writes its PNGs by
   default (M4). Outside the repo and outside `user://`; `rm -rf
   /tmp/quickscope-shots` clears it, and `OUT=` puts them somewhere else.
@@ -64,6 +75,17 @@ below record the places where that was a real choice rather than an accident.
 - **Two new input actions** in `project.godot`: `local_join` (P) and
   `seat_cycle` (Tab, or the pad's D-pad right). Inside the project file, not in
   any system-wide input configuration.
+- **M8's only change outside the repo is the save file**, described above.
+  `tools/armory_check.sh` binds UDP ports on `127.0.0.1` only while it runs:
+  47986 upward by default, overridable with `PORT`, one port per run. Its logs
+  and its save files go to a temp folder, or to `OUT` if set, so it writes
+  nothing to `user://` and nothing to the repo. The camo shader is compiled into
+  the process like every other shader; no shader cache is written outside
+  `.godot/`. One new keyboard binding, `A` for the armory on the boot screen, is
+  handled in `Boot._unhandled_key_input` rather than added to
+  `project.godot`'s input map - so it is not a project setting and there is
+  nothing to undo.
+
 - **M7 changed nothing outside the repo.** The bots are nodes the host adds to
   riders nobody is sitting in; the practice dummies are derived from
   `ArenaLayout` and exist only while the rules ask for them. `tools/bot_check.sh`
