@@ -34,6 +34,12 @@ var _killcam: Killcam
 ## because a 2v2 can have three of them: an arena that kept only the last would
 ## leave two riders sitting still.
 var _bots: Array[BotRider] = []
+## The save file, opened once for the whole match: the paint this machine's
+## players are wearing comes out of it and everything they earn goes back into
+## it (M8).
+var _store: LocalProgressionStore
+var _stats: StatsTracker
+var _dresser: CamoDresser
 
 
 func _ready() -> void:
@@ -48,6 +54,16 @@ func _ready() -> void:
 	# A person is watching, so the first round waits to be asked for. See the
 	# class comment, and MatchSim.require_ready for why this is not the default.
 	_sim.require_ready = true
+	# The paint, before the sim is told anything: what this machine's players are
+	# wearing is declared as part of asking for a chair, so the save file has to
+	# be open before [method MatchSim.begin] runs. See _open_store.
+	_open_store()
+	# The paint goes on in CamoDresser rather than here, so the armory check
+	# exercises the same rule this scene does. See CamoDresser.
+	_dresser = CamoDresser.new()
+	_dresser.name = "CamoDresser"
+	add_child(_dresser)
+	_dresser.attach(_sim)
 	_overlay.setup(_sim)
 
 	# One window per player, each with a camera from the first frame - so
@@ -85,6 +101,14 @@ func _ready() -> void:
 		var err := await NetClock.start_pending()
 		if err != OK:
 			return
+	# Watching before the first chair is claimed, so a bot filling one is seen:
+	# the bucket a match counts in is decided by whether anything in the arena is
+	# not a person. See StatsTracker.
+	_stats = StatsTracker.new()
+	_stats.name = "StatsTracker"
+	add_child(_stats)
+	_stats.configure(_sim, _store)
+
 	_sim.begin(NetClock.is_server)
 
 	# The dummies are the host's choice and arrive with the rules, so they go up
@@ -257,3 +281,38 @@ func _unhandled_input(event: InputEvent) -> void:
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _split != null \
 				and _split.uses_mouse():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Open the progression save and take this machine's paint out of it.
+##
+## [b]A store per screen rather than one on an autoload, deliberately.[/b] The
+## armory in [Boot] writes the file and this reads it, and the two never exist at
+## the same time - changing scenes frees the first. A singleton holding the
+## record open for the whole process would buy nothing and would make "what is in
+## the file" and "what is in memory" two different questions for the rest of the
+## project.
+func _open_store() -> void:
+	_store = LocalProgressionStore.new(
+		NetClock.requested_stats_path if NetClock.requested_stats_path != "" \
+			else LocalProgressionStore.FILE)
+	var err := _store.open()
+	if err != OK:
+		# Said out loud and then carried on: a record that would not load is a
+		# cosmetic and statistical loss, not a reason to refuse a match.
+		print("[progression] %s would not open: error %d" % [_store.path, err])
+	# [b]A loadout handed over in NetClock wins over the file, and in practice
+	# that means --camo and only --camo.[/b] A camo chosen in the armory is
+	# already in this file - that screen shares Boot's store and flushes on every
+	# change - so the two agree and there is nothing to reconcile. What cannot be
+	# in the file is a camo named on the command line, because Boot deliberately
+	# does not write those: see Boot._session_loadouts.
+	var chosen: Array = NetClock.requested_loadouts
+	var worn: Array = []
+	for slot in range(_sim.local_players):
+		if slot < chosen.size() and chosen[slot] is Loadout:
+			worn.append((chosen[slot] as Loadout).resolved())
+		else:
+			worn.append(_store.loadout(slot))
+	_sim.local_loadouts = worn
+	print("[progression] %s · paint %s" % [_store.describe(),
+		" · ".join(worn.map(func(one: Loadout) -> String: return one.describe()))])

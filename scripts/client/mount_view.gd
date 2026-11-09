@@ -38,22 +38,33 @@ const LANE_COLOURS := {
 const OWN_BODY_BIT := 2
 const OWN_BANNER_BIT := 6
 
+## What the animal is when it is wearing no camo: the grey it had before M8, so
+## [constant Loadout.BARE] is exactly the old look rather than an approximation.
+const HIDE_COLOUR := Color(0.34, 0.33, 0.31)
+
 @onready var _banner: MeshInstance3D = $Banner
 @onready var _pole: MeshInstance3D = $BannerPole
 @onready var _horse: MeshInstance3D = $Horse
 @onready var _neck: MeshInstance3D = $Neck
 
 var _mount: Mount
+## The paint this horse should be wearing, which may have been handed over
+## before the meshes existed. See [method paint].
+var _dress: Loadout = null
+var _dressed := false
 
 
 func _ready() -> void:
 	_mount = get_parent() as Mount
 	_banner.material_override = flat(colour_of(_mount.lane if _mount != null else RailsPath.LANE_A))
-	# The horse stays grey: the silhouette is what has to read at range, and
-	# colouring the whole animal would fight that.
-	var hide := flat(Color(0.34, 0.33, 0.31))
-	_horse.material_override = hide
-	_neck.material_override = hide
+	# [b]The bare hide until the host says otherwise, and deliberately not the
+	# starter camo.[/b] This runs inside MatchSim._spawn_mounts, before the
+	# session connects, so anything it loads is on the match-startup path -
+	# asking for a camo here cost M2's shot check its coverage floor once
+	# already. See CamoLibrary. A flat colour loads nothing, and the published
+	# table lands long before anybody rides.
+	_dressed = true
+	_apply_dress()
 
 
 static func colour_of(lane: int) -> Color:
@@ -104,3 +115,59 @@ static func flat(colour: Color) -> StandardMaterial3D:
 	m.roughness = 0.85
 	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	return m
+
+
+## Paint the animal with [param choice]'s horse camo (M8).
+##
+## [b]The banner and its pole are never painted, and that is the one rule the
+## horse camo has.[/b] docs/DESIGN.md gives each team a tall heraldic banner
+## because at the 14 degree scoped FOV a rider at 500 m is about 20 px tall, and
+## the banner is what makes a team readable at that range. A camo is a
+## silhouette-breaking device by definition. Letting one onto the heraldry would
+## be letting a cosmetic choice degrade the thing the art direction exists to
+## protect - so paint goes on the hide and the neck, and the standard stays the
+## lane's colour.
+##
+## [b]The pair share one animal, so one of them paints it.[/b] Two riders on one
+## horse can have chosen two horse camos and the horse can only wear one. The
+## primary's wins: it is the chair that carries the rifle at the start of the
+## round, the one the killcam frames, and the only one of the two that exists in
+## a 1v1 - which makes it the seat whose choice is visible in every match type.
+## The second's horse camo is simply not shown, and their rifle camo is, because
+## the rifle is inherited on a handoff.
+##
+## [b]Remembered rather than applied, if the meshes are not up yet.[/b] The
+## table of who is wearing what is published by the host on the same cadence as
+## the seat mapping, and a horse spawned in the same frame may be told before its
+## own [method Node._ready] has run. Storing the choice and applying it on both
+## paths means the order of those two cannot matter.
+func paint(choice: Loadout) -> void:
+	if choice == null:
+		return
+	_dress = choice
+	if _dressed:
+		_apply_dress()
+
+
+func _apply_dress() -> void:
+	if _dress == null:
+		# Nothing published yet: the greybox, from a colour, touching no
+		# resource at all.
+		var bare := flat(HIDE_COLOUR)
+		_horse.material_override = bare
+		_neck.material_override = bare
+		return
+	var camo := CamoPaint.for_id(_dress.horse, CamoDefinition.Slot.HORSE, HIDE_COLOUR)
+	# One material instance on both meshes - see CamoPaint for why they are
+	# shared rather than built per mesh.
+	#
+	# [b]It does not make the pattern continuous across the neck joint, and
+	# nothing here could.[/b] The mask is sampled in each mesh's own object
+	# space, and the hide and the neck are separate MeshInstance3Ds at different
+	# transforms, so the pattern restarts at the joint however the material is
+	# shared. On a capsule neck at a 40 degree angle that reads as a change of
+	# blotch rather than as a seam, which is why it is left alone: M11's real
+	# models are one mesh, and a single mesh is continuous for free.
+	var dress: Material = camo if camo != null else flat(HIDE_COLOUR)
+	_horse.material_override = dress
+	_neck.material_override = dress

@@ -80,6 +80,25 @@ var requested_devices: Array = [{"kind": InputDevice.Kind.KEYBOARD, "pad": -1}]
 ## anybody who has not measured a reason to lower it.
 var requested_render_scale := 1.0
 
+## What this machine's players chose in the armory, in slot order, as
+## [Loadout]s (M8). Empty means "whatever the save file says".
+##
+## Parked here for the reason the devices above are: the armory is a screen in
+## [Boot] and the paint is worn in the arena, and changing scenes in Godot
+## carries no arguments. It is cosmetic, so an empty array is never an error -
+## it just means the starter camo.
+var requested_loadouts: Array = []
+
+## Where the progression save lives, or empty for
+## [constant LocalProgressionStore.FILE].
+##
+## [b]Only a harness sets this.[/b] A check that played a match into the
+## player's real save file would be a test that changes the thing it is testing,
+## and the done-when for M8 is that the file gains what the match earned - which
+## needs a file the harness can write first and read afterwards. See
+## [code]--stats-path[/code].
+var requested_stats_path := ""
+
 ## What to connect as, once somebody is ready for it. See [method request_host].
 var _pending := {}
 

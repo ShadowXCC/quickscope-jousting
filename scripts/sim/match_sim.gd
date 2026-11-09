@@ -116,6 +116,30 @@ signal shot_fired(shot: Dictionary)
 ## authoritative answer: impacts, hit markers and - from M3 - damage.
 signal shot_resolved(shot: Dictionary)
 
+## What every chair is painted with, by target id (M8). Fires on every peer each
+## time the host republishes the table, which is the same cadence as the seat
+## mapping and the rules.
+##
+## [b]Cosmetic, and deliberately the last thing published.[/b] A loadout is two
+## camo ids ([Loadout]) and the camos themselves are baked into the build, so
+## this is the whole of what the paint costs on the wire. Nothing in
+## [code]sim/[/code] reads it and the rewind has never heard of it: a camo is
+## never a hitbox, so this signal arriving late, early or never cannot change
+## who got shot.
+##
+## [b]A chair wears the starter paint until its owner's declaration lands, and
+## that is later than it looks.[/b] The host seats a joining peer the moment ENet
+## reports the connection, and publishes then - but the peer only declares what
+## it is wearing in [method begin], which runs after netfox's clock sync has
+## completed, and that sync takes samples over a second or more. So there is a
+## window, measured here at around three seconds, in which a remote chair is
+## drawn in the starter camo. It closes before anybody rides, because a match
+## waits to be readied (see [member require_ready]) - but it is why
+## tools/armory_check.sh waits for the table to settle rather than for a fixed
+## number of ticks after the lanes fill. The first run of that check failed
+## exactly here, and the fault was in the check.
+signal loadouts_published(table: Dictionary)
+
 const MOUNT_SCENE := preload("res://scenes/rider/mount.tscn")
 const LANES := [RailsPath.LANE_A, RailsPath.LANE_B]
 ## Every seat in the arena, as target ids, in the order the rewind walks them.
@@ -171,6 +195,43 @@ var mounts := {}
 ## owner is a peer [i]and[/i] a slot on it, so that one machine's two players can
 ## be told apart; see [SeatTable], which is where that rule lives.
 var seats := SeatTable.new()
+## What each chair is painted with, by target id (M8). Every entry is a
+## [Loadout] already resolved against [CamoLibrary], so a view can hand one
+## straight to a material without checking it.
+var loadouts := {}
+## Ticks to wait before the paint is exchanged at all.
+##
+## [b]Cosmetics stay off the match-startup path, and this is the second half of
+## keeping them there.[/b] The first half is that nothing loads a camo resource
+## while the mounts are being spawned (see [CamoLibrary] and
+## [method MountView._ready]). The second is that the loadout table is neither
+## declared nor published while the session is coming up: the host republishes
+## the seat mapping, the rules, the readiness and the timeline several times
+## during a handshake, and adding a cosmetic broadcast to each of those - plus
+## the resource load that applying it triggers - is work competing with the one
+## exchange in the game that has to be quick.
+##
+## Half a second, coalesced: every change during the rush produces one table,
+## sent once, after it. Nobody can ride before then, so there is nothing to see.
+const PAINT_SETTLE_TICKS := 30
+
+## Host only: what each peer said its players were wearing, as peer id -> an
+## array of [Loadout] by slot.
+##
+## [b]Kept apart from the seat table, because the two arrive in either order.[/b]
+## A joining peer asks for a chair and declares its paint in the same breath, but
+## the declaration is keyed to a slot on a peer and a chair is not assigned yet
+## when it lands. Holding it by owner rather than by chair means seating and
+## painting cannot race: whichever happens second rebuilds the published table
+## from both.
+var _declared := {}
+## Tick the paint table last changed, or -1 when there is nothing to send. See
+## [constant PAINT_SETTLE_TICKS].
+var _paint_dirty_tick := -1
+## Client only: the tick to declare this machine's paint on, or -1 once it has.
+var _paint_declare_tick := -1
+## The last table actually broadcast, so an unchanged one is not sent twice.
+var _paint_sent := {}
 
 var rails: RailsPath
 ## The seats this machine is riding, by slot. Empty until one is assigned, one
@@ -194,6 +255,21 @@ var local_mount: Mount = null
 ## in two round trips. The sim never discovers this for itself: how many people
 ## are on a sofa is not a thing a simulation can know.
 var local_players := 1
+
+## What this machine's players are wearing, by slot, as [Loadout]s (M8).
+##
+## Set by the client layer before [method begin] for the same reason
+## [member local_players] is: what somebody chose in the armory is not a thing a
+## simulation can discover, and the save file it came from is read before the
+## arena exists. An empty array means the starter paint.
+##
+## Read once, in [method begin], which is also the only moment a loadout is
+## declared. There is deliberately no path for changing paint mid-session: the
+## armory is a screen in [Boot] and is not reachable from a match, so a setter
+## would be an untested RPC with no caller. If one is ever wanted, it is this
+## array plus a second call to [method _accept_loadouts] - the host already
+## republishes the whole table whenever anything changes.
+var local_loadouts: Array = []
 
 ## The round, as a timeline of phases keyed to ticks. Shared by reference with
 ## every rider: the phase a rider rides under and the phase the host decided are
@@ -545,7 +621,13 @@ func _on_peer_left(peer_id: int) -> void:
 	# Every chair the peer held, which is the splitscreen half of this. A pair
 	# that pulls its cable would otherwise leave its second player on the horse
 	# for the rest of the match, driving nothing and blocking the chair.
-	if seats.vacate_peer(peer_id).is_empty():
+	var held := seats.vacate_peer(peer_id)
+	# Its paint goes with its chairs. Left behind, the next peer to be handed one
+	# of those chairs would ride in the departed player's camo until it declared
+	# its own - and a peer that never declares one would keep it for the match.
+	_declared.erase(peer_id)
+	_publish_loadouts()
+	if held.is_empty():
 		return
 	_publish_assignment()
 
@@ -553,7 +635,12 @@ func _on_peer_left(peer_id: int) -> void:
 func begin(is_server: bool) -> void:
 	if not is_server:
 		_rpc_request_assignment.rpc_id(_server_peer_id(), local_players)
+		# Scheduled, not sent: a chair is the match and paint is paint, and only
+		# one of them belongs in a handshake. See
+		# [constant PAINT_SETTLE_TICKS].
+		_paint_declare_tick = NetworkTime.tick + PAINT_SETTLE_TICKS
 		return
+	_accept_loadouts(_own_peer_id(), _loadout_wire())
 	_seat_local_players(_own_peer_id(), local_players)
 	# Peers that connected before this scene was up still need a seat. One each:
 	# a pair among them asks for its second chair itself, and has not been able
@@ -728,6 +815,10 @@ func _publish_assignment() -> void:
 	# just changed hands has lost whatever readiness its last occupant declared,
 	# and the peer that took it needs to be told what it is waiting for.
 	_publish_ready()
+	# And the paint, for the same reason again: a chair that changed hands is
+	# wearing the wrong camo until somebody says otherwise. See
+	# [member loadouts].
+	_publish_loadouts()
 	# [b]And the round timeline, which is what makes "a late joiner needs no
 	# catch-up path" actually true.[/b] The timeline has always been broadcast
 	# whole rather than as deltas, for exactly this reason - but it was only sent
@@ -759,6 +850,127 @@ func _rpc_rules(data: Dictionary) -> void:
 	print("[sim] %s" % rules.describe())
 	rules_published.emit(rules)
 
+
+# --- Paint (M8) ---
+
+## What one chair is wearing. Never null, so a view can use it unguarded.
+func loadout_of(target: int) -> Loadout:
+	var choice: Loadout = loadouts.get(target, null)
+	return choice if choice != null else Loadout.starter()
+
+
+## [member local_loadouts] as it goes on the wire: one dictionary of two strings
+## per local player.
+func _loadout_wire() -> Array:
+	var wire := []
+	for entry: Variant in local_loadouts:
+		if entry is Loadout:
+			wire.append((entry as Loadout).to_dict())
+	return wire
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_declare_loadouts(wire: Array) -> void:
+	if not NetClock.is_server:
+		return
+	_accept_loadouts(multiplayer.get_remote_sender_id(), wire)
+
+
+## Record what a peer says its players are wearing, and republish. Host only.
+##
+## [b]Everything here came off the wire, so nothing here is trusted.[/b] The
+## array is clamped to the chairs a machine could possibly hold, and every id
+## goes through [method CamoLibrary.resolve] - so a peer sending four hundred
+## entries, or an id naming a camo this build does not have, changes nothing but
+## its own paint. That is the whole reason a loadout is an id rather than a
+## colour or a texture: there is no value a peer can send that this end has to
+## believe.
+func _accept_loadouts(peer_id: int, wire: Array) -> void:
+	if not NetClock.is_server:
+		return
+	var list: Array[Loadout] = []
+	for index in range(mini(wire.size(), Hitboxes.SEATS_PER_MOUNT)):
+		var entry: Variant = wire[index]
+		if entry is Dictionary:
+			list.append(Loadout.from_dict(entry as Dictionary).resolved())
+	_declared[peer_id] = list
+	print("[sim] peer %d wears %s" % [peer_id, ", ".join(
+		list.map(func(one: Loadout) -> String: return one.describe()))])
+	_publish_loadouts()
+
+
+## Send the whole table to everybody. Host only.
+##
+## Whole rather than as a delta, like the seat mapping and the rules it travels
+## with: a late joiner is then told what every chair is wearing by the next
+## publication, without a catch-up path of its own.
+func _publish_loadouts() -> void:
+	if not NetClock.is_server:
+		return
+	# Noted, not sent. [method _flush_paint] does the sending, once the rush is
+	# over - see [constant PAINT_SETTLE_TICKS].
+	_paint_dirty_tick = NetworkTime.tick
+
+
+## Send the paint table if one is due. Called once a tick on every peer.
+##
+## [b]Coalescing is what makes this cheap, and skipping an unchanged table is
+## what keeps it cheap.[/b] A handshake moves the seat mapping several times and
+## each move would otherwise be its own broadcast of the same four camos.
+func _flush_paint() -> void:
+	if _paint_declare_tick >= 0 and NetworkTime.tick >= _paint_declare_tick:
+		_paint_declare_tick = -1
+		if not NetClock.is_server and multiplayer.multiplayer_peer != null:
+			_rpc_declare_loadouts.rpc_id(_server_peer_id(), _loadout_wire())
+	if not NetClock.is_server or _paint_dirty_tick < 0:
+		return
+	if NetworkTime.tick - _paint_dirty_tick < PAINT_SETTLE_TICKS:
+		return
+	_paint_dirty_tick = -1
+	var table := {}
+	for target: int in TARGETS:
+		table[target] = _seat_loadout(target).to_dict()
+	if table == _paint_sent:
+		return
+	_paint_sent = table.duplicate(true)
+	_rpc_loadouts.rpc(table)
+	_apply_loadouts(table)
+
+
+## What the chair [param target] should be wearing, from who is sitting in it.
+## A chair nobody has declared for - an empty one, or one a bot is filling -
+## wears the starter paint.
+func _seat_loadout(target: int) -> Loadout:
+	var peer_id := seats.peer_of(target)
+	var slot := seats.slot_of(target)
+	var list: Variant = _declared.get(peer_id, null)
+	if list is Array and slot >= 0 and slot < (list as Array).size():
+		return (list as Array)[slot] as Loadout
+	return Loadout.starter()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_loadouts(table: Dictionary) -> void:
+	_apply_loadouts(table)
+
+
+func _apply_loadouts(table: Dictionary) -> void:
+	loadouts.clear()
+	for key: Variant in table:
+		var target := int(key)
+		if not TARGETS.has(target):
+			continue
+		var entry: Variant = table[key]
+		if entry is Dictionary:
+			# Resolved again at this end, not merely on the host's. Two builds
+			# with different camo lists would otherwise leave a client looking
+			# up an id it has never heard of, and the fallback belongs wherever
+			# the material is about to be built.
+			loadouts[target] = Loadout.from_dict(entry as Dictionary).resolved()
+	loadouts_published.emit(loadouts)
+
+
+# --- Seating ---
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_assign_seats(mapping: Dictionary, slot_mapping: Dictionary) -> void:
@@ -993,6 +1205,7 @@ func _place_riders(pass_index: int) -> void:
 func _on_after_tick_loop() -> void:
 	_apply_round_boundary()
 	_apply_pass_supply()
+	_flush_paint()
 	if NetClock.is_server:
 		_advance_flow()
 		_chamber_rounds()
@@ -1463,6 +1676,7 @@ func fire(rider: Rider) -> bool:
 
 	var shot := _shot_info(rider.target_id(), tick, tick, view_tick, origin, dir, predicted)
 	shot["predicted"] = true
+	shot["scope"] = rider.scope_time
 	shot_fired.emit(shot)
 
 	if NetClock.is_server:
@@ -1774,6 +1988,11 @@ func _resolve_authoritatively(shooter: int, fire_tick: int, view_tick: int,
 	var shot := _shot_info(shooter, fire_tick, tick, resolution.rewound_to,
 		origin, dir, resolution.hit)
 	shot["rewind"] = resolution.rewind_ticks
+	# The scope time the host resolved with, which is the claim only when the
+	# claim survived the ceiling above. Carried so a listener can tell a shot
+	# from the hip from one inside the snap window without re-deriving any of
+	# this; M8's no-scope counter is the caller. See StatsTracker.
+	shot["scope"] = scope
 	shot["clamped"] = resolution.clamped
 	shot["approx"] = resolution.approximated or approximated
 	# [b]The host decides what the hit did, not each peer.[/b] Whether a torso
@@ -1981,6 +2200,10 @@ func _shot_info(shooter: int, requested: int, tick: int, view_tick: int,
 		"point": hit.point if hit.is_hit() else origin + dir * rifle_tuning.max_range_m,
 		"range": hit.distance if hit.is_hit() else rifle_tuning.max_range_m,
 		"rewind": 0,
+		# How long the rifle had been coming up when this was fired, in seconds.
+		# Overwritten by both ends of the shot path; present here so a refused
+		# shot has the key too. See [StatsTracker] for what reads it.
+		"scope": 0.0,
 		"clamped": false,
 		"approx": false,
 		"reject": "",

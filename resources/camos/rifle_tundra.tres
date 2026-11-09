@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CamoDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/progression/camo_definition.gd" id="1_camo"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_mask"]
+noise_type = 2
+seed = 37
+frequency = 0.034
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_mask"]
+width = 256
+height = 256
+seamless = true
+noise = SubResource("FastNoiseLite_mask")
+
+[resource]
+script = ExtResource("1_camo")
+id = &"rifle_tundra"
+display_name = "Tundra"
+slot = 1
+pattern = SubResource("NoiseTexture2D_mask")
+palette = PackedColorArray(0.52, 0.54, 0.56, 1, 0.62, 0.64, 0.66, 1, 0.44, 0.46, 0.50, 1)
+pattern_scale = 5.5
+unlock_stat = &"noscopes"
+unlock_at = 10

@@ -15,21 +15,28 @@ class_name RiderView
 ## [method Rider.holds_shield_at], so a handoff changes the picture by changing
 ## the answer - nothing is moved or re-parented.
 
+## The rifle's unpainted colour: the gunmetal it had before M8.
+const GUNMETAL := Color(0.14, 0.14, 0.16)
+
 @onready var _body: MeshInstance3D = $Body
 @onready var _rifle_mount: Node3D = $RifleMount
 @onready var _shield_mount: Node3D = $ShieldMount
 @onready var _plate: MeshInstance3D = $ShieldMount/Plate
 
 var _rider: Rider
+## The paint this rifle should be wearing. See [method paint].
+var _dress: Loadout = null
+var _dressed := false
 
 
 func _ready() -> void:
 	_rider = get_parent() as Rider
 	var colour := MountView.colour_of(_rider.lane if _rider != null else RailsPath.LANE_A)
 	_body.material_override = MountView.flat(colour.darkened(0.45))
-	var gunmetal := MountView.flat(Color(0.14, 0.14, 0.16))
-	for part: MeshInstance3D in [$RifleMount/Barrel, $RifleMount/Scope]:
-		part.material_override = gunmetal
+	# As with the horse: plain gunmetal now, the published camo when it arrives,
+	# and nothing loaded on the match-startup path. See MountView._ready.
+	_dressed = true
+	_apply_dress()
 	# Lighter than the body and darker than the banner: the plate has to be
 	# findable at 400 m, because baiting it out is the tactic it exists for.
 	_plate.material_override = MountView.flat(colour.lightened(0.15))
@@ -38,6 +45,42 @@ func _ready() -> void:
 	# rifle hangs off the mount's displayed transform, so it has to be placed
 	# once that transform is the one for this frame.
 	process_priority = 100
+
+
+## Paint the rifle with [param choice]'s rifle camo (M8).
+##
+## [b]The body and the plate are never painted.[/b] Both are the lane's colour
+## at two values - the body darkened, the plate lightened - and both are read at
+## range for information rather than looked at: the body is how you tell whose
+## rider that is, and the plate has to be findable at 400 m because baiting it
+## out is the tactic it exists for. A camo on either would be a cosmetic choice
+## making a teammate harder to identify or a shield harder to see, which is the
+## one thing a cosmetic must not do. Paint goes on the barrel and the scope.
+##
+## [b]The rifle is painted per chair, unlike the horse.[/b] There is one rifle
+## to a team and it passes to the second on a handoff (M5), so whose camo it
+## wears is a question with a changing answer - and the answer is simply
+## whoever is holding it, because this node draws only the rifle its own rider
+## is carrying. A handoff therefore repaints the rifle for free: the second's
+## own [RiderView] starts drawing its own barrel in its own camo on the tick the
+## rifle changes hands.
+## Remembered rather than applied if the meshes are not up yet, for the reason
+## [method MountView.paint] gives.
+func paint(choice: Loadout) -> void:
+	if choice == null:
+		return
+	_dress = choice
+	if _dressed:
+		_apply_dress()
+
+
+func _apply_dress() -> void:
+	var camo: ShaderMaterial = null
+	if _dress != null:
+		camo = CamoPaint.for_id(_dress.rifle, CamoDefinition.Slot.RIFLE, GUNMETAL)
+	var finish: Material = camo if camo != null else MountView.flat(GUNMETAL)
+	for part: MeshInstance3D in [$RifleMount/Barrel, $RifleMount/Scope]:
+		part.material_override = finish
 
 
 ## Point the rifle where the rider is aiming, swing the plate to where the
