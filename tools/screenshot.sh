@@ -9,6 +9,8 @@
 #   tools/screenshot.sh                      # 1280x800, first to 1
 #   TEAM=2 tools/screenshot.sh               # a 2v2: a second in front (M5)
 #   PLAYERS=2 TEAM=2 tools/screenshot.sh     # splitscreen, a couch pair (M6)
+#   BOT=knight tools/screenshot.sh           # against a bot that shoots back (M7)
+#   RANGE=1 tools/screenshot.sh              # with the standing dummies out (M7)
 #   OUT=/tmp/shots tools/screenshot.sh       # somewhere else
 #   RES=1920x1080 tools/screenshot.sh        # a desktop screen
 set -uo pipefail
@@ -19,12 +21,17 @@ WINS="${WINS:-1}"
 TEAM="${TEAM:-1}"
 PLAYERS="${PLAYERS:-1}"
 TIMEOUT="${TIMEOUT:-90}"
+BOT="${BOT:-mobile}"
+RANGE="${RANGE:-0}"
 mkdir -p "$OUT"
 
-echo "== screenshots at $RES into $OUT (${TEAM}v${TEAM}, ${PLAYERS} local)"
+extra=("--bot=$BOT")
+[[ "$RANGE" != "0" ]] && extra+=("--range")
+
+echo "== screenshots at $RES into $OUT (${TEAM}v${TEAM}, ${PLAYERS} local, bot: ${BOT}$([[ "$RANGE" != "0" ]] && echo ", range"))"
 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
 	res://tools/screenshot.tscn -- "--out=$OUT" "--wins=$WINS" "--team=$TEAM" \
-	"--players=$PLAYERS" "--timeout=$TIMEOUT" 2>&1 \
+	"--players=$PLAYERS" "--timeout=$TIMEOUT" "${extra[@]}" 2>&1 \
 	| grep -E "^\[shot\]|^\[sim\]|^\[arena\]|SCRIPT ERROR|Parse Error" | head -40
 
 echo

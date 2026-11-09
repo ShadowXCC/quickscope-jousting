@@ -121,6 +121,13 @@ func _parse_args() -> void:
 			_rules.team_size = clampi(int(value), 1, Hitboxes.SEATS_PER_MOUNT)
 		elif arg.begins_with("--players="):
 			_players = clampi(int(value), 1, Hitboxes.SEATS_PER_MOUNT)
+		elif arg.begins_with("--bot="):
+			if not BotDifficulty.KEYS.has(value):
+				push_error("[shot] unknown --bot=%s" % value)
+			else:
+				_rules.bot_key = value
+		elif arg == "--range" or arg.begins_with("--range="):
+			_rules.practice_range = not arg.contains("=") or value == "on"
 		elif arg == "--lobby":
 			_lobby_only = true
 

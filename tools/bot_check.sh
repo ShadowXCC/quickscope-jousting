@@ -12,8 +12,9 @@
 #   5. champion     /
 #   6. the tiers    - harder is harder: hit rate and kills rise down the table
 #   7. a real duel  - a knight against a harness that shoots back, both ways
-#   8. the range    - standing dummies, hit at 400 m+, scoring nothing
-#   9. a 2v2 pair   - two processes, a bot second each, agreeing over a bad link
+#   8. a 2v2 alone  - one player, three bots: a second beside you, a pair opposite
+#   9. the range    - standing dummies, hit at 400 m+, scoring nothing
+#  10. a 2v2 pair   - two processes, a bot second each, agreeing over a bad link
 #
 # Runs 3 to 6 are measured with the ammunition economy suspended and a short
 # pass ladder: a pass hands out three rounds and three shots is not a hit rate.
@@ -49,6 +50,9 @@ bad() { echo "FAIL $*"; problems=$((problems + 1)); }
 
 # A field from one run's report.
 field() { grep -m1 "^BOT $2=" "$OUT/$1.log" | cut -d= -f2-; }
+# The same, as a number, so a run that died before reporting cannot turn an
+# arithmetic expansion below into a shell error.
+num() { local v; v=$(field "$1" "$2"); [[ "$v" =~ ^-?[0-9]+$ ]] && echo "$v" || echo 0; }
 
 # One process, hosting practice. Usage: solo <name> <args...>
 solo() {
@@ -82,7 +86,7 @@ killed by the harness $(field "$kind" player_kills) time(s)"
 	# A target nobody can kill is not a target. The harness shoots back in these
 	# two runs, so this is also the proof that a bot is a real rider in the
 	# simulation rather than a decoration.
-	if [[ "$(field "$kind" player_kills)" -lt 1 ]]; then
+	if [[ "$(num "$kind" player_kills)" -lt 1 ]]; then
 		bad "$kind: the harness never managed to kill it"
 	fi
 done
@@ -155,6 +159,18 @@ score $(field duel wins_a):$(field duel wins_b)"
 	[[ "$(field duel player_kills)" -ge 1 ]] || bad "duel: the rider never killed the knight"
 fi
 
+# --- 7b: a 2v2 alone, which is what practising a team game looks like ---------
+
+echo
+echo "== a 2v2 against bots, alone: a second beside you and the pair opposite"
+solo team "--mode=solo" "--team=2" "--bot=knight" "--ticks=$TICKS"
+note "team: $(field team bot_seats) bot chairs; the pair opposite fired \
+$(field team bot_shots) and hit $(field team bot_hits)"
+note "team: your own second's plate was where it meant to be on $(num team screened) of \
+$(( $(num team screened) + $(num team unscreened) )) chances, \
+$(field team glass_up) ticks ranging, $(field team out_of_arc) out of arc"
+[[ "$(field team bot_seats)" == "3" ]] || bad "team: filled $(field team bot_seats) of 3 empty chairs"
+
 # --- 8: the standing dummies --------------------------------------------------
 
 echo
@@ -164,7 +180,7 @@ note "range: $(field range dummies) dummies standing, $(field range dummy_hits) 
 zones $(field range dummy_zones)"
 note "range: hit at $(field range dummy_ranges) m"
 note "range: $(field range diverged) shots resolved differently from the prediction"
-[[ "$(field range dummy_hits)" -ge 1 ]] || bad "range: nothing was hit"
+[[ "$(num range dummy_hits)" -ge 1 ]] || bad "range: nothing was hit"
 [[ "$(field range diverged)" == "0" ]] || bad "range: the shooter and the host disagreed"
 # A dummy is a body with no consequences: hitting one must not move the score.
 if [[ "$(field range wins_a)" != "0" || "$(field range wins_b)" != "0" ]]; then
@@ -205,8 +221,8 @@ done
 [[ "$client_rc" -eq 0 ]] || bad "pair-client: exit $client_rc"
 
 note "host: $(field pair-host bot_seats) bot chairs; plate where it meant to be on \
-$(field pair-host screened) of $(( $(field pair-host screened) + $(field pair-host unscreened) )) \
-chances, $(field pair-host glass_up) ticks spent ranging, $(field pair-host out_of_arc) out of arc"
+$(num pair-host screened) of $(( $(num pair-host screened) + $(num pair-host unscreened) )) \
+chances, $(num pair-host glass_up) ticks spent ranging, $(num pair-host out_of_arc) out of arc"
 note "client: $(field pair-client compared) ticks compared, \
 $(field pair-client disagreements) about the match, \
 $(field pair-client bot_disagreements) about the bots"
