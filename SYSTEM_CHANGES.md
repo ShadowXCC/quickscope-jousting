@@ -75,6 +75,17 @@ below record the places where that was a real choice rather than an accident.
 - **Two new input actions** in `project.godot`: `local_join` (P) and
   `seat_cycle` (Tab, or the pad's D-pad right). Inside the project file, not in
   any system-wide input configuration.
+- **M9 changed nothing outside the repo.** The succession roster holds addresses
+  the host observed through ENet and lives in memory for the length of a session;
+  nothing is written anywhere, and no port is opened until a peer is actually
+  elected. A successor listens on the port the session was already using, so a
+  LAN game needs no second port - `--migrate-port` exists only because this
+  project's checks run several peers on one machine and they cannot all listen on
+  the same one. `tools/migration_check.sh` binds UDP ports on `127.0.0.1` only
+  while it runs: 47996 upward by default, overridable with `PORT`, plus one
+  listen port per peer for the handover. It sends SIGKILL to Godot processes it
+  started itself and to nothing else, and writes its logs to a temp folder, or to
+  `OUT` if set, like every other check.
 - **M8's only change outside the repo is the save file**, described above.
   `tools/armory_check.sh` binds UDP ports on `127.0.0.1` only while it runs:
   47986 upward by default, overridable with `PORT`, one port per run. Its logs

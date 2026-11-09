@@ -145,6 +145,15 @@ signal loadouts_published(table: Dictionary)
 signal reform_started(pass_index: int)
 signal reform_ended(at_tick: int)
 
+## A rejoining peer has been told what match it is in: the score, the round and
+## everybody's condition, as the new host has them.
+##
+## [b]The moment a survivor becomes answerable for its account of the match.[/b]
+## Its session comes up a round trip or more before this lands, and until it does
+## the peer is still reading the match it was in before the handover - so
+## anything that compares peers has to start here and not at the reconnection.
+signal match_restored(at_tick: int)
+
 const MOUNT_SCENE := preload("res://scenes/rider/mount.tscn")
 const LANES := [RailsPath.LANE_A, RailsPath.LANE_B]
 ## Every seat in the arena, as target ids, in the order the rewind walks them.
@@ -2833,6 +2842,7 @@ func _rpc_restored(bytes: PackedByteArray) -> void:
 	# Every peer applies a boundary off the timeline for itself, so every peer
 	# needs the same guard against the inherited one. See _adopt_boundary_guards.
 	_adopt_boundary_guards()
+	match_restored.emit(NetworkTime.tick)
 	print("[sim] match restored: round %d, score %d:%d, %s" % [
 		round_number, round_wins[RailsPath.LANE_A], round_wins[RailsPath.LANE_B],
 		flow.describe_at(NetworkTime.tick)])

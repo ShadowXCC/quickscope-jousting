@@ -52,6 +52,15 @@ M1-M5 checks already ran - one fewer than M5, because two of the four chairs are
 two players in one process. Nothing new was installed with apt, snap, flatpak or
 pip.
 
+**M9 added no software.** Host migration is GDScript written in this repo -
+`scripts/net/host_migration.gd` and the snapshot that was already there. It uses
+the same ENet that has carried every match since M1, with its per-peer timeouts
+tightened from inside the game rather than by any system setting.
+`tools/migration_check.sh` runs up to four of the same Godot processes the
+earlier checks ran, and **kills one of them with SIGKILL** in every run - which
+is the point, and is why its logs show processes dying. Nothing new was
+installed with apt, snap, flatpak or pip.
+
 **M8 added no software, and deliberately downloaded no textures.** The camo
 patterns are procedural `NoiseTexture2D` resources generated at load inside each
 `resources/camos/*.tres`, so there is no image file to licence, attribute or

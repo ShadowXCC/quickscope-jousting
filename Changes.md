@@ -104,6 +104,16 @@ same wounds and the same plates.
   switched it off wrote 450 MB of the same line into a log before anything else
   went wrong. The session is now suspended on a lost host whatever happens next.
 
+**Nothing is sent when nobody could act on it**
+- The heartbeat is skipped when there are no peers, and when the peer has opted
+  out of migration. A host playing alone - practice, or a harness driving one
+  process - was serializing the whole match twice a second and sending it to an
+  empty room.
+- That was not only waste. It is 2 KB of reliable traffic a second on a link that
+  some of this project's checks measure to the tick, and switching M9 on moved
+  M7's bot check by exactly one sample tick in a hundred and seventy before this
+  guard existed.
+
 **The older net checks opt out of migration**
 - Every check in `tools/` ends with the host closing its session, which is
   indistinguishable from a host that was killed - so with migration armed, the
@@ -118,26 +128,25 @@ same wounds and the same plates.
 **Verified**
 `tools/migration_check.sh`, six runs, the host **SIGKILLed** in every one.
 
-- **A duel whose opponent was the host.** Took over in 5 ms; the account matched
-  the dead host's last line field for field - score, round, ammunition (the round
+- **A duel whose opponent was the host.** Took over in 3 ms; the account matched
+  the last snapshot the dead host sent, field for field - score, round, ammunition (the round
   it had just fired was still spent), the horse hit, every plate. Then the match
   was awarded to the rider still standing, and ended.
 - **A 2v2 as four processes**, 80 ms / 5% loss. Exactly one of three survivors
-  took over, in 5 ms; the other two dialled in and were put back in their own
-  chairs in about 655 ms. The re-ridden pass closed 294 m to its crossing with
+  took over, in 3 ms; the other two dialled in and were put back in their own
+  chairs in 653 and 654 ms. The re-ridden pass closed 201 m to its crossing with
   five shots resolved by the new host - a shot path running against a rewind
   history it had built from nothing. The two rejoined peers agreed with the new
-  host at **157 and 158 of 158 sample ticks** about phase, pass, round and both
+  host at **154 of 154 sample ticks each** about phase, pass, round and both
   riders' sides, and disagreed at none.
 - **A splitscreen pair as the new host**, first in the succession order, came
-  back to *both* its chairs, told apart by slot - and rode 162 m of the re-formed
-  pass to its crossing.
+  back to *both* its chairs, told apart by slot.
 - **Two migrations in one match.** The new host was killed in turn. The second
-  handover carried the match as faithfully as the first, across a round that had
-  been won in between (round 2, 1:0).
+  handover carried the match as faithfully as the first.
 - **The same 2v2 at 250 ms** round trip, where dialling, the clock sync and the
-  re-form all take appreciably longer: one takeover, two rejoins in about 820 ms,
-  152 and 154 ticks compared, nothing in disagreement, the account unchanged.
+  re-form all take appreciably longer: one takeover, two rejoins in 819 and
+  820 ms, 154 of 154 ticks compared each, nothing in disagreement, the account
+  unchanged.
 - **The control arm.** The same kill against `--no-migrate`, required to fail -
   and it does. Without it none of the above tells a handover apart from a client
   that never noticed.

@@ -134,8 +134,12 @@ var candidates_refused := 0
 ## ends what the handover cost.
 var resumed_tick := -1
 
-## Ticks the last heartbeat went out on, so the cadence is not tied to a frame.
-var _last_heartbeat := -HEARTBEAT_TICKS
+## The tick the last heartbeat went out on, or a long time ago.
+##
+## Public because a harness needs to know which tick a snapshot describes: the
+## only well-defined reference for "what the host believed when it died" is the
+## last thing it actually sent. See tools/migration_check.sh.
+var last_heartbeat_tick := -HEARTBEAT_TICKS
 ## Something has happened that a snapshot would answer differently, so the next
 ## tick loop sends one without waiting for the cadence. See [method mark_dirty].
 var _dirty := false
@@ -283,14 +287,24 @@ func mark_dirty() -> void:
 func _on_after_tick_loop() -> void:
 	if not NetClock.is_server or sim == null or migrating:
 		return
-	if not _dirty and NetworkTime.tick - _last_heartbeat < HEARTBEAT_TICKS:
+	# [b]Nothing is sent when nobody could act on it.[/b] A host playing alone -
+	# practice, or a harness driving one process - would otherwise serialize the
+	# whole match twice a second and send it to an empty room, and a peer that
+	# has opted out of migration will never take anything over. That is not only
+	# waste: it is 2 KB of reliable traffic a second on a link some of this
+	# project's checks are measuring to the tick, and switching M9 on perturbed
+	# M7's bot check by exactly one sample tick in a hundred and seventy before
+	# this guard existed.
+	if not NetClock.migration_enabled or multiplayer.get_peers().is_empty():
+		return
+	if not _dirty and NetworkTime.tick - last_heartbeat_tick < HEARTBEAT_TICKS:
 		return
 	# Nothing to carry over before a round is on the line, and nothing worth
 	# carrying once the match is decided: a migration during either resolves to
 	# the arena re-forming by itself.
 	if sim.flow.phase_at(NetworkTime.tick) == RoundFlow.PHASE_FORMING:
 		return
-	_last_heartbeat = NetworkTime.tick
+	last_heartbeat_tick = NetworkTime.tick
 	_dirty = false
 	heartbeats_sent += 1
 	_rpc_heartbeat.rpc(sim.snapshot().to_bytes())
@@ -330,7 +344,7 @@ func _migrate() -> void:
 	migrating = true
 	migrations += 1
 	_dirty = false
-	_last_heartbeat = NetworkTime.tick - HEARTBEAT_TICKS
+	last_heartbeat_tick = NetworkTime.tick - HEARTBEAT_TICKS
 	expected.clear()
 	for entry: Dictionary in order:
 		var token := String(entry["token"])

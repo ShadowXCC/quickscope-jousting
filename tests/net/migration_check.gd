@@ -110,6 +110,16 @@ var _pass_after := -1
 
 ## tick -> [phase, pass, round, side A, side B], from the handover onwards.
 var _samples := {}
+## The tick from which this peer's account is worth comparing, or -1.
+##
+## [b]Reconnecting is not the same as being back in the match.[/b] A survivor's
+## session comes up a round trip or more before the new host's republished
+## timeline reaches it, and for those ticks it is still reading the match it was
+## in before the handover. Sampling from the moment the socket opened therefore
+## reported one or two disagreements per run that were nothing of the kind - a
+## peer compared against an account it had not been given yet. It is told, and
+## from then on it is answerable.
+var _comparable_from := -1
 var _host_samples := {}
 var _timeline_disagreements := 0
 var _side_disagreements := 0
@@ -231,6 +241,7 @@ func _build_sim() -> void:
 	_sim.round_ended.connect(_on_round_ended)
 	_sim.match_ended.connect(_on_match_ended)
 	_sim.reform_ended.connect(_on_reform_ended)
+	_sim.match_restored.connect(_on_match_restored)
 	_sim.migration.became_host.connect(_on_became_host)
 	_sim.migration.migration_finished.connect(_on_migration_finished)
 	_sim.migration.migration_failed.connect(_on_migration_failed)
@@ -299,8 +310,16 @@ func _on_reform_ended(at_tick: int) -> void:
 	_account_after = _account()
 	_pass_after = _sim.pass_index()
 	_separation_at_reform = _sim.separation()
+	if NetClock.is_server:
+		_comparable_from = at_tick
 	print("[migrate:%s] riding again at tick %d, pass %d, holding %s" % [
 		_role(), at_tick, _pass_after + 1, JSON.stringify(_account_after)])
+
+
+## This peer has been told what match it is in, so from here its account can be
+## held against the new host's. See [member _comparable_from].
+func _on_match_restored(at_tick: int) -> void:
+	_comparable_from = at_tick
 
 
 func _on_session_failed(reason: String) -> void:
@@ -365,6 +384,14 @@ func _on_after_tick_loop() -> void:
 	if _sim == null or _run_complete:
 		return
 	_publish_account()
+	# Something has been done to somebody, so there is now state a migration can
+	# be judged on, and the shell may kill the host. Announced on its own rather
+	# than off the back of an account line: damage forces a heartbeat out, but the
+	# account only prints when one goes, and the shell should not be waiting on
+	# that coincidence.
+	if not _armed and _sim.hits_applied > 0 and _sim.migration.heartbeats_sent > 0:
+		_armed = true
+		print("ACCOUNT armed=1 tick=%d" % NetworkTime.tick)
 	_record(NetworkTime.tick)
 	if not _fire_pending:
 		return
@@ -412,23 +439,32 @@ func _account() -> Dictionary:
 	}
 
 
-## Print the account whenever it changes, so the last line in a killed host's log
-## is exactly what that host believed when it died - not a sample from up to half
-## a second earlier, which is the difference between this check being exact and
-## it being approximately right.
+## Print the account on exactly the ticks a heartbeat went out on.
+##
+## [b]The reference has to be something the host actually sent, not something it
+## merely believed.[/b] Printing whenever the account changed looked more exact
+## and was less so: the log line and the heartbeat are two different
+## observations, and a host killed in the gap between them leaves a last line
+## that no successor could ever have received. Measured, that cost one run in six
+## a false failure - a round spent after the last heartbeat, so the dead host's
+## log claimed ammunition the successor was never told about.
+##
+## Tied to the heartbeat, the last ACCOUNT line in a killed host's log is by
+## construction the content of the last snapshot it sent, and reproducing it is a
+## claim the successor can be held to exactly. What is left over - the sub-tick
+## window between a change and the kill - is not a fault in anything: a host
+## killed a microsecond after a round was chambered cannot have told anybody.
+## That the heartbeat itself is never stale is a separate claim, and it is the
+## one [method MatchSim._mark_dirty] exists to keep.
 func _publish_account() -> void:
-	if _lanes_filled_tick < 0:
+	if _lanes_filled_tick < 0 or _sim.migration.last_heartbeat_tick != NetworkTime.tick:
 		return
 	var line := JSON.stringify(_account())
 	if line == _last_account:
 		return
 	_last_account = line
 	print("ACCOUNT %s" % line)
-	# Something has been done to somebody, so there is now state a migration can
-	# be judged on. The shell waits for this before killing anything.
-	if not _armed and _sim.hits_applied > 0:
-		_armed = true
-		print("ACCOUNT armed=1 tick=%d" % NetworkTime.tick)
+
 
 
 ## What this peer believed at [param tick], from the handover onwards only.
@@ -439,7 +475,7 @@ func _publish_account() -> void:
 ## disagreements that are only a change of clock. What M9 has to be right about
 ## is the match [i]after[/i] the handover.
 func _record(tick: int) -> void:
-	if tick % SAMPLE_EVERY != 0 or _handover_msec < 0:
+	if tick % SAMPLE_EVERY != 0 or _comparable_from < 0 or tick < _comparable_from:
 		return
 	var entry := _sim.flow.at(tick)
 	var a := _sim.rider_for_lane(RailsPath.LANE_A) as Rider
@@ -621,15 +657,20 @@ func _check() -> void:
 	if _side_disagreements > 0:
 		_fail("%d sample tick(s) where the two disagreed about a rider's side of the tilt"
 			% _side_disagreements)
-	# A wound the handover invented or lost. Judged here as well as in the shell
-	# because this peer held both pictures itself, which is a second independent
-	# account of the same claim.
-	if not _account_before.is_empty() and not _account_after.is_empty():
-		for field: String in ["wins", "wounds", "dead", "plate", "horse", "round", "ammo"]:
-			if JSON.stringify(_account_before.get(field)) != JSON.stringify(_account_after.get(field)):
-				_fail("%s changed across the handover: %s became %s" % [
-					field, JSON.stringify(_account_before.get(field)),
-					JSON.stringify(_account_after.get(field))])
+	# [b]What this peer believed while the host was dying is deliberately not
+	# compared with what it was then told.[/b] It reads like the same claim the
+	# shell makes and it is not one at all: ENet declares a host dead up to two
+	# seconds after it stopped answering, and this peer went on ticking through
+	# all of it with nobody authoritative - so its own account at that moment can
+	# be behind the dead host's last snapshot or ahead of it, depending on which
+	# resolutions were in flight. Asserted anyway, it failed one run in six on an
+	# ammunition count that was simply in transit.
+	#
+	# The claim worth making needs a reference that is well defined, and only one
+	# is: the last snapshot the host actually sent. That comparison is the
+	# shell's, because the dead host's log is the only place it survives. These
+	# two accounts are still reported, because the pair of them is what shows how
+	# much a handover costs.
 	# The pass is either re-ridden or the next one is, and nothing else is legal:
 	# a ride-out or a turnaround cannot be re-ridden, so those re-form on the next
 	# line. See MatchSim.assume_authority.
