@@ -1,0 +1,168 @@
+[gd_scene load_steps=3 format=3 uid="uid://cq1armory0m8a"]
+
+[ext_resource type="Script" path="res://scripts/ui/armory.gd" id="1_armory"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.07, 0.07, 0.09, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.55, 0.47, 0.3, 0.55)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+content_margin_left = 22.0
+content_margin_top = 18.0
+content_margin_right = 22.0
+content_margin_bottom = 18.0
+
+[node name="Armory" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 1
+script = ExtResource("1_armory")
+
+[node name="Dim" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.02, 0.02, 0.03, 0.72)
+
+[node name="Backdrop" type="PanelContainer" parent="."]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = -290.0
+offset_right = 300.0
+offset_bottom = 290.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="Panel" type="VBoxContainer" parent="Backdrop"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Backdrop/Panel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.89, 0.72, 1)
+theme_override_font_sizes/font_size = 24
+text = "ARMORY"
+
+[node name="Profile" type="HBoxContainer" parent="Backdrop/Panel"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Backdrop/Panel/Profile"]
+layout_mode = 2
+text = "Profile"
+
+[node name="Choice" type="OptionButton" parent="Backdrop/Panel/Profile"]
+layout_mode = 2
+
+[node name="Name" type="LineEdit" parent="Backdrop/Panel/Profile"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "name"
+
+[node name="Tabs" type="TabContainer" parent="Backdrop/Panel"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Camo" type="VBoxContainer" parent="Backdrop/Panel/Tabs"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Horse" type="HBoxContainer" parent="Backdrop/Panel/Tabs/Camo"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Backdrop/Panel/Tabs/Camo/Horse"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Horse"
+
+[node name="Choice" type="OptionButton" parent="Backdrop/Panel/Tabs/Camo/Horse"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Rifle" type="HBoxContainer" parent="Backdrop/Panel/Tabs/Camo"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Backdrop/Panel/Tabs/Camo/Rifle"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Rifle"
+
+[node name="Choice" type="OptionButton" parent="Backdrop/Panel/Tabs/Camo/Rifle"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Previews" type="HBoxContainer" parent="Backdrop/Panel/Tabs/Camo"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 8
+
+[node name="Horse" type="SubViewportContainer" parent="Backdrop/Panel/Tabs/Camo/Previews"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+stretch = true
+
+[node name="View" type="SubViewport" parent="Backdrop/Panel/Tabs/Camo/Previews/Horse"]
+handle_input_locally = false
+size = Vector2i(260, 220)
+render_target_update_mode = 4
+
+[node name="Rifle" type="SubViewportContainer" parent="Backdrop/Panel/Tabs/Camo/Previews"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+stretch = true
+
+[node name="View" type="SubViewport" parent="Backdrop/Panel/Tabs/Camo/Previews/Rifle"]
+handle_input_locally = false
+size = Vector2i(260, 220)
+render_target_update_mode = 4
+
+[node name="Note" type="Label" parent="Backdrop/Panel/Tabs/Camo"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78, 0.76, 0.7, 1)
+theme_override_font_sizes/font_size = 14
+text = "Paint shows on the hide and the barrel. The banner stays the team's."
+autowrap_mode = 3
+
+[node name="Record" type="VBoxContainer" parent="Backdrop/Panel/Tabs"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Split" type="HBoxContainer" parent="Backdrop/Panel/Tabs/Record"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Backdrop/Panel/Tabs/Record/Split"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Show"
+
+[node name="Choice" type="OptionButton" parent="Backdrop/Panel/Tabs/Record/Split"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Grid" type="GridContainer" parent="Backdrop/Panel/Tabs/Record"]
+layout_mode = 2
+columns = 3
+theme_override_constants/h_separation = 18
+theme_override_constants/v_separation = 6
+
+[node name="Note" type="Label" parent="Backdrop/Panel/Tabs/Record"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78, 0.76, 0.7, 1)
+theme_override_font_sizes/font_size = 14
+text = "Practice counts anything with a bot in a chair, including the range dummies."
+autowrap_mode = 3
+
+[node name="Back" type="Button" parent="Backdrop/Panel"]
+layout_mode = 2
+text = "Back to the lists   (Esc)"

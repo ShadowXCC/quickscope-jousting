@@ -1,0 +1,202 @@
+extends GdUnitTestSuite
+## The armory screen, stood up headless (M8).
+##
+## [b]This suite exists because of a bug nothing else could have caught.[/b] The
+## preview cameras were positioned and then aimed with [method Node3D.look_at]
+## before being added to the tree - and that call is an [code]ERR_FAIL_COND[/code]
+## on a node outside the tree, so it did nothing and both cameras silently kept
+## pointing down their own -Z. tools/armory_check.sh is headless and never opens
+## this screen; tools/screenshot.sh would have shown it, but only to somebody
+## looking. A preview framed on empty space is exactly the kind of fault that
+## survives to a release.
+##
+## So what is asserted here is the wiring a picture would show: that the cameras
+## look at their subject, that the meshes carry the camo that was chosen, and
+## that choosing one reaches the save.
+
+const ARMORY := "res://scenes/ui/armory.tscn"
+const DIR := "user://tests"
+
+var _path := ""
+var _store: LocalProgressionStore
+var _screen: Armory
+
+
+func before_test() -> void:
+	DirAccess.make_dir_recursive_absolute(DIR)
+	_path = "%s/armory_%d.json" % [DIR, Time.get_ticks_usec()]
+	_store = LocalProgressionStore.new(_path)
+	assert_int(_store.open()).is_equal(OK)
+
+	_screen = auto_free(load(ARMORY).instantiate()) as Armory
+	add_child(_screen)
+	_screen.setup(_store)
+
+
+func after_test() -> void:
+	for suffix: String in ["", ".tmp", ".bak", ".corrupt"]:
+		if FileAccess.file_exists(_path + suffix):
+			DirAccess.remove_absolute(_path + suffix)
+
+
+func _view(which: String) -> SubViewport:
+	return _screen.get_node("Backdrop/Panel/Tabs/Camo/Previews/%s/View" % which) as SubViewport
+
+
+func _camera_in(view: SubViewport) -> Camera3D:
+	for child in view.get_children():
+		if child is Camera3D:
+			return child as Camera3D
+	return null
+
+
+func _meshes_in(view: SubViewport) -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	for child in view.get_children():
+		for grandchild in child.get_children():
+			if grandchild is MeshInstance3D:
+				out.append(grandchild as MeshInstance3D)
+	return out
+
+
+# --- The previews ---
+
+func test_both_previews_have_a_camera_a_light_and_a_subject() -> void:
+	for which: String in ["Horse", "Rifle"]:
+		var view := _view(which)
+		assert_object(view).override_failure_message(
+			"%s preview is missing its SubViewport" % which).is_not_null()
+		# Its own world, or it would be lit by whatever 3D is in the screen
+		# around it - Boot is a Node3D.
+		assert_bool(view.own_world_3d).is_true()
+		assert_object(_camera_in(view)).override_failure_message(
+			"%s preview has no camera" % which).is_not_null()
+		assert_array(_meshes_in(view)).override_failure_message(
+			"%s preview has nothing in it" % which).is_not_empty()
+
+
+func test_each_preview_camera_has_its_subject_on_screen() -> void:
+	# The regression. A camera that was never aimed points down -Z from wherever
+	# it was put, which for both of these is about 140 degrees away from the
+	# subject.
+	#
+	# Framing rather than an exact aim: each camera looks a little off the pivot
+	# to centre a subject that is not symmetrical about it, so what has to be
+	# true is that the subject is inside the field of view, not that it is dead
+	# centre.
+	for which: String in ["Horse", "Rifle"]:
+		var camera := _camera_in(_view(which))
+		var forward := -camera.global_transform.basis.z.normalized()
+		var toward := (Vector3.ZERO - camera.global_position).normalized()
+		var off := rad_to_deg(acos(clampf(forward.dot(toward), -1.0, 1.0)))
+		assert_float(off).override_failure_message(
+			"%s preview camera at %v is aimed %.1f degrees off its subject, outside its %.0f degree view"
+			% [which, camera.global_position, off, camera.fov]).is_less(camera.fov * 0.5)
+
+
+func test_the_subject_is_in_front_of_the_camera_and_not_behind_it() -> void:
+	# Aim alone is not framing: a camera could face the origin from the wrong
+	# side of it. Both subjects sit on the pivot at the origin.
+	for which: String in ["Horse", "Rifle"]:
+		var camera := _camera_in(_view(which))
+		assert_float(camera.global_position.length()).override_failure_message(
+			"%s preview camera is sitting on its subject" % which).is_greater(0.5)
+
+
+func test_the_previews_wear_the_camo_the_profile_has_on() -> void:
+	var horse := CamoLibrary.for_slot(CamoDefinition.Slot.HORSE)[1]
+	var rifle := CamoLibrary.for_slot(CamoDefinition.Slot.RIFLE)[1]
+	_store.set_loadout(0, Loadout.make(horse.id, rifle.id))
+	_screen.setup(_store)
+
+	for pair: Array in [["Horse", horse], ["Rifle", rifle]]:
+		var camo: CamoDefinition = pair[1]
+		for mesh: MeshInstance3D in _meshes_in(_view(pair[0] as String)):
+			var material := mesh.material_override
+			assert_bool(material is ShaderMaterial).override_failure_message(
+				"%s preview mesh carries no camo material" % pair[0]).is_true()
+			assert_object((material as ShaderMaterial).get_shader_parameter(&"pattern")) \
+				.is_same(camo.pattern)
+
+
+func test_no_paint_really_is_no_shader() -> void:
+	_store.set_loadout(0, Loadout.make(Loadout.BARE, Loadout.BARE))
+	_screen.setup(_store)
+	for which: String in ["Horse", "Rifle"]:
+		for mesh: MeshInstance3D in _meshes_in(_view(which)):
+			assert_bool(mesh.material_override is ShaderMaterial).override_failure_message(
+				"%s preview painted a camo when none was asked for" % which).is_false()
+			# But still a material: an unpainted mesh is the greybox, not a
+			# default white.
+			assert_object(mesh.material_override).is_not_null()
+
+
+# --- The record table ---
+
+func test_the_record_table_has_a_cell_for_every_counter_in_every_bucket() -> void:
+	var grid := _screen.get_node("Backdrop/Panel/Tabs/Record/Grid") as GridContainer
+	assert_int(grid.columns).is_equal(1 + StatSheet.BUCKETS.size())
+	# A header row plus a row per counter, every row as wide as the grid.
+	assert_int(grid.get_child_count()).is_equal(
+		grid.columns * (1 + StatSheet.KEYS.size()))
+
+
+func test_the_record_shows_what_the_save_holds() -> void:
+	var ledger := StatSheet.new()
+	ledger.add(StatSheet.PRACTICE, StatSheet.DUEL, StatSheet.KILLS, 7)
+	ledger.add(StatSheet.PEOPLE, StatSheet.TEAM, StatSheet.KILLS, 2)
+	_store.commit(0, ledger)
+	_screen.setup(_store)
+
+	var grid := _screen.get_node("Backdrop/Panel/Tabs/Record/Grid") as GridContainer
+	var row := StatSheet.KEYS.find(StatSheet.KILLS)
+	var first := grid.columns * (1 + row)
+	assert_str((grid.get_child(first) as Label).text).is_equal(
+		StatSheet.label_of(StatSheet.KILLS))
+	# Combined is the default view, so both splits are in these two numbers -
+	# and the buckets stay in their own columns.
+	var people := (grid.get_child(first + 1) as Label).text
+	var practice := (grid.get_child(first + 2) as Label).text
+	assert_str(people).is_equal("2")
+	assert_str(practice).is_equal("7")
+
+
+# --- Choosing ---
+
+func test_choosing_a_camo_reaches_the_save_file() -> void:
+	var picker := _screen.get_node("Backdrop/Panel/Tabs/Camo/Horse/Choice") as OptionButton
+	var wanted := CamoLibrary.for_slot(CamoDefinition.Slot.HORSE)[2]
+	var index := -1
+	for item in range(picker.item_count):
+		if picker.get_item_text(item) == wanted.display_name:
+			index = item
+	assert_int(index).override_failure_message(
+		"%s is not in the horse picker" % wanted.display_name).is_greater_equal(0)
+
+	picker.selected = index
+	picker.item_selected.emit(index)
+
+	# In memory...
+	assert_str(String(_store.loadout(0).horse)).is_equal(String(wanted.id))
+	# ...and on disk, because the screen flushes on every change rather than on
+	# the way out.
+	var reopened := LocalProgressionStore.new(_path)
+	assert_int(reopened.open()).is_equal(OK)
+	assert_str(String(reopened.loadout(0).horse)).is_equal(String(wanted.id))
+
+
+func test_every_picker_offers_bare_last_and_nothing_from_the_other_slot() -> void:
+	for pair: Array in [["Horse", CamoDefinition.Slot.HORSE],
+			["Rifle", CamoDefinition.Slot.RIFLE]]:
+		var picker := _screen.get_node(
+			"Backdrop/Panel/Tabs/Camo/%s/Choice" % pair[0]) as OptionButton
+		var fits := CamoLibrary.for_slot(pair[1] as CamoDefinition.Slot)
+		assert_int(picker.item_count).is_equal(fits.size() + 1)
+		for item in range(fits.size()):
+			assert_str(picker.get_item_text(item)).is_equal(fits[item].display_name)
+		assert_str(picker.get_item_text(picker.item_count - 1)).contains("Bare")
+
+
+func test_the_profile_selector_has_one_entry_per_local_slot() -> void:
+	var picker := _screen.get_node("Backdrop/Panel/Profile/Choice") as OptionButton
+	assert_int(picker.item_count).is_equal(ProgressionStore.SLOTS)

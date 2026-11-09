@@ -165,6 +165,10 @@ text = "Host a match   (H)"
 layout_mode = 2
 text = "Solo practice   (S)"
 
+[node name="Armory" type="Button" parent="Backdrop/Panel/Ride"]
+layout_mode = 2
+text = "Armory   (A)"
+
 [node name="JoinRow" type="HBoxContainer" parent="Backdrop/Panel/Ride"]
 layout_mode = 2
 

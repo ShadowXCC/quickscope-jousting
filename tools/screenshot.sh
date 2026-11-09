@@ -11,6 +11,10 @@
 #   PLAYERS=2 TEAM=2 tools/screenshot.sh     # splitscreen, a couch pair (M6)
 #   BOT=knight tools/screenshot.sh           # against a bot that shoots back (M7)
 #   RANGE=1 tools/screenshot.sh              # with the standing dummies out (M7)
+#   CAMO=horse_woodland,rifle_walnut \
+#     tools/screenshot.sh                    # ride in a chosen camo (M8)
+#   ARMORY=1 tools/screenshot.sh             # the armory, both tabs (M8)
+#   LOBBY=1 tools/screenshot.sh              # the boot screen and its lobby
 #   OUT=/tmp/shots tools/screenshot.sh       # somewhere else
 #   RES=1920x1080 tools/screenshot.sh        # a desktop screen
 set -uo pipefail
@@ -23,12 +27,18 @@ PLAYERS="${PLAYERS:-1}"
 TIMEOUT="${TIMEOUT:-90}"
 BOT="${BOT:-mobile}"
 RANGE="${RANGE:-0}"
+CAMO="${CAMO:-}"
+ARMORY="${ARMORY:-0}"
+LOBBY="${LOBBY:-0}"
 mkdir -p "$OUT"
 
 extra=("--bot=$BOT")
 [[ "$RANGE" != "0" ]] && extra+=("--range")
+[[ -n "$CAMO" ]] && extra+=("--camo=$CAMO")
+[[ "$ARMORY" != "0" ]] && extra+=("--armory")
+[[ "$LOBBY" != "0" ]] && extra+=("--lobby")
 
-echo "== screenshots at $RES into $OUT (${TEAM}v${TEAM}, ${PLAYERS} local, bot: ${BOT}$([[ "$RANGE" != "0" ]] && echo ", range"))"
+echo "== screenshots at $RES into $OUT (${TEAM}v${TEAM}, ${PLAYERS} local, bot: ${BOT}$([[ "$RANGE" != "0" ]] && echo ", range")$([[ -n "$CAMO" ]] && echo ", camo: $CAMO")$([[ "$ARMORY" != "0" ]] && echo ", armory")$([[ "$LOBBY" != "0" ]] && echo ", lobby"))"
 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
 	res://tools/screenshot.tscn -- "--out=$OUT" "--wins=$WINS" "--team=$TEAM" \
 	"--players=$PLAYERS" "--timeout=$TIMEOUT" "${extra[@]}" 2>&1 \

@@ -41,6 +41,10 @@ var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 1)
 var _timeout_sec := 90
 ## Take the boot screen and its lobby instead of riding a match.
 var _lobby_only := false
+## Take the armory - both tabs - instead of riding a match (M8).
+var _armory_only := false
+## The paint to ride in, or empty for whatever the save file holds (M8).
+var _camo := ""
 
 var _arena: Node3D
 var _sim: MatchSim
@@ -68,10 +72,25 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_out)
 	_deadline_msec = Time.get_ticks_msec() + _timeout_sec * 1000
 
-	if _lobby_only:
+	if _lobby_only or _armory_only:
 		# The menu, with nothing started: the one screen that is not reachable
 		# from a match in progress.
-		add_child(BOOT.instantiate())
+		var boot := BOOT.instantiate() as Node3D
+		add_child(boot)
+		if _armory_only:
+			# Both tabs, because the camo pickers and the record are the two
+			# halves of M8's screen and a picture of one is a picture of half a
+			# feature. The previews turn, so the second shot is also evidence
+			# they are live rather than a still.
+			(boot as Boot).open_armory()
+			_capture_in(1.6, "armory-camo")
+			await get_tree().create_timer(2.4).timeout
+			var screen := (boot as Boot).armory()
+			if screen != null:
+				screen.select_tab(1)
+			_capture_in(0.6, "armory-record")
+			_capture_in(1.4, "quit")
+			return
 		_capture_in(1.0, "lobby")
 		_capture_in(1.8, "quit")
 		return
@@ -82,11 +101,16 @@ func _ready() -> void:
 	# Who is at this machine, which is what decides how many windows the arena
 	# builds. The second player is given a pad it does not need: nothing here
 	# reads a device, because the LocalPlayers are freed below.
+	# The paint, as the arena takes it (M8): a camo named here overrides the save
+	# for this run, exactly as --camo does on the real command line.
+	NetClock.requested_loadouts = []
 	NetClock.requested_devices = []
 	for slot in _players:
 		NetClock.requested_devices.append({
 			"kind": InputDevice.Kind.KEYBOARD if slot == 0 else InputDevice.Kind.PAD,
 			"pad": slot - 1})
+		if _camo != "":
+			NetClock.requested_loadouts.append(_paint())
 	# Added as a child rather than switched to, so this node survives to take
 	# the pictures. The arena brings up its own session; see its _ready.
 	_arena = ARENA.instantiate()
@@ -130,6 +154,26 @@ func _parse_args() -> void:
 			_rules.practice_range = not arg.contains("=") or value == "on"
 		elif arg == "--lobby":
 			_lobby_only = true
+		elif arg == "--armory":
+			_armory_only = true
+		elif arg.begins_with("--camo="):
+			_camo = value
+
+
+## [code]--camo=horse_woodland,rifle_walnut[/code]. Named rather than defaulted
+## where an id is unknown: a screenshot of the wrong camo is evidence of nothing.
+func _paint() -> Loadout:
+	var worn := Loadout.starter()
+	for part in _camo.split(",", false):
+		var id := StringName(part.strip_edges())
+		if id == Loadout.BARE:
+			return Loadout.make(Loadout.BARE, Loadout.BARE)
+		var camo := CamoLibrary.by_id(id)
+		if camo == null:
+			push_error("[shot] unknown camo %s" % id)
+			continue
+		worn = worn.with(camo.slot, id)
+	return worn
 
 
 func _on_local_rider_assigned(rider: Rider, slot: int) -> void:

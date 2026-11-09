@@ -35,6 +35,9 @@ class_name Lobby
 signal host_requested(practice: bool)
 ## Join the host at [param address].
 signal join_requested(address: String)
+## Open the [Armory]: paint and the record (M8). The lobby does not own that
+## screen either - it asks, like it asks for a match.
+signal armory_requested()
 
 @onready var _ammo: OptionButton = $Backdrop/Panel/Rules/Ammo/Choice
 @onready var _rounds: SpinBox = $Backdrop/Panel/Rules/Rounds/Value
@@ -51,6 +54,7 @@ signal join_requested(address: String)
 @onready var _host_button: Button = $Backdrop/Panel/Ride/Host
 @onready var _practice_button: Button = $Backdrop/Panel/Ride/Practice
 @onready var _join_button: Button = $Backdrop/Panel/Ride/JoinRow/Join
+@onready var _armory_button: Button = $Backdrop/Panel/Ride/Armory
 @onready var _note: Label = $Backdrop/Panel/Note
 @onready var _player_lines: Array[Label] = [
 	$Backdrop/Panel/Players/One, $Backdrop/Panel/Players/Two,
@@ -96,6 +100,7 @@ func _ready() -> void:
 	_host_button.pressed.connect(func() -> void: host_requested.emit(false))
 	_practice_button.pressed.connect(func() -> void: host_requested.emit(true))
 	_join_button.pressed.connect(_emit_join)
+	_armory_button.pressed.connect(func() -> void: armory_requested.emit())
 	# Enter in the address field joins, which is what anyone typing an address
 	# is about to do anyway.
 	_address.text_submitted.connect(func(_text: String) -> void: _emit_join())
@@ -302,7 +307,7 @@ func show_address(address: String) -> void:
 
 
 func set_busy(busy: bool) -> void:
-	for button: Button in [_host_button, _practice_button, _join_button]:
+	for button: Button in [_host_button, _practice_button, _join_button, _armory_button]:
 		button.disabled = busy
 
 

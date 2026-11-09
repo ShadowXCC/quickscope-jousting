@@ -1,4 +1,5 @@
 extends Node3D
+class_name Boot
 ## Entry point and launcher.
 ##
 ## Still reports what it came up on, as it did in M0 - the renderer decision in
@@ -32,6 +33,9 @@ extends Node3D
 ##   --pads=A,B              which pad drives each local player; k for keyboard
 ##   --render-scale=F        3D resolution per viewport, 0.5 to 1.0 (M6)
 ##   --profile[=SECONDS]     measure frame time and GPU budget, then print it
+##   --camo=HORSE,RIFLE      paint for the first local player (M8)
+##   --camo2=HORSE,RIFLE     paint for the second
+##   --stats-path=PATH       where the progression save lives (harness only)
 ##   --ready                 declare ready on arrival, for an unattended run
 ##
 ## Example, two local instances on an 80 ms round trip with 5% loss - which is
@@ -66,9 +70,14 @@ extends Node3D
 
 const ARENA := "res://scenes/arena/tournament_grounds.tscn"
 const LOBBY := preload("res://scenes/ui/lobby.tscn")
+const ARMORY := preload("res://scenes/ui/armory.tscn")
 
 @onready var _label: Label = $UI/Label
 var _lobby: Lobby
+var _armory: Armory
+## The record and the paint. Opened here because the armory edits it and the
+## arena reads it, and this is the screen both are reached from (M8).
+var _store: LocalProgressionStore
 
 var _port := NetTransport.DEFAULT_PORT
 var _join_address := "127.0.0.1"
@@ -87,11 +96,16 @@ var _render_scale := 1.0
 var _profile_sec := 0.0
 ## Declare ready without being asked. See [member NetClock.requested_ready].
 var _auto_ready := false
+## Paint named on the command line, by slot, overriding the save for this run
+## only. Left empty by anybody playing.
+var _camo_override := {}
+## Where the progression save lives. See [member NetClock.requested_stats_path].
+var _stats_path := ""
 ## The match rules the host will play under, as the command line left them. The
 ## lobby shows these and may change them before anything is started; what the
 ## host actually plays is read back from the panel at that moment.
 var _rules := MatchRules.new()
-var _status := "H to host · S for solo practice · J to join · Esc to quit"
+var _status := "H to host · S for solo practice · J to join · A for the armory · Esc to quit"
 var _busy := false
 
 
@@ -101,6 +115,7 @@ func _ready() -> void:
 	var auto := _parse_args()
 	if _profile_sec > 0.0:
 		_start_profiler()
+	_open_store()
 	_build_lobby()
 	_refresh()
 	print("\n".join(_report()))
@@ -118,6 +133,78 @@ func _ready() -> void:
 
 
 
+## Open the record.
+##
+## [b]Opened even on a headless run, where there is no armory to show it in.[/b]
+## A harness that drives the game with [code]--camo[/code] still needs the
+## loadout to reach the arena, and the arena takes it from [NetClock] - which is
+## filled from here. The file itself is only touched if the armory changes
+## something: [code]--camo[/code] deliberately does not, for the reason
+## [method _session_loadouts] gives.
+func _open_store() -> void:
+	_store = LocalProgressionStore.new(
+		_stats_path if _stats_path != "" else LocalProgressionStore.FILE)
+	var err := _store.open()
+	if err != OK:
+		push_warning("[progression] %s would not open: error %d" % [_store.path, err])
+
+
+## [code]--camo=horse_woodland,rifle_walnut[/code].
+##
+## Named rather than ignored where an id is unknown, for the reason an unknown
+## [code]--ammo[/code] or [code]--bot[/code] is: quietly riding in a different
+## camo from the one asked for makes a screenshot evidence of nothing.
+func _set_camo(slot: int, list: String) -> void:
+	var parts := list.split(",", false)
+	var worn := Loadout.starter()
+	for part in parts:
+		var id := StringName(part.strip_edges())
+		var camo := CamoLibrary.by_id(id)
+		if id == Loadout.BARE:
+			# Applies to both slots: "no paint" is the one id that fits either,
+			# and asking for it twice is how you would otherwise have to say it.
+			worn = Loadout.make(Loadout.BARE, Loadout.BARE)
+		elif camo == null:
+			push_error("[boot] unknown camo %s; expected one of %s" % [
+				id, ", ".join(CamoLibrary.all().map(
+					func(one: CamoDefinition) -> String: return String(one.id)))])
+		else:
+			worn = worn.with(camo.slot, id)
+	_camo_override[clampi(slot, 0, ProgressionStore.SLOTS - 1)] = worn
+
+
+## Show the armory. Public because tools/screenshot.gd opens it to photograph
+## it, and a dev tool reaching into a private handler is how a refactor breaks a
+## tool nobody runs in CI.
+func open_armory() -> void:
+	if _armory == null:
+		return
+	_lobby.hide()
+	_armory.show()
+	_refresh()
+
+
+## The armory, if this screen has one. Null on a headless run.
+func armory() -> Armory:
+	return _armory
+
+
+func _on_armory_requested() -> void:
+	open_armory()
+
+
+func _on_armory_closed() -> void:
+	if _armory == null:
+		return
+	_armory.hide()
+	_lobby.show()
+	_refresh()
+
+
+func _armory_is_open() -> bool:
+	return _armory != null and _armory.visible
+
+
 ## The menu, unless this is a headless run - where there is nobody to use it,
 ## and a Control that cannot measure a font would be built for nothing.
 func _build_lobby() -> void:
@@ -130,6 +217,17 @@ func _build_lobby() -> void:
 	_lobby.show_devices(_devices)
 	_lobby.host_requested.connect(_on_host_requested)
 	_lobby.join_requested.connect(_on_join_requested)
+	_lobby.armory_requested.connect(_on_armory_requested)
+
+	# Built now and hidden, rather than instanced when asked for. The previews
+	# are two SubViewports with their own worlds and the camo patterns are
+	# generated on load; doing all of that on a button press is a visible stall
+	# on the one screen that has nothing else to do.
+	_armory = ARMORY.instantiate()
+	_armory.hide()
+	$UI.add_child(_armory)
+	_armory.setup(_store)
+	_armory.closed.connect(_on_armory_closed)
 
 
 func _on_host_requested(practice: bool) -> void:
@@ -215,6 +313,12 @@ func _parse_args() -> String:
 			auto = "host"
 			_practice = true
 			_auto_ready = true
+		elif arg.begins_with("--camo="):
+			_set_camo(0, arg.split("=", true, 1)[1])
+		elif arg.begins_with("--camo2="):
+			_set_camo(1, arg.split("=", true, 1)[1])
+		elif arg.begins_with("--stats-path="):
+			_stats_path = arg.split("=", true, 1)[1]
 		elif arg == "--ready":
 			_auto_ready = true
 	return auto
@@ -314,6 +418,27 @@ func _hand_over_devices() -> void:
 		_devices = _lobby.devices()
 	NetClock.requested_devices = _devices
 	NetClock.requested_render_scale = _render_scale
+	# The paint, from whichever of the armory and the command line last touched
+	# it - which is the same store either way, so there is nothing to reconcile.
+	NetClock.requested_loadouts = _session_loadouts()
+	NetClock.requested_stats_path = _stats_path
+
+
+## What this machine's players will wear this session.
+##
+## [b][code]--camo[/code] overrides the save without writing to it, and that is
+## deliberate.[/b] A flag is for a screenshot, a harness run or a look at
+## something; the armory is where a choice is made. A flag that rewrote the save
+## would mean taking one screenshot silently changed what the player wears next
+## time they started the game, which nobody would connect to the flag.
+func _session_loadouts() -> Array:
+	var out: Array = []
+	for slot in range(ProgressionStore.SLOTS):
+		if _camo_override.has(slot):
+			out.append(_camo_override[slot] as Loadout)
+		else:
+			out.append(_store.loadout(slot))
+	return out
 
 
 func _on_session_failed(reason: String) -> void:
@@ -340,7 +465,7 @@ func _report() -> PackedStringArray:
 			ProjectSettings.get_setting("application/config/name", "?"),
 			ProjectSettings.get_setting("application/config/version", "?"),
 		],
-		"M7 — bots and practice",
+		"M8 — progression, camo and the armory",
 		"Godot %s" % Engine.get_version_info()["string"],
 		"Renderer: %s" % RenderingServer.get_current_rendering_method(),
 		"GPU: %s" % RenderingServer.get_video_adapter_name(),
@@ -352,6 +477,9 @@ func _report() -> PackedStringArray:
 		lines.append("Debug link: %.0f ms one-way (%.0f ms rtt), %.0f ms jitter, %.1f%% loss" % [
 			_delay_ms, _delay_ms * 2.0, _jitter_ms, _loss_pct])
 	lines.append("Local: %s" % _describe_devices())
+	if _store != null:
+		lines.append("Paint: %s%s" % [(_session_loadouts()[0] as Loadout).describe(),
+			"  (--camo)" if _camo_override.has(0) else ""])
 	lines.append("")
 	lines.append(_status)
 	return lines
@@ -365,10 +493,17 @@ func _describe_devices() -> String:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	# The armory takes Esc for itself before this runs (see Armory), so reaching
+	# here with it open means it has already closed. Hosting and joining are
+	# still refused while it is up: a key press belongs to the screen in front.
+	if _armory_is_open():
+		return
 	if event.is_action_pressed(&"ui_cancel"):
 		get_tree().quit()
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		match (event as InputEventKey).keycode:
+			KEY_A:
+				_on_armory_requested()
 			KEY_H:
 				_on_host_requested(false)
 			KEY_S:
