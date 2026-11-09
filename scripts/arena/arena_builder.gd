@@ -121,15 +121,30 @@ func _build_dummy(dummy: PracticeRange.Dummy) -> Node3D:
 		node.add_child(limb)
 
 	# What range this one is, because knowing it is the entire point of standing
-	# here. Fixed size so it stays readable down the whole arena.
+	# here.
+	#
+	# [b]A number painted on a board, not a screen-space tag - and the first
+	# version was the second.[/b] `fixed_size` keeps a Label3D the same size in
+	# pixels however far away it is, which sounds exactly right for a range post
+	# and is a disaster in this game: ten of them at once smear into an
+	# unreadable line along the horizon, and scoping at 14 degrees of field of
+	# view blows each one up until it fills the scope and hides the target behind
+	# it. A practice range that makes it harder to see what you are shooting at
+	# is worse than no range.
+	#
+	# So it is sized in metres like everything else, and stops drawing past the
+	# longest pass: a post is readable as you come up on it, and the thing you
+	# read at 500 m is the silhouette, which is the whole point of the arena.
 	var label := Label3D.new()
 	label.text = "%.0f m" % dummy.range_m
 	label.font_size = 48
-	label.fixed_size = true
-	label.pixel_size = 0.0007
+	label.pixel_size = 0.023
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.modulate = Color(0.95, 0.88, 0.62)
-	label.position = Vector3(0.0, Hitboxes.HEAD_CENTRE.y + 0.6, 0.0)
+	label.visibility_range_end = 420.0
+	label.visibility_range_end_margin = 80.0
+	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	label.position = Vector3(0.0, Hitboxes.HEAD_CENTRE.y + 0.75, 0.0)
 	node.add_child(label)
 	return node
 

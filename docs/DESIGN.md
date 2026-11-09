@@ -1021,7 +1021,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M4** | ✅ **Done** (v0.5.0) — Complete 1v1 match loop, HUD, killcam, lobby | A first-to-3 match plays start to finish — verified: `tools/match_check.sh` plays one to its end as two processes and then a rematch, at 80 ms and at 250 ms, with both peers stopping on the same tick at the same score. Deck profiling still owed |
 | **M5** | ✅ **Done** (v0.6.0) — 2v2 + second role: two riders to a horse, ranging, shield, rifle inheritance | 2v2 playable, handoff collapses cleanly into 1v1 rules — verified: `tools/team_check.sh` plays a 2v2 round as **four** real processes, one to a chair, at 80 ms and at 250 ms; all four agree at every sample tick about phase, pass, round, both sides and the score, the handoff is dated identically everywhere, and a round ends only on a wipe. Deck profiling still owed |
 | **M6** | ✅ **Done** (v0.7.0) — 2P splitscreen side by side, devices claimed rather than assigned, a local pair joins an online match | Two local players fill one online 2v2 team — verified: `tools/split_check.sh` plays a 2v2 as **three** processes, lane B being one machine with two players, at 80 ms and at 250 ms. All three peers agree lane B's two chairs are one peer's, the pair's chairs carry 40° of separate aim, every trigger resolves for the chair that pulled it, the round waits for all four chairs, and all three agree at every sample tick. Deck profiling is now measurable from the shipped build (`--profile`); the numbers are still owed |
-| **M7** | ✅ **Done** (v0.8.0) — Bots + practice mode: dummies, mobile targets, a firing duel bot in three tiers, a bot second that screens, and standing dummies at every pass range | All three practice tiers usable; bots fill offline match slots — verified: `tools/bot_check.sh` plays each kind as a real match. Dummies and mobile targets fill every empty chair, fire nothing and are killable; the three tiers fire through the whole shot path and get harder down the table (hit rate 10% / 16% / 47%, kills 1 / 3 / 9 over the same seeded run); a knight and the harness kill each other in one duel; the standing dummies resolve as bodies at 465–492 m with no score and no divergence; and a 2v2 over an 80 ms / 5% link has a bot second beside each player, its plate where it meant to be on 361 of 368 chances, with both peers agreeing at every sample tick about the match **and** about the chair nobody is sitting in |
+| **M7** | ✅ **Done** (v0.8.0) — Bots + practice mode: dummies, mobile targets, a firing duel bot in three tiers, a bot second that screens, and standing dummies at every pass range | All three practice tiers usable; bots fill offline match slots — verified: `tools/bot_check.sh`, eleven runs, each kind played as a real match. Dummies and mobile targets fill every empty chair, fire nothing and are killed by the harness three times each; the three tiers fire through the whole shot path and get harder down the table (hit rate 10% / 16% / 47%, kills 1 / 3 / 9 over one seeded run); **under the shipped rules, with nothing turned off, a knight kills the rider**; a champion with the harness shooting back landed 26 of 30 and took the match 9:2; a lone host rides a 2v2 against three bots with its own second's plate where it meant to be on 176 of 186 chances; the standing dummies resolve as bodies at 465–492 m with no score and no divergence; and a 2v2 over an 80 ms / 5% link gives each player a bot second, 360 of 367 chances screened, with both peers agreeing at every sample tick about the match **and** about the chair nobody is sitting in |
 | **M8** | Progression, stats, camo shader + definitions, armory UI | Camos applied to horse and rifle, stats persisting |
 | **M9** | Host migration | Host quits mid-round and the match continues |
 | **M10** | Steam transport: `SteamTransport`, lobbies, friend invites | Internet match between two machines with no port forwarding |
@@ -1285,20 +1285,34 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 > a 0.78-scale HUD reads at 640 px, and whether two people on one sofa can both
 > find a 500 m silhouette are all questions for a sitting with two pads.
 
-> **M7 result: the bots play, and three of the four faults they found were
-> older than they are.**
+> **M7 result: the bots play, and three of the faults they found were older
+> than they are.**
 >
-> **The done-when is `tools/bot_check.sh`**, which plays each practice kind as a
-> real match rather than asserting anything about one. Dummies and mobile targets
-> fill every empty chair through the ordinary seat mapping, fire nothing, and are
-> killed by the harness - which is also the proof that a bot is a rider in the
-> simulation and not a decoration. The three firing tiers go through the whole
-> shot path, and get harder down the table: over the same seeded run, hit rates
-> of 10%, 16% and 47% and kills of 1, 3 and 9. The shape of the difference is
-> visible in where the trigger went, measured off the scope-in: a squire's shots
-> land between 133 and 350 ms with half of them outside the 180-280 ms window, a
-> knight's are all inside it, and a champion's sit between 233 and 250 ms and all
-> nine of its hits are heads.
+> **The done-when is `tools/bot_check.sh`**, eleven runs that play each practice
+> kind as a real match rather than asserting anything about one. Dummies and
+> mobile targets fill every empty chair through the ordinary seat mapping, fire
+> nothing, and are killed by the harness three times each - which is also the
+> proof that a bot is a rider in the simulation and not a decoration. The three
+> firing tiers go through the whole shot path, and get harder down the table: over
+> the same seeded run, hit rates of 10%, 16% and 47% and kills of 1, 3 and 9. The
+> shape of the difference is visible in where the trigger went, measured off the
+> scope-in: a squire's shots land between 133 and 350 ms with half of them outside
+> the 180-280 ms window, a knight's are all inside it, and a champion's sit between
+> 233 and 250 ms and all nine of its hits are heads.
+>
+> **Those three runs suspend the ammunition economy and shorten the ladder**, so
+> that a hit rate has shots behind it rather than the three a pass hands out. The
+> claim that matters is made separately with nothing turned off: under the shipped
+> rules, on the 500 m ladder, a knight takes 9 shots, lands 5 and kills the rider.
+> Practice is a match you can lose.
+>
+> **And the champion is not a sparring partner.** With the harness shooting back
+> it landed 26 of 30 and took the match 9 rounds to 2 - against a rider that puts
+> its reticle exactly on the head, leads the input delay, and fires inside the snap
+> window every cycle. That number is a measurement, not a balance pass: what it
+> says is that the top tier is comfortably stronger than a flawless robot, which
+> is almost certainly stronger than it should be for a human practising against
+> it. The first thing a playtest should do is turn the champion down.
 >
 > **A tier is a set of human limits and never a hit roll.** That was the M7
 > decision and it is the one that shaped everything: reaction, swing rate, aim
@@ -1384,11 +1398,28 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 > answer.
 >
 > **Still not claimed: the feel of any of it.** Nobody has played against a
-> champion. Whether a 47% hit rate with every hit a headshot is a fair fight or a
-> wall, whether a squire is a useful first opponent or a joke, and whether the
+> champion, and the one thing the numbers do suggest is that it beats a machine
+> that never misses. Whether a squire is a useful first opponent or a joke,
+> whether the gap between the tiers is in the right places, and whether the
 > standing dummies are where a person would want them are all questions for a
 > sitting. The numbers above say the tiers are different from each other; they say
 > nothing about whether any of them is fun.
+>
+> **The manual half found two things a harness cannot see.** The in-arena debug
+> overlay had been announcing M6 since M6 - harmless, and the kind of thing only
+> a screenshot catches. The other was not harmless: the range boards were
+> `fixed_size` Label3Ds, which hold their size in pixels at any distance. Ten of
+> them smeared into an unreadable line along the horizon, and scoping at 14
+> degrees of field of view blew each one up until it filled the scope and hid the
+> target behind it. Every automated check passed throughout, because none of them
+> renders anything. A practice range that makes it harder to see what you are
+> shooting at is worse than no range; they are sized in metres now, and stop
+> drawing past the longest pass.
+>
+> **Both exports run it.** The Linux build hosted solo practice on the GPU
+> (Mobile, RTX 3080) with the range out, and a knight wounded the player at tick
+> 491 and killed at 580. The Windows build under Wine did the same against a
+> champion, which needed 149 ticks.
 >
 > **Still not claimed: Deck-class hardware.** Four milestones now owe it. The
 > instrument has shipped since M6 (`--profile=SECONDS` on the exported binary),

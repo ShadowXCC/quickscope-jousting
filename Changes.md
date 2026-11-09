@@ -24,6 +24,14 @@ separate switch, for learning what 380 m looks like through a scope.
   16% and 47%, and kills of 1, 3 and 9. A squire's shots land 133-350 ms into
   the scope-in with half outside the window; a champion's sit at 233-250 ms and
   every hit is a head.
+- Those runs suspend the ammunition economy so a hit rate has shots behind it.
+  With nothing turned off, on the 500 m ladder, a knight takes 9 shots, lands 5
+  and **kills you**.
+- **The champion is probably too strong.** With the harness shooting back it
+  landed 26 of 30 and won 9 rounds to 2 - against a rider that puts its reticle
+  exactly on the head and fires inside the window every cycle. That is a
+  measurement, not a balance pass, and the first thing a playtest should do is
+  turn it down.
 - No magnetism for bots. `AimAssist` exists so a thumbstick stays competitive,
   and a bot has no thumbstick.
 
@@ -91,6 +99,14 @@ separate switch, for learning what 380 m looks like through a scope.
 - They are built from the hitbox constants and `ArenaBuilder` raises its meshes
   from the same numbers, so what you see is what you shoot - the discipline the
   barrier and the rails already kept.
+- **The range boards are painted on, not stuck to the screen.** The first
+  version used a `fixed_size` Label3D, which keeps text the same size in pixels
+  at any distance: ten of them smeared into an unreadable line along the
+  horizon, and scoping at 14 degrees blew each one up until it filled the scope
+  and hid the target behind it. A practice range that makes it harder to see
+  what you are shooting at is worse than no range. They are sized in metres now
+  and stop drawing past the longest pass. Every automated check passed
+  throughout, because none of them renders anything.
 - Hit at 465-492 m in the check, with the shooter's prediction and the host's
   resolution agreeing on every one.
 
@@ -102,22 +118,34 @@ separate switch, for learning what 380 m looks like through a scope.
 - Lobby rows for both, and `--bot=KIND` and `--range` on the command line. An
   unknown key is named rather than ignored.
 
+**Also**
+- The in-arena debug overlay had been announcing M6 since M6.
+
 **Verified**
-- `tools/bot_check.sh`: nine runs. Dummies and mobile targets fill every chair,
-  fire nothing and die to the harness; the three tiers fire through the whole
-  shot path and get harder down the table; a knight and the harness kill each
-  other in one duel; the range resolves bodies with no score and no divergence;
-  and a 2v2 over an 80 ms / 5% link gives each player a bot second, with both
-  peers agreeing at every sample tick about the match and about the chair nobody
-  is sitting in.
+- `tools/bot_check.sh`: eleven runs. Dummies and mobile targets fill every chair,
+  fire nothing and die to the harness three times each; the three tiers fire
+  through the whole shot path and get harder down the table; a knight kills the
+  rider under the shipped rules; a champion with the harness shooting back took
+  the match 9:2; a lone host rides a 2v2 against three bots with its own second
+  screening 176 of 186 chances; the range resolves bodies at 465-492 m with no
+  score and no divergence; and a 2v2 over an 80 ms / 5% link gives each player a
+  bot second, 360 of 367 chances screened, with both peers agreeing at every
+  sample tick about the match and about the chair nobody is sitting in.
 - 326 unit tests, including the tier table's ordering, the long-range ray
   resolution, the assist's aim point at every separation, and the plate reaching
   the head through input.
+- Both exports, on the GPU under the Mobile renderer. The Linux build ran solo
+  practice with the range out and a knight killed the player - wound at tick
+  491, kill at 580. The Windows build under Wine did the same against a
+  champion, which took 149 ticks.
+- Screenshots at 1280x800: the dummies read as silhouettes on posts down both
+  edges, with legible range boards, scoped and unscoped.
 
 **Not done in M7, by design**
-- **The feel of any of it.** Nobody has played against a champion. Whether 47%
-  with every hit a headshot is a fair fight or a wall is a question for a
-  sitting.
+- **The feel of any of it.** Nobody has played against a champion, and the
+  numbers say it beats a machine that never misses. Whether a squire is a useful
+  first opponent, and whether the gaps between the tiers are in the right
+  places, are questions for a sitting.
 - **Deck-class hardware**, now owed by four milestones. M7 is the first version
   where the number might actually move: up to three bots to simulate and ten
   dummies to draw.
