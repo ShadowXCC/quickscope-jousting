@@ -123,6 +123,14 @@ var _before: StatSheet = StatSheet.new()
 
 func _ready() -> void:
 	_parse_args()
+	# [b]This harness is not testing host migration, so it opts out of it.[/b]
+	# Its run ends with the host closing its session, which is indistinguishable
+	# from a host that was killed - so with migration armed the survivors
+	# re-formed the match among themselves instead of reporting, and then
+	# compared notes about an arena that had been re-seated underneath them. M6's
+	# check failed exactly that way the first time M9 was switched on. The
+	# handover is checked where it belongs, in tools/migration_check.sh.
+	NetClock.migration_enabled = false
 	_deadline_msec = Time.get_ticks_msec() + _timeout_sec * 1000
 	if _fps > 0:
 		Engine.max_fps = _fps

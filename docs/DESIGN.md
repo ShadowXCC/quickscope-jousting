@@ -861,6 +861,92 @@ Note on GodotSteam: its `MultiplayerPeer` needs a matching Steamworks SDK versio
 
 Chosen, but scheduled late (M9) — it's the most complex networking item here. What matters now is that it stays *possible*: `MatchState` must be a **fully serializable snapshot** of the authoritative sim (round number, pass index, scores, per-rider position/ammo/wounds/shield, RNG seed) from the very first commit. Migration then becomes "serialize, elect, transfer, re-handshake" rather than an archaeology project.
 
+> **M9 result: the four verbs were the easy part. Two kinds of identity were
+> not.**
+>
+> The bet above paid off — `MatchState` needed no archaeology, and the whole
+> handover is in `scripts/net/host_migration.gd` plus one method on `MatchSim`.
+> But a dead host cannot be asked for anything, which decides the shape of all
+> four verbs:
+>
+> 1. **Serialize** — the host broadcasts a whole `MatchState` to every peer,
+>    **reliably**, twice a second *and* the instant anything decisive changes: a
+>    wound, a kill, a round, a chambered round, a round spent. The cadence alone
+>    was not enough and the check proved it twice — a host killed between
+>    heartbeats handed its successor a rifle with the spent round still in it.
+>    Reliably because a snapshot is a little over 2 KB, which is above ENet's
+>    1392-byte MTU: an unreliable packet that has to be fragmented is dropped
+>    *whole* when any one fragment is lost, so at 5% loss a tenth of the
+>    heartbeats would have gone missing in bursts, for no saving.
+> 2. **Elect** — the host also publishes an ordered succession roster with each
+>    peer's address and the port it would listen on. **A client is connected to
+>    the host and to nobody else**, so when the host goes it cannot ask who else
+>    survived: every peer walks the same published order from the top, and a
+>    candidate that does not answer within three seconds is given up on. Three
+>    peers that cannot see each other reach the same answer with no negotiation.
+> 3. **Transfer** — the elected peer listens, restores the newest snapshot, and
+>    re-seats the arena from it.
+> 4. **Re-handshake** — the rest dial it and are given back *their own* chairs.
+>
+> **Two things do not survive a migration, and both are identity rather than
+> state.**
+>
+> - **A peer id names a session, not a person.** Godot 4.7 draws them at random
+>   (the M0 spike finding) and a reconnect draws fresh ones, so every id in the
+>   seat table names nobody the moment the host changes. Chairs are therefore
+>   also keyed by a **token** a machine mints for itself and presents again on
+>   the way back in. A chair whose owner is dialling in is *held* — empty, so a
+>   short-handed round rides without it, and still named, so its owner gets it
+>   back rather than the arena being dealt out again. The slot is held with it,
+>   because a splitscreen pair is one token in two chairs and only the slot tells
+>   them apart.
+> - **A tick names a moment in an epoch that has ended.** `NetworkTime.start()`
+>   sets netfox's counter back to zero, and every condition in this game is
+>   remembered as the tick it landed on. Restored as it stands, a snapshot's
+>   wounds all land a thousand ticks in the future — which reads as a pair of
+>   unhurt riders with whole plates. So the successor **rebases** the whole
+>   account by one offset (`MatchState.rebase`), which preserves what every one
+>   of those ticks is actually asked: how long ago, and in what order.
+>
+> **The pass is re-ridden from its line, under a new `PHASE_REFORM`.** That was a
+> design choice rather than a necessity — and it pays for itself twice. A
+> migrated host inherits an **empty** `HitboxHistory` for every mount but the one
+> it was riding, because the old host's samples died with it; `PHASE_REFORM` is
+> not an armed phase and is deliberately longer than the 250 ms rewind window, so
+> by the time anybody can pull a trigger there is a past to resolve it against.
+> It is also the window the survivors dial in through. A ride-out or a turnaround
+> cannot be re-ridden — neither starts anywhere in particular — so a migration
+> during one re-forms on the *next* pass's line.
+>
+> **The freeze needed no pause flag anywhere in `sim/`.** Stopping netfox's clock
+> stops every rider, phase and timer in the simulation, because all of them are
+> functions of the tick. `NetClock.suspend()` is the whole of it.
+>
+> **Three things this does not do.** It does not survive the elected peer dying
+> *during* a handover (the order is walked once). It does not work behind NAT,
+> since the roster carries the addresses the host observed — a transport
+> concern, and `SteamTransport` (M10) answers that question with a lobby member
+> id instead. And a peer's token is taken at its word, so a peer on the same LAN
+> could claim a chair that is not its own; that is what a real identity buys, and
+> it arrives with M10 as well.
+>
+> **A side left empty forfeits, after two seconds.** The short-handed rule - a
+> 2v2 a rider short rides 2v1 - is right, but a side with *nobody* on it is not
+> short-handed, and `_round_decided_at` skips an empty lane rather than deciding
+> against it, so a 1v1 whose opponent quit would have ridden on for ever with
+> nothing to decide it. The delay matters as much as the rule: a departure is a
+> moment and an abandonment is a state. Chairs are legitimately empty while their
+> owners dial back in, and a rule that fired on the disconnect itself also handed
+> somebody the match when everybody closed their windows at the end of a session,
+> which M4's check reported as the match ending twice.
+>
+> **ENet's defaults had to be tightened.** A peer is given between 5 and 30
+> seconds of silence before ENet reports it gone, which is sensible for a link
+> that might come back and useless for a host that has been killed: the match
+> simply stood still. Now ~2 s, which survives the worst link this project tests
+> at (250 ms round trip, 5% loss) and notices a dead host while the players are
+> still looking at the same pass.
+
 ### Rendering & Deck budget
 
 - **Mobile renderer**, chosen deliberately: the stylized flat-shaded art needs no SDFGI, volumetrics, SSAO or SSR, and Mobile has lower bandwidth cost plus cheaper MSAA — which matters doubly for 2-viewport splitscreen. Decide this in M0; migrating renderers after shaders are written is expensive.
@@ -925,7 +1011,10 @@ scripts/
                                 #   floats a tick, and it cannot disagree with where
                                 #   the rider was drawn
     lag_compensation.gd         # rewind + analytic ray tests
-    host_migration.gd           # M9
+    host_migration.gd           # M9: the snapshot heartbeat, the succession
+                                #   order, the election and the handover. Built
+                                #   on match_state.gd, which was written for it
+                                #   in the first commit
   sim/                          # AUTHORITATIVE — no rendering, no input polling
     match_sim.gd                # root of authority
     match_state.gd              # serializable snapshot (host migration + ranked)
@@ -1062,7 +1151,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M6** | ✅ **Done** (v0.7.0) — 2P splitscreen side by side, devices claimed rather than assigned, a local pair joins an online match | Two local players fill one online 2v2 team — verified: `tools/split_check.sh` plays a 2v2 as **three** processes, lane B being one machine with two players, at 80 ms and at 250 ms. All three peers agree lane B's two chairs are one peer's, the pair's chairs carry 40° of separate aim, every trigger resolves for the chair that pulled it, the round waits for all four chairs, and all three agree at every sample tick. Deck profiling is now measurable from the shipped build (`--profile`); the numbers are still owed |
 | **M7** | ✅ **Done** (v0.8.0) — Bots + practice mode: dummies, mobile targets, a firing duel bot in three tiers, a bot second that screens, and standing dummies at every pass range | All three practice tiers usable; bots fill offline match slots — verified: `tools/bot_check.sh`, eleven runs, each kind played as a real match. Dummies and mobile targets fill every empty chair, fire nothing and are killed by the harness three times each; the three tiers fire through the whole shot path and get harder down the table (hit rate 10% / 16% / 47%, kills 1 / 3 / 9 over one seeded run); **under the shipped rules, with nothing turned off, a knight kills the rider**; a champion with the harness shooting back landed 26 of 30 and took the match 9:2; a lone host rides a 2v2 against three bots with its own second's plate where it meant to be on 176 of 186 chances; the standing dummies resolve as bodies at 465–492 m with no score and no divergence; and a 2v2 over an 80 ms / 5% link gives each player a bot second, 360 of 367 chances screened, with both peers agreeing at every sample tick about the match **and** about the chair nobody is sitting in |
 | **M8** | ✅ **Done** (v0.9.0) — Progression, stats, camo shader + definitions, armory UI | Camos applied to horse and rifle, stats persisting — verified: `tools/armory_check.sh`, six runs. Every mesh in a 2v2 is read back against the published table, so the hide and the barrel wear the camo's own pattern, palette and scale **and the banner, body and plate carry no paint at all**; two peers wearing different camos over an 80 ms / 5% link end up painting all four chairs identically, each seeing the other's choice, because only an id crosses the wire; a match against a knight and then a second one leave the save file holding two matches, nothing in the people bucket and nothing in the 2v2 split; and two real players with no bots fill the other bucket instead, between them recording exactly one match win, one kill and one death. Deck profiling still owed |
-| **M9** | Host migration | Host quits mid-round and the match continues |
+| **M9** | ✅ **Done** (v0.10.0) — Host migration: a snapshot heartbeat, a published succession order, chairs keyed to a token that outlives a peer id, and a pass re-ridden from its line | Host quits mid-round and the match continues — verified: `tools/migration_check.sh`, six runs, the host **SIGKILLed** in every one of them. Six runs: a **1v1** whose host dies leaves the survivor alone in the lists, so the match is awarded to it and recorded — the survivor took over in 5 ms and its account of the match matched the dead host's last line field for field, down to the spent round and the horse hit. A **2v2 as four processes** at 80 ms / 5% has exactly one of three survivors take over (5 ms) while the other two dial in and are put back in their own chairs (~655 ms); the re-ridden pass closes 294 m to its crossing with five shots resolved by the new host, and the two rejoined peers agree with it at **157 and 158 of 158 sample ticks** about phase, pass, round and both riders' sides. A **splitscreen pair** elected as the new host comes back to **both** its chairs, told apart by slot. **Two migrations in one match** carry it as faithfully the second time as the first, across a round that was won in between. The whole 2v2 again at **250 ms** round trip: one takeover, two rejoins in ~820 ms, 152 and 154 ticks compared, no disagreements, account unchanged. And a **control arm** with `--no-migrate` where the match is required *not* to survive the kill — without it, none of the above distinguishes a handover from a client that failed to notice. Deck profiling still owed |
 | **M10** | Steam transport: `SteamTransport`, lobbies, friend invites | Internet match between two machines with no port forwarding |
 | **M11** | Art pass (CC0 → custom), audio, herald/announcer, Deck perf pass | 60 fps at 1280×800 on Deck-class hardware |
 
@@ -1080,6 +1169,8 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - **2v2 (M5):** four real processes, one per seat, at 80 ms / 5% loss. Both seats of both teams must agree about phase, pass, round, sides, score, the plate and every seat's condition — and the handoff must land on the same tick everywhere, since it moves a rider's hitboxes.
 - **Bots (M7):** practice is a match, so it is checked as one. Each kind fills every empty chair through the ordinary seat mapping and the round forms with nobody pressing anything; the two that promise not to shoot are measured for shots fired and for how far they weave; the three firing tiers are measured for hit rate, kills, and where in the scope-in the trigger actually went. A bot second is measured against **the job it took**, not against the shot the enemy happened to take: one plate covers one of two things, so a plate exactly where it meant to be still lets the other round through. And one run is two processes, because a bot writes input the host owns — so a client's account of a chair nobody is sitting in is the claim that nothing downstream can tell a bot from a person.
 - **Splitscreen (M6):** three real processes for four seats, the third holding two. Every peer must agree that the pair's two chairs belong to one peer; the two must carry visibly different input; every shot must resolve for the chair that fired it; and the round must wait for both of them. A pair that was quietly driving one rider twice rides, shoots and replicates perfectly, so "it looked fine" is not evidence here.
+
+- **Host migration (M9):** the host is the thing being destroyed, so it cannot be asked at the end what it believed - which is how every other check here works. Its account is written to its **log** instead, reprinted the instant anything in it changes, so the last line in a killed host's file is exactly what it believed when it died; that is the reference everything else is compared against. And the account is in **answers, not ticks**: a migration deliberately changes every tick it carries, so comparing ticks would fail on a correct handover and comparing nothing would pass on a broken one. What must be identical is what those ticks are asked - how many wounds this rider carries, whether that plate is gone, whether this one is dead. The kill is not on a timer either: it waits for the host to report that damage has actually been applied, because a host killed before anything had happened would hand over four unhurt riders and a 0:0 score, and every comparison would pass on a migration that carried nothing. Finally there is a **control arm** (`--no-migrate`), required to fail: a survivor that simply kept running would otherwise produce a log that looks exactly like a successful handover.
 
 - **Progression (M8):** the two halves fail in opposite ways, so neither is checked by looking. Paint fails loudly but only on a screen, so it is read back off the meshes as materials and shader uniforms — and the half worth having is the negative one, that the banner, body and plate carry no paint, which a screenshot of a patterned horse would pass. Stats fail silently, so the record is parsed back off the **disk** by code that did not write it, and the column it landed in is checked as hard as the number: a second match must add to the file rather than replace it, and the bucket this match is not must not move at all. Two processes wearing different camos are the whole of "everyone sees the camos" — a peer showing its own paint correctly proves nothing about the far end.
 

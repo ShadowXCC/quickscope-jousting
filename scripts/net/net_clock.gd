@@ -271,8 +271,15 @@ func migration_port() -> int:
 ## single line that has to remember to check one. The arena is still standing and
 ## nothing has been freed; it resumes mid-match when a new clock starts.
 func suspend() -> void:
-	if is_up:
-		NetworkTime.stop()
+	# [b]Unconditionally, not only when the session came up.[/b] netfox's clock
+	# is started partway through [method _begin] and keeps emitting ticks once it
+	# has been, whether or not this ever reached [member is_up] - and a tick loop
+	# running against a closed peer asks it for its id every tick, which Godot
+	# answers with an error, for ever. One abandoned dial during a migration
+	# wrote 450 MB of "the multiplayer instance isn't currently active" into a
+	# check's log before anything else went wrong. Stopping an already-stopped
+	# clock is a no-op.
+	NetworkTime.stop()
 	if transport != null:
 		transport.close()
 	transport = null
@@ -336,8 +343,7 @@ func close() -> void:
 	migration_armed = false
 	if not is_up and transport == null:
 		return
-	if is_up:
-		NetworkTime.stop()
+	NetworkTime.stop()
 	if transport != null:
 		transport.close()
 	transport = null
@@ -386,6 +392,10 @@ func _begin(t: NetTransport, connect_timeout: float = CONNECT_TIMEOUT) -> Error:
 	# Awaited because on a client this returns only once the initial sync is in.
 	var start_err: int = await NetworkTime.start()
 	if start_err != OK:
+		# Torn down before reporting, for the reason suspend() gives: a clock
+		# that half-started would otherwise tick against this dead peer for the
+		# rest of the process.
+		suspend()
 		_report_failure("clock would not start: error %d" % start_err)
 		return start_err as Error
 
@@ -442,10 +452,19 @@ func _on_connection_failed() -> void:
 
 ## The host has gone. A handover if anything is standing by, a failure if not.
 func _on_server_disconnected() -> void:
-	if migration_armed:
+	if migration_armed and migration_enabled:
+		# [HostMigration] takes it from here, and suspends the session itself -
+		# it has to, because the clock has to stop before anything else happens.
 		print("[net] the host has gone; standing by to re-form")
 		host_lost.emit()
 		return
+	# [b]Suspended before the failure is reported, and this is not tidiness.[/b]
+	# Without it the peer is left pointing at a closed socket with netfox still
+	# ticking against it, which is an error per tick for ever. It happened the
+	# first time a run armed a migration and then switched it off: nothing was
+	# standing by, so nothing tore the session down, and the match neither
+	# continued nor ended - it just filled the disk.
+	suspend()
 	_report_failure("host went away")
 
 

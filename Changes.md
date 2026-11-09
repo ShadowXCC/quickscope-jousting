@@ -1,5 +1,157 @@
 # Changes
 
+## 0.10.0 — M9: host migration (2026-11-09)
+
+The host can be killed mid-round and the match carries on. Everyone freezes,
+agrees who takes over, dials in to them, gets their own horse back, and re-rides
+the pass from its line with the same score, the same rounds in the chamber, the
+same wounds and the same plates.
+
+**A dead host cannot be asked for anything, which decides the whole shape**
+- The host broadcasts a whole `MatchState` to every peer: twice a second, and
+  immediately whenever something decisive happens - a wound, a kill, a round, a
+  chambered round, a round spent. The cadence alone was not enough, and the check
+  proved it twice: a host killed between heartbeats handed its successor a rifle
+  with the spent round still in it.
+- Sent **reliably**, which it was not at first. A snapshot is a little over 2 KB,
+  above ENet's 1392-byte MTU, and an unreliable packet that has to be fragmented
+  is dropped *whole* when any one fragment is lost - so at the 5% loss this
+  project tests at, a tenth of the heartbeats would have vanished in bursts for
+  no saving. ENet said so in as many words the first time it ran.
+- The host also publishes an ordered **succession roster** with each peer's
+  address and the port it would listen on. A client is connected to the host and
+  to nobody else, so when the host goes it cannot ask who else survived: every
+  peer walks the same published order from the top and gives up on a candidate
+  that does not answer within three seconds. Three peers who cannot see each
+  other reach the same answer with no negotiation.
+- `MatchState` needed no new fields for any of this. It has been a full snapshot
+  since the first commit because `docs/DESIGN.md` said M9 would need one.
+
+**Two things do not survive a migration, and both are identity, not state**
+- **A peer id names a session, not a person.** Godot 4.7 hands them out at
+  random and a reconnection draws fresh ones, so every id in the seat table names
+  nobody the moment the host changes. Chairs are now also keyed by a **token** a
+  machine mints for itself and presents again on the way in. A chair whose owner
+  is dialling back in is *held*: empty, so a short-handed round rides without it,
+  and still named, so its owner gets it back rather than the arena being dealt
+  out again. The slot is held with it - a splitscreen pair is one token in two
+  chairs and only the slot tells them apart.
+- **A tick names a moment in an epoch that has ended.** `NetworkTime.start()`
+  sets netfox's counter back to zero, and every condition in this game is
+  remembered as the tick it landed on. Restored as it stands, a snapshot's wounds
+  all land a thousand ticks in the future, which reads as a pair of unhurt riders
+  with whole plates. The successor rebases the whole account by one offset, which
+  preserves what each of those ticks is actually asked: how long ago, and in what
+  order.
+
+**The pass is re-ridden from its line, and that pays for itself twice**
+- A new `PHASE_REFORM` holds the pair on the line of the pass they were riding.
+  It is not an armed phase and it is deliberately longer than the 250 ms rewind
+  window - because a migrated host inherits an **empty** hitbox history for every
+  mount but the one it was riding, the old host's samples having died with it. By
+  the time anyone can pull a trigger there is a past to resolve it against.
+- It is also the window the survivors dial in through, so the charge is named
+  once the match is whole rather than on a timer.
+- A ride-out or a turnaround cannot be re-ridden, since neither starts anywhere
+  in particular, so a migration during one re-forms on the *next* pass's line.
+- The freeze needed no pause flag anywhere in `sim/`: stopping netfox's clock
+  stops every rider, phase and timer, because all of them are functions of the
+  tick.
+
+**A side with nobody left on it loses the match**
+- The short-handed rule says a 2v2 a rider short rides 2v1, which is right. A
+  side with *nobody* on it is not short-handed, it is absent - and the round
+  decision skipped an empty lane rather than deciding against it. So a 1v1 whose
+  only opponent quit would have ridden on for ever: nothing left to kill, no
+  result, and no record of the match. It is now awarded to the rider still
+  standing, which is also what makes a migrated duel a finished match rather than
+  a lap of an empty arena.
+- **A side has to be empty for two seconds, not an instant.** A departure is a
+  moment and an abandonment is a state. Chairs are legitimately empty for a
+  while during a migration - their owners are dialling back in - and the first
+  version of this rule, which fired on the disconnect itself, also awarded
+  somebody the match when everyone closed their windows at the end of a session.
+  M4's check caught it as the match ending twice, once by being played and once
+  by everybody going home.
+
+**ENet's defaults made a killed host look like a stalled match**
+- A peer is given between 5 and 30 seconds of silence before ENet reports it
+  gone. Sensible for a link that might come back, useless for a host that has
+  been killed: the match simply stood still. Now about 2 seconds, which survives
+  the worst link this project tests at and notices a dead host while the players
+  are still looking at the same pass.
+
+**Two faults found by the check rather than by reading**
+- A chair dealt out on arrival had **no name on it**. The host seats a peer the
+  moment ENet reports the connection, which is before the message carrying that
+  peer's token can possibly have arrived - and the request that carries it is
+  answered by a function that deliberately leaves an already-seated peer alone.
+  So the snapshot named nobody, the survivor could not tell which chair was its
+  own, and it handed both horses to nobody. One missing line, and two silent
+  failures: an arena where nobody is sitting anywhere also has no empty lane to
+  award the match to, so the match did not end either.
+- A rejoining peer came back to **three chairs**. The host seats an arriving peer
+  the moment ENet reports the connection, which is necessarily before that peer
+  has said what it is called - so a player dialling back in was holding a chair
+  picked for a stranger as well as the two being kept for it by name. M6's
+  splitscreen check found it, because its own teardown migrated a match: the pair
+  came back to its own two chairs plus the one it had been handed at the door. A
+  reclaiming peer now gives up whatever it was dealt, and nothing is dealt out at
+  all while a re-form is pending.
+- A session that nothing took over was **never torn down**. netfox kept ticking
+  against a closed peer, asking it for its id every tick, which Godot answers
+  with an error - for ever. The first run that armed a migration and then
+  switched it off wrote 450 MB of the same line into a log before anything else
+  went wrong. The session is now suspended on a lost host whatever happens next.
+
+**The older net checks opt out of migration**
+- Every check in `tools/` ends with the host closing its session, which is
+  indistinguishable from a host that was killed - so with migration armed, the
+  survivors re-formed the match among themselves instead of reporting, and then
+  compared notes about an arena that had been re-seated underneath them. They now
+  say so explicitly rather than relying on timing: M9 is checked where it
+  belongs, and the other eight control for it.
+- That is not a product behaviour being hidden. A host that quits deliberately
+  *should* hand the match on, and does - ENet sends a disconnect notification, so
+  the handover starts immediately instead of waiting out the timeout.
+
+**Verified**
+`tools/migration_check.sh`, six runs, the host **SIGKILLed** in every one.
+
+- **A duel whose opponent was the host.** Took over in 5 ms; the account matched
+  the dead host's last line field for field - score, round, ammunition (the round
+  it had just fired was still spent), the horse hit, every plate. Then the match
+  was awarded to the rider still standing, and ended.
+- **A 2v2 as four processes**, 80 ms / 5% loss. Exactly one of three survivors
+  took over, in 5 ms; the other two dialled in and were put back in their own
+  chairs in about 655 ms. The re-ridden pass closed 294 m to its crossing with
+  five shots resolved by the new host - a shot path running against a rewind
+  history it had built from nothing. The two rejoined peers agreed with the new
+  host at **157 and 158 of 158 sample ticks** about phase, pass, round and both
+  riders' sides, and disagreed at none.
+- **A splitscreen pair as the new host**, first in the succession order, came
+  back to *both* its chairs, told apart by slot - and rode 162 m of the re-formed
+  pass to its crossing.
+- **Two migrations in one match.** The new host was killed in turn. The second
+  handover carried the match as faithfully as the first, across a round that had
+  been won in between (round 2, 1:0).
+- **The same 2v2 at 250 ms** round trip, where dialling, the clock sync and the
+  re-form all take appreciably longer: one takeover, two rejoins in about 820 ms,
+  152 and 154 ticks compared, nothing in disagreement, the account unchanged.
+- **The control arm.** The same kill against `--no-migrate`, required to fail -
+  and it does. Without it none of the above tells a handover apart from a client
+  that never noticed.
+
+**Not done in M9, by design**
+- It does not survive the elected peer dying *during* a handover: the succession
+  order is walked once, so that failure is reported rather than recovered.
+- It does not work behind NAT. The roster carries the addresses the host
+  observed, which is a transport concern - `SteamTransport` (M10) answers the
+  same question with a lobby member id instead.
+- A peer's token is taken at its word, so a peer on the same LAN could claim a
+  chair that is not its own. That is what a real identity buys, and it arrives
+  with M10 as well.
+
 ## 0.9.0 — M8: progression, camo and the armory (2026-11-09)
 
 Paint, and a record of what you did. Camos go on the horse's hide and the
