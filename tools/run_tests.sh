@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, gdUnit4 unit tests, the M7 bot check, the
+# Runs every check: scripts compile, gdUnit4 unit tests, the M8 armory check,
+# the M7 bot check, the
 # M6 split check, the M5 team check, the M4 match check, the
 # M3 round check, the netfox spike, the M1 ride check and the M2 shot check
 # across the latency sweep docs/DESIGN.md calls for, both again through the
@@ -38,6 +39,14 @@ step "gdUnit4: pure logic"
 $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
 	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
+
+step "M8 armory check: camo on the meshes, and a record that persists"
+# M8's done-when. QUICK skips the two paired runs, which are the ones that need
+# a second process: what is left still paints a full 2v2 and plays a match into
+# a save file and back out of it.
+QUICK="$QUICK" tools/armory_check.sh 2>&1 | tail -4 | grep -E "armory check: (PASS|FAIL)" \
+	|| failed+=("armory check")
+sleep 3
 
 step "M7 bot check: the three practice kinds, the tiers, and a bot second"
 # M7's done-when. QUICK skips the tier comparison and the duel, which are the
