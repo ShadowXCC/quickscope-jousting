@@ -54,7 +54,7 @@ var _sim: MatchSim
 var _rider: Rider
 var _weight := 0
 var _held := 0.0
-## Kills by lane and the tick they happened on, for calling a double.
+## Kills by lane, as [code][tick, round][/code], for calling a double.
 var _last_kill := {}
 ## Whether anybody has died yet this match.
 var _blooded := false
@@ -196,10 +196,19 @@ func _call_the_kill(shot: Dictionary, mine: bool, at_me: bool, lane: int) -> voi
 	# same team put down inside a pass, which in a 2v2 is the thing that ends a
 	# round on its own.
 	var tick := NetworkTime.tick
+	var round_number := _sim.flow.at(tick).round_number if _sim != null else 0
 	var blooded := _blooded
 	_blooded = true
-	var double := blooded and tick - int(_last_kill.get(lane, -999999)) < DOUBLE_TICKS
-	_last_kill[lane] = tick
+	# [b]Within one round, not just within six seconds.[/b] A round ends on a
+	# kill and the next forms a few seconds later, so a plain tick window called
+	# the opening kill of round 2 a double on the closing kill of round 1 - which
+	# it plainly is not. A double is two riders of one team put down in the same
+	# round, which in a 2v2 is the thing that ends it outright.
+	var before: Array = _last_kill.get(lane, [])
+	var double := blooded and not before.is_empty() \
+		and int(before[1]) == round_number \
+		and tick - int(before[0]) < DOUBLE_TICKS
+	_last_kill[lane] = [tick, round_number]
 	say(kill_line(shot, _sim.rifle_tuning, not blooded, double),
 		SoundBank.STING_KILL, Weight.KILL)
 

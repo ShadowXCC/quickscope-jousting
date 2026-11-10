@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, gdUnit4 unit tests, the M9 migration check,
-# the M8 armory check,
+# Runs every check: scripts compile, gdUnit4 unit tests, the M11 pageant check,
+# the M9 migration check, the M8 armory check,
 # the M7 bot check, the
 # M6 split check, the M5 team check, the M4 match check, the
 # M3 round check, the netfox spike, the M1 ride check and the M2 shot check
@@ -40,6 +40,13 @@ step "gdUnit4: pure logic"
 $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
 	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
+
+step "M11 pageant check: the art fits, the sound carries, the herald calls it"
+# M11's done-when, for the half a harness can answer. QUICK keeps the fit, the
+# champion match and the sound files, and skips the close pass and the crossing.
+QUICK="$QUICK" tools/pageant_check.sh 2>&1 | tail -8 | grep -E "pageant check: (PASS|FAIL)" \
+	|| failed+=("pageant check")
+sleep 3
 
 step "M9 migration check: the host is killed mid-round and the match continues"
 # M9's done-when. QUICK keeps the duel, the 2v2 and the control arm and skips

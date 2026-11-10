@@ -14,6 +14,13 @@
 #   SECONDS_EACH=30 tools/perf_check.sh  # longer samples
 #   RES=1920x1080 tools/perf_check.sh    # a desktop screen
 #   SCALE=0.8 tools/perf_check.sh        # with resolution scaling
+#   AB=0 tools/perf_check.sh             # skip the greybox comparison
+#
+# From M11 each configuration is run twice: once with the models and once with
+# --greybox, which draws the primitives the game had before the art pass. "The
+# art costs 2 ms" is a claim about a difference, and a difference needs two runs
+# of the same build on the same machine in the same minute - not a number from
+# a milestone ago taken on whatever the GPU was doing that day.
 #
 # ON A DECK, from an exported build (tools/export.sh), run these two and paste
 # the PERF lines back. The bare -- is required and is not a typo: an exported
@@ -29,6 +36,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RES="${RES:-1280x800}"
+AB="${AB:-1}"
 SECONDS_EACH="${SECONDS_EACH:-20}"
 SCALE="${SCALE:-1.0}"
 OUT="${OUT:-$(mktemp -d)}"
@@ -37,25 +45,29 @@ mkdir -p "$OUT"
 echo "== frame budget at $RES, ${SECONDS_EACH}s a run, render scale $SCALE"
 echo "   logs in $OUT"
 
-run() { # name, players, team
-	local name="$1" players="$2" team="$3"
+run() { # name, players, team, [extra flag]
+	local name="$1" players="$2" team="$3" extra="${4:-}"
 	echo
 	echo "-- $name --"
 	timeout $((SECONDS_EACH + 90)) "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
 		-- "--profile=$SECONDS_EACH" "--players=$players" "--team=$team" \
-		"--render-scale=$SCALE" >"$OUT/$name.log" 2>&1
+		"--render-scale=$SCALE" --mute $extra >"$OUT/$name.log" 2>&1
 	if ! grep -q "^PERF done" "$OUT/$name.log"; then
 		echo "   FAILED to produce a report; see $OUT/$name.log"
 		grep -E "SCRIPT ERROR|Parse Error" "$OUT/$name.log" | head -3
 		return 1
 	fi
-	grep -E "^PERF (gpu_name|renderer|resolution|viewports|scale|frame_|fps_|under_|window_|view)" \
+	grep -E "^PERF (gpu_name|renderer|art|resolution|viewports|scale|frame_|fps_|under_|draw_|window_|view)" \
 		"$OUT/$name.log" | sed 's/^PERF /   /'
 }
 
 problems=0
 run "one-view" 1 1 || problems=$((problems + 1))
 run "two-views" 2 2 || problems=$((problems + 1))
+if [[ "$AB" != "0" ]]; then
+	run "one-view-greybox" 1 1 --greybox || problems=$((problems + 1))
+	run "two-views-greybox" 2 2 --greybox || problems=$((problems + 1))
+fi
 
 echo
 echo "== what this says"
@@ -63,10 +75,12 @@ mean() { grep -m1 "^PERF frame_mean_ms=" "$OUT/$1.log" | cut -d= -f2; }
 p99() { grep -m1 "^PERF frame_p99_ms=" "$OUT/$1.log" | cut -d= -f2; }
 made() { grep -m1 "^PERF under_60hz_pct=" "$OUT/$1.log" | cut -d= -f2; }
 
-for name in one-view two-views; do
+calls() { grep -m1 "^PERF draw_calls=" "$OUT/$1.log" | sed 's/.*draw_calls=\([0-9]*\).*/\1/'; }
+
+for name in one-view two-views one-view-greybox two-views-greybox; do
 	[[ -f "$OUT/$name.log" ]] || continue
-	printf '   %-10s mean %s ms · p99 %s ms · %s%% of frames inside 16.67 ms\n' \
-		"$name" "$(mean "$name")" "$(p99 "$name")" "$(made "$name")"
+	printf '   %-18s mean %s ms · p99 %s ms · %s%% inside 16.67 ms · %s draw calls\n' \
+		"$name" "$(mean "$name")" "$(p99 "$name")" "$(made "$name")" "$(calls "$name")"
 done
 
 echo

@@ -39,8 +39,20 @@ const VOICES := 24
 
 ## Print every cue instead of playing it. Set by the checks.
 var dry := false
-## What [member dry] printed, so a harness can read it back in-process.
-var cues: Array[String] = []
+## Every cue this process has raised, newest last, capped at
+## [constant REMEMBERED].
+##
+## [b]Kept whether or not anything is playing, because it is the only way to
+## check the audio.[/b] A harness has no ears; what it can do is read back what
+## would have been heard and when. tests/net/pageant_check.gd asserts against
+## this - that an enemy rifle at 500 m arrives 1.4 seconds late in the far
+## recording, that your own does not, that a bot's does not go off at your own
+## muzzle. Each entry is a Dictionary: id, delay, gain, pan, distance, bus.
+var cues: Array[Dictionary] = []
+
+## How many cues to keep. A long match raises a few thousand hoofbeats and
+## nothing is served by keeping all of them.
+const REMEMBERED := 2048
 
 var _voices: Array[AudioStreamPlayer] = []
 var _pending: Array[Dictionary] = []
@@ -101,19 +113,20 @@ func play(id: StringName, heard: SoundField.Heard) -> void:
 	if not heard.audible:
 		return
 	_cue(id, heard.gain_db, StringName(PAN_BUS % heard.pan), heard.delay,
-		heard.describe())
+		heard.distance, heard.pan)
 
 
 ## Play [param id] flat on [param bus]: the herald, the hit marker, the menus.
 ## Nothing with a place in the world.
 func play_flat(id: StringName, bus: StringName, gain_db: float = 0.0) -> void:
-	_cue(id, gain_db, bus, 0.0, "flat")
+	_cue(id, gain_db, bus, 0.0, -1.0, SoundField.PAN_CENTRE)
 
 
 ## Start [param id] looping on the ambience bus and return its voice.
 func loop(id: StringName, gain_db: float = -6.0) -> AudioStreamPlayer:
 	if dry or not available():
-		cues.append("CUE %s loop %+.1fdB" % [id, gain_db])
+		_remember({"id": id, "delay": 0.0, "gain": gain_db, "pan": SoundField.PAN_CENTRE,
+			"distance": -1.0, "bus": AMBIENCE, "loop": true})
 		return null
 	var stream := SoundBank.stream(id)
 	if stream == null:
@@ -129,11 +142,13 @@ func loop(id: StringName, gain_db: float = -6.0) -> AudioStreamPlayer:
 
 
 func _cue(id: StringName, gain_db: float, bus: StringName, delay: float,
-		note: String) -> void:
-	var line := "CUE %s %s bus=%s" % [id, note, bus]
-	cues.append(line)
+		distance: float, pan: int) -> void:
+	_remember({"id": id, "delay": delay, "gain": gain_db, "pan": pan,
+		"distance": distance, "bus": bus, "loop": false})
 	if dry:
-		print(line)
+		print("CUE %s %s bus=%s" % [id,
+			("flat" if distance < 0.0 else "%.0fm %+.1fdB pan %+.1f after %.0fms" % [
+				distance, gain_db, SoundField.PAN[pan], delay * 1000.0]), bus])
 		return
 	if not available():
 		return
@@ -145,6 +160,21 @@ func _cue(id: StringName, gain_db: float, bus: StringName, delay: float,
 	# 500 m pass, and a delay effect on a bus would smear every other sound
 	# through it. Holding the start is exact and costs one entry in a list.
 	_pending.append({"id": id, "gain": gain_db, "bus": bus, "left": delay})
+
+
+func _remember(cue: Dictionary) -> void:
+	cues.append(cue)
+	if cues.size() > REMEMBERED:
+		cues = cues.slice(cues.size() - REMEMBERED)
+
+
+## Every cue raised for [param id].
+func cues_for(id: StringName) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for cue in cues:
+		if cue.get("id", &"") == id:
+			out.append(cue)
+	return out
 
 
 func _process(delta: float) -> void:

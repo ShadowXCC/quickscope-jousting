@@ -14,7 +14,7 @@ extends Node
 ## else - because measuring a mesh needs no window. The pictures are
 ## tools/screenshot.sh's job.
 ##
-##   tools/godot.sh --headless tools/art_report.tscn
+##   tools/godot.sh --headless tools/pageant_report.tscn
 ##
 ## Prints ART lines, in the same shape as [FrameProfiler]'s PERF lines, so
 ## tools/pageant_check.sh can read them.

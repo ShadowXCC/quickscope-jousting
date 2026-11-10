@@ -10,6 +10,10 @@ than as a megabyte of somebody else's recording.
 
     tools/gen_audio.py              # write them all
     tools/gen_audio.py rifle_near   # just one, while tuning it
+    tools/gen_audio.py --out=DIR    # somewhere else, which is how
+                                    # tools/pageant_check.sh proves the files
+                                    # in the repository are the ones this
+                                    # script writes
 
 Standard library only: wave, struct, math, random. No numpy, no ffmpeg, no sox.
 
@@ -385,7 +389,14 @@ SOUNDS = {
 
 
 def main(argv):
-    wanted = argv[1:] or sorted(SOUNDS)
+    global OUT
+    args = []
+    for arg in argv[1:]:
+        if arg.startswith("--out="):
+            OUT = arg.split("=", 1)[1]
+        else:
+            args.append(arg)
+    wanted = args or sorted(SOUNDS)
     unknown = [name for name in wanted if name not in SOUNDS]
     if unknown:
         print("unknown: %s" % ", ".join(unknown))

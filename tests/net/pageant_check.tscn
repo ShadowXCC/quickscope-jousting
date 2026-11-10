@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1pageant0m11"]
+
+[ext_resource type="Script" path="res://tests/net/pageant_check.gd" id="1_pageant"]
+
+[node name="PageantCheck" type="Node"]
+script = ExtResource("1_pageant")

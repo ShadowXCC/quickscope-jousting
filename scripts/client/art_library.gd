@@ -7,7 +7,7 @@ class_name ArtLibrary
 ## many words that the model and those constants move together or the game lies.
 ## So the art is not allowed to decide the shape: it is scaled, turned and
 ## shifted until it sits inside the volumes a bullet is already resolved against,
-## and [code]tools/art_report.gd[/code] measures what is left over. The primitives
+## and [code]tools/pageant_report.gd[/code] measures what is left over. The primitives
 ## in mount.tscn and seat.tscn stay in the scene, hidden, as the thing the fit is
 ## checked against.
 ##
@@ -110,10 +110,19 @@ const BANNER_SCALE := 1.2
 ## showed in about a second and no amount of reading would have.
 const BANNER_FOOT := Vector3(0.0, 1.85, 0.62)
 
-## Let the models load with no window. Only [code]tools/art_report.gd[/code] sets
+## Let the models load with no window. Only [code]tools/pageant_report.gd[/code] sets
 ## this: it is the one thing that wants the meshes in a headless process,
 ## because measuring them is its whole job.
 static var allow_headless := false
+
+## Draw the greybox instead of the models (--greybox).
+##
+## [b]An A/B switch, and the reason M11's frame numbers mean anything.[/b] "The
+## art pass costs 2 ms" is a claim about a difference, and a difference needs
+## two runs of the same build on the same machine in the same minute. Without
+## this the only comparison available is against a number written down before
+## the models existed, taken on whatever the GPU was doing that day.
+static var greybox := false
 
 ## Mesh by scene path, for the dressing's [MultiMeshInstance3D]s.
 static var _meshes := {}
@@ -125,6 +134,8 @@ static var _meshes := {}
 ## [code]--headless[/code]. None of them has a viewer, so none of them needs a
 ## model - and none of them may pay for one. See the class comment.
 static func available() -> bool:
+	if greybox:
+		return false
 	if allow_headless:
 		return true
 	return DisplayServer.get_name() != "headless"

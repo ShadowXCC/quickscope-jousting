@@ -50,7 +50,7 @@ var local_lanes: Array[int] = []
 
 var _sim: MatchSim
 var _views: Array[PlayerView] = []
-## lane -> how far through its stride that mount is.
+## lane -> the last beat of its stride that was cued.
 var _stride := {}
 var _ambience: Array[AudioStreamPlayer] = []
 
@@ -94,8 +94,16 @@ func ears() -> Array[Transform3D]:
 
 ## This machine pulled a trigger. Heard at the muzzle, because that is where the
 ## ear is.
+##
+## [b]Only for a chair somebody here is sitting in, and a bot is what forced
+## that.[/b] [signal MatchSim.shot_fired] fires on the shooter's own machine -
+## and a bot's machine is the host, so on a practice run the host is "the
+## shooter" for a knight 300 m down the lane. Without this guard its rifle went
+## off at the player's own muzzle and then again, correctly, 877 ms later from
+## where it actually was. The cue log is what showed it: two reports for one
+## trigger.
 func _on_shot_fired(shot: Dictionary) -> void:
-	if mixer == null:
+	if mixer == null or not local_lanes.has(int(shot.get("lane", -1))):
 		return
 	mixer.play(SoundBank.RIFLE_NEAR, SoundField.at_hand(1.0))
 	# The bolt, a third of a second later: it is the player's own rifle cycling
@@ -150,8 +158,17 @@ func _on_rounds_chambered(_tick: int, rounds: int) -> void:
 	mixer.play(SoundBank.CHAMBER, SoundField.at_hand(0.8))
 
 
-## Hooves, from the speed the simulation says each horse is going.
-func _process(delta: float) -> void:
+## Hooves, from the ground each horse has covered.
+##
+## [b]Counted off the distance ridden, not off the frame clock.[/b] The obvious
+## implementation integrates speed times delta in [method Node._process], which
+## is a cadence that depends on the frame rate: the same pass gives a different
+## set of hoofbeats on a 60 Hz machine and a 160 Hz one, and the harness that
+## checks them cannot reproduce its own result. [member Mount.distance] is a
+## replicated number that moves with the simulation, so a beat every
+## stride-over-four metres of lane is the same beat on every machine - and it
+## cannot skate, because it is the ground itself that is counting.
+func _process(_delta: float) -> void:
 	if mixer == null or _sim == null:
 		return
 	var here := ears()
@@ -161,23 +178,20 @@ func _process(delta: float) -> void:
 		var mount: Mount = _sim.mounts[lane]
 		if mount == null:
 			continue
-		var speed := absf(mount.speed)
-		if speed < HOOF_SPEED:
-			_stride[lane] = 0.0
+		if absf(mount.speed) < HOOF_SPEED:
+			_stride[lane] = -1
 			continue
 		var where := mount.global_position
 		var ear := SoundField.nearest(where, here)
 		if where.distance_to(ear.origin) > HOOF_RANGE_M:
 			continue
-		# Four beats to a stride and a stride every six metres, so the cadence
-		# is the animal's own speed and the feet cannot drift out of step with
-		# the gallop [MountArt] is playing.
-		var was: float = _stride.get(lane, 0.0)
-		var now := was + delta * speed / STRIDE_M * float(BEATS_PER_STRIDE)
-		_stride[lane] = fposmod(now, float(BEATS_PER_STRIDE))
-		if floori(now) > floori(was):
-			mixer.play(SoundBank.HOOF,
-				SoundField.hear(where, ear, SoundBank.carry(SoundBank.HOOF)))
+		# Four beats to a stride and a stride every six metres.
+		var beat := floori(absf(mount.distance) / (STRIDE_M / float(BEATS_PER_STRIDE)))
+		if _stride.get(lane, -1) == beat:
+			continue
+		_stride[lane] = beat
+		mixer.play(SoundBank.HOOF,
+			SoundField.hear(where, ear, SoundBank.carry(SoundBank.HOOF)))
 
 
 ## Play [param id] flat, [param seconds] from now.

@@ -301,9 +301,21 @@ func _build_lighting() -> void:
 	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(38.0), 0.0)
 	sun.light_energy = 1.1
 	sun.shadow_enabled = true
-	# The lane is 700 m long, so the default shadow range would give out well
-	# before the far end of a pass.
-	sun.directional_shadow_max_distance = 320.0
+	# [b]Two splits over 180 m, which is a Deck decision (M11).[/b] The default
+	# is four parallel splits over whatever range it is given, and each one is
+	# another pass over the shadow casters - on a 700 m lane with four riders,
+	# two horses and a dressed arena that is the single most expensive thing in
+	# the frame after the two viewports themselves. What shadows are actually
+	# for here is grounding the horse and its rider on the turf, which happens
+	# within a few metres of the camera; a shadow 300 m away is a smudge in the
+	# fog. So: half the passes, and a range that covers the near half of the
+	# longest pass.
+	#
+	# The arena's dressing casts none at all - see [ArenaDressing].
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 180.0
+	# Past the last split the shadow fades out rather than ending on a line.
+	sun.directional_shadow_fade_start = 0.8
 	add_child(sun)
 
 	var env := Environment.new()

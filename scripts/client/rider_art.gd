@@ -30,7 +30,7 @@ class_name RiderArt
 ## model has no leg volume: a leg tucked against the flank is the horse, and a
 ## ray reaches the horse capsule first. So the knee and the boot are placed where
 ## the horse's own capsule still covers them - far enough out to clear the drawn
-## barrel and no further. tools/art_report.gd measures what is left.
+## barrel and no further. tools/pageant_report.gd measures what is left.
 ##
 ## [b]Only the head turns with the aim.[/b] The head is a sphere in the hit
 ## volumes, so turning it changes nothing a bullet can tell; the torso and the
@@ -42,11 +42,11 @@ class_name RiderArt
 ## [b]Out far enough to clear the drawn barrel, in far enough to stay inside the
 ## capsule that covers it.[/b] The horse's body volume is 0.55 m about its axis
 ## and the drawn animal is 0.40 m across at the ribs, which leaves about 8 cm of
-## room for a thigh. tools/art_report.gd is what settled these two.
+## room for a thigh. tools/pageant_report.gd is what settled these two.
 const KNEE := Vector3(0.36, 1.40, -0.28)
 const BOOT := Vector3(0.40, 1.02, -0.18)
 ## Where the drawn skull's centre sits relative to the head joint, in rider
-## metres. Measured off the posed figure by tools/art_report.gd and fed back
+## metres. Measured off the posed figure by tools/pageant_report.gd and fed back
 ## here, which is why it has a z: the joint is at the base of the neck and the
 ## skull hangs forward of it.
 const SKULL_OFFSET := Vector3(0.0, 0.233, -0.029)
@@ -66,7 +66,7 @@ var _slumped := 0.0
 ## The local pose of the bones that are driven every frame, as the import left
 ## them. See [method BonePose.drive].
 var _base := {}
-## Print every aim and where it landed. Set by tools/art_report.gd, which is the
+## Print every aim and where it landed. Set by tools/pageant_report.gd, which is the
 ## one place that wants it: an art pass is tuned by re-reading these.
 static var debug := false
 
@@ -165,7 +165,7 @@ func _rider(point: Vector3) -> Vector3:
 ## about.[/b] A headshot kills and the sphere is 0.34 m across, so a figure drawn
 ## with its head anywhere but on that sphere is a figure being shot at in the
 ## wrong place. Everything else about the pose is measured afterwards rather than
-## promised - see tools/art_report.gd.
+## promised - see tools/pageant_report.gd.
 func _sit_on_the_head() -> void:
 	if _head < 0:
 		return

@@ -21,7 +21,7 @@ class_name ArenaDressing
 ## [ArenaBuilder] raises its collision from. This is a coat over that, the same
 ## way [MountArt] is a coat over the horse's capsules - so a fence panel is
 ## placed to sit on the rail it dresses and is measured by eye rather than by
-## tools/art_report.gd, because being 2 cm out costs nothing a shot can see.
+## tools/pageant_report.gd, because being 2 cm out costs nothing a shot can see.
 
 ## How long a chunk of dressing is, in metres, and how far away one is drawn.
 const CHUNK_M := 100.0

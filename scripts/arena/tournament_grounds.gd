@@ -207,6 +207,11 @@ func _on_local_rider_assigned(_rider: Rider, slot: int) -> void:
 ## differs between them.
 func _on_announced(line: String, sting: StringName, _weight: int, view: PlayerView) -> void:
 	view.say(line)
+	# Said out loud as well as shown, in the same shape as every other subsystem
+	# in this project: a line on a HUD is invisible to a harness, and M11's
+	# done-when is partly a claim about what the herald calls things.
+	if view.slot == 0:
+		print("[herald] %s" % line)
 	if sting != &"" and _mixer != null and view.slot == 0:
 		_mixer.play_flat(sting, AudioMixer.HERALD)
 

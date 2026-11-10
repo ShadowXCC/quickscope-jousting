@@ -27,6 +27,12 @@ class_name FrameProfiler
 ##   16.6 ms is not a thing anybody can reason their way to.
 ## [br]- [b]CPU render time[/b] alongside it, because a frame can miss for either
 ##   reason and the fix is completely different.
+## [br]- [b]Draw calls and primitives[/b] (M11), because those are the two
+##   numbers an art pass moves. A frame that got slower is a question - "which
+##   of the things I just added did it" - and the answer is almost always one of
+##   these two. The arena's dressing is deliberately built to keep the first of
+##   them flat (see [ArenaDressing]), and that is a claim this measures rather
+##   than asserts.
 ##
 ## Measuring is not free - [method RenderingServer.viewport_set_measure_render_time]
 ## costs a GPU timestamp a frame - so it is on only while this node exists.
@@ -60,6 +66,9 @@ var _frames: PackedFloat32Array = []
 ## Viewport index -> samples, in milliseconds.
 var _gpu: Array[PackedFloat32Array] = []
 var _cpu: Array[PackedFloat32Array] = []
+## Draw calls and primitives a frame, over the whole window (M11).
+var _calls: PackedFloat32Array = []
+var _prims: PackedFloat32Array = []
 var _driving := false
 var _reported := false
 
@@ -132,6 +141,10 @@ func _begin() -> void:
 
 func _sample(delta: float) -> void:
 	_frames.append(delta * 1000.0)
+	_calls.append(RenderingServer.get_rendering_info(
+		RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+	_prims.append(RenderingServer.get_rendering_info(
+		RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 	for i in _viewports.size():
 		var rid := _viewports[i].get_viewport_rid()
 		_gpu[i].append(RenderingServer.viewport_get_measured_render_time_gpu(rid))
@@ -168,6 +181,7 @@ func _report() -> void:
 	print("PERF viewports=%d" % maxi(0, _viewports.size() - 1))
 	print("PERF scale=%.2f" % NetClock.requested_render_scale)
 	print("PERF gpu_name=%s" % RenderingServer.get_video_adapter_name())
+	print("PERF art=%s" % ("greybox" if ArtLibrary.greybox else "models"))
 	print("PERF renderer=%s" % RenderingServer.get_current_rendering_method())
 	print("PERF frames=%d" % _frames.size())
 	if _frames.is_empty():
@@ -186,6 +200,15 @@ func _report() -> void:
 	# The share of frames that made a 60 Hz budget. The honest headline: a mean
 	# can sit under 16.6 ms while a quarter of the frames miss.
 	print("PERF under_60hz_pct=%.1f" % (100.0 * _share_under(sorted, 1000.0 / 60.0)))
+
+	var calls := _calls.duplicate()
+	var prims := _prims.duplicate()
+	calls.sort()
+	prims.sort()
+	print("PERF draw_calls=%.0f draw_calls_p95=%.0f primitives=%.0f video_mem_mb=%.1f" % [
+		_mean(calls), _percentile(calls, 0.95), _mean(prims),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)
+			/ 1048576.0])
 
 	for i in _viewports.size():
 		var label := "window" if i == 0 else "view%d" % i
