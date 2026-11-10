@@ -40,6 +40,11 @@ var _bots: Array[BotRider] = []
 var _store: LocalProgressionStore
 var _stats: StatsTracker
 var _dresser: CamoDresser
+## The sound of the arena, and the herald over it (M11). One mixer for the
+## machine, one herald per player.
+var _mixer: AudioMixer
+var _audio: ArenaAudio
+var _heralds: Array[Herald] = []
 
 
 func _ready() -> void:
@@ -79,6 +84,29 @@ func _ready() -> void:
 	_shots.name = "ShotView"
 	add_child(_shots)
 	_shots.attach(_sim)
+
+	# [b]The sound, and the herald over it (M11).[/b] One mixer for the machine
+	# - there is one set of speakers however many people are on the sofa - and
+	# one [Herald] per player, because what just happened to one of them did not
+	# necessarily happen to the other.
+	_mixer = AudioMixer.new()
+	_mixer.name = "AudioMixer"
+	_mixer.dry = NetClock.requested_audio_log
+	add_child(_mixer)
+	_mixer.set_level(NetClock.requested_volume)
+	_audio = ArenaAudio.new()
+	_audio.name = "ArenaAudio"
+	add_child(_audio)
+	_audio.attach(_sim, _mixer, _split.views())
+	for view: PlayerView in _split.views():
+		var herald := Herald.new()
+		herald.name = "Herald%d" % (view.slot + 1)
+		add_child(herald)
+		herald.watch(_sim, view.slot)
+		# The line goes to that player's own half of the screen and the horn
+		# goes to the one set of speakers, which is why they are wired apart.
+		herald.announced.connect(_on_announced.bind(view))
+		_heralds.append(herald)
 
 	# Recording starts with the arena and runs for the whole match: a killcam
 	# cannot ask for the seconds before it was wanted.
@@ -155,6 +183,11 @@ func _on_local_rider_assigned(_rider: Rider, slot: int) -> void:
 			_shots.local_lanes.append(seated.lane)
 		if i < _split.count():
 			_shots.scopes[seated.target_id()] = _split.views()[i].scope()
+	# The audio tells its own tracers apart the same way, and for the same
+	# reason: your own rifle is heard at the muzzle and everybody else's is
+	# heard across the lists a second later.
+	if _audio != null:
+		_audio.local_lanes = _shots.local_lanes.duplicate()
 
 	# Only if somebody here is aiming with it. Two pad players never want the
 	# cursor taken away from them.
@@ -162,6 +195,20 @@ func _on_local_rider_assigned(_rider: Rider, slot: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if NetClock.requested_ready:
 		_sim.set_local_ready(true, slot)
+
+
+## A herald spoke. The line goes on that player's HUD and the horn goes to the
+## speakers.
+##
+## [b]Only one horn, however many people are watching.[/b] Two heralds calling
+## the same round on a splitscreen machine would blow the same note twice, a
+## frame apart, which is a flam rather than a fanfare. Slot 0's horn is the one
+## that sounds; both players still read their own line, which is the half that
+## differs between them.
+func _on_announced(line: String, sting: StringName, _weight: int, view: PlayerView) -> void:
+	view.say(line)
+	if sting != &"" and _mixer != null and view.slot == 0:
+		_mixer.play_flat(sting, AudioMixer.HERALD)
 
 
 ## A chair claimed by [constant MatchSim.BOT_PEER_ID] needs something filling in

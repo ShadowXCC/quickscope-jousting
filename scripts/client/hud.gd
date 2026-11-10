@@ -157,9 +157,6 @@ func setup(p_sim: MatchSim, p_slot: int = 0) -> void:
 	sim.round_ended.connect(_on_round_ended)
 	sim.match_ended.connect(_on_match_ended)
 	sim.match_reset.connect(_on_match_reset)
-	sim.phase_scheduled.connect(_on_phase_scheduled)
-	sim.rounds_chambered.connect(_on_rounds_chambered)
-	sim.shot_resolved.connect(_on_shot_resolved)
 	sim.reform_started.connect(_on_reform_started)
 	sim.reform_ended.connect(_on_reform_ended)
 	if sim.migration != null:
@@ -171,6 +168,13 @@ func setup(p_sim: MatchSim, p_slot: int = 0) -> void:
 
 ## A line from the herald. Short by house style: these are read in the middle of
 ## a closing pass, by someone looking down a scope.
+##
+## [b]The line arrives rather than being decided here (M11).[/b] Until M11 the
+## HUD worked out its own announcements beside whatever signal had fired, which
+## is fine until two land on the same tick and a round chambering wipes out
+## "A KILL". [Herald] now decides what is worth saying and how loudly, and this
+## method is what shows it. The banner below is still the HUD's, because it is a
+## readout of the match's state rather than an announcement about it.
 func say(text: String) -> void:
 	_herald_label.text = text
 	_herald_left = herald_time + herald_fade
@@ -221,12 +225,10 @@ func _on_reform_started(_pass_index: int) -> void:
 func _on_reform_ended(_at_tick: int) -> void:
 	_banner = ""
 	_banner_label.text = ""
-	say("RIDE ON")
 
 
-func _on_round_started(number: int) -> void:
+func _on_round_started(_number: int) -> void:
 	_banner = ""
-	say("ROUND %d — TO THE LISTS" % number)
 	_refresh_pennants()
 
 
@@ -252,62 +254,7 @@ func _on_match_ended(winner_lane: int, wins: Dictionary) -> void:
 func _on_match_reset() -> void:
 	_banner = ""
 	_banner_label.text = ""
-	say("A FRESH MATCH")
 	_refresh_pennants()
-
-
-func _on_phase_scheduled(entry: RoundFlow.Entry) -> void:
-	match entry.phase:
-		RoundFlow.PHASE_CHARGE:
-			# Named for the rung of the ladder rather than for the charge, since
-			# every pass after the first is also a charge and the thing that
-			# changed is the distance.
-			if entry.pass_index == 0:
-				say("CHARGE")
-			else:
-				say("PASS %d — %.0f m" % [
-					entry.pass_index + 1, sim.layout.separation_for_pass(entry.pass_index)])
-		RoundFlow.PHASE_TURN:
-			# The one phase worth a warning: the aim stays live through it, so a
-			# held shot can punish an exposed back - which cuts both ways.
-			say("WHEEL ABOUT — AIM LIVE")
-		RoundFlow.PHASE_REFORM:
-			# A migration landed (M9). What a player needs to know is that the
-			# pass is being ridden again rather than resumed, since they are
-			# about to find themselves back on a line they had left.
-			say("RE-FORM — PASS %d AGAIN" % (entry.pass_index + 1))
-
-
-func _on_rounds_chambered(_tick: int, rounds: int) -> void:
-	say("CHAMBERED" if rounds == 1 else "CHAMBERED ×%d" % rounds)
-
-
-## What a resolved shot did, from this player's side of it.
-##
-## Only shots this player fired or took: in 1v1 that is all of them, but the
-## signal carries every shot the host resolves and M5 puts four riders in the
-## arena.
-func _on_shot_resolved(shot: Dictionary) -> void:
-	if _rider == null or shot.get("reject", "") != "":
-		return
-	var outcome := int(shot.get("damage", Damage.OUTCOME_NONE))
-	if outcome == Damage.OUTCOME_NONE:
-		return
-	var mine := _is_mine(int(shot.get("lane", -1)))
-	var at_me := _is_mine(int(shot.get("target", -1)))
-	if not mine and not at_me:
-		return
-	match outcome:
-		Damage.OUTCOME_WOUND:
-			say("YOU ARE WOUNDED" if at_me else "A WOUND ON THEM")
-		Damage.OUTCOME_GRAZE:
-			say("GRAZED" if at_me else "A GRAZE")
-		Damage.OUTCOME_HORSE:
-			say("YOUR HORSE TOOK IT" if at_me else "THEIR HORSE TOOK IT")
-		Damage.OUTCOME_KILL:
-			# The round banner carries the result a moment later; this is the
-			# hit itself, named for the zone that did it.
-			say("DOWN" if at_me else "A KILL")
 
 
 func _process(delta: float) -> void:

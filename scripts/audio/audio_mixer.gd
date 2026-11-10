@@ -1,0 +1,208 @@
+extends Node
+class_name AudioMixer
+## The bus graph and the voices that play through it (M11).
+##
+## [b]The buses are built in code rather than shipped as a layout resource.[/b]
+## There are eleven of them and five are the same bus with a different pan, so
+## as a [code].tres[/code] this would be a wall of generated-looking text that
+## nobody could review; as a function it is a graph you can read. It also means
+## a unit test can assert the graph exists, which a resource would not.
+##
+## [b]Five pan buses, because Godot pans a voice by its bus.[/b] An
+## [AudioStreamPlayer] has no pan of its own - the effect lives on a bus - so a
+## continuously panned mix needs a bus per simultaneous voice. Five fixed
+## positions cost five buses and are inaudible as quantisation on sounds that
+## last a tenth of a second. See [SoundField].
+##
+## [b]Nothing is played, loaded or even started on a machine with no window.[/b]
+## Every harness in [code]tests/net/[/code] runs headless and their timings are
+## what the netcode's verification rests on; an audio thread and two dozen
+## resource loads on that path is exactly the kind of cosmetic weight M8's note
+## warns about. A headless peer makes no sound, so it builds no graph.
+##
+## [b]And it can be asked what it would have played.[/b] With [member dry] set,
+## every cue is printed as a CUE line and no voice is taken - which is how
+## tools/pageant_check.sh checks the audio on a machine with no speaker.
+
+const SFX := &"Sfx"
+const HERALD := &"Herald"
+const AMBIENCE := &"Ambience"
+## One per entry in [constant SoundField.PAN].
+const PAN_BUS := "SfxPan%d"
+
+## How many sounds can be in the air at once.
+##
+## A 2v2 is four riders, two horses and a hit marker; the hooves alone are about
+## six voices a second. Twenty-four leaves room for a volley without ever
+## stealing a shot, which is the one voice that must never be dropped.
+const VOICES := 24
+
+## Print every cue instead of playing it. Set by the checks.
+var dry := false
+## What [member dry] printed, so a harness can read it back in-process.
+var cues: Array[String] = []
+
+var _voices: Array[AudioStreamPlayer] = []
+var _pending: Array[Dictionary] = []
+var _built := false
+
+
+## Whether this process can make a sound at all.
+static func available() -> bool:
+	return DisplayServer.get_name() != "headless"
+
+
+func _ready() -> void:
+	# Last, so a cue raised this frame is heard this frame rather than next.
+	process_priority = 400
+	if not available():
+		# A headless peer has nobody to hear it: no buses, no voices, no
+		# streams. See the class comment - this is the rule that keeps the net
+		# checks' timing the timing they were verified at.
+		return
+	_build_buses()
+	for i in VOICES:
+		var voice := AudioStreamPlayer.new()
+		voice.name = "Voice%d" % i
+		add_child(voice)
+		_voices.append(voice)
+
+
+## Master, three children, and five pans under the first of them.
+##
+## Built once per process and found by name, because [AudioServer] indices move
+## when a bus is added and this node can be created again when the scene
+## changes.
+func _build_buses() -> void:
+	if _built or AudioServer.get_bus_index(SFX) >= 0:
+		_built = true
+		return
+	for name: StringName in [SFX, HERALD, AMBIENCE]:
+		_add_bus(name, &"Master")
+	for i in SoundField.PAN.size():
+		var index := _add_bus(StringName(PAN_BUS % i), SFX)
+		var panner := AudioEffectPanner.new()
+		panner.pan = SoundField.PAN[i]
+		AudioServer.add_bus_effect(index, panner)
+	_built = true
+
+
+func _add_bus(name: StringName, send: StringName) -> int:
+	var index := AudioServer.bus_count
+	AudioServer.add_bus(index)
+	AudioServer.set_bus_name(index, name)
+	AudioServer.set_bus_send(index, send)
+	return index
+
+
+## Play [param id] as [param heard] describes it. Does nothing if it is too
+## quiet to be worth a voice.
+func play(id: StringName, heard: SoundField.Heard) -> void:
+	if not heard.audible:
+		return
+	_cue(id, heard.gain_db, StringName(PAN_BUS % heard.pan), heard.delay,
+		heard.describe())
+
+
+## Play [param id] flat on [param bus]: the herald, the hit marker, the menus.
+## Nothing with a place in the world.
+func play_flat(id: StringName, bus: StringName, gain_db: float = 0.0) -> void:
+	_cue(id, gain_db, bus, 0.0, "flat")
+
+
+## Start [param id] looping on the ambience bus and return its voice.
+func loop(id: StringName, gain_db: float = -6.0) -> AudioStreamPlayer:
+	if dry or not available():
+		cues.append("CUE %s loop %+.1fdB" % [id, gain_db])
+		return null
+	var stream := SoundBank.stream(id)
+	if stream == null:
+		return null
+	var voice := AudioStreamPlayer.new()
+	voice.name = "Loop_%s" % id
+	voice.stream = stream
+	voice.bus = AMBIENCE
+	voice.volume_db = gain_db
+	add_child(voice)
+	voice.play()
+	return voice
+
+
+func _cue(id: StringName, gain_db: float, bus: StringName, delay: float,
+		note: String) -> void:
+	var line := "CUE %s %s bus=%s" % [id, note, bus]
+	cues.append(line)
+	if dry:
+		print(line)
+		return
+	if not available():
+		return
+	if delay <= 0.001:
+		_start(id, gain_db, bus)
+		return
+	# [b]Delayed by holding the voice back, not by an effect.[/b] The delay is
+	# the time the sound spends in the air, up to a second and a half across a
+	# 500 m pass, and a delay effect on a bus would smear every other sound
+	# through it. Holding the start is exact and costs one entry in a list.
+	_pending.append({"id": id, "gain": gain_db, "bus": bus, "left": delay})
+
+
+func _process(delta: float) -> void:
+	if _pending.is_empty():
+		return
+	var still: Array[Dictionary] = []
+	for cue in _pending:
+		cue["left"] = (cue["left"] as float) - delta
+		if (cue["left"] as float) > 0.0:
+			still.append(cue)
+			continue
+		_start(cue["id"] as StringName, cue["gain"] as float, cue["bus"] as StringName)
+	_pending = still
+
+
+func _start(id: StringName, gain_db: float, bus: StringName) -> void:
+	var stream := SoundBank.stream(id)
+	if stream == null:
+		return
+	var voice := _free_voice()
+	if voice == null:
+		return
+	voice.stream = stream
+	voice.bus = bus
+	voice.volume_db = gain_db
+	voice.play()
+
+
+## A voice that is not busy, or null when every one of them is.
+##
+## [b]Nothing is stolen.[/b] Cutting a sound off mid-way to start another is
+## audible and the thing most likely to be cut is the longest - which here is the
+## far rifle, the one cue a player most needs. Dropping the new sound instead
+## costs a hoofbeat nobody will miss.
+func _free_voice() -> AudioStreamPlayer:
+	for voice in _voices:
+		if not voice.playing:
+			return voice
+	return null
+
+
+## Set the whole mix's level, 0 to 1. Called from the command line (--volume).
+func set_level(linear: float) -> void:
+	var master := AudioServer.get_bus_index(&"Master")
+	if master < 0:
+		return
+	AudioServer.set_bus_mute(master, linear <= 0.0001)
+	AudioServer.set_bus_volume_db(master, linear_to_db(clampf(linear, 0.0001, 1.0)))
+
+
+## How many voices are in use. Read by the checks and by the debug overlay.
+func busy() -> int:
+	var count := 0
+	for voice in _voices:
+		if voice.playing:
+			count += 1
+	return count
+
+
+func waiting() -> int:
+	return _pending.size()

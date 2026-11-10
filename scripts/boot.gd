@@ -32,6 +32,9 @@ class_name Boot
 ##   --players=N             local players: 1, or 2 for splitscreen (M6)
 ##   --pads=A,B              which pad drives each local player; k for keyboard
 ##   --render-scale=F        3D resolution per viewport, 0.5 to 1.0 (M6)
+##   --volume=F              the whole mix, 0 to 1 (M11)
+##   --mute                  the same as --volume=0
+##   --audio-log             print every cue instead of playing it (M11)
 ##   --profile[=SECONDS]     measure frame time and GPU budget, then print it
 ##   --camo=HORSE,RIFLE      paint for the first local player (M8)
 ##   --camo2=HORSE,RIFLE     paint for the second
@@ -112,6 +115,10 @@ var _migrate := true
 ## Seconds to measure the frame budget for, or 0 for not at all. See
 ## [FrameProfiler].
 var _profile_sec := 0.0
+## The whole mix, 0 to 1 (M11).
+var _volume := 1.0
+## Print every cue rather than playing it. What tools/pageant_check.sh runs on.
+var _audio_log := false
 ## Declare ready without being asked. See [member NetClock.requested_ready].
 var _auto_ready := false
 ## Paint named on the command line, by slot, overriding the save for this run
@@ -321,6 +328,12 @@ func _parse_args() -> String:
 				Hitboxes.SEATS_PER_MOUNT))
 		elif arg.begins_with("--pads="):
 			_set_pads(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--volume="):
+			_volume = clampf(float(arg.split("=", true, 1)[1]), 0.0, 1.0)
+		elif arg == "--mute":
+			_volume = 0.0
+		elif arg == "--audio-log":
+			_audio_log = true
 		elif arg.begins_with("--render-scale="):
 			_render_scale = clampf(float(arg.split("=", true, 1)[1]), 0.5, 1.0)
 		elif arg == "--profile" or arg.begins_with("--profile="):
@@ -444,6 +457,8 @@ func _hand_over_devices() -> void:
 		_devices = _lobby.devices()
 	NetClock.requested_devices = _devices
 	NetClock.requested_render_scale = _render_scale
+	NetClock.requested_volume = _volume
+	NetClock.requested_audio_log = _audio_log
 	# The paint, from whichever of the armory and the command line last touched
 	# it - which is the same store either way, so there is nothing to reconcile.
 	NetClock.requested_loadouts = _session_loadouts()

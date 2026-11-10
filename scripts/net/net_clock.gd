@@ -138,6 +138,12 @@ var requested_devices: Array = [{"kind": InputDevice.Kind.KEYBOARD, "pad": -1}]
 ## anybody who has not measured a reason to lower it.
 var requested_render_scale := 1.0
 
+## The whole mix, 0 to 1, and whether to print cues instead of playing them
+## (M11). Carried here with the rest of the command line's answers; see
+## [AudioMixer].
+var requested_volume := 1.0
+var requested_audio_log := false
+
 ## What this machine's players chose in the armory, in slot order, as
 ## [Loadout]s (M8). Empty means "whatever the save file says".
 ##
