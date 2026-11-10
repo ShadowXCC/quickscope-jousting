@@ -38,6 +38,40 @@ already being used by the M1 and M2 checks.
 `tools/net_sim.py` is also taken from nOSS (its `tools/net_sim.py`). Standard
 library Python only, no dependency to install.
 
+**M11 is the first milestone that downloaded anything since M0**, and it
+downloaded art. Three CC0 packs, vendored into `resources/art/` and committed:
+
+| What | Where | Size | Why | Remove with |
+|---|---|---|---|---|
+| Quaternius's animated horse (1 of 7 animals) | `resources/art/horse/` | 1.1 MB | The animal the whole game is ridden on, rigged, with a gallop | `rm -rf resources/art/horse` |
+| Quaternius's animated knight | `resources/art/knight/` | 2.1 MB | The rider | `rm -rf resources/art/knight` |
+| Kenney's Castle Kit 2.0 (11 of 79 models + one texture) | `resources/art/castle/` | 0.2 MB | The banner, the fencing, the lists, the towers, the trees | `rm -rf resources/art/castle` |
+
+All three are **CC0 1.0**, which requires no attribution at all; `ATTRIBUTION.md`
+records where each came from anyway, and the packs' own licence files are kept
+verbatim in `resources/art/licenses/`. Only the files the game draws were
+vendored - 3.4 MB of the 16 MB that was downloaded. Nothing was modified: scale,
+facing, pose and materials are all applied at run time from numbers in
+`ArtLibrary`, `MountArt` and `RiderArt`, so the committed files are byte for
+byte what the artists published.
+
+To take the art back out: delete the three folders above and
+`resources/art/licenses/`, drop `ATTRIBUTION.md`, and delete
+`scripts/client/{art_library,mount_art,rider_art,bone_pose,kit_art}.gd`,
+`scripts/arena/arena_dressing.gd` and `tools/pageant_report.*`. The game then
+draws the greybox primitives it drew before M11, which are still in
+`scenes/rider/*.tscn` - `--greybox` runs exactly that configuration, so the
+result is a state the build can already be put into.
+
+**M11 downloaded no sound, and no software was installed for it.** All 23 sounds
+in `resources/audio/` are written by `tools/gen_audio.py` using nothing but the
+Python standard library - `wave`, `struct`, `math`, `random`, `zlib`. Each is
+seeded by its own name, so running the script again reproduces the committed
+bytes exactly; `tools/pageant_check.sh` checks that it does. There is no sample
+to licence, credit or remove: `rm -rf resources/audio` and the game is silent.
+No audio library, no ffmpeg, no sox, no text-to-speech. Nothing was installed
+with apt, snap, flatpak or pip.
+
 Build output, safe to delete any time: `export/`, `.godot/`.
 
 **M5 added no software.** Two riders to a horse, the spyglass, the plate and the

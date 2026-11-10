@@ -35,6 +35,8 @@ class_name Boot
 ##   --volume=F              the whole mix, 0 to 1 (M11)
 ##   --mute                  the same as --volume=0
 ##   --audio-log             print every cue instead of playing it (M11)
+##   --greybox               draw the primitives instead of the models (M11),
+##                           which is how the art pass's frame cost is measured
 ##   --profile[=SECONDS]     measure frame time and GPU budget, then print it
 ##   --camo=HORSE,RIFLE      paint for the first local player (M8)
 ##   --camo2=HORSE,RIFLE     paint for the second
@@ -334,6 +336,8 @@ func _parse_args() -> String:
 			_volume = 0.0
 		elif arg == "--audio-log":
 			_audio_log = true
+		elif arg == "--greybox":
+			ArtLibrary.greybox = true
 		elif arg.begins_with("--render-scale="):
 			_render_scale = clampf(float(arg.split("=", true, 1)[1]), 0.5, 1.0)
 		elif arg == "--profile" or arg.begins_with("--profile="):
@@ -513,7 +517,7 @@ func _report() -> PackedStringArray:
 			ProjectSettings.get_setting("application/config/name", "?"),
 			ProjectSettings.get_setting("application/config/version", "?"),
 		],
-		"M8 — progression, camo and the armory",
+		"M11 — the art pass, the sound and the herald",
 		"Godot %s" % Engine.get_version_info()["string"],
 		"Renderer: %s" % RenderingServer.get_current_rendering_method(),
 		"GPU: %s" % RenderingServer.get_video_adapter_name(),

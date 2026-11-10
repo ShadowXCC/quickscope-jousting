@@ -1,5 +1,141 @@
 # Changes
 
+## 0.11.0 — M11: the art pass, the sound and the herald (2026-11-10)
+
+The tournament ground has a horse on it, a knight on the horse, a fence down
+both sides and a banner over the lists. It makes noise. A herald says what just
+happened. None of the simulation changed.
+
+**The art is fitted to the hit volumes, and that is the whole discipline**
+- The horse and the knight are Quaternius's, the dressing is Kenney's Castle
+  Kit, all CC0 and vendored unmodified - see `ATTRIBUTION.md`. Nothing was
+  edited: scale, facing, pose and materials are applied at run time from numbers
+  in `ArtLibrary`, `MountArt` and `RiderArt`.
+- `hitboxes.gd` has said since M1 that the model and its constants "move
+  together or the game lies". So the rider's pose is **solved** rather than
+  authored: the upper arm is turned until it points at the far end of its own
+  arm capsule, the forearm continues down it, the knee and the boot are aimed
+  inside the horse's body capsule, and the figure is slid until its skull sits
+  on `HEAD_CENTRE`. Move a constant and the rider follows it.
+- `tools/pageant_report.gd` skins every vertex on the CPU into the pose the game
+  puts it in - skinning happens on the GPU and there is no read-back - and
+  measures it. The skull lands on the head volume **exactly**, the hands 3.1 cm
+  off the arm capsules, the plate is the slab that stops a round to the
+  millimetre, the barrel ends where a tracer leaves, and nothing on either
+  figure stands more than **8.4 cm** outside something solid.
+- **The horse's head is tucked down its own neck capsule every frame.** The
+  model stands with its head up at 2.14 m; the neck capsule runs from the
+  withers down and forward, which is a horse at the charge. Left alone the drawn
+  head stood **26 cm** clear of anything solid, at the height a rifle is levelled
+  through - a round would have gone through the animal's skull and into the
+  chest behind it.
+- **Aimed at points, never turned by angles.** Two artists, two armatures: the
+  knight's feet are inverse-kinematics targets parented to the root rather than
+  to the shins. Conjugating a rotation into the parent bone's basis is the
+  textbook way to do this; it worked on the arms and quietly did nothing
+  recognisable to the legs, which came out along their parent's own axis
+  whatever they were aimed at. `set_bone_global_pose` lets the engine do the
+  conversion against the rig that actually exists.
+- The legs are drawn and are not solid, because the hit model has no leg volume
+  and a horse without legs is not a horse. The figure is measured and printed
+  every run rather than left unsaid.
+- The rifle and the plate are built from numbers, not downloaded: they are the
+  two objects the shot path reads.
+
+**Two things a screenshot found in a second that no amount of reading would**
+- The banner hung a clear metre above its own pole: Kenney's cloth runs
+  *upward* from its origin and it had been placed by its top edge.
+- The scoped view was a black disc with a bright rim - the player looking at the
+  back of their own scope. The camera stands at `sight_offset`, which is the
+  rifle mount's own origin, so the scope is now a tube *around* it, open at both
+  ends, where back-face culling makes it vanish. The barrel then has to come off
+  that axis, which is what a telescopic sight is.
+
+**Every sound is written by a script in this repository**
+- `tools/gen_audio.py` generates all 23 from the Python standard library and
+  nothing else. No recording to licence, credit or remove; each is seeded by its
+  own name, so regenerating reproduces the committed bytes, which the check
+  verifies. The same call M8 made for the camo patterns.
+- **A shot is heard when it arrives, not when it is fired.** At 140 to 500 m
+  sound takes 0.4 to 1.5 seconds to cross the lists, so an enemy rifle is a
+  round that has already hit you followed by the crack that says where it came
+  from. Measured: 491 m arrives 1432 ms later, 70 m arrives 205 ms later, each
+  within 2 ms of distance over the speed of sound. Your own rifle is not
+  delayed - your ear is at the muzzle.
+- Near and far are two recordings rather than a filter. Air does not just dull a
+  report over 400 m; it removes the transient and adds a tail the near one never
+  had.
+- **A bot's rifle was going off at the player's own muzzle**, because
+  `shot_fired` fires on the shooter's machine and a bot's machine is the host.
+  The cue log is what found it - an audio bug is invisible until the cues are
+  written down.
+- Hoofbeats are counted off `Mount.distance` rather than off frame delta, so the
+  same pass sounds the same on a 60 Hz machine and a 160 Hz one and the harness
+  can reproduce its own result.
+- Five pan buckets, because Godot pans a voice by its bus. It barely matters in
+  a corridor: two riders close down lanes four metres apart, so the enemy is
+  within four degrees of dead ahead at any range worth shooting at. The stereo
+  field speaks at the crossing, and there is a check run that goes there.
+
+**The herald decides what is worth saying**
+- Until now every line was a `Hud.say` beside whatever signal had fired, so two
+  landing on the same tick meant the second won - and the second is usually the
+  quiet one. A chambering round could wipe out "A KILL". Announcements now carry
+  a weight and the loud ones hold the line.
+- One herald per player: a splitscreen pair can be on two different teams, and
+  "ROUND TO YOU" is a fact about a chair. One horn between them, because two
+  heralds blowing the same note a frame apart is a flam rather than a fanfare.
+- A kill is named for how it was taken - `QUICKSCOPE · 483 m · FIRST BLOOD`.
+  FIRST BLOOD is once a match, and a DOUBLE has to be inside one round: a plain
+  tick window called the opening kill of round 2 a double on the closing kill of
+  round 1.
+
+**Nothing is loaded on a machine with no window**
+- Putting the models into `mount.tscn` would load a skinned mesh, a skeleton and
+  six animation tracks inside `MatchSim._spawn_mounts` - on the match-startup
+  path, in every headless harness in `tests/net/`. M8 learned what that costs.
+  A headless peer draws nothing, so it loads nothing, and every net check keeps
+  the timing it was verified at.
+- `--greybox` makes that a configuration the build can be put into on purpose,
+  which is what turns "the art costs 2 ms" into a measurement.
+
+**The Deck pass: a sharper instrument, and a number still owed**
+- `--profile` now prints draw calls, primitives and video memory, and
+  `tools/perf_check.sh` runs every configuration twice - with the models and
+  with `--greybox`.
+- Shadows went from four parallel splits over 320 m to two over 180 m, the
+  dressing casts none, and every repeated thing in the arena is a `MultiMesh`
+  cut into 100 m chunks with a visibility range.
+- Baked lightmaps are off the plan, and `docs/DESIGN.md` now says so: the arena
+  is generated from `ArenaLayout` at run time, and a bake needs an authored
+  scene with a UV2 unwrap. The two decisions are incompatible and the
+  data-driven one is load-bearing.
+- The **figures** turn out to be far cheaper than the greybox capsules they
+  replaced: Godot's `CapsuleMesh` at its defaults is 3,456 triangles and a
+  greybox mount is four of them, where the horse is 690 and the knight 956. What
+  the art pass actually costs is the arena, in draw calls. Measured at 1280x800
+  on an RTX 3080: 0.43 ms to 0.60 ms at one viewport and 0.56 ms to 0.78 ms at
+  two, with draw calls going from 105 to 139 and from 136 to 219. All of that is
+  inside a frame that never reaches a millisecond - which is another way of
+  saying this machine cannot answer the question. **The Deck number is still
+  owed**, now for the third milestone running.
+
+**Verified**
+- `tools/pageant_check.sh`, five sections: the fit, a champion match, a close
+  pass against a squire, a crossing nobody dies in, and the sound files
+  regenerating byte for byte. PASS.
+- 451 unit tests, 30 of them new: the sound field's delay, level, pan and
+  near/far choice; the herald's precedence and what it calls a kill.
+- Every M1-M9 check still passes unchanged, which is the point of the
+  no-window rule.
+
+**Not done in M11, by design**
+- M10's Steam transport, which was skipped rather than dropped: nothing here
+  depends on it and the `NetTransport` seam is untouched.
+- The Deck measurement itself.
+- Spoken herald lines. The horn and the on-screen text carry the register, and a
+  synthetic voice over a sincere medieval tone was a gamble not worth taking.
+
 ## 0.10.0 — M9: host migration (2026-11-09)
 
 The host can be killed mid-round and the match carries on. Everyone freezes,

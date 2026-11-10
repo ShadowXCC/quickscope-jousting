@@ -41,9 +41,9 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Build order | **Authoritative sim from the first commit**; every mode runs through it |
 | Language | **GDScript**; C++ GDExtension only if profiling on Deck demands it |
 | Art style | **Stylized mid-poly, crisp silhouettes**, optimized for reading a rider at 500m |
-| Tone | **Sincere medieval world, MLG-nostalgia meta layer** (heralds + killcams) |
+| Tone | **Sincere medieval world, MLG-nostalgia meta layer** (heralds + killcams). The herald is on-screen text with a natural-harmonic horn behind it; the rifle is a modern crack, and that contrast is the joke (M11) |
 | Camos | **Shader + pattern mask + palette** — a new camo is a data entry, not new art |
-| Assets | **Greybox primitives now**, CC0 packs (Quaternius/Kenney) once silhouette testing matters |
+| Assets | **CC0 packs (Quaternius horse and knight, Kenney Castle Kit) fitted to the hit volumes** (M11); the rifle and the plate are built from numbers, and the greybox stays in the scenes as what the fit is measured against |
 | Arena | **One arena, data-driven** lane length / tilt height / gaps / obstacles |
 
 ---
@@ -955,7 +955,14 @@ Chosen, but scheduled late (M9) — it's the most complex networking item here. 
 - Rider/horse LODs must **preserve silhouette** — no aggressive decimation that collapses the 500m read.
 - Targets: **1v1 at 60 fps, 1280×800 on Deck**; 2P splitscreen 60 fps with resolution scaling.
 - **The camo shader is the first thing this project draws with anything but a flat colour (M8), and its cost should be stated rather than assumed.** Triplanar is **three texture fetches per fragment** on a painted surface, where `MountView.flat` had none at all — it is an `albedo_color` and nothing else. It buys needing no UVs on the greybox and no re-authoring at M11; what it costs is those fetches on the hide, the neck, the barrel and the scope, which are a small part of the screen at any range this game is played at. Against that: one material instance is shared by every mesh wearing a camo, so a 2v2 is four materials and not twelve, there are no extra draw calls, no transparency, no screen-space passes, and the mask is a 256² single-channel tiling noise. Nothing here changes the draw count or the pass structure the Mobile renderer was chosen for.
-- **Unmeasured on Deck-class hardware.** `--profile=SECONDS` is in the shipped build (M6) and prints a frame and GPU budget, so the number is obtainable; it has not been obtained. Because the paint lands on the two moving meshes, this is the first milestone where the profiling that has been owed since M4 could plausibly change a decision rather than just confirm one.
+- **Still unmeasured on Deck-class hardware, and M11 did not change that.** `--profile=SECONDS` is in the shipped build (M6) and prints a frame and GPU budget; from M11 it also prints draw calls, primitives and video memory, and `tools/perf_check.sh` runs every configuration twice - once with the models and once with `--greybox`, which draws the primitives the game had before the art pass. That makes the art's cost a measured difference rather than a remembered number. What it does not do is make this desktop a Deck.
+
+**Decided at M11, and the numbers are this desktop's:**
+
+- **Baked lightmaps are off the plan.** This section called for them since M0, and they cannot be had: `docs/DESIGN.md` also locks "one arena, data-driven", so the geometry is generated from `ArenaLayout` at run time ([ArenaBuilder]) and a lightmap bake needs an authored scene with a UV2 unwrap. The two decisions are incompatible and the data-driven one is the load-bearing one - it is what lets the lane length, the tilt height and the pass ladder be numbers. So the arena keeps one `DirectionalLight3D` with real-time shadows and a sky-ambient `Environment`, which is what it has had since M1.
+- **Two shadow splits over 180 m, down from four over 320 m.** Each parallel split is another pass over every caster, and on a 700 m lane with four riders, two horses and a dressed arena that is the most expensive thing in the frame after the two viewports. What a shadow is doing here is grounding a horse on the turf, which happens within a few metres of the camera; at 300 m it is a smudge in the fog. The arena's dressing casts none at all.
+- **Everything repeated is a `MultiMesh`, cut into 100 m chunks with a visibility range.** The outer rails are solid for the whole 700 m (`StaticWorld`), so dressing them honestly means a fence that runs the whole way - seven hundred draw calls a side as nodes, one as a `MultiMesh`. A single `MultiMesh` is culled whole, so chunking it is what stops the far end of the arena being drawn at all; the fade lands inside the distance fog, so nothing pops. The barrier's own stone is one `MultiMesh` ordered from the crossing outwards, and the length of the lists is `visible_instance_count`.
+- **The figures are far cheaper than the primitives they replaced; the dressing is what costs, and it costs draw calls.** Godot's `CapsuleMesh` at its defaults - 64 segments by 8 rings - is **3,456 triangles**, and a greybox mount is four of them before any boxes. Quaternius's horse is **690** triangles and the knight **956**, so a whole dressed mount with two riders, two rifles and a plate comes to about **10,400**. What the art pass adds is the arena: measured at 1280x800 on an RTX 3080, `--greybox` against the models is **0.43 ms to 0.60 ms at one viewport and 0.56 ms to 0.78 ms at two**, with draw calls going from **105 to 139** and from **136 to 219** - each viewport draws the dressing for itself, which is the one number a second viewport genuinely doubles. A frame that never reaches a millisecond cannot tell anyone whether this fits in 16.67 ms on a Deck, which is precisely why the Deck number is the one that matters.
 
 ### Progression
 
@@ -982,6 +989,31 @@ The camo shader reads a mask channel baked into the models marking paintable sur
 - **One profile per local slot.** M6 made two people on one sofa genuinely separate, and their paint is the one thing that is purely theirs.
 - **Cosmetics stay off the match-startup path, and this had to be learned the hard way.** The views asked what the starter camo was in `_ready` — inside `MatchSim._spawn_mounts`, before the session connects — and answering it loaded all eight camo definitions. That shifted the handshake by enough to change the tick each peer recorded the lanes filling on, which shifted its rider's input phase, which moved both riders: M2's shot check went from landing 13–15 hits in 17 to landing 11, with hit registration itself never in doubt. So the starter ids are **constants** (`CamoLibrary.STARTERS`), `by_id` reads one file rather than eight, the views paint flat greybox until a table is published, and the loadout exchange is **coalesced and deferred half a second** (`PAINT_SETTLE_TICKS`) instead of riding along with every republication of the seat mapping. A unit test pins that naming a starter reads nothing off disk. The general rule this is an instance of: a cosmetic lookup on a timing-sensitive path is not a cosmetic change.
 - **A save is written through a temporary file, parsed back, and the previous one kept as a backup.** The obvious implementation truncates the live file and then writes, so a crash in between leaves a zero-byte record — the one place this game can lose something a player cannot get back. A file that will not parse is moved aside rather than deleted or reused.
+
+---
+
+### Art, audio and the herald (M11)
+
+**Decided at M11:**
+
+- **The art is fitted to the hit volumes, not the other way round.** `hitboxes.gd` has said since M1 that the model and its constants "move together or the game lies", and an art pass is exactly where that goes wrong: a model is scaled by eye, it looks right, and from then on there is a horse's head you can see and shoot through. So the rider's pose is **solved** rather than authored - the upper arm is turned until it points at the far end of its own arm capsule, the forearm continues down it, the knee and the boot are aimed inside the horse's body capsule, and the whole figure is then slid until its skull sits on `HEAD_CENTRE`. Move a constant in `hitboxes.gd` and the drawn rider follows it. `tools/pageant_report.gd` skins every vertex on the CPU into that pose and measures it, because skinning happens on the GPU and there is no read-back.
+- **Aimed at points, never turned by angles.** The horse and the knight are two different artists' armatures: the knight's feet are inverse-kinematics targets parented to the root rather than to the shins, and its forearms, thighs and feet share no axis convention. "Rotate the thigh 70 degrees about X" is a guess per limb. A target point needs no such knowledge, and `Skeleton3D.set_bone_global_pose` does the frame conversion against the rig that actually exists - the textbook alternative, conjugating the rotation into the parent bone's basis, worked on the arms and quietly did nothing recognisable to the legs.
+- **The horse's head is tucked down its own neck capsule, every frame.** Quaternius's horse stands with its head up at 2.14 m; the neck capsule runs from the withers *down and forward*, which is a horse at the charge. Left alone the drawn head stood **26 cm** clear of anything solid, at the height a rifle is levelled through. Tucked, the worst excursion anywhere above the body capsule is 7 cm. It is also what a galloping horse does.
+- **The legs are drawn and are not solid, and that is stated rather than hidden.** The hit model has one capsule for the body and one for the neck, both starting half a metre off the ground. A horse without legs is not a horse, so the legs are drawn; a round that passes through one carries on into the turf and resolves as the world either way. The measured figure is in the report and the check prints it every run.
+- **The rifle and the plate are built from numbers, not downloaded.** They are the two objects the shot path reads: the muzzle is where a tracer starts, the sight is where the camera stands, and the plate's extent *is* `SHIELD_HALF`. A model would have to be trimmed back to those numbers anyway.
+- **The scope is a tube around the camera, open at both ends.** The scoped camera stands at `sight_offset`, which is the rifle mount's own origin. The first build put a capped scope 20 cm in front of it and the scoped view became a black disc with a bright rim - the player looking at the back of their own scope. Co-axial and uncapped, the camera stands inside it and back-face culling makes it vanish; from outside it is a scope. The barrel then has to come off that axis, which is what a telescopic sight is.
+- **The rifle is dropped from its own camera as the scope comes up.** A box barrel read as a thin line; a modelled rifle has a fore-end, a mount and a breech, and at 14 degrees of field of view 40 cm from the camera they fill the bottom third of the glass. `CameraRig.hide_own_parts_blend` already drew the torso and the banner in third person and dropped them when scoped, which is exactly the rule the rifle wanted.
+- **Nothing is loaded on a machine with no window.** Putting the models into `mount.tscn` would load a skinned mesh, a skeleton and six animation tracks inside `MatchSim._spawn_mounts` - on the match-startup path, in every headless harness in `tests/net/`. M8 learned what that costs: a camo lookup there shifted the handshake enough to move both riders and took three hits out of seventeen off M2's shot check. A headless peer draws nothing, so it loads nothing, and `--greybox` makes that a configuration the build can be put into deliberately.
+- **Every sound is generated from numbers by `tools/gen_audio.py`**, standard-library Python and nothing else - the same call M8 made for the camo patterns. There is no recording to licence, credit or remove; a sound is re-tunable by editing a parameter; and each is seeded by its own name, so regenerating reproduces the committed bytes, which the check verifies. A generated asset that cannot be regenerated is a binary blob with a story attached.
+- **A shot is heard when it arrives, not when it is fired.** This game is played at 140 to 500 m, where sound takes 0.4 to 1.5 seconds to cross the lists. An enemy rifle is therefore a round that has already hit you followed, most of a second later, by the crack that says where it came from - which is what being shot at from a distance is, and it turns the enemy's fire into information rather than noise. Your own rifle is not delayed: your ear is at the muzzle. The two are different code paths because they are different events: `shot_fired` is local and immediate, `shot_resolved` is the host's answer on every peer.
+- **Near and far are two recordings, not a filter.** Air does not just dull a report over 400 m; it removes the transient entirely and adds a tail the near one never had. The pair are generated separately and chosen by distance.
+- **A bot's rifle is not your rifle, and the cue log is what found that.** `shot_fired` fires on the shooter's own machine - and a bot's machine is the host, so on a practice run the host is "the shooter" for a knight 300 m away. Its rifle went off at the player's own muzzle and then again, correctly, 877 ms later. The fix is a lane test; the lesson is that an audio bug is invisible until you write the cues down.
+- **The mix is five pan buckets, because Godot pans a voice by its bus.** Continuous panning needs a bus per simultaneous voice. Five fixed positions are inaudible as quantisation on sounds a tenth of a second long - the same call the camo shader makes when it bands a mask into a palette instead of interpolating it. In a corridor game it barely matters anyway: two riders close down parallel lanes four metres apart, so at any range worth shooting at the enemy is within four degrees of dead ahead. The stereo field speaks at the crossing, and the check has a run that goes there.
+- **Carry is a distance, not a volume.** A rifle carries twelve times the reference distance and a hoof carries 1.2. That table is the entire mix: it is why a shot is plainly audible across a 500 m pass and why the horse under you drowns out nothing.
+- **Hoofbeats are counted off the ground, not the clock.** Integrating speed times frame delta gives a cadence that depends on the frame rate, so the same pass sounds different on a 60 Hz machine and a 160 Hz one and a harness cannot reproduce its own result. A beat every stride-over-four metres of `Mount.distance` is the same beat everywhere, and it cannot skate.
+- **The herald decides announcements; the HUD shows them.** Until M11 every line was a `Hud.say` beside whatever signal had fired, which works until two land on the same tick - and then a round chambering wipes out "A KILL". Announcements now carry a weight and the loud ones hold the line for 1.6 seconds. One herald per player, because a splitscreen pair can be on two different teams and "ROUND TO YOU" is a fact about a chair.
+- **One horn, however many people are watching.** Two heralds calling the same round on one machine would blow the same note twice a frame apart, which is a flam rather than a fanfare. Slot 0's horn sounds; both players read their own line.
+- **The meta layer gets exactly one place to speak, and this is it.** A kill is named for *how it was taken*: a shot from the hip is a NO-SCOPE, a shot inside the 180-280 ms snap window is a QUICKSCOPE, and anything else is named for its zone. Then the range, because that is the sincere half of the same sentence. FIRST BLOOD is once a match and a DOUBLE has to be inside one round - a plain tick window called the opening kill of round 2 a double on the closing kill of round 1.
 
 ---
 
@@ -1074,8 +1106,36 @@ scripts/
                                 #   as a table of human limits: reaction, swing rate,
                                 #   aim error, window timing, cover, range. Never a
                                 #   hit roll (M7)
+  audio/                        # M11. Nothing here is authoritative and nothing
+                                #   crosses the wire: every cue is derived from
+                                #   signals the sim already broadcasts
+    sound_field.gd              # pure: distance -> delay, level, pan bucket and
+                                #   which of the two rifle recordings. A machine
+                                #   with no ears can be asked what it would
+                                #   have played, which is how the audio is
+                                #   checked at all
+    sound_bank.gd               # every sound by id, loaded lazily and never on
+                                #   the match-startup path
+    audio_mixer.gd              # the bus graph, the voice pool, and the held
+                                #   starts that are the speed of sound
+    arena_audio.gd              # sim events -> cues: shots, strikes, hooves
   client/
     local_player.gd             # input + prediction + reconciliation
+    art_library.gd              # M11: every model, the numbers that fit it to
+                                #   the hit volumes, and the rule that a machine
+                                #   with no window loads none of it
+    bone_pose.gd                # M11: posing a rig you have no opinions about -
+                                #   aim a joint at a point, never turn a bone by
+                                #   an angle
+    mount_art.gd                # M11: the drawn horse, galloping at the speed
+                                #   the simulation says it is going, head held
+                                #   down its own neck capsule
+    rider_art.gd                # M11: the drawn knight, limbs solved against
+                                #   Hitboxes
+    kit_art.gd                  # M11: the rifle and the plate, built from
+                                #   numbers because the shot path reads both
+    herald.gd                   # M11: what gets said, what gets blown, and
+                                #   which of two things is worth saying
     remote_rider_view.gd        # interpolation
     aim_assist.gd               # client-side magnetism
     scope_controller.gd         # overlay, reticle, spread ring, hit marker
@@ -1113,6 +1173,10 @@ scripts/
                                 #   and the whole of what the cosmetic layer
                                 #   sends (M8)
     unlock_rules.gd
+  arena/
+    arena_builder.gd            # the grounds, from the layout
+    arena_dressing.gd           # M11: the lists, the rails, the towers and the
+                                #   trees, as MultiMeshes chunked by distance
 scenes/
   arena/tournament_grounds.tscn
   rider/rider.tscn
@@ -1123,6 +1187,10 @@ scenes/
 resources/
   tuning/{rider,rifle,arena_layout}.tres
   camos/*.tres
+  art/{horse,knight,castle}/    # M11: CC0, vendored unmodified. See
+                                #   ATTRIBUTION.md and INSTALLED_SOFTWARE.md
+  audio/*.wav                   # M11: generated by tools/gen_audio.py, which is
+                                #   committed beside them
 shaders/
   camo.gdshader
   scope_overlay.gdshader
@@ -1130,7 +1198,11 @@ tests/
   sim/                          # gdUnit4, no window: lane geometry, riding, match state;
                                 #   later ammo economy, damage, ray math, unlock rules
   net/                          # two real processes over an impaired link (ride_check),
-                                #   and from M5 four of them (team_check)
+                                #   and from M5 four of them (team_check). From
+                                #   M11 also pageant_check, which rides a
+                                #   scripted quickscope and reads back the cues
+                                #   the mixer raised and the lines the herald
+                                #   said
   spike/                        # the M0 netfox spike, kept as an engine-bump check
 ```
 
@@ -1153,9 +1225,9 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M8** | ✅ **Done** (v0.9.0) — Progression, stats, camo shader + definitions, armory UI | Camos applied to horse and rifle, stats persisting — verified: `tools/armory_check.sh`, six runs. Every mesh in a 2v2 is read back against the published table, so the hide and the barrel wear the camo's own pattern, palette and scale **and the banner, body and plate carry no paint at all**; two peers wearing different camos over an 80 ms / 5% link end up painting all four chairs identically, each seeing the other's choice, because only an id crosses the wire; a match against a knight and then a second one leave the save file holding two matches, nothing in the people bucket and nothing in the 2v2 split; and two real players with no bots fill the other bucket instead, between them recording exactly one match win, one kill and one death. Deck profiling still owed |
 | **M9** | ✅ **Done** (v0.10.0) — Host migration: a snapshot heartbeat, a published succession order, chairs keyed to a token that outlives a peer id, and a pass re-ridden from its line | Host quits mid-round and the match continues — verified: `tools/migration_check.sh`, six runs, the host **SIGKILLed** in every one of them. A **1v1** whose host dies leaves the survivor alone in the lists, so the match is awarded to it and recorded — the survivor took over in 3 ms and its account matched the last snapshot the dead host sent **field for field**, down to the round it had just fired and the hit its horse had taken. A **2v2 as four processes** at 80 ms / 5% has exactly one of three survivors take over (3 ms) while the other two dial in and are put back in their own chairs (653 and 654 ms); the re-ridden pass closes 201 m to its crossing with **five shots resolved by the new host** against a rewind history it built from nothing, and the two rejoined peers agree with it at **154 of 154 sample ticks each** about phase, pass, round and both riders' sides, disagreeing at none. A **splitscreen pair** elected as the new host comes back to **both** its chairs, told apart by slot. **Two migrations in one match** carry it as faithfully the second time as the first. The whole 2v2 again at **250 ms** round trip, where dialling and the clock sync take appreciably longer: one takeover, two rejoins in 819 and 820 ms, 154 of 154 ticks compared each, nothing in disagreement, the account unchanged. And a **control arm** with `--no-migrate` where the match is required *not* to survive the kill — without it, none of the above distinguishes a handover from a client that failed to notice. Deck profiling still owed |
 | **M10** | Steam transport: `SteamTransport`, lobbies, friend invites | Internet match between two machines with no port forwarding |
-| **M11** | Art pass (CC0 → custom), audio, herald/announcer, Deck perf pass | 60 fps at 1280×800 on Deck-class hardware |
+| **M11** | ✅ **Done** (v0.11.0) — Art pass (CC0, fitted to the hit volumes), audio generated from numbers, the herald, and the Deck perf instrument | The arena is dressed, heard and announced — verified: `tools/pageant_check.sh`, five sections. Every drawn vertex of both figures is **skinned on the CPU into the pose the game puts it in** and measured against the capsules the rewind resolves shots against: the skull lands on the head volume **exactly**, the hands 3.1 cm off the arm capsules, the drawn plate is the slab that stops a round to the millimetre, the barrel ends where a tracer leaves, and nothing on either figure stands more than **8.4 cm** outside something solid — against 25.7 cm before the horse's neck was tucked down its own capsule. A scripted quickscope against a **champion** has both rifles go off: this machine's at its own muzzle with **0 ms** of delay, the bot's at 491 m and 496 m arriving **1432 ms and 1447 ms** later, each within 2 ms of distance over the speed of sound and each in the far recording; the herald calls them `QUICKSCOPE · 483 m · FIRST BLOOD`. Against a **squire**, which cannot reach past 185 m, a report at **70 m** arrives in 205 ms in the near recording. A pass with **nobody shooting** is ridden through the crossing, which is the only place in a round anything is beside you rather than in front, and is the only run where the stereo field moves off centre. All 23 sounds are on disk and **regenerate byte for byte** from `tools/gen_audio.py`. **The Deck number is still owed**: the frame budget is measurable from the shipped build and is now an A/B against `--greybox`, but 60 fps at 1280×800 on Deck-class hardware has not been measured on Deck-class hardware |
 
-Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerProgressionStore`, headless-capable `sim/`, and serializable `MatchState` seams built in from the start.
+M10's Steam transport was skipped rather than dropped: nothing in M11 depends on it, and the `NetTransport` seam it slots into is unchanged. Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerProgressionStore`, headless-capable `sim/`, and serializable `MatchState` seams built in from the start.
 
 ---
 
@@ -1167,6 +1239,7 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 - Verify the rewind window clamp: a 400 ms-ping client must not be able to kill someone who reached cover 300 ms ago.
 - Host migration: kill the host process mid-round and confirm the match resumes with identical scores, ammo, wounds, and shield state.
 - **2v2 (M5):** four real processes, one per seat, at 80 ms / 5% loss. Both seats of both teams must agree about phase, pass, round, sides, score, the plate and every seat's condition — and the handoff must land on the same tick everywhere, since it moves a rider's hitboxes.
+- **Art and audio (M11):** an art pass fails invisibly, so none of it is checked by looking. Every drawn vertex of the horse and the rider is skinned on the CPU into the pose the game puts it in and measured against the capsules the rewind resolves against - the skull on the head volume, the hands on the arm capsules, the plate inside the slab that stops a round, the barrel where a tracer leaves. The audio is checked by reading back what *would* have been played: a harness has no ears, but `SoundField` is pure arithmetic and the mixer keeps every cue it raised, so "an enemy rifle at 491 m arrives 1432 ms later in the far recording, from the right direction" is an assertion rather than an impression. Three passes are needed to cover it, because no single pass contains all of it: a champion opens at 490 m and is dead before the horses are near each other, a squire cannot reach past 185 m so its report arrives inside the near recording's range, and the stereo field only moves in a pass nobody dies in - the crossing is the one place in a round that anything is beside you rather than in front of you.
 - **Bots (M7):** practice is a match, so it is checked as one. Each kind fills every empty chair through the ordinary seat mapping and the round forms with nobody pressing anything; the two that promise not to shoot are measured for shots fired and for how far they weave; the three firing tiers are measured for hit rate, kills, and where in the scope-in the trigger actually went. A bot second is measured against **the job it took**, not against the shot the enemy happened to take: one plate covers one of two things, so a plate exactly where it meant to be still lets the other round through. And one run is two processes, because a bot writes input the host owns — so a client's account of a chair nobody is sitting in is the claim that nothing downstream can tell a bot from a person.
 - **Splitscreen (M6):** three real processes for four seats, the third holding two. Every peer must agree that the pair's two chairs belong to one peer; the two must carry visibly different input; every shot must resolve for the chair that fired it; and the round must wait for both of them. A pair that was quietly driving one rider twice rides, shoots and replicates perfectly, so "it looked fine" is not evidence here.
 
@@ -1676,7 +1749,7 @@ Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerP
 **Feel and performance (manual, every milestone):**
 - Quickscope rhythm on **both** mouse and controller — the snap window must be hittable on a Deck.
 - Silhouette read test: can you spot and range an opponent at 500m, scoped and unscoped?
-- Deck-class profiling at each of M4, M6, M11: 1v1 and 2P splitscreen, frame time and GPU budget. **M4 did not do this** - its frames were captured at 1280x800 on a desktop GPU, which is the layout question and not the performance one. **M6 built the instrument but has not run it on the hardware**: `--profile=SECONDS` is a flag on the shipped binary, so a Deck needs no checkout and no harness, and `tools/perf_check.sh` documents the two commands. What is owed is now a measurement rather than a tool.
+- Deck-class profiling at each of M4, M6, M11: 1v1 and 2P splitscreen, frame time and GPU budget. **M4 did not do this** - its frames were captured at 1280x800 on a desktop GPU, which is the layout question and not the performance one. **M6 built the instrument but has not run it on the hardware**: `--profile=SECONDS` is a flag on the shipped binary, so a Deck needs no checkout and no harness, and `tools/perf_check.sh` documents the two commands. **M11 sharpened the instrument and still has not run it on the hardware**: the profiler now prints draw calls, primitives and video memory, and every configuration is measured twice - once with the models and once with `--greybox` - so the art pass's cost is a difference rather than a recollection. On an RTX 3080 that difference is 0.17 ms at one viewport and 0.22 ms at two, inside a frame that never reaches a millisecond, which is another way of saying this machine cannot answer the question. **What is owed is a measurement, on a Deck, and it is now owed three times over.**
 - Run the game from a Windows export, not just the editor, before closing any milestone. **M5 did**: the Linux export hosted a 2v2 on the GPU (`Vulkan 1.4.351 - Forward Mobile`) and the Windows export under Wine joined it over an 80 ms / 5% link, both agreeing on the charge tick and riding three passes with no script errors on either side.
 
 ---

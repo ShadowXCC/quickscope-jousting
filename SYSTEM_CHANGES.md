@@ -103,3 +103,24 @@ below record the places where that was a real choice rather than an accident.
   writes its logs to a temp folder, or to `OUT` if set, like every other check.
   No new input actions, no new project settings, nothing written outside the
   working tree.
+
+- **M11 changed nothing outside the repo.** The art it downloaded is vendored
+  into `resources/art/` and committed; nothing was unpacked anywhere else and
+  nothing was installed. The sounds are generated into `resources/audio/` by
+  `tools/gen_audio.py`, which writes only where it is pointed and touches no
+  system path.
+
+  The **audio buses are built inside the process**, by `AudioMixer`, at the
+  moment an arena comes up: eleven of them under Master, created with
+  `AudioServer.add_bus` and gone when the process ends. Nothing is written to a
+  bus layout resource, no project audio setting was changed, and the system
+  mixer is never touched - `--volume` and `--mute` set this game's own Master
+  bus and nothing else. A machine with no window builds no buses at all.
+
+  `tools/pageant_check.sh` opens one UDP port on `127.0.0.1` per run (47990 by
+  way of `NetTransport.DEFAULT_PORT + 80`) for the length of that run, writes
+  its logs to a temp folder or to `OUT` if set, and regenerates the sounds into
+  that same temp folder rather than over the committed ones. Two new command
+  line flags - `--volume`/`--mute` and `--greybox` - are read from
+  `OS.get_cmdline_user_args()` and are not project settings, so there is nothing
+  to undo.

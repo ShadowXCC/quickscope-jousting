@@ -58,7 +58,7 @@ func _process(_delta: float) -> void:
 
 func _lines() -> PackedStringArray:
 	var lines := PackedStringArray()
-	lines.append("%s  —  M9 host migration  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
+	lines.append("%s  —  M11 art, sound and the herald  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
 	lines.append("%s  ·  %s" % [NetClock.describe(), _sim.rules.describe()])
 	lines.append("peer %d  tick %d  rtt %.0f ms  %.0f fps" % [
 		multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 0,
