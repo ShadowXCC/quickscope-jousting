@@ -32,6 +32,9 @@ var _tilt: Node3D
 ## The standing dummies, kept so practice can put them up and take them down
 ## without rebuilding the arena.
 var _dummies: Node3D
+## The models over the top of all of it (M11), or null on a machine with no
+## window. See [ArenaDressing].
+var _dressing: ArenaDressing
 
 
 func build(p_layout: ArenaLayout) -> void:
@@ -43,6 +46,17 @@ func build(p_layout: ArenaLayout) -> void:
 	_build_solids()
 	_build_range_markers()
 	_build_lighting()
+	# [b]The models last, over the boxes rather than instead of them.[/b] What
+	# stops a bullet is still StaticWorld's list and what a rider collides with
+	# is still the shapes raised above - the dressing is a coat, and on a machine
+	# with no window there is no coat and the game is exactly what it was.
+	_dressing = ArenaDressing.raise(self, layout)
+	if _dressing != null:
+		# The grey boxes under the stone and the fencing would z-fight with it,
+		# so their meshes go and their collision stays.
+		for id: StringName in [StaticWorld.ID_TILT, StaticWorld.ID_RAIL_LEFT,
+				StaticWorld.ID_RAIL_RIGHT]:
+			_hide_mesh(String(id))
 
 
 ## Raise a body for every dummy on [param practice], or clear them with null
@@ -234,6 +248,23 @@ func set_barrier_length(length: float) -> void:
 	# Z is the lane axis, so only that scale moves; the box was raised at full
 	# length, so the scale is the fraction of it standing now.
 	_tilt.scale = Vector3(1.0, 1.0, wanted / maxf(0.0001, full))
+	if _dressing != null:
+		# The stone follows the same number, from the same call, so the thing
+		# you see and the thing that stops a shot are still one length.
+		_dressing.set_barrier_length(wanted)
+
+
+## Stop drawing the greybox named [param part], leaving whatever collision it
+## carries.
+func _hide_mesh(part: String) -> void:
+	var node := get_node_or_null(part)
+	if node == null:
+		return
+	for child in node.get_children():
+		if child is MeshInstance3D:
+			(child as MeshInstance3D).visible = false
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).visible = false
 
 
 func _build_range_markers() -> void:

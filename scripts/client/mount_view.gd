@@ -52,11 +52,25 @@ var _mount: Mount
 ## before the meshes existed. See [method paint].
 var _dress: Loadout = null
 var _dressed := false
+## The drawn animal (M11), or null on a machine with no window - which is every
+## harness in [code]tests/net/[/code]. See [ArtLibrary].
+var _art: MountArt = null
+## The cloth on the pole (M11): Kenney's banner in place of the grey box.
+var _cloth: Node3D = null
 
 
 func _ready() -> void:
 	_mount = get_parent() as Mount
 	_banner.material_override = flat(colour_of(_mount.lane if _mount != null else RailsPath.LANE_A))
+	# [b]The models, if anybody is looking.[/b] A headless peer draws nothing,
+	# so it loads nothing: this is on the match-startup path and M8's note below
+	# is about exactly that. The primitives stay in the scene, hidden, as what
+	# the art is fitted and measured against - see ArtLibrary.
+	_art = MountArt.dress(self)
+	if _art != null:
+		_horse.visible = false
+		_neck.visible = false
+		_raise_cloth()
 	# [b]The bare hide until the host says otherwise, and deliberately not the
 	# starter camo.[/b] This runs inside MatchSim._spawn_mounts, before the
 	# session connects, so anything it loads is on the match-startup path -
@@ -100,13 +114,25 @@ func _apply_layers() -> void:
 		return
 	_banner.layers = layer
 	_pole.layers = layer
+	# The cloth is the banner as far as a camera leaving the heraldry out is
+	# concerned, so it goes on the same layer rather than being drawn when the
+	# box it replaced would not be.
+	if _cloth != null:
+		for mesh: MeshInstance3D in ArtLibrary.meshes_under(_cloth):
+			mesh.layers = layer
 
 
 ## Assigned every frame rather than once, because the lane arrives with
 ## [method Mount.configure] and that can run either side of this node's
 ## [code]_ready[/code]. Guarded above, so it reaches the rendering server once.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_apply_layers()
+	if _art != null and _mount != null:
+		# [b]The gallop is driven off the replicated speed.[/b] Nothing is sent
+		# and nothing is stored: a peer that disagreed about how fast that horse
+		# is going would already be wrong about the match. See [MountArt].
+		var riding := _mount.flow == null or _mount.flow.rides_at(NetworkTime.tick)
+		_art.drive(_mount.speed, riding, delta)
 
 
 static func flat(colour: Color) -> StandardMaterial3D:
@@ -156,8 +182,17 @@ func _apply_dress() -> void:
 		var bare := flat(HIDE_COLOUR)
 		_horse.material_override = bare
 		_neck.material_override = bare
+		if _art != null:
+			_art.paint(null)
 		return
 	var camo := CamoPaint.for_id(_dress.horse, CamoDefinition.Slot.HORSE, HIDE_COLOUR)
+	if _art != null:
+		# [b]On the model, bare means the animal's own hide rather than the
+		# greybox grey.[/b] [constant Loadout.BARE] is how a player asks for no
+		# paint, and with a real horse under them the honest answer to that is
+		# the colour the horse is, not the colour the placeholder was.
+		_art.paint(camo)
+		return
 	# One material instance on both meshes - see CamoPaint for why they are
 	# shared rather than built per mesh.
 	#
@@ -171,3 +206,27 @@ func _apply_dress() -> void:
 	var dress: Material = camo if camo != null else flat(HIDE_COLOUR)
 	_horse.material_override = dress
 	_neck.material_override = dress
+
+
+## Hang the cloth on the pole (M11).
+##
+## [b]The pole stays a box.[/b] A banner pole is a stick, and no model improves
+## on one - what had to change is the cloth, because docs/DESIGN.md makes the
+## banner the thing a rider is spotted by at 500 m unscoped and a flat quad was
+## standing in for it. The lane colour goes on the cloth exactly as it went on
+## the box, and the camo still never touches either.
+func _raise_cloth() -> void:
+	_cloth = ArtLibrary.instance(ArtLibrary.BANNER_SCENE)
+	if _cloth == null:
+		return
+	_banner.visible = false
+	_cloth.name = "Cloth"
+	_cloth.scale = Vector3.ONE * ArtLibrary.BANNER_SCALE
+	_cloth.position = ArtLibrary.BANNER_FOOT
+	add_child(_cloth)
+	var colour := flat(colour_of(_mount.lane if _mount != null else RailsPath.LANE_A))
+	for mesh: MeshInstance3D in ArtLibrary.meshes_under(_cloth):
+		mesh.material_override = colour
+		# Never simplified: this is the shape a rider is found by at 500 m with
+		# no scope up, which is the one silhouette docs/DESIGN.md names.
+		mesh.lod_bias = 0.0

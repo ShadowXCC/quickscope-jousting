@@ -27,12 +27,34 @@ var _rider: Rider
 ## The paint this rifle should be wearing. See [method paint].
 var _dress: Loadout = null
 var _dressed := false
+## The drawn knight, the rifle and the plate (M11), or null with no window.
+var _art: RiderArt = null
+var _rifle_art: Node3D = null
+var _plate_art: Node3D = null
 
 
 func _ready() -> void:
 	_rider = get_parent() as Rider
 	var colour := MountView.colour_of(_rider.lane if _rider != null else RailsPath.LANE_A)
 	_body.material_override = MountView.flat(colour.darkened(0.45))
+	# [b]The models, if anybody is looking.[/b] Nothing is loaded on a machine
+	# with no window, which is every harness in tests/net/ - see ArtLibrary for
+	# why that rule exists and what it cost to learn. The primitives stay in the
+	# scene, hidden, as what the art is measured against.
+	_art = RiderArt.dress(self)
+	if _art != null:
+		_body.visible = false
+		_art.paint(MountView.flat(colour.darkened(0.45)))
+		_rifle_art = KitArt.rifle(_rifle_mount)
+		for part: String in ["Barrel", "Scope"]:
+			var greybox := _rifle_mount.get_node_or_null(part) as MeshInstance3D
+			if greybox != null:
+				greybox.visible = false
+		_plate_art = KitArt.plate(_shield_mount)
+		_plate.visible = false
+		var face := _plate_art.get_node_or_null("Face") as MeshInstance3D
+		if face != null:
+			face.material_override = MountView.flat(colour.lightened(0.15))
 	# As with the horse: plain gunmetal now, the published camo when it arrives,
 	# and nothing loaded on the match-startup path. See MountView._ready.
 	_dressed = true
@@ -79,6 +101,12 @@ func _apply_dress() -> void:
 	if _dress != null:
 		camo = CamoPaint.for_id(_dress.rifle, CamoDefinition.Slot.RIFLE, GUNMETAL)
 	var finish: Material = camo if camo != null else MountView.flat(GUNMETAL)
+	if _rifle_art != null:
+		# The barrel, the breech, the scope and the receiver. The woodwork is
+		# not painted: see KitArt.painted_parts.
+		for part: MeshInstance3D in KitArt.painted_parts(_rifle_art):
+			part.material_override = finish
+		return
 	for part: MeshInstance3D in [$RifleMount/Barrel, $RifleMount/Scope]:
 		part.material_override = finish
 
@@ -94,7 +122,7 @@ func _apply_dress() -> void:
 ## mount's [i]position[/i] is carried by the horse's transform, which is exactly
 ## the asymmetry the sim implements: leaning changes where you shoot from, not
 ## where you shoot.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _rider == null or _rider.mount == null or _rider.mount.rails == null:
 		return
 	_apply_layers()
@@ -125,6 +153,11 @@ func _process(_delta: float) -> void:
 		_shield_mount.global_basis = plate[0] as Basis
 		_shield_mount.global_position = (plate[1] as Vector3) \
 			- (plate[0] as Basis) * Vector3(0.0, 0.0, -Hitboxes.SHIELD_REACH)
+	if _art != null:
+		# The head follows the aim and nothing else turns: see [RiderArt] for
+		# why the shoulders stay square.
+		_art.look(_rider.aim_yaw, _rider.aim_pitch)
+		_art.condition(alive, delta)
 	# A body stays on the horse until the round ends, but it stops holding
 	# things: the rifle has already moved to the other seat by answer, and the
 	# plate goes with the rider who was swinging it.
@@ -175,3 +208,21 @@ func _apply_layers() -> void:
 	_body.layers = layer
 	if _plate != null:
 		_plate.layers = layer
+	# The models take the same layer the primitives they replaced were on, or a
+	# scoped rider would be looking at the inside of its own helmet and a second
+	# at the back of its own plate.
+	#
+	# [b]The rifle joins them, which the greybox never needed.[/b] A box barrel
+	# 5 cm across read as a thin line down the middle of the scope; a modelled
+	# rifle has a fore-end, a scope mount and a breech, and at 14 degrees of
+	# field of view 40 cm from the camera they fill the bottom third of the
+	# glass. The camera is at the sight (docs/DESIGN.md: the scoped view is the
+	# shot line exactly), so the rifle is behind the eye rather than in front of
+	# it - and [member CameraRig.hide_own_parts_blend] already draws these parts
+	# in third person and drops them as the scope comes up, which is the rule
+	# this wants.
+	for drawn: Node3D in [_art, _plate_art, _rifle_art]:
+		if drawn == null:
+			continue
+		for mesh: MeshInstance3D in ArtLibrary.meshes_under(drawn):
+			mesh.layers = layer
