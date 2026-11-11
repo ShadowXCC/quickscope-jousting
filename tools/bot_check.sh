@@ -99,7 +99,7 @@ done
 
 # --- 3 to 6: the firing tiers, measured ---------------------------------------
 
-declare -A hits shots kills rate
+declare -A hits shots kills rate lethal
 if [[ "$QUICK" == "1" ]]; then
 	echo
 	echo "== tiers: skipped (QUICK=1)"
@@ -114,19 +114,41 @@ else
 		kills[$tier]=$(field "$tier" bot_kills)
 		rate[$tier]=$(awk -v h="${hits[$tier]:-0}" -v s="${shots[$tier]:-0}" \
 			'BEGIN { printf "%.3f", (s + 0 > 0) ? h / s : 0 }')
+		lethal[$tier]=$(awk -v k="${kills[$tier]:-0}" -v s="${shots[$tier]:-0}" \
+			'BEGIN { printf "%.3f", (s + 0 > 0) ? k / s : 0 }')
 		note "$tier: ${shots[$tier]} shots, ${hits[$tier]} hits ($(awk -v r="${rate[$tier]}" \
 			'BEGIN { printf "%.0f%%", r * 100 }')), ${kills[$tier]} kills, zones $(field "$tier" zones)"
 		note "$tier: window $(field "$tier" window_ms)"
+		note "$tier: $(awk -v l="${lethal[$tier]}" 'BEGIN { printf "%.3f", l }') kills a shot"
 	done
 
 	echo
 	echo "== harder is harder"
+	# [b]Measured per trigger pull, as kills and not as hits.[/b] hits/shots
+	# conflates skill with how big a thing the tier is aiming at, and the
+	# champion aims at the head: v0.12.1 had it land 9 head shots from 13 pulls,
+	# every one of them a kill and every one inside the snap window, and still
+	# score "worse" than a knight putting 23 of 27 into a torso. The ordering
+	# only held before that because the knight was spraying - 51 pulls for 8
+	# hits and 3 kills, which it could afford while the bolt cycled under a
+	# scope that never had to come down. Requiring the unscope took the spam
+	# away and left the confound showing.
+	#
+	# Kills a shot is the difficulty claim stated as what it means: how
+	# dangerous is this tier every time it pulls. It orders strictly on both
+	# sides of the rule change - 0.033 / 0.059 / 0.474 before, 0.071 / 0.333 /
+	# 0.692 after - and it cannot be gamed by picking a bigger target. Hit rate
+	# and the window are still reported above, because they are what tells you
+	# *why* a tier moved.
+	#
+	# Kills alone cannot do this job: they are capped by how many rounds fit in
+	# the run, and both top tiers reach that cap (9 and 9). Hence per shot.
 	for pair in "squire knight" "knight champion"; do
 		set -- $pair
 		low="$1"; high="$2"
-		awk -v a="${rate[$low]}" -v b="${rate[$high]}" 'BEGIN { exit (b + 0 > a + 0) ? 0 : 1 }' \
-			&& note "$high lands more than $low (${rate[$high]} vs ${rate[$low]})" \
-			|| bad "$high hits no more often than $low (${rate[$high]} vs ${rate[$low]})"
+		awk -v a="${lethal[$low]}" -v b="${lethal[$high]}" 'BEGIN { exit (b + 0 > a + 0) ? 0 : 1 }' \
+			&& note "$high kills more a shot than $low (${lethal[$high]} vs ${lethal[$low]})" \
+			|| bad "$high kills no more a shot than $low (${lethal[$high]} vs ${lethal[$low]})"
 		awk -v a="${kills[$low]:-0}" -v b="${kills[$high]:-0}" 'BEGIN { exit (b + 0 >= a + 0) ? 0 : 1 }' \
 			&& note "$high kills at least as often as $low (${kills[$high]} vs ${kills[$low]})" \
 			|| bad "$high killed fewer than $low (${kills[$high]} vs ${kills[$low]})"

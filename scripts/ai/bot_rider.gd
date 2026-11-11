@@ -350,14 +350,18 @@ func maybe_fire(tick: int) -> bool:
 		return false
 	if not sim.fire(rider):
 		# Refused - most often the bolt, which the tier's own timing can ask
-		# into. Keep the attempt: the scope is still up and the moment it comes
-		# back around is the next tick this passes.
+		# into. The attempt is kept, but holding the scope up is no longer a way
+		# to wait the bolt out: it is worked with the rifle down, so a spent
+		# chamber stays spent until the rifle comes down. What gets the bot out
+		# of that is _would_take_the_shot, which gates on the same can_fire and
+		# drops the scope on the next tick - see the else branch there.
 		return false
 	_attempt_tick = -1
 	_noticed_tick = -1
-	# Let the scope down, so the next shot has to earn a fresh window. Holding
-	# it would put every shot after the first into the sway, which is the
-	# quickscope loop run backwards.
+	# Let the scope down. Until M13's rule this was policy - holding it would
+	# have put every shot after the first into the sway, the quickscope loop run
+	# backwards. Now it is also the only way to work the bolt at all, so a bot
+	# that stopped doing this would fire exactly once a pass.
 	rider.input.scope = false
 	return true
 
@@ -368,7 +372,13 @@ func maybe_fire(tick: int) -> bool:
 ## impose is [method MatchSim.can_fire] - armed, alive, carrying the rifle, bolt
 ## clear, a round in the chamber - and the rest is judgement: whether it is close
 ## enough to try at all, whether the rifle is pointed near enough to be worth
-## scoping, and whether the barrier is in the way. A bot that fired into the tilt
+## scoping, and whether the barrier is in the way.
+##
+## [b]The bolt half of that gate now also means "and the rifle has been down
+## long enough to work it".[/b] Which is why the else branch at the call site
+## drops the scope rather than merely declining to raise it: for a bot holding a
+## spent chamber, putting the rifle down is the only thing that makes progress,
+## and it falls out of the cover behaviour it was already running. A bot that fired into the tilt
 ## would not read as a weak bot, it would read as a broken one.
 func _would_take_the_shot(tick: int, origin: Vector3, point: Vector3,
 		range_m: float, wanted: Vector2) -> bool:
