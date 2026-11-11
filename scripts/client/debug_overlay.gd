@@ -58,7 +58,10 @@ func _process(_delta: float) -> void:
 
 func _lines() -> PackedStringArray:
 	var lines := PackedStringArray()
-	lines.append("%s  —  M11 art, sound and the herald  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
+	# The version comes from the project; the milestone blurb is hand-written and
+	# has to be changed with it. M12 shipped a frame captioned "M11" because only
+	# the number updates itself, and it is in the top-left of every screenshot.
+	lines.append("%s  —  M12 generated combatants  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
 	lines.append("%s  ·  %s" % [NetClock.describe(), _sim.rules.describe()])
 	lines.append("peer %d  tick %d  rtt %.0f ms  %.0f fps" % [
 		multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 0,
