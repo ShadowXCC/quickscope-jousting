@@ -28,7 +28,18 @@
 # flags never reach the game and it boots to the menu and sits there.
 #
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=1
+#   ./QuickscopeJousting.x86_64 -- --profile=20 --team=1 --greybox
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=2 --players=2
+#   ./QuickscopeJousting.x86_64 -- --profile=20 --team=2 --players=2 --greybox
+#
+# Four runs, not two, from M12: the --greybox arm is half the measurement and
+# not an optional extra. "Generated art is cheaper than downloaded art" and
+# "the art costs N ms" are both claims about a *difference*, and the only
+# honest way to have one is two runs of the same build on the same machine in
+# the same minute. Interleave them - A, B, A, B - rather than running all the
+# art arms and then all the greybox arms: a sequential pair picks up whatever
+# the machine's load was doing between them, which has already reversed the
+# sign of a comparison in this project once.
 #
 # A Deck runs its own panel at 1280x800, so no --resolution is needed there, and
 # the profiler drives the riders itself, so no pad has to be claimed.

@@ -48,6 +48,13 @@ $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bi
 	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
 
+step "M12 forge check: the combatants are generated, fit, paint and regenerate"
+# M12's done-when, for the half a harness can answer. The other half is a
+# picture: tools/forge_shots.sh.
+tools/forge_check.sh 2>&1 | tail -8 | grep -E "forge check: (PASS|FAIL)" \
+	|| failed+=("forge check")
+sleep 3
+
 step "M11 pageant check: the art fits, the sound carries, the herald calls it"
 # M11's done-when, for the half a harness can answer. QUICK keeps the fit, the
 # champion match and the sound files, and skips the close pass and the crossing.

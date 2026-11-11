@@ -43,8 +43,8 @@ downloaded art. Three CC0 packs, vendored into `resources/art/` and committed:
 
 | What | Where | Size | Why | Remove with |
 |---|---|---|---|---|
-| Quaternius's animated horse (1 of 7 animals) | `resources/art/horse/` | 1.1 MB | The animal the whole game is ridden on, rigged, with a gallop | `rm -rf resources/art/horse` |
-| Quaternius's animated knight | `resources/art/knight/` | 2.1 MB | The rider | `rm -rf resources/art/knight` |
+| Quaternius's animated horse (1 of 7 animals) | `resources/art/horse/` | 1.1 MB | **Nothing loads it since M12** - the horse is generated. Kept until M13 removes all three packs together | `rm -rf resources/art/horse` |
+| Quaternius's animated knight | `resources/art/knight/` | 2.1 MB | **Nothing loads it since M12** - the rider is generated. Kept until M13 | `rm -rf resources/art/knight` |
 | Kenney's Castle Kit 2.0 (11 of 79 models + one texture) | `resources/art/castle/` | 0.2 MB | The banner, the fencing, the lists, the towers, the trees | `rm -rf resources/art/castle` |
 
 All three are **CC0 1.0**, which requires no attribution at all; `ATTRIBUTION.md`

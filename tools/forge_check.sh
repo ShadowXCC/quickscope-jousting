@@ -133,8 +133,12 @@ fi
 
 echo
 if [[ $problems -eq 0 ]]; then
-	echo "FORGE PASS"
+	echo "forge check: PASS"
+	echo "   What this does not answer: whether it looks like a horse."
+	echo "   tools/forge_shots.sh frames the animal from five angles, and that"
+	echo "   is the half of M12 a harness cannot do - every section above passed"
+	echo "   on a first draft that read as a cow."
 else
-	echo "FORGE FAIL ($problems)"
+	echo "forge check: FAIL ($problems problem(s))"
 fi
-exit $((problems > 0 ? 1 : 0))
+exit $((problems == 0 ? 0 : 1))

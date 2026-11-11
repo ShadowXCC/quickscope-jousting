@@ -1,5 +1,167 @@
 # Changes
 
+## 0.12.0 — M12: the combatants are generated, not downloaded (2026-11-11)
+
+`tools/gen_art.gd` builds a faceted horse and rider from the constants in
+`scripts/sim/hitboxes.gd`. No skeletons, no downloaded figure, and the gait is a
+function of ground covered. Verified: `tools/forge_check.sh`, five sections.
+
+**The art is answerable to the hit volumes, so it is built from them**
+- M11 bought CC0 models and spent the milestone trimming somebody else's
+  proportions back to this repo's numbers: scaling by height, turning the model
+  to face the lane, shifting it 3 cm to centre it in its own volume, then
+  overriding the neck bone every frame because the drawn head stood 26 cm clear
+  of anything solid. That proved the fit discipline works. It also showed the
+  trimming *was* the art pass.
+- Authored at 1:1 in `Hitboxes`' own metres, so `HORSE_SCALE` and
+  `KNIGHT_SCALE` are both `1.0`. A report reading `scale_horse=1.0000` is the
+  one-line proof that no fitting happens any more.
+- The skull lands on `HEAD_CENTRE` at **0.0 cm** and both hands on their arm
+  capsules at **0.0 cm**, against 3.1 cm at M11 — not because the solve got
+  better but because there is no solve: the arm is built along
+  `Hitboxes.ARMS`, so it cannot be anywhere else. M11 had to measure the drawn
+  skull and feed the offset back into a constant; that constant is gone.
+- Worst excursion **8.4 cm** on the horse and **5.1 cm** on the rider, against
+  M11's 8.4 cm, under the same 10 cm threshold and the same instrument.
+
+**`.tres`, not `.res`, and this is the one place M12 departs from the plan**
+- docs/DESIGN.md said binary. Binary cannot be reproduced: Godot's binary writer
+  mints a random five-character `scene_unique_id` for every resource in a file,
+  so the same `ArrayMesh` saved twice gives two files of **identical length**
+  differing in exactly five bytes — `local://ArrayMesh_kh6jk` against
+  `local://ArrayMesh_eagbx`.
+- That id cannot be pinned from script. Assigning `scene_unique_id` is rejected
+  outright on an `ArrayMesh`, and on a material 4.7.2 silently swallows it as a
+  Godot 3.x `SpatialMaterial` remap. Dropping the embedded materials removed
+  four of the five differences and left the mesh's own id, which nothing can
+  reach.
+- The text writer has no internal-resource table for a single resource, so it
+  mints nothing. Measured, not assumed: 7 of 7 models regenerate byte for byte.
+- Both halves are load-bearing. Saving to `.res` breaks the regeneration
+  section; embedding a material breaks it again by a different route. Neither
+  looks like a mistake at the call site, so the reason is written at the top of
+  `tools/gen_art.gd` as well as here.
+- The colours moved to `FigureSpec` as a consequence, which is where they
+  belonged: a flat colour in a constant is readable and diffable, and the same
+  colour inside a committed binary is neither.
+
+**M11 was drawing a greybox capsule inside every rider**
+- `RiderView._ready` hid the primitive the moment the art came up, and
+  `_process` set `_body.visible = occupied` every frame afterwards and put it
+  straight back. So a 3,456-triangle capsule was drawn inside each occupied
+  chair, invisible because the knight was over it.
+- **6,912 triangles a mount** — two thirds of the 10,400 the M11 art pass was
+  measured at, and the reason M12's 7,000 budget looked unreachable. A dressed
+  mount now draws **2,678**.
+- Fixed as `occupied and _art == null`, which is exactly what the greybox is
+  for: `--greybox` and a machine with no window both leave it null and both
+  want the primitive.
+- **What this does to M11's perf numbers, precisely.** M11 recorded that a
+  `CapsuleMesh` at Godot's defaults is 3,456 triangles and that a dressed mount
+  came to "about 10,400" — both true, and the second only because the first was
+  being drawn twice over inside the art. So the 10,400 described a bug rather
+  than the cost of the art pass, and DESIGN.md's perf row is corrected to say
+  so.
+- The **A/B direction still stands**, and it is worth being exact about why
+  rather than discarding the number. `--greybox` and the art arm are two
+  configurations the game really shipped, so 0.17 ms at one viewport is an
+  honest difference between them. What it is not is the marginal cost of the
+  art: the art arm was carrying 6,912 triangles of hidden primitive that the
+  greybox arm did not need to be rid of, so the figure overstates what the
+  models cost. The Deck run owes a fresh A/B either way, and now it will be
+  measuring the right two things.
+
+**No skeletons; the gait is a function of distance**
+- M11 played a baked gallop and scaled its rate by speed. A clip is honest at
+  exactly one speed — M11's was 7.2 m/s and the game rides from 8 to 18 — so the
+  hooves skated at both ends and the rate had to be eased to hide the cut.
+- The stride phase is now `Mount.distance` over a 6 m stride, so a hoof cannot
+  skate at any speed and nothing is sent or stored: a peer that disagreed about
+  the distance would already be wrong about the match.
+- Ten instances to an animal rather than one skinned mesh with a skeleton
+  ticking behind it. What moves decides what is a part: the barrel and tail do
+  not bend, the neck nods, the legs swing and flex.
+
+**The second is drawn crouched, and only the torso may crouch**
+- M5 called the second "a spotter crouched forward over the withers", and until
+  now that posture existed only in `SEAT_OFFSETS` — the same upright figure,
+  moved. It has its own hunched body and its own leg placement.
+- The hunch stops at the shoulders because it has to. A seat's volumes are one
+  body translated, so the second's head is still a sphere at `HEAD_CENTRE` in
+  its own frame; pitching the whole figure 12 degrees carries the helm 24 cm off
+  that sphere, 27 cm outside it once the helm's radius is counted, against a
+  10 cm budget. The head stays on the volume people shoot at and the neck
+  bridges the gap.
+- The horse does not move with the seat either. In the second's frame the barrel
+  is 0.50 m higher and 0.70 m further back, so the primary's boot placement
+  lands 11.9 cm outside it, hanging in front of the horse's chest. A crouched
+  jockey has its knees up anyway.
+- `tools/pageant_report.gd` measures the second now. It did not before, because
+  there was nothing to measure: the same geometry against the same volumes
+  reports a number that cannot fail.
+
+**The camo did not need re-tuning, and docs/DESIGN.md predicted that it would**
+- The plan warned that authoring at 1:1 would re-tune `resources/camos/horse_*`
+  "or the pattern comes out three times too fine". It came out right untouched,
+  and the sign was the other way round.
+- `pattern_scale` is tiles per unit of *object* space. The greybox was authored
+  in metres, so M8 tuned those numbers against metres; M11's horse carried a
+  6.905-unit object space, which multiplied the pattern by 3.24 without anybody
+  re-tuning anything. Authoring at 1:1 returns the pattern to the scale it was
+  chosen at. No camo definition changed.
+- The pattern is also continuous across the withers, which it was not on the
+  greybox and which is not because the figure is one mesh — it is nine. The body
+  and the neck are authored in mount-local metres with the hinge cancelled in
+  the node above the mesh, so they share an object space. The legs are the
+  deliberate exception: one mesh stands at four hips, so it is hinge-local and
+  the pattern restarts where nobody can see it.
+
+**Three bugs the work turned up**
+- `pageant_report.gd` read `ARRAY_INDEX` into a typed `PackedInt32Array`. A
+  non-indexed surface has no index array and Godot returns **null**, not empty —
+  flat shading cannot share a vertex between faces, so there is nothing to
+  index. The assignment threw and killed the function silently: the triangle
+  count simply stopped being printed while the run still reported
+  `problems=0`. `forge_check.sh` now fails when the count is absent, because an
+  absent number and a passing one look identical in a log.
+- A node name cannot contain a dot, and Godot sanitises it without saying so.
+  The joint markers are named for M11's bones — `Palm.R`, `Palm.L` — so they
+  were created under one name and looked up by another, and every hand read as
+  the origin: 208.6 cm off, which is a rider's hand to its own feet.
+- `tools/godot.sh` could exec itself forever. Every check sets
+  `GODOT="$ROOT/tools/godot.sh"`, which is right, until someone also *exports*
+  `GODOT` to find the pinned binary — which is what a git worktree needs, since
+  `.tools/` is not in one. Bash keeps an already-exported name exported when a
+  script assigns to it, so the wrapper was handed its own path. What it looks
+  like is four sections of a check failing in a row with empty logs. Guarded.
+
+**The rifle keeps its rail and bipod out of the glass**
+- Both are placed by one rule: the scoped camera stands at the rifle mount's
+  origin with a 14 degree field, so anything in front of it inside 7 degrees is
+  drawn across the sight picture. The rail stops at `z = -0.22` because a
+  centimetre further forward lays a bar across the bottom of every scoped frame;
+  the folded bipod lies under the fore-end, the one place far enough below the
+  sight line to be free of the rule.
+- The rifle and the plate stay runtime primitives rather than baked. They are a
+  few hundred triangles of boxes and tubes, and a baked mesh buys them nothing.
+
+**Checks**
+- `tools/forge_check.sh`: the models regenerate byte for byte; nothing on either
+  figure stands more than 10 cm outside something solid; every part the build
+  names loads; surface 0 takes the camo and nothing above it does, read back off
+  a real mount through `MountView.paint`; a dressed mount is under 7,000
+  triangles; and no script names a downloaded figure pack.
+- `tools/forge_shots.sh` is new and is the half a harness cannot do. It stands
+  the mount still and walks a camera around it, because `screenshot.sh` only
+  ever shoots from behind the player's own shoulder and cannot frame an animal.
+  It earned itself at once: every section above passed on a first draft that
+  read as a cow, with a straight pole for a neck and four table legs. The
+  arched crest, the early leg taper and the rounded croup came from the picture,
+  not the numbers.
+- The Quaternius horse and knight stay on disk, unloaded by anything, until M13
+  removes the dressing packs with them.
+- **The Deck number is still owed**, now for the fifth milestone running.
+
 ## 0.11.2 — the game can be started, fired and aimed (2026-11-11)
 
 Three faults reported from the shipped `export/linux` build: the ENTER prompt

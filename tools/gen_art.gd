@@ -431,7 +431,7 @@ func _horse() -> void:
 		[Vector3(0.0, 1.52, -0.68), 0.215, 0.245],
 		[Vector3(0.0, 1.80, -0.86), 0.195, 0.228],
 		[Vector3(0.0, 1.80, -1.05), 0.175, 0.200],
-		[Vector3(0.0, 1.70, -1.19), 0.155, 0.180],
+		[Vector3(0.0, 1.66, -1.21), 0.155, 0.176],
 		[Vector3(0.0, 1.46, -1.33), 0.135, 0.155],
 		[Vector3(0.0, 1.26, -1.42), 0.115, 0.130],
 	], SIDES), PAINT)
@@ -469,7 +469,7 @@ func _horse() -> void:
 	# hide at the poll, which is what the first arched neck drew.
 	var crest := [
 		[Vector3(0.0, 1.52, -0.68), 0.245], [Vector3(0.0, 1.80, -0.86), 0.228],
-		[Vector3(0.0, 1.80, -1.05), 0.200], [Vector3(0.0, 1.70, -1.19), 0.180],
+		[Vector3(0.0, 1.80, -1.05), 0.200], [Vector3(0.0, 1.66, -1.21), 0.176],
 		[Vector3(0.0, 1.46, -1.33), 0.155], [Vector3(0.0, 1.26, -1.42), 0.130],
 	]
 	for i in crest.size() - 1:
@@ -492,8 +492,8 @@ func _horse() -> void:
 		# at the crest and thinning to the ears is both what fits and what a
 		# mane does.
 		var span := maxf(1.0, float(crest.size() - 1))
-		var lift0 := lerpf(0.032, 0.010, float(i) / span)
-		var lift1 := lerpf(0.032, 0.010, float(i + 1) / span)
+		var lift0 := lerpf(0.030, 0.005, float(i) / span)
+		var lift1 := lerpf(0.030, 0.005, float(i + 1) / span)
 		neck.quad(c0 + up * r0, c1 + up * r1,
 			c1 + up * (r1 + lift1), c0 + up * (r0 + lift0), FIXED)
 	for side in [-1.0, 1.0]:

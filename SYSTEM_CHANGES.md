@@ -132,3 +132,10 @@ below record the places where that was a real choice rather than an accident.
   driving the real display server. One new command line flag - `--free-ammo` -
   is read from `OS.get_cmdline_user_args()` and is not a project setting, so
   there is nothing to undo. `config/version` moved from 0.11.1 to 0.11.2.
+
+## M12 (v0.12.0)
+
+No system changes. The generated combatants are built by `tools/gen_art.gd`
+through the pinned Godot already in `.tools/`, and committed as text resources
+in the repository. Nothing was installed, downloaded or configured outside the
+project directory, so there is nothing here to reverse.
