@@ -69,7 +69,21 @@ func _process(delta: float) -> void:
 	if rider == null or not is_instance_valid(rider) or rig == null:
 		_material.set_shader_parameter(&"blend", 0.0)
 		_material.set_shader_parameter(&"cone_radius", 0.0)
+		_material.set_shader_parameter(&"centre", Vector2(0.5, 0.5))
 		return
+
+	# [b]The reticle and the ring hang off the shot line, not off the screen.[/b]
+	# Riding, the camera is an orbit well behind and outboard of the sight, so
+	# the middle of the frame is some 26 degrees away from where the rifle is
+	# pointed - and the ring was drawn there, which made it an aiming mark for a
+	# direction nobody was shooting in. Scoping in then looked like the aim had
+	# jumped, when all that had happened was the view arriving where the aim
+	# always was. See CameraRig.aim_uv.
+	#
+	# Centre-screen is the fallback for a frame where the shot line cannot be
+	# projected at all, which is the orbit swinging round in front of the rider.
+	_material.set_shader_parameter(&"centre",
+		rig.aim_uv() if rig.aim_ahead() else Vector2(0.5, 0.5))
 
 	_material.set_shader_parameter(&"blend", rig.scope_blend())
 	# [b]No ring for a rider that is not holding the rifle.[/b] The ring is how

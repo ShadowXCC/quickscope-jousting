@@ -418,7 +418,7 @@ func _refresh_banner() -> void:
 ## What the arena is waiting for, on the line before the first round.
 func _forming_prompt() -> String:
 	if sim.awaiting_ready(slot):
-		return "ENTER — READY"
+		return _ready_prompt()
 	var theirs := RailsPath.opposing_lane(_mine())
 	if sim.occupants_of(theirs) == 0:
 		return "WAITING FOR A CHALLENGER"
@@ -467,10 +467,23 @@ func _roster_hint() -> String:
 
 func _rematch_prompt() -> String:
 	if sim.awaiting_ready(slot):
-		return "ENTER — READY"
+		return _ready_prompt()
 	if NetClock.is_server:
 		return "R — RIDE AGAIN"
 	return "WAITING FOR THE HOST"
+
+
+## What to press to ready up, named as narrowly as the situation allows.
+##
+## [b]The prompt tells the truth about which keys actually work.[/b] When this is
+## the only chair here still waiting, anything answers it - so promising one
+## particular key would be underselling it, and a player who tries another and
+## sees nothing learns the wrong thing. With a sofa's second chair still waiting
+## the press has to be routed to a device, so the named key is the only one that
+## can work and the prompt says so. See
+## [method MatchSim.sole_awaiting_slot].
+func _ready_prompt() -> String:
+	return "ANY KEY — READY" if sim.sole_awaiting_slot() == slot else "ENTER — READY"
 
 
 # --- The score, as pennants ---

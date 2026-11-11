@@ -552,6 +552,40 @@ func test_the_sight_is_the_tuned_one_when_nobody_is_in_front() -> void:
 		.is_equal_approx(_rifle_tuning.sight_offset, Vector3.ONE * 1e-6)
 
 
+## [b]The sight offset is mount-local and already carries the seat, so it may
+## only ever be composed against the mount's pose.[/b]
+##
+## v0.11.1: the shooter's own prediction composed it against
+## [method Rider.pose_at], which applies the seat offset too - counting it twice
+## and starting the round from a point the host would never derive. The host
+## composes against the bare sample pose and the camera against
+## [code]mount.global_transform[/code], so the prediction was the only one of the
+## three that was wrong.
+##
+## Stated on a second rather than a primary, because that is the only chair where
+## it is visible: a primary's seat offset is [constant Vector3.ZERO], which is
+## what kept the fault latent and out of every origin guard in the suite. A
+## second holds the rifle once it has inherited it.
+func test_the_sight_is_composed_against_the_mount_and_not_the_rider() -> void:
+	var mount := _mount(RailsPath.LANE_A, 300.0, 2)
+	var second := mount.seat_at(Hitboxes.SEAT_SECOND) as Rider
+	var seat: Vector3 = Hitboxes.SEAT_OFFSETS[Hitboxes.SEAT_SECOND]
+
+	# The offset is the seat plus the sight, in one vector.
+	assert_vector(second.sight_offset_at(0)).is_equal_approx(
+		seat + _rifle_tuning.sight_offset, Vector3.ONE * 1e-6)
+
+	var right := mount.pose() * second.sight_offset_at(0)
+	var doubled := second.pose_at(0) * second.sight_offset_at(0)
+	# Exactly one seat offset apart, which is the error that was being made.
+	assert_float(right.distance_to(doubled)).override_failure_message(
+		"composing the sight against the rider pose double-counts the seat"
+	).is_equal_approx(seat.length(), 1e-6)
+	assert_float(seat.length()).override_failure_message(
+		"a second's seat offset must be non-zero or this proves nothing"
+	).is_greater(0.1)
+
+
 func test_the_sight_does_not_move_when_the_second_merely_dies() -> void:
 	# [b]Keyed to the formation, not to who is alive.[/b] A sight that moved on a
 	# death would move a shot's origin by most of a metre at a tick a client

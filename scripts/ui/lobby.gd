@@ -50,6 +50,9 @@ signal armory_requested()
 ## rides - which is why they sit here with the supply and the team size.
 @onready var _bots: OptionButton = $Backdrop/Panel/Rules/Bots/Choice
 @onready var _range: CheckBox = $Backdrop/Panel/Rules/Range/Value
+## Whether the supply is lifted. A rule for the same reason the rest are, and
+## the one most often wanted for drilling - see [member MatchRules.free_ammunition].
+@onready var _free_ammo: CheckBox = $Backdrop/Panel/Rules/FreeAmmo/Value
 @onready var _address: LineEdit = $Backdrop/Panel/Ride/JoinRow/Address
 @onready var _host_button: Button = $Backdrop/Panel/Ride/Host
 @onready var _practice_button: Button = $Backdrop/Panel/Ride/Practice
@@ -96,6 +99,7 @@ func _ready() -> void:
 		_bots.set_item_metadata(_bots.item_count - 1, key)
 	_bots.item_selected.connect(_on_bot_selected)
 	_range.toggled.connect(_on_range_toggled)
+	_free_ammo.toggled.connect(_on_free_ammo_toggled)
 
 	_host_button.pressed.connect(func() -> void: host_requested.emit(false))
 	_practice_button.pressed.connect(func() -> void: host_requested.emit(true))
@@ -245,6 +249,7 @@ func show_rules(rules: MatchRules) -> void:
 	_teams.select(maxi(0, _teams.get_item_index(rules.team_size)))
 	_select_bot(rules.bot_key)
 	_range.button_pressed = rules.practice_range
+	_free_ammo.button_pressed = rules.free_ammunition
 	_on_ammo_selected(_ammo.selected)
 	_on_teams_selected(_teams.selected)
 
@@ -294,12 +299,20 @@ func _on_range_toggled(on: bool) -> void:
 	say("Dummies stand off the rails at each pass range." if on else "")
 
 
+## Say what lifting the supply costs, while there is still time to change it.
+## The ammunition rule above stops meaning anything with this on, and somebody
+## who ticked it to practise should know that before they ride rather than at
+## 140 m wondering why the drip never bit.
+func _on_free_ammo_toggled(on: bool) -> void:
+	say("The trigger never comes up empty. The supply rule is ignored." if on else "")
+
+
 ## The rules as the panel now stands. [Boot] reads this when a button is
 ## pressed, rather than the panel writing into anything.
 func rules() -> MatchRules:
 	return MatchRules.of(_ammo.get_item_id(_ammo.selected) as MatchRules.AmmoMode,
 		int(_rounds.value), int(_wins.value), _teams.get_item_id(_teams.selected),
-		_bot_key(), _range.button_pressed)
+		_bot_key(), _range.button_pressed, _free_ammo.button_pressed)
 
 
 func show_address(address: String) -> void:

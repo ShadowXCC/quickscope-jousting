@@ -244,6 +244,17 @@ func _on_before_tick_loop() -> void:
 			_capture_once("charge-500m")
 		elif gap < 320.0 and gap > 260.0:
 			_capture_once("closing-280m")
+		# [b]The frame the snap window opens on.[/b] The only one that settles
+		# whether the glass centre is the shot line, because the scope-in lasts
+		# 260 ms and the window opens at 180 - so every quickscope in this game
+		# is fired part-way through the blend, and a view that is honest only at
+		# full zoom is honest for no shot anybody takes. Nothing had ever looked
+		# at this moment: it is how a rotation blend that left the camera 7.9
+		# degrees off the shot line here survived eleven milestones, and why
+		# v0.11.2 added CameraRig.basis_lead. Captured before scoped-live, which
+		# is the settled picture and was never the one at risk.
+		if _rider.scope_time > RIFLE.snap_start_seconds():
+			_capture_once("scoped-window")
 		# The live scoped view, for comparison with the killcam's: both are the
 		# same CameraRig at the same sight offset, so anything in front of one
 		# is in front of the other.

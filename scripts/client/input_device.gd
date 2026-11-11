@@ -26,8 +26,19 @@ class_name InputDevice
 ## [b]Edges are tracked here, for the same reason.[/b]
 ## [method Input.is_action_just_pressed] is global too, so [method just_pressed]
 ## compares against this device's own previous frame. Actions are watched from
-## the first time they are asked about, and polled once a frame at a priority
-## ahead of anything that reads them.
+## the first time they are asked about, and polled once a frame.
+##
+## [b]Two frames are kept, not one, and that is the whole correctness of it.[/b]
+## A single slot polled in [method _process] cannot answer "since last frame" at
+## all: whichever priority the poll runs at, it either overwrites the slot before
+## the readers see it - making every edge vanish - or after them, making the
+## answer depend on an ordering invariant that the next reader added to this
+## project silently breaks. So the poll shifts a two-slot history instead:
+## [member _now] is this frame, [member _was] is genuinely the one before, and
+## the comparison is independent of when anything else runs. See
+## [method just_pressed]; this cost the Enter prompt and the trigger for eleven
+## milestones, because every automated path in the suite calls the simulation
+## directly and no test had ever produced a press.
 ##
 ## The mouse is the one input that exists only once. It belongs to whichever
 ## player claimed the keyboard, and [method take_mouse_motion] is where that
@@ -58,8 +69,12 @@ var pad := -1
 
 ## action -> the events of that action that belong to this device.
 var _bindings := {}
-## action -> whether it was pressed when this device was last polled.
+## action -> whether it was pressed the frame before last. The slot
+## [method just_pressed] compares against.
 var _was := {}
+## action -> whether it was pressed when this device was last polled. Shifted
+## into [member _was] on the next poll, so the pair always spans two frames.
+var _now := {}
 ## Pad button -> the same, kept apart from the actions above because these are
 ## not actions: a claim button is asked about by number, before any chair exists
 ## to bind an action for.
@@ -89,12 +104,20 @@ func _ready() -> void:
 	# Ahead of everything that reads an edge off this device: LocalPlayer latches
 	# the trigger in _process, and the arena reads the seat keys. Both are
 	# created at run time and so would otherwise poll in tree order, after this.
+	#
+	# Running first is safe only because the poll shifts two slots rather than
+	# overwriting one - see just_pressed. Running first is also what makes the
+	# reading a reader gets the state of the frame it is actually in.
 	process_priority = -200
 
 
 func _process(_delta: float) -> void:
-	for action: StringName in _was.keys():
-		_was[action] = pressed(action)
+	# Shift, do not overwrite: this frame's reading becomes the comparison for
+	# the next frame, and the previous one is what the readers are compared
+	# against now.
+	for action: StringName in _now.keys():
+		_was[action] = _now[action]
+		_now[action] = pressed(action)
 
 
 func _input(event: InputEvent) -> void:
@@ -131,14 +154,20 @@ func pressed(action: StringName) -> bool:
 
 ## Whether this device pressed [param action] since the last frame.
 func just_pressed(action: StringName) -> bool:
-	if not _was.has(action):
+	if not _now.has(action):
 		# Watched from the first question, and answered false for this frame: a
 		# device that has never been polled has no previous frame to compare
 		# with, and guessing "not pressed before" would fire every key that
 		# happened to be down the moment a menu appeared.
-		_was[action] = pressed(action)
+		_now[action] = pressed(action)
+		_was[action] = _now[action]
 		return false
-	return pressed(action) and not bool(_was[action])
+	# Both readings come from the poll, never from Input at this moment: asking
+	# again here would read the same frame as _now and compare a value with
+	# itself. The poll is also unconditional, which is what keeps a click that
+	# only recaptured the cursor from arriving as a shot the frame after - see
+	# TournamentGrounds._unhandled_input and LocalPlayer._process.
+	return bool(_now[action]) and not bool(_was[action])
 
 
 ## How hard [param action] is held, 0 to 1, with the action's own deadzone

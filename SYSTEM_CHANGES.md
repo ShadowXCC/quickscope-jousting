@@ -124,3 +124,11 @@ below record the places where that was a real choice rather than an accident.
   line flags - `--volume`/`--mute` and `--greybox` - are read from
   `OS.get_cmdline_user_args()` and are not project settings, so there is nothing
   to undo.
+
+- **v0.11.2 changed nothing on the system.** The input fix is a change to how
+  this game reads its own bindings, not to any binding outside it: no `.XKB` or
+  desktop keymap was touched, and `tests/client/input_edge_test.gd` synthesises
+  events inside the test process with `Input.parse_input_event` rather than
+  driving the real display server. One new command line flag - `--free-ammo` -
+  is read from `OS.get_cmdline_user_args()` and is not a project setting, so
+  there is nothing to undo. `config/version` moved from 0.11.1 to 0.11.2.

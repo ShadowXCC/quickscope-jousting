@@ -1761,6 +1761,27 @@ func awaiting_local_ready() -> bool:
 	return false
 
 
+## The one chair at this machine still waiting to be readied, or -1 when none is
+## waiting or more than one is.
+##
+## [b]What makes "press anything" safe to offer.[/b] An [InputEvent] arriving at
+## the arena has lost which device sent it, so a keypress cannot be routed to a
+## player - which is why readiness is read off each device in
+## [SplitscreenManager]. But when exactly one chair here is waiting there is
+## nothing to route: the press can only have meant that chair. Two chairs
+## waiting and the question is ambiguous again, so the prompt goes back to
+## naming a key. See [code]TournamentGrounds._unhandled_input[/code].
+func sole_awaiting_slot() -> int:
+	var found := -1
+	for slot in local_riders.size():
+		if not awaiting_ready(slot):
+			continue
+		if found >= 0:
+			return -1
+		found = slot
+	return found
+
+
 func _publish_ready() -> void:
 	if not NetClock.is_server:
 		return
@@ -1825,7 +1846,15 @@ func fire(rider: Rider) -> bool:
 		return false
 
 	var mount := rider.mount
-	var line := mount.rifle.line_for(mount.heading, rider.pose_at(tick), tick,
+	# [b]The mount's pose, not the rider's.[/b] Rider.sight_offset_at already
+	# carries the seat offset, and Rider.pose_at carries it too - so handing
+	# both to line_for counted it twice and started the shot from a point the
+	# host would never derive. The host counts it once (see host_origin in
+	# _resolve_authoritatively, off the bare sample pose), and so does the camera,
+	# which is the agreement the whole rig exists to keep. Latent until now only
+	# because a primary's seat offset is zero and a second does not carry the
+	# rifle; a reseated survivor would have made it a live origin mismatch.
+	var line := mount.rifle.line_for(mount.heading, mount.pose(), tick,
 		rider.aim_yaw, rider.aim_pitch, rider.scope_time, mount.speed, tuning,
 		rider.wounds_at(tick), rider.graze_tick, rider.sight_offset_at(tick))
 	var origin: Vector3 = line[0]
@@ -1880,7 +1909,21 @@ func can_fire(rider: Rider, tick: int) -> bool:
 	var rifle := rider.mount.rifle
 	if not rifle.can_fire(tick, rider.wounds_at(tick)):
 		return false
-	return unlimited_ammo or rifle.has_round()
+	return ammo_is_free() or rifle.has_round()
+
+
+## Whether the supply is lifted, so the trigger never comes up empty.
+##
+## [b]Two switches, one question, and neither may clobber the other.[/b]
+## [member unlimited_ammo] belongs to the harnesses, which turn the economy off
+## to measure something else; [member MatchRules.free_ammunition] belongs to the
+## host, who chose it in the panel and broadcast it. Deriving one from the other
+## would mean the rules arriving over the wire quietly overwriting what a check
+## had set, or a check's assignment surviving into a match that never asked for
+## it - so they are read together here instead, at the three places the gate is
+## actually applied.
+func ammo_is_free() -> bool:
+	return unlimited_ammo or (rules != null and rules.free_ammunition)
 
 
 ## The tick of the state this peer was looking at when it fired: the newest
@@ -2065,7 +2108,7 @@ func _resolve_authoritatively(shooter: int, fire_tick: int, view_tick: int,
 	# Counted apart from a rejection: a client's count trails the host's by half
 	# a round trip, so a shot taken on the tick the last round went is refused by
 	# the clock rather than by the rules. See [member shots_dry].
-	if not unlimited_ammo and not rifle.has_round():
+	if not ammo_is_free() and not rifle.has_round():
 		shots_dry += 1
 		_refuse(shooter, fire_tick, "empty")
 		return
@@ -2240,7 +2283,7 @@ func _apply_resolution(shot: Dictionary) -> void:
 		rider.mount.rifle.note_shot(int(shot.get("tick", 0)))
 		# And the round it spent. Only here, never at the trigger: a refused
 		# shot has to leave the count alone. See [method Rifle.spend].
-		if not unlimited_ammo:
+		if not ammo_is_free():
 			rider.mount.rifle.spend(int(shot.get("tick", 0)))
 		# The chamber is part of what a migration owes, so a round leaving it is
 		# a reason to carry the match over at once rather than at the next

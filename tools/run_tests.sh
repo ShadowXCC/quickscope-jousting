@@ -37,6 +37,13 @@ step "gdUnit4: pure logic"
 # tests/client holds the logic that is part of the client layer but still pure -
 # M4's replay ring, which the killcam reads. It is not in tests/sim because
 # nothing in it is authoritative.
+#
+# It also holds the input edge check (v0.11.2), which is the one suite here that
+# presses real keys: Input.parse_input_event moves the state InputDevice reads,
+# so a press -> release -> press is exercised rather than mocked. It is here
+# because every other check in this file reaches past the input layer and calls
+# the simulation directly - which is exactly how a trigger that could never
+# report a press shipped for eleven milestones.
 $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
 	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")

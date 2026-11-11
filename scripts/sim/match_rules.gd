@@ -113,14 +113,31 @@ const MODE_KEYS := {
 ## both rather than make one of them mean the other. See [PracticeRange].
 @export var practice_range := false
 
+## Whether the supply is lifted entirely: pull the trigger and a round is there.
+##
+## [b]A rule rather than a practice-mode special case.[/b] Everything else here
+## is a choice made once that changes what the match is, and this is the same
+## kind of thing - it is only ever wanted for drilling, but making it a property
+## of practice would hide it inside a mode flag and leave the one place it
+## belongs, the panel the host reads before riding, unable to say it. It is also
+## the switch every harness in the suite already reaches for
+## ([member MatchSim.unlimited_ammo]); this is that switch with a name and an
+## owner, broadcast with the rest so a client knows what it is watching.
+##
+## Off by default, because the default supply already hands over three rounds a
+## pass: a rider is not short of ammunition until they choose a drip.
+@export var free_ammunition := false
+
 
 static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3, team: int = 1,
-		bot: String = "mobile", with_range: bool = false) -> MatchRules:
+		bot: String = "mobile", with_range: bool = false,
+		free_ammo: bool = false) -> MatchRules:
 	var rules := MatchRules.new()
 	rules.ammo_mode = mode
 	rules.rounds_per_pass = rounds
 	rules.bot_key = bot
 	rules.practice_range = with_range
+	rules.free_ammunition = free_ammo
 	# A match to nought rounds is over before it starts, and would leave the
 	# host forming no round at all.
 	rules.rounds_to_win = maxi(1, wins)
@@ -159,6 +176,8 @@ static func mode_name(mode: int) -> String:
 
 func describe() -> String:
 	var supply := "ammo: %s (%d)" % [mode_name(ammo_mode), rounds_per_pass] if ammo_mode == AmmoMode.FIXED_PER_PASS else "ammo: %s" % mode_name(ammo_mode)
+	if free_ammunition:
+		supply = "ammo: free"
 	var line := "%dv%d  ·  first to %d  ·  %s  ·  %s" % [
 		team_size, team_size, rounds_to_win, supply, bot().describe()]
 	return line + "  ·  range" if practice_range else line
@@ -232,6 +251,7 @@ func to_dict() -> Dictionary:
 		"ammo": int(ammo_mode), "rounds": rounds_per_pass,
 		"wins": rounds_to_win, "team": team_size,
 		"bot": bot_key, "range": practice_range,
+		"free_ammo": free_ammunition,
 	}
 
 
@@ -248,4 +268,5 @@ static func from_dict(d: Dictionary) -> MatchRules:
 		push_warning("[rules] unknown bot '%s' from the host, using mobile" % key)
 		key = "mobile"
 	return MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)), int(d.get("wins", 3)),
-		int(d.get("team", 1)), key, bool(d.get("range", false)))
+		int(d.get("team", 1)), key, bool(d.get("range", false)),
+		bool(d.get("free_ammo", false)))

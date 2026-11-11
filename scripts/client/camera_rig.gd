@@ -62,6 +62,26 @@ class_name CameraRig
 ## reads as a scope coming up.
 @export var position_lead := 1.6
 
+## The same lead for the look [i]direction[/i], and it is needed for the same
+## reason the position one is.
+##
+## [b]A linear rotation blend is wrong exactly where it matters most.[/b] The
+## field of view interpolates in magnification, so it is most of the way zoomed
+## long before the blend is; the rotation was linear in the blend, so at the
+## moment the snap window opens - 180 ms of a 260 ms scope-in, a blend of
+## 0.692 - the camera sat at the sight but still pointed about 8 degrees away
+## from where the round would go, in a field of view only 18.8 degrees wide.
+## That puts the shot line near the rim of the glass for the whole of the window,
+## which is to say for every quickscope in the game: the reticle was not a
+## prediction of anything, and scoping in moved the aim point out from under it.
+##
+## Leading the rotation by the same 1.6 puts the camera on the shot line by a
+## blend of 0.625, before the window opens, so the docstring at the top of this
+## file is true of every shot worth taking rather than only of a held scope.
+## Found at M11 by looking at the hip reticle, which had never agreed with the
+## shot line either; the two faults were the same fault.
+@export var basis_lead := 1.6
+
 var rider: Rider
 
 ## Tick to read sway and the scope from, or -1 for "now".
@@ -99,6 +119,10 @@ var _third_position := Vector3.ZERO
 var _blend := 0.0
 ## Where sway has carried the view this frame, radians.
 var _sway := Vector2.ZERO
+## Where the shot line crosses this camera's screen, in viewport UV, and whether
+## it is in front of the camera at all. See [method aim_uv].
+var _aim_uv := Vector2(0.5, 0.5)
+var _aim_ahead := false
 
 
 func _ready() -> void:
@@ -132,6 +156,35 @@ func scope_blend() -> float:
 ## Where sway has carried the view, for anything that has to agree with it.
 func sway() -> Vector2:
 	return _sway
+
+
+## Where the shot line crosses the screen, in this viewport's UV, for the
+## overlay to hang the reticle and the cone ring on.
+##
+## [b]The reticle goes where the round goes, not where the camera points.[/b]
+## Riding, the camera is an orbit 7.8 m behind and outboard of the sight and
+## looks about 26 degrees away from the shot line, so a mark at the middle of
+## the screen is a mark at nothing: it was the only aiming cue the game drew
+## unscoped - the cone ring, centred on the viewport - and it pointed a quarter
+## of a turn away from where the rifle was aimed. Scoping in then appeared to
+## jump the aim somewhere else entirely, when in truth the aim had never moved
+## and only the view had arrived.
+##
+## Built from the same two terms [method Rifle.line_for] builds the ray from -
+## the sight transform and the aim angles, sway included - and deliberately
+## [b]without[/b] [method Rifle.cone_deviation], which is the per-shot scatter.
+## That belongs in the ring drawn around this point, never in the point itself:
+## a reticle that jittered with the cone would be showing the player a number
+## they cannot act on as though it were their aim.
+func aim_uv() -> Vector2:
+	return _aim_uv
+
+
+## Whether [method aim_uv] means anything this frame: false when the shot line
+## passes behind the camera, which an orbit swung round in front of the rider
+## can do.
+func aim_ahead() -> bool:
+	return _aim_ahead
 
 
 func _process(delta: float) -> void:
@@ -199,8 +252,51 @@ func _process(delta: float) -> void:
 
 	_camera.global_position = _third_position.lerp(sight, minf(1.0, _blend * position_lead))
 	_camera.global_basis = Basis(third_basis.get_rotation_quaternion().slerp(
-		aim_basis.get_rotation_quaternion(), _blend))
+		aim_basis.get_rotation_quaternion(), minf(1.0, _blend * basis_lead)))
 	_camera.fov = rifle_tuning.fov_for(_blend)
+
+	_track_shot_line(sight, aim_basis * Vector3.FORWARD, mount, rifle_tuning)
+
+
+## Work out where the shot line crosses the screen, for [method aim_uv].
+##
+## [b]A line has to be sampled at a distance, and which distance matters.[/b]
+## The ray is a line, but the screen is a projection from a point, and riding,
+## that point is 7.8 m off the ray - so the line crosses the screen in a
+## different place depending on how far along it is sampled. The honest sample
+## is the range the player is actually shooting at, which on rails is the gap
+## still to close: [method RailsPath.gap_between] off this mount's own distance,
+## taken symmetrically, because both riders are on the same schedule and this
+## rig has no business reaching for the other one.
+##
+## The error this leaves is bounded and lands where it costs nothing. Sampling
+## at the gap instead of at what the round eventually hits is worth under a
+## degree at 500 m, against a hip cone of six - and it falls to nothing as the
+## rifle comes up, because by then the camera is at the sight and there is no
+## parallax left to be wrong about.
+func _track_shot_line(sight: Vector3, direction: Vector3, mount: Mount,
+		rifle_tuning: RifleTuning) -> void:
+	var viewport := _camera.get_viewport()
+	if viewport == null:
+		_aim_ahead = false
+		return
+	var size := viewport.get_visible_rect().size
+	if size.x <= 0.0 or size.y <= 0.0:
+		_aim_ahead = false
+		return
+
+	# Floored well short of the crossing: the gap goes through zero as the riders
+	# pass, and a sample at zero metres is a sample at the muzzle, which projects
+	# to wherever the camera happens to be standing rather than to an aim point.
+	var gap := mount.rails.gap_between(mount.distance, mount.distance)
+	var range_m := clampf(gap, 20.0, rifle_tuning.max_range_m)
+	var point := sight + direction * range_m
+
+	_aim_ahead = not _camera.is_position_behind(point)
+	if not _aim_ahead:
+		return
+	var screen := _camera.unproject_position(point)
+	_aim_uv = Vector2(screen.x / size.x, screen.y / size.y)
 
 
 ## Draw everything, or everything but the parts this camera is standing in.

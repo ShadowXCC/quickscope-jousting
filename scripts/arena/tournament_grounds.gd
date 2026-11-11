@@ -329,10 +329,44 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Add a bot to a host already running, for when the second player has
 		# not turned up.
 		_fill_practice_lane()
+	elif _ready_press(event):
+		# Anything at all, while exactly one chair here is waiting. The named key
+		# still works and is still what a splitscreen pair is told to press; this
+		# is the floor under it, so a player cannot be left reading a prompt that
+		# nothing they try answers.
+		_sim.set_local_ready(true, _sim.sole_awaiting_slot())
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _split != null \
 				and _split.uses_mouse():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Whether [param event] should be taken as "ready", on the strength of there
+## being exactly one chair here that could have meant it.
+##
+## [b]Why this exists at all.[/b] The prompt said ENTER and Enter did nothing:
+## [method InputDevice.just_pressed] could never report an edge, so the only way
+## into a match was the round-reset key, which starts a round without anybody
+## being ready. That bug is fixed, but a prompt whose single key is the single
+## point of failure is the part worth not rebuilding.
+##
+## A mouse button counts only once the cursor is already captured, because while
+## it is visible the click's job is to take it back - see the branch below, and
+## [code]LocalPlayer._process[/code], which refuses the trigger for the same
+## reason. Echoes are ignored so a held key readies one chair, not both halves
+## of a sofa in turn.
+func _ready_press(event: InputEvent) -> bool:
+	if _sim == null or _sim.sole_awaiting_slot() < 0:
+		return false
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		return key.pressed and not key.echo
+	if event is InputEventJoypadButton:
+		return (event as InputEventJoypadButton).pressed
+	if event is InputEventMouseButton:
+		return (event as InputEventMouseButton).pressed \
+			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	return false
 
 
 ## Open the progression save and take this machine's paint out of it.

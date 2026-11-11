@@ -1,5 +1,108 @@
 # Changes
 
+## 0.11.2 — the game can be started, fired and aimed (2026-11-11)
+
+Three faults reported from the shipped `export/linux` build: the ENTER prompt
+did nothing, the left mouse button did not shoot, and the unscoped reticle did
+not agree with where scoping in would land. The first two were one bug.
+
+**`InputDevice.just_pressed` could never return true**
+- `_process` polled at priority -200 - ahead of every reader, as its own comment
+  intended - and wrote *this* frame's reading into the slot the comparison
+  treats as last frame's. So the comparison was a value against itself, and
+  every edge-read action was dead: `match_ready` (Enter), `fire` (LMB),
+  `killcam_skip`, `seat_1`-`seat_4`, `seat_cycle` and `local_join`.
+- Riding and scoping were unaffected because they are level-read
+  (`pressed`/`axis`/`vector`), which is why the report was "LMB doesn't shoot"
+  rather than "nothing works".
+- `R` worked because `ride_reset` is event-driven in
+  `TournamentGrounds._unhandled_input` and never touches a device - and because
+  `restart_round` calls `_form_round` unconditionally, with no phase check and
+  no readiness gate. It started rounds nobody had readied.
+- Fixed by shifting a two-slot history (`_now` -> `_was`) rather than
+  overwriting one. The poll keeps its priority: correctness no longer depends on
+  where it runs, so a reader added at any priority cannot break a key again.
+  Asking before the poll costs a frame of latency and never an edge.
+- The poll stays *unconditional*, which is what keeps the click that recaptures
+  a released cursor from arriving as a shot on the next frame.
+
+**Ready on any key, when there is only one chair it could mean**
+- The named key still works and is still what a splitscreen pair is told to
+  press. Underneath it, any key, pad button or mouse button now readies the one
+  local chair that is waiting - `MatchSim.sole_awaiting_slot`. With two chairs
+  waiting the press cannot be routed, so the prompt goes back to naming a key.
+- A mouse click counts only once the cursor is already captured, because while
+  it is visible the click's job is to take it back.
+- The prompt reads `ANY KEY — READY` when that floor is live, `ENTER — READY`
+  when it is not. It had promised one key that happened to be the only one that
+  could not work.
+- This also clears a second deadlock: `restart_match` resets readiness and
+  re-gates through `_try_start`, so after a solo match was won even `R` was a
+  no-op, waiting on an Enter that could never arrive.
+
+**The reticle now marks where the round goes**
+- There was no hip crosshair at all. The only unscoped mark was the cone ring,
+  drawn at the middle of the screen - and riding, the camera is an orbit 7.8 m
+  behind and outboard of the sight, looking **25.8 degrees** away from the shot
+  line. The one aiming cue the game drew pointed at nothing.
+- Worse inside the snap window, which is the half that matters: the FOV
+  interpolates in magnification but the rotation blend was linear, so at
+  180 ms of a 260 ms scope-in (blend 0.692) the camera sat at the sight and
+  still pointed **7.9 degrees** off the shot line, in an 18.8-degree field.
+  That put the true shot line near the rim of the glass for every quickscope in
+  the game.
+- `CameraRig.basis_lead = 1.6` now leads the rotation exactly as
+  `position_lead` already led the position, so the view is on the shot line by
+  blend 0.625 - before the window opens. The claim at the top of `camera_rig.gd`
+  is now true of every shot worth taking rather than only of a held scope.
+- `CameraRig.aim_uv` projects the shot line to screen, and
+  `scope_overlay.gdshader` takes it as `centre`: the reticle, the cone ring and
+  the hit marker hang off the aim point, while the glass stays on the middle of
+  the screen because the tube is in front of the eye. At full zoom the two
+  coincide.
+- A short cross and pip are drawn at the hip inside the cone ring, cross-faded
+  against the scoped reticle. The ring is kept: the aim point is now exact and
+  the 6-degree scatter around it is not, so a centred hip shot that misses reads
+  as the cone rather than as another bug.
+- Built from the same terms as the ray, sway included, and deliberately without
+  `cone_deviation` - per-shot scatter belongs in the ring, never in the mark.
+
+**A latent origin double-count, found on the way**
+- The shooter's own prediction composed `Rider.sight_offset_at` against
+  `Rider.pose_at`, and both carry the seat offset - so it started the round from
+  a point the host would never derive. The host composes against the bare sample
+  pose, and so does the camera; the prediction was the odd one out.
+- Latent only because a primary's seat offset is `Vector3.ZERO` and a second
+  does not carry the rifle. A reseated survivor would have made it a live origin
+  mismatch, which is the guard `shot_check` already watches.
+
+**Free ammunition is now a rule**
+- `MatchRules.free_ammunition`, a lobby checkbox, and `--free-ammo[=on|off]`.
+  Off by default: the default supply already hands over three rounds a pass.
+- Read alongside `MatchSim.unlimited_ammo` rather than assigned into it, so the
+  rules arriving over the wire cannot overwrite what a harness set, and a
+  harness cannot leak into a match that never asked.
+
+**Verified**
+- `tests/client/input_edge_test.gd` presses real keys and buttons:
+  `Input.parse_input_event` moves the state `InputDevice` reads, so the whole
+  path from event to edge is exercised rather than mocked. A press is reported
+  exactly once, a held key does not repeat, a press the reader missed does not
+  arrive late, and the answer does not change within a frame.
+- **That test was run against the pre-fix code and fails on it**, which is the
+  only reason to believe it. Eleven milestones of checks missed this bug because
+  every one of them calls `MatchSim.set_local_ready` or `MatchSim.fire` directly,
+  and the old unit test asserted only that the *first* question about an edge is
+  false - the one case the broken code got right.
+- Every action bound in `project.godot` is asserted to have a reader in
+  `scripts/`, format-built names included, so a binding that reaches nothing
+  fails the suite rather than a playtest.
+- `tests/sim/second_test.gd` pins the origin composition on a second, the one
+  chair where a double-counted seat offset is visible at all.
+
+**Not done**
+- The Deck number is still owed.
+
 ## 0.11.1 — M12 planned: the art will be generated, not downloaded (2026-11-11)
 
 A design session, not a build. No code changed and no asset moved; what changed

@@ -127,6 +127,19 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "at 500 / 380 / 280 / 200 / 140 m"
 
+[node name="FreeAmmo" type="HBoxContainer" parent="Backdrop/Panel/Rules"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Backdrop/Panel/Rules/FreeAmmo"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Free ammunition"
+
+[node name="Value" type="CheckBox" parent="Backdrop/Panel/Rules/FreeAmmo"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "never comes up empty"
+
 [node name="Separator" type="HSeparator" parent="Backdrop/Panel"]
 layout_mode = 2
 

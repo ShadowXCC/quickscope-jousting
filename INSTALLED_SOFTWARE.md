@@ -109,3 +109,9 @@ bot check are all GDScript written in this repo. `tools/bot_check.sh` runs the
 same Godot processes every check since M1 has run - mostly one at a time, since
 practice is a lone host, and two for the paired 2v2 at the end. Nothing new was
 installed with apt, snap, flatpak or pip.
+
+**v0.11.2 added no software.** The input edge fix, the any-key ready floor, the
+reticle alignment and the free-ammunition rule are GDScript and one `.gdshader`
+edit in this repo. `tests/client/input_edge_test.gd` presses keys through
+Godot's own `Input` singleton - no automation tool, no virtual input device, no
+`xdotool`. Nothing new was installed with apt, snap, flatpak or pip.

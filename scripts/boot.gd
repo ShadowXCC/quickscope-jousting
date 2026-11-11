@@ -29,6 +29,7 @@ class_name Boot
 ##   --bot=KIND              what fills an empty chair (M7): dummy, mobile,
 ##                           squire, knight, champion
 ##   --range[=on|off]        stand the practice dummies at each pass range (M7)
+##   --free-ammo[=on|off]    lift the supply: the trigger never comes up empty
 ##   --players=N             local players: 1, or 2 for splitscreen (M6)
 ##   --pads=A,B              which pad drives each local player; k for keyboard
 ##   --render-scale=F        3D resolution per viewport, 0.5 to 1.0 (M6)
@@ -325,6 +326,9 @@ func _parse_args() -> String:
 		elif arg == "--range" or arg.begins_with("--range="):
 			var value := arg.split("=", true, 1)[1].to_lower() if arg.contains("=") else "on"
 			_rules.practice_range = value != "off" and value != "0" and value != "false"
+		elif arg == "--free-ammo" or arg.begins_with("--free-ammo="):
+			var free := arg.split("=", true, 1)[1].to_lower() if arg.contains("=") else "on"
+			_rules.free_ammunition = free != "off" and free != "0" and free != "false"
 		elif arg.begins_with("--players="):
 			_set_players(clampi(int(arg.split("=", true, 1)[1]), 1,
 				Hitboxes.SEATS_PER_MOUNT))
