@@ -46,6 +46,31 @@ var aim_pitch := 0.0
 ## deliberately [i]not[/i] replicated alongside it.
 var scope_time := 0.0
 
+## At rest the scope has been down for longer than any cycle, so a rifle that
+## has never been fired and a rider who has never scoped both read as a clear
+## bolt with no special case anywhere. Mirrors [constant Rifle.NEVER]; the
+## release is one tick later so that "down" is the resting answer to
+## [code]scope_up_tick > scope_down_tick[/code].
+const SCOPE_NEVER_UP := Rifle.NEVER
+const SCOPE_DOWN_SINCE := Rifle.NEVER + 1
+
+## When the scope last came up, and when it last went down. The rider is scoped
+## exactly while [code]scope_up_tick > scope_down_tick[/code].
+##
+## [b]The same fact as [member scope_time], in the unit the bolt needs.[/b] The
+## accuracy curve asks how long the scope has been rising, which is a duration.
+## The bolt asks whether the scope came up after the last shot, which is a
+## comparison against a fire tick. Seconds cannot answer the second question
+## without being turned back into a tick, so the pair is kept beside the float
+## and [method _advance_scope] writes all three in one place - one writer, so
+## they cannot drift.
+##
+## Replicated for the reason [member scope_time] is: the host has to reach the
+## same verdict about the bolt and this is what it reads. Two ints a seat a
+## frame, and nothing about the bolt itself goes on the wire - see [Rifle].
+var scope_up_tick := SCOPE_NEVER_UP
+var scope_down_tick := SCOPE_DOWN_SINCE
+
 ## Where the second's plate is pointing, radians, relative to its own heading.
 ##
 ## [b]Its own state rather than just the aim, for two reasons.[/b] A wound slows
@@ -118,6 +143,7 @@ var flow: RoundFlow
 ## and both seats' input - see [method MatchSim._attach_netfox].
 const STATE_PROPERTIES := [
 	"aim_yaw", "aim_pitch", "scope_time", "shield_yaw", "shield_pitch",
+	"scope_up_tick", "scope_down_tick",
 ]
 
 ## Longest a scope-in is tracked for, in seconds. The accuracy curve has
@@ -200,6 +226,10 @@ func place() -> void:
 	aim_yaw = 0.0
 	aim_pitch = 0.0
 	scope_time = 0.0
+	# The rifle is reloaded on the line and the scope is down, so the pair goes
+	# back to rest with it: a spent chamber must not be carried into a round.
+	scope_up_tick = SCOPE_NEVER_UP
+	scope_down_tick = SCOPE_DOWN_SINCE
 	shield_yaw = 0.0
 	shield_pitch = 0.0
 	clear_input()
@@ -318,6 +348,33 @@ var rifle: Rifle:
 		return mount.rifle if mount != null else null
 
 
+## Whether this rider's bolt is clear at [param tick] - the bolt alone, saying
+## nothing about ammunition or about the round being armed.
+##
+## These three exist so that nobody has to hold both halves of the question to
+## ask it: the scope pair belongs to the seat, the fire tick belongs to the
+## rifle, and [Rifle] is where they are weighed against each other.
+func bolt_clear_at(tick: int) -> bool:
+	var r := rifle
+	return r != null and r.can_fire(tick, scope_up_tick, scope_down_tick,
+		wounds_at(tick))
+
+
+## Ticks this rider's bolt still has to run: 0 if it is home, and 0 as well if
+## the chamber is spent and the scope is still up. See [method spent_and_scoped].
+func bolt_remaining_at(tick: int) -> int:
+	var r := rifle
+	if r == null:
+		return 0
+	return r.bolt_remaining(tick, scope_up_tick, scope_down_tick, wounds_at(tick))
+
+
+## A round is spent and this rider has not let the scope down to work the bolt.
+func spent_and_scoped() -> bool:
+	var r := rifle
+	return r != null and r.spent_and_scoped(scope_up_tick, scope_down_tick)
+
+
 ## Where this rider sits on the horse at [param tick], in mount-local metres.
 ##
 ## [b]It moves exactly once, and late on purpose.[/b] A second whose primary has
@@ -375,7 +432,15 @@ func step(delta: float, tick: int) -> void:
 		#
 		# It applies to a dead rider too: a body does not hold a rifle up, and
 		# does not hold a plate up either.
+		#
+		# Recorded as a release rather than only zeroed, because the bolt is
+		# worked with the rifle down: a rider who died or was stopped holding a
+		# spent chamber has had the rifle taken out of its hands, and the cycle
+		# runs through the aftermath instead of the chamber surviving into the
+		# next pass.
 		scope_time = 0.0
+		if scope_up_tick > scope_down_tick:
+			scope_down_tick = tick + 1
 		apply_seat_transform()
 
 
@@ -387,7 +452,7 @@ func step(delta: float, tick: int) -> void:
 ## Runs after the mount has advanced the rails for the same tick.
 func advance(delta: float, tick: int) -> void:
 	_advance_aim(tick)
-	_advance_scope(delta)
+	_advance_scope(delta, tick)
 	_advance_shield(delta, tick)
 	apply_seat_transform()
 
@@ -450,10 +515,44 @@ func clamped_aim_at(yaw: float, pitch: float, tick: int) -> Vector2:
 ## Releasing resets it to zero rather than winding it down, so letting go and
 ## re-scoping always starts a fresh snap window. That is the quickscope loop:
 ## the window is earned by a new scope-in, never by holding one.
-func _advance_scope(delta: float) -> void:
-	if input.scope:
+##
+## [b]And the scope will not come up while the bolt is cycling.[/b] A shot
+## leaves a spent chamber, the cycle only runs with the rifle down, and until it
+## is home a held [code]scope[/code] input is ignored - which is what makes a
+## missed shot cost a scope-out rather than nothing. A held button therefore
+## brings the scope up the tick the block lifts, on a fresh snap window: the
+## unscoped cycle is paid in full either way, and the scope has never been a
+## press anywhere in this codebase (see [member RiderInput.scope]).
+##
+## [b]The block is the proof that the bolt was worked, so it may not be
+## softened.[/b] [method Rifle.cycle_start] reads "the scope came up after the
+## shot" as "the cycle must have finished", and that holds only because nothing
+## else can lift this gate. Relaxing it here makes that function wrong rather
+## than lenient.
+##
+## [b]Only for whoever is holding the rifle.[/b] A spyglass is not a
+## bolt-action, so a second reading a range for its primary is never blocked.
+## The bookkeeping below is unconditional even so, or a second inheriting the
+## rifle would inherit a stale pair with it.
+func _advance_scope(delta: float, tick: int) -> void:
+	# Simulating tick N files its state under N + 1, the convention
+	# Mount._on_mount_simulated carries, while a fire tick is the label
+	# MatchSim.fire read off NetworkTime. The pair is compared against fire
+	# ticks, so it is stored in label units. One off here and the gate releases
+	# a tick away from the predicate.
+	var at := tick + 1
+	var wanted := input.scope
+	if wanted and holds_rifle_at(tick) and rifle != null \
+			and rifle.bolt_remaining(at, scope_up_tick, scope_down_tick,
+				wounds_at(tick)) > 0:
+		wanted = false
+	if wanted:
+		if scope_down_tick >= scope_up_tick:
+			scope_up_tick = at
 		scope_time = minf(scope_time + delta, SCOPE_TIME_MAX)
 	else:
+		if scope_up_tick > scope_down_tick:
+			scope_down_tick = at
 		scope_time = 0.0
 
 

@@ -22,7 +22,8 @@ class_name MatchState
 ## format 4 added [member RiderSnapshot.side], the rail its distance is measured
 ## along, and format 5 split a rider into a mount and its seats when M5 put two
 ## players on one horse. Format 6 added [member SeatSnapshot.token] and
-## [method rebase], which are what M9 finally needed of all this.
+## [method rebase], which are what M9 finally needed of all this. Format 7 added
+## the scope pair, once the bolt began to be worked with the rifle down.
 ##
 ## [b]M9 found two things the snapshot could not say, and both are about
 ## identity rather than about state.[/b]
@@ -39,7 +40,7 @@ class_name MatchState
 ##    wounds are a thousand ticks in the future and nobody is hurt. See
 ##    [method rebase].
 
-const FORMAT := 6
+const FORMAT := 7
 
 
 ## One mount's state, and both its riders'. Mirrors [Mount]'s replicated
@@ -169,6 +170,11 @@ class SeatSnapshot extends RefCounted:
 	var aim_yaw := 0.0
 	var aim_pitch := 0.0
 	var scope_time := 0.0
+	## When the scope last came up and last went down. Carried because the bolt
+	## is derived from these and a fire tick, so a snapshot without them cannot
+	## say whether a restored rifle is loaded.
+	var scope_up_tick := Rider.SCOPE_NEVER_UP
+	var scope_down_tick := Rider.SCOPE_DOWN_SINCE
 	var shield_yaw := 0.0
 	var shield_pitch := 0.0
 	var wound_ticks := PackedInt32Array()
@@ -193,6 +199,8 @@ class SeatSnapshot extends RefCounted:
 		s.aim_yaw = rider.aim_yaw
 		s.aim_pitch = rider.aim_pitch
 		s.scope_time = rider.scope_time
+		s.scope_up_tick = rider.scope_up_tick
+		s.scope_down_tick = rider.scope_down_tick
 		s.shield_yaw = rider.shield_yaw
 		s.shield_pitch = rider.shield_pitch
 		s.wound_ticks = rider.wound_ticks.duplicate()
@@ -217,6 +225,8 @@ class SeatSnapshot extends RefCounted:
 			rider.aim_yaw = aim_yaw
 			rider.aim_pitch = aim_pitch
 			rider.scope_time = scope_time
+			rider.scope_up_tick = scope_up_tick
+			rider.scope_down_tick = scope_down_tick
 			rider.shield_yaw = shield_yaw
 			rider.shield_pitch = shield_pitch
 		rider.wound_ticks = wound_ticks.duplicate()
@@ -226,6 +236,10 @@ class SeatSnapshot extends RefCounted:
 
 
 	func rebase(offset: int) -> void:
+		# The rest sentinels are negative, so shift_tick passes them through and
+		# only a scope that really came up or went down is moved.
+		scope_up_tick = MatchState.shift_tick(scope_up_tick, offset)
+		scope_down_tick = MatchState.shift_tick(scope_down_tick, offset)
 		wound_ticks = MatchState.shift_ticks(wound_ticks, offset)
 		graze_tick = MatchState.shift_tick(graze_tick, offset)
 		death_tick = MatchState.shift_tick(death_tick, offset)
@@ -235,6 +249,7 @@ class SeatSnapshot extends RefCounted:
 		return {
 			"seat": seat, "peer": peer_id, "token": token, "slot": slot,
 			"ay": aim_yaw, "ap": aim_pitch, "scope": scope_time,
+			"up": scope_up_tick, "down": scope_down_tick,
 			"sy": shield_yaw, "sp": shield_pitch,
 			"wounds": wound_ticks, "graze": graze_tick, "death": death_tick,
 			"shield": shield_broken_tick,
@@ -253,6 +268,10 @@ class SeatSnapshot extends RefCounted:
 		s.aim_yaw = float(d.get("ay", 0.0))
 		s.aim_pitch = float(d.get("ap", 0.0))
 		s.scope_time = float(d.get("scope", 0.0))
+		# Defaulted to rest rather than 0, which would be a scope that came up
+		# on tick zero and a bolt nobody can explain.
+		s.scope_up_tick = int(d.get("up", Rider.SCOPE_NEVER_UP))
+		s.scope_down_tick = int(d.get("down", Rider.SCOPE_DOWN_SINCE))
 		s.shield_yaw = float(d.get("sy", 0.0))
 		s.shield_pitch = float(d.get("sp", 0.0))
 		s.wound_ticks = PackedInt32Array(d.get("wounds", PackedInt32Array()))

@@ -11,16 +11,25 @@ class_name Rifle
 ##
 ## [b]Why none of this is replicated per tick.[/b]
 ##
-## [br]- [b]Scope state is.[/b] [member Rider.scope_time] is ordinary rollback
-##   state, advanced from the [code]scope[/code] input, so it predicts, rolls
-##   back and resimulates like lean does, and every peer knows how far into the
-##   scope a rider is.
-## [br]- [b]The bolt is not.[/b] It is derived from [member last_shot_tick], and
-##   a shot is keyed to the tick the trigger was pulled on - so the shooter and
-##   the host compute the same cooldown from the same number without sending it.
-##   Replicating the cooldown instead would charge the shooter its own latency:
-##   the host learns about the shot a round trip after the shooter fired, and
-##   would start the bolt then.
+## [br]- [b]Scope state is.[/b] [member Rider.scope_time] and the pair
+##   [member Rider.scope_up_tick] / [member Rider.scope_down_tick] are ordinary
+##   rollback state, advanced from the [code]scope[/code] input, so they
+##   predict, roll back and resimulate like lean does, and every peer knows how
+##   far into the scope a rider is and when it last came up or went down.
+## [br]- [b]The bolt is not.[/b] It is derived from [member last_shot_tick] and
+##   that pair, and a shot is keyed to the tick the trigger was pulled on - so
+##   the shooter and the host compute the same cooldown from the same numbers
+##   without sending it. Replicating the cooldown instead would charge the
+##   shooter its own latency: the host learns about the shot a round trip after
+##   the shooter fired, and would start the bolt then. Keyed to the pair, a
+##   shot message that arrives late is instead weighed against a scope history
+##   the host recorded at the time, and the answer it reaches is the shooter's
+##   own.
+## [br]- [b]The bolt is worked with the rifle down.[/b] A shot leaves a spent
+##   chamber; the cycle runs only while the carrier is unscoped, and
+##   [method Rider._advance_scope] will not let the scope back up until it is
+##   home. That gate and [method cycle_start] are one rule read from two places,
+##   which is load-bearing - see the note on each.
 ## [br]- [b]Nothing random is stored.[/b] Spread and sway are pure functions of
 ##   the fire tick (see [method cone_deviation] and [method sway_at]), so there
 ##   is no RNG stream position to replicate, to rewind, or to carry through a
@@ -120,19 +129,79 @@ func bolt_ticks(wounds: int = 0) -> int:
 	return maxi(1, roundi(tuning.bolt_cycle_seconds() * scale * NetworkTime.tickrate))
 
 
-## Whether the bolt is clear as of [param tick]. Pure in the tick, so it gives
-## the same answer during a resimulation and on either peer.
+## The tick the bolt cycle began on, or [constant NEVER] if none is owed or one
+## has not begun.
+##
+## [param up] and [param down] are the carrier's [member Rider.scope_up_tick]
+## and [member Rider.scope_down_tick]; the rider is scoped exactly while
+## [code]up > down[/code].
+##
+## [b]The first branch is the whole trick.[/b] A scope that came up after the
+## shot is itself proof that the cycle ran, because
+## [method Rider._advance_scope] will not let it up until the bolt is home. So
+## "has this rifle been worked" needs no latch, no accumulator and nothing on
+## the wire - it is one comparison against state that was already replicated for
+## the accuracy curve. [b]If that gate is ever softened this stops being proof[/b]
+## and the answer here becomes wrong rather than merely generous.
+func cycle_start(up: int, down: int) -> int:
+	# Nothing has been fired, so nothing is owed. Asked outright rather than
+	# left to the sentinels: at rest the pair is NEVER and NEVER + 1, which
+	# falls through to the third branch and names a cycle that finished a
+	# million ticks ago. True, harmless, and not what this function claims to
+	# return.
+	if last_shot_tick == NEVER:
+		return NEVER
+	# The shot predates this scope-in, so the gate let the scope up and the
+	# cycle it was waiting on is long over.
+	if last_shot_tick < up:
+		return NEVER
+	# Fired with the scope still up: a spent chamber, and the bolt will not be
+	# touched until the rider lets it down.
+	if down <= up:
+		return NEVER
+	# Unscoped since the shot - or already unscoped when it was fired, which is a
+	# no-scope and cycles from the fire tick exactly as it always did.
+	return maxi(last_shot_tick, down)
+
+
+## A round is spent and the rider has not let the scope down, so the cycle has
+## not started.
+##
+## Kept apart from the cycle running because the HUD and the trigger have
+## different things to say about the two: this one is waiting on the player, the
+## other on the rifle.
+func spent_and_scoped(up: int, down: int) -> bool:
+	return last_shot_tick >= up and down <= up
+
+
+## Ticks still to wait, 0 if ready. Also 0 while spent and scoped, which is why
+## nothing may read this alone to decide whether a shot may be taken - see
+## [method can_fire].
+func bolt_remaining(tick: int, up: int, down: int, wounds: int = 0) -> int:
+	var start := cycle_start(up, down)
+	return 0 if start == NEVER else maxi(0, start + bolt_ticks(wounds) - tick)
+
+
+## Whether the bolt is clear as of [param tick]. Pure in the tick and in the
+## carrier's scope pair, so it gives the same answer during a resimulation and
+## on either peer.
+##
+## [b]The host and the shooter call this with live values and still cannot
+## disagree.[/b] The host asks at the fire tick while holding the pair as it
+## stands now, which may be older than that tick - the usual case, the shooter's
+## clock running ahead - or newer, a shot message that arrived late. Newer only
+## ever forgives: [param up] can have passed the shot only by a re-scope, and
+## the gate permits one only once the cycle finished, so a newer pair can turn
+## blocked into clear and never the reverse. Older reaches the same answer by
+## the third branch of [method cycle_start]. So none of this is sent and none of
+## it needs a bound.
 ##
 ## Says nothing about ammunition: whether there is a round to fire is a separate
 ## question, asked by [MatchSim] so that a harness measuring hit registration
 ## can suspend the economy without suspending the bolt.
-func can_fire(tick: int, wounds: int = 0) -> bool:
-	return tick >= last_shot_tick + bolt_ticks(wounds)
-
-
-## Ticks still to wait, 0 if ready.
-func bolt_remaining(tick: int, wounds: int = 0) -> int:
-	return maxi(0, last_shot_tick + bolt_ticks(wounds) - tick)
+func can_fire(tick: int, up: int, down: int, wounds: int = 0) -> bool:
+	return not spent_and_scoped(up, down) \
+		and bolt_remaining(tick, up, down, wounds) <= 0
 
 
 ## Record a shot at the tick it was fired on.

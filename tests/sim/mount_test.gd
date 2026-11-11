@@ -250,6 +250,113 @@ func test_the_scope_clock_is_bounded() -> void:
 	assert_float(_rider.scope_time).is_equal_approx(Rider.SCOPE_TIME_MAX, 0.001)
 
 
+# --- The bolt is worked with the rifle down ---
+
+func test_the_scope_cannot_come_back_up_while_the_bolt_cycles() -> void:
+	# The loop the game is named for: a shot leaves a spent chamber, the bolt is
+	# worked with the rifle down, and the scope will not come up until it is
+	# home. Stepped through a real seat, so this exercises the gate rather than
+	# the predicate it reads.
+	_rider.input.scope = true
+	_run(30)
+	assert_float(_rider.scope_time).is_greater(0.0)
+
+	_mount.rifle.note_shot(_tick)
+	# Spent and still scoped: the cycle has not begun and will not until the
+	# player lets go, however long they hold it.
+	_run(10)
+	assert_bool(_rider.spent_and_scoped()).is_true()
+	assert_int(_rider.bolt_remaining_at(_tick)).is_equal(0)
+	assert_bool(_rider.bolt_clear_at(_tick)).is_false()
+	assert_float(_rider.scope_time).is_greater(0.0)
+
+	# Down it comes for a single tick, which commits the cycle.
+	_rider.input.scope = false
+	_run(1)
+	var released_at := _tick
+	assert_int(_rider.bolt_remaining_at(_tick)).is_greater(0)
+
+	# Now lean on the button for the rest of the cycle: it is ignored.
+	_rider.input.scope = true
+	var cycle := _mount.rifle.bolt_ticks()
+	_run(cycle - 1)
+	assert_float(_rider.scope_time) \
+		.override_failure_message("the scope came up %d ticks into a %d-tick cycle"
+			% [_tick - released_at, cycle]).is_equal(0.0)
+
+	# And up it comes the tick the bolt is home, on a fresh snap window.
+	_run(1)
+	assert_float(_rider.scope_time).is_greater(0.0)
+	assert_bool(_rider.bolt_clear_at(_tick)).is_true()
+
+
+func test_a_one_tick_tap_release_still_owes_the_whole_cycle() -> void:
+	# Nothing is shortcut by tapping the button. This is the invariant the
+	# derivation rests on: if a tap could lift the gate early, a scope that came
+	# up after the shot would stop being proof that the cycle finished, and
+	# Rifle.cycle_start would be wrong rather than merely generous.
+	_rider.input.scope = true
+	_run(20)
+	_mount.rifle.note_shot(_tick)
+	_rider.input.scope = false
+	_run(1)
+	var released_at := _tick
+	_rider.input.scope = true
+	var cycle := _mount.rifle.bolt_ticks()
+	for _i in range(cycle - 1):
+		_run(1)
+		assert_float(_rider.scope_time) \
+			.override_failure_message("the scope came up %d ticks into a %d-tick cycle"
+				% [_tick - released_at, cycle]).is_equal(0.0)
+	_run(1)
+	assert_float(_rider.scope_time).is_greater(0.0)
+
+
+func test_the_scope_pair_and_the_scope_clock_always_agree() -> void:
+	# One writer, two representations of the same fact: the accuracy curve reads
+	# the clock and the bolt reads the pair, so a drift between them would be
+	# two different accounts of where the scope is.
+	for held: bool in [true, true, false, true, false, false, true, false]:
+		_rider.input.scope = held
+		for _i in range(7):
+			_run(1)
+			var up := _rider.scope_up_tick > _rider.scope_down_tick
+			assert_bool(up).override_failure_message(
+				"pair says scoped=%s and the clock says %f, at tick %d"
+				% [up, _rider.scope_time, _tick]
+			).is_equal(_rider.scope_time > 0.0)
+
+
+func test_a_rider_stopped_while_scoped_has_the_rifle_taken_down() -> void:
+	# step() force-zeroes the scope when the horse is not riding or the rider is
+	# dead. Recorded as a release, so a rider who died holding a spent chamber
+	# has the bolt worked through the aftermath instead of carrying the chamber
+	# into the next pass.
+	_rider.input.scope = true
+	_run(20)
+	_mount.rifle.note_shot(_tick)
+	assert_bool(_rider.spent_and_scoped()).is_true()
+
+	_rider.death_tick = _tick
+	_rider.step(TICK, _tick)
+	assert_float(_rider.scope_time).is_equal(0.0)
+	assert_bool(_rider.spent_and_scoped()).is_false()
+	assert_int(_rider.bolt_remaining_at(_tick + 1)).is_greater(0)
+
+
+func test_a_round_start_clears_a_spent_and_scoped_rifle() -> void:
+	_rider.input.scope = true
+	_run(20)
+	_mount.rifle.note_shot(_tick)
+	assert_bool(_rider.spent_and_scoped()).is_true()
+	# place_for_pass resets the rifle and puts every seat back on the line.
+	_mount.place_for_pass(500.0)
+	assert_bool(_rider.spent_and_scoped()).is_false()
+	assert_bool(_rider.bolt_clear_at(_tick)).is_true()
+	assert_int(_rider.scope_up_tick).is_equal(Rider.SCOPE_NEVER_UP)
+	assert_int(_rider.scope_down_tick).is_equal(Rider.SCOPE_DOWN_SINCE)
+
+
 func test_aim_is_clamped_the_same_way_whoever_asks() -> void:
 	# The host clamps a shooter's reported aim with clamped_aim and the sim
 	# clamps the rider's own input with it, so the two cannot disagree.

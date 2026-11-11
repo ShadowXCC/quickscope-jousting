@@ -626,6 +626,58 @@ func test_a_target_id_holds_a_lane_and_a_seat_and_sorts_front_to_back() -> void:
 
 # --- The glass ---
 
+## Steps every seat on [param mount] through [param ticks], from [param from].
+func _advance(mount: Mount, from: int, ticks: int) -> void:
+	for tick in range(from, from + ticks):
+		for rider: Node in mount.seats():
+			rider.advance(TICK, tick)
+
+
+func test_the_glass_is_never_blocked_by_the_bolt() -> void:
+	# A spyglass is not a bolt-action. The primary's spent chamber is the
+	# primary's problem: a second reading a range for it is never told to put
+	# the glass down, because the trade the role turns on is the plate (M5) and
+	# not the rifle.
+	var mine := _mount(RailsPath.LANE_A, 300.0, 2)
+	var primary := mine.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+	var second := mine.seat_at(Hitboxes.SEAT_SECOND) as Rider
+	primary.input.scope = true
+	second.input.scope = true
+	_advance(mine, 0, 20)
+
+	# One rifle a mount, and the primary has just fired it and kept the scope up.
+	mine.rifle.note_shot(20)
+	primary.input.scope = false
+	_advance(mine, 20, 40)
+
+	assert_int(primary.bolt_remaining_at(60)).is_greater(0)
+	assert_float(second.scope_time) \
+		.override_failure_message("the bolt put the second's glass down").is_greater(0.0)
+	assert_bool(second.glass_up_at(60)).is_true()
+
+
+func test_an_inherited_rifle_cycles_on_the_second_s_own_unscope() -> void:
+	# The handoff: whoever holds the rifle now is whose scope the bolt waits on.
+	# A second who inherits a spent chamber with the glass still up has to put
+	# it down to work the bolt, which is coherent and costs the glass nothing
+	# before the handoff.
+	var mine := _mount(RailsPath.LANE_A, 300.0, 2)
+	var primary := mine.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+	var second := mine.seat_at(Hitboxes.SEAT_SECOND) as Rider
+	second.input.scope = true
+	_advance(mine, 0, 20)
+	mine.rifle.note_shot(20)
+
+	primary.death_tick = 21
+	assert_bool(second.holds_rifle_at(30)).is_true()
+	assert_bool(second.spent_and_scoped()).is_true()
+
+	second.input.scope = false
+	_advance(mine, 21, 19)
+	assert_int(second.bolt_remaining_at(40)).is_greater(0)
+	assert_bool(second.bolt_clear_at(22 + mine.rifle.bolt_ticks())).is_true()
+
+
 func test_the_glass_reads_nothing_while_it_is_down() -> void:
 	var mine := _mount(RailsPath.LANE_A, 300.0, 2)
 	var theirs := _mount(RailsPath.LANE_B, 300.0, 1)

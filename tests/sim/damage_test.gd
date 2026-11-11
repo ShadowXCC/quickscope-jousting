@@ -202,5 +202,9 @@ func test_the_bolt_is_read_at_the_tick_the_shot_was_fired_on() -> void:
 	rifle.configure(RailsPath.LANE_A, _rifle_tuning)
 	rifle.note_shot(100)
 	var clear_at := 100 + rifle.bolt_ticks(0)
-	assert_bool(rifle.can_fire(clear_at, 0)).is_true()
-	assert_bool(rifle.can_fire(clear_at, 1)).is_false()
+	# Fired from the hip, so the cycle runs from the fire tick and the wound is
+	# the only variable.
+	var up := Rider.SCOPE_NEVER_UP
+	var down := Rider.SCOPE_DOWN_SINCE
+	assert_bool(rifle.can_fire(clear_at, up, down, 0)).is_true()
+	assert_bool(rifle.can_fire(clear_at, up, down, 1)).is_false()

@@ -148,20 +148,107 @@ func test_a_zero_cone_is_exactly_centred() -> void:
 
 
 # --- The bolt ---
+#
+# The bolt is worked with the rifle down, so every question here is asked of a
+# fire tick and the carrier's scope pair together. These are the tests that pin
+# the rule: Rifle.cycle_start treats a scope that came up after the shot as
+# proof that the cycle ran, which is only sound while Rider._advance_scope
+# refuses to let it up before then.
+
+## The resting pair: the scope has been down for longer than any cycle.
+const REST_UP := Rider.SCOPE_NEVER_UP
+const REST_DOWN := Rider.SCOPE_DOWN_SINCE
+
 
 func test_the_bolt_starts_clear() -> void:
-	assert_bool(_rifle.can_fire(0)).is_true()
-	assert_int(_rifle.bolt_remaining(0)).is_equal(0)
+	assert_bool(_rifle.can_fire(0, REST_UP, REST_DOWN)).is_true()
+	assert_int(_rifle.bolt_remaining(0, REST_UP, REST_DOWN)).is_equal(0)
+	assert_bool(_rifle.spent_and_scoped(REST_UP, REST_DOWN)).is_false()
+	assert_int(_rifle.cycle_start(REST_UP, REST_DOWN)).is_equal(Rifle.NEVER)
 
 
-func test_the_bolt_blocks_for_its_cycle_and_then_clears() -> void:
+func test_a_hip_shot_cycles_from_the_fire_tick() -> void:
+	# A no-scope is fired with the rifle already down, so the cycle starts on
+	# the fire tick and the bolt behaves exactly as it did before the rule.
 	var cycle := _rifle.bolt_ticks()
 	assert_int(cycle).is_equal(54)  # 900 ms at 60 Hz
 	_rifle.note_shot(100)
-	assert_bool(_rifle.can_fire(100)).is_false()
-	assert_bool(_rifle.can_fire(100 + cycle - 1)).is_false()
-	assert_bool(_rifle.can_fire(100 + cycle)).is_true()
-	assert_int(_rifle.bolt_remaining(100)).is_equal(cycle)
+	assert_int(_rifle.cycle_start(REST_UP, REST_DOWN)).is_equal(100)
+	assert_bool(_rifle.can_fire(100, REST_UP, REST_DOWN)).is_false()
+	assert_bool(_rifle.can_fire(100 + cycle - 1, REST_UP, REST_DOWN)).is_false()
+	assert_bool(_rifle.can_fire(100 + cycle, REST_UP, REST_DOWN)).is_true()
+	assert_int(_rifle.bolt_remaining(100, REST_UP, REST_DOWN)).is_equal(cycle)
+
+
+func test_a_scoped_shot_does_not_cycle_the_bolt() -> void:
+	# Scoped since 90, fired at 100, and the scope never comes down. The rifle
+	# stays spent for as long as the player keeps the glass up - which is the
+	# whole point of the rule, and the only way out is to let go.
+	_rifle.note_shot(100)
+	assert_bool(_rifle.spent_and_scoped(90, 50)).is_true()
+	assert_int(_rifle.cycle_start(90, 50)).is_equal(Rifle.NEVER)
+	for tick: int in [100, 100 + _rifle.bolt_ticks(), 10000]:
+		assert_bool(_rifle.can_fire(tick, 90, 50)) \
+			.override_failure_message("the bolt cleared itself at tick %d with the scope still up" % tick) \
+			.is_false()
+	# And nothing is counting down, because nothing has started.
+	assert_int(_rifle.bolt_remaining(10000, 90, 50)).is_equal(0)
+
+
+func test_the_cycle_runs_from_the_unscope() -> void:
+	var cycle := _rifle.bolt_ticks()
+	_rifle.note_shot(100)
+	# Scoped since 90, released at 105: the bolt is worked from 105.
+	assert_int(_rifle.cycle_start(90, 105)).is_equal(105)
+	assert_bool(_rifle.spent_and_scoped(90, 105)).is_false()
+	assert_bool(_rifle.can_fire(105 + cycle - 1, 90, 105)).is_false()
+	assert_bool(_rifle.can_fire(105 + cycle, 90, 105)).is_true()
+	# Which is five ticks later than measuring from the fire tick would have
+	# cleared it - the five the player spent deciding to come off the glass.
+	assert_bool(_rifle.can_fire(100 + cycle, 90, 105)).is_false()
+
+
+func test_scoping_back_in_does_not_un_cycle_the_bolt() -> void:
+	var cycle := _rifle.bolt_ticks()
+	_rifle.note_shot(100)
+	# Released at 105, so the bolt is home at 159 and the gate lets the scope
+	# back up there. From that point the rifle is loaded and stays loaded,
+	# whatever the scope does next.
+	assert_bool(_rifle.can_fire(105 + cycle, 90, 105)).is_true()
+	assert_bool(_rifle.can_fire(200, 159, 105)).is_true()
+	assert_bool(_rifle.can_fire(500, 159, 400)).is_true()
+
+
+func test_a_late_shot_message_does_not_restart_the_cycle() -> void:
+	# The host simulated the release at 105 from the shooter's own input long
+	# before the reliable message for the shot at 100 arrived. Learning of the
+	# shot now must not start the cycle now, or the shooter is charged the
+	# delay - which is the whole reason the bolt is derived from the pair rather
+	# than replicated.
+	var cycle := _rifle.bolt_ticks()
+	_rifle.note_shot(100)
+	assert_int(_rifle.cycle_start(90, 105)).is_equal(105)
+	assert_bool(_rifle.can_fire(105 + cycle - 1, 90, 105)).is_false()
+	assert_bool(_rifle.can_fire(105 + cycle, 90, 105)).is_true()
+
+
+func test_a_newer_pair_only_ever_forgives() -> void:
+	# The host asks at the fire tick while holding the pair as it stands now,
+	# which may be newer than that tick. A newer pair can turn blocked into
+	# clear and never the reverse, because the only way the scope can have come
+	# up past the shot is a re-scope the gate allowed - and it allows one only
+	# once the cycle is home. That is what lets the host ask with live values
+	# and no bound at all.
+	_rifle.note_shot(100)
+	assert_bool(_rifle.can_fire(120, 90, 105)).is_false()
+	assert_bool(_rifle.can_fire(120, 159, 105)).is_true()
+
+
+func test_a_wound_lengthens_the_cycle_from_the_unscope() -> void:
+	assert_int(_rifle.bolt_ticks(1)).is_equal(65)  # docs/DESIGN.md's +20%
+	_rifle.note_shot(100)
+	assert_bool(_rifle.can_fire(105 + 64, 90, 105, 1)).is_false()
+	assert_bool(_rifle.can_fire(105 + 65, 90, 105, 1)).is_true()
 
 
 func test_noting_the_same_shot_twice_changes_nothing() -> void:

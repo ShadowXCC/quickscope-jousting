@@ -106,6 +106,13 @@ signal ready_changed(seats: Dictionary)
 ## M5 decided a pair share their ammunition rather than passing it across.
 signal rounds_chambered(tick: int, rounds: int)
 
+## The trigger was pulled on a chamber that is spent with the scope still up,
+## by the rider in [param lane]. The one refusal worth hearing: it is the rule a
+## player has not learned yet, and a dry click teaches it faster than a label
+## does. Local and advisory - nothing about it is sent, and the host refuses the
+## shot on its own account regardless.
+signal trigger_refused(lane: int)
+
 ## A shot has just left a rifle. Fires on the peer that pulled the trigger, at
 ## the moment it pulls it, with that peer's own prediction of where it went -
 ## which is what a muzzle flash and a tracer have to be hung off, because
@@ -1843,6 +1850,11 @@ func fire(rider: Rider) -> bool:
 		return false
 	var tick := NetworkTime.tick
 	if not can_fire(rider, tick):
+		# Only the spent-and-scoped refusal is announced. A bolt that is already
+		# cycling is audible as itself and the rider is unscoped watching the
+		# field, so a click there would be noise; this one is the rule.
+		if rider.spent_and_scoped():
+			trigger_refused.emit(rider.lane)
 		return false
 
 	var mount := rider.mount
@@ -1907,7 +1919,9 @@ func can_fire(rider: Rider, tick: int) -> bool:
 	if not rider.holds_rifle_at(tick):
 		return false
 	var rifle := rider.mount.rifle
-	if not rifle.can_fire(tick, rider.wounds_at(tick)):
+	# The bolt is worked with the rifle down, so this is the seat's question as
+	# much as the rifle's: see Rider.bolt_clear_at.
+	if not rider.bolt_clear_at(tick):
 		return false
 	return ammo_is_free() or rifle.has_round()
 
@@ -2101,7 +2115,10 @@ func _resolve_authoritatively(shooter: int, fire_tick: int, view_tick: int,
 		shot_rejections += 1
 		_refuse(shooter, fire_tick, "not carrying the rifle")
 		return
-	if not rifle.can_fire(tick, rider.wounds_at(tick)):
+	# Asked with the carrier's scope pair as the host holds it now, which is
+	# sound whether that is older or newer than the fire tick - Rifle.can_fire
+	# carries the argument.
+	if not rider.bolt_clear_at(tick):
 		shot_rejections += 1
 		_refuse(shooter, fire_tick, "bolt still cycling")
 		return
