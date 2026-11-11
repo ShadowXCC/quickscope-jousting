@@ -1,5 +1,46 @@
 # Changes
 
+## 0.11.1 — M12 planned: the art will be generated, not downloaded (2026-11-11)
+
+A design session, not a build. No code changed and no asset moved; what changed
+is a locked decision and the two milestones that follow from it.
+
+**The art direction is now faceted low-poly, flat colour, generated from numbers**
+- M11'''s CC0 packs are to be replaced rather than revised. The argument is the
+  one `kit_art.gd` already makes for the rifle and the plate - a model somebody
+  else chose the proportions of has to be trimmed back to `hitboxes.gd` anyway,
+  so it is built from it instead.
+- This is the shipped look and not a blockout. Hard edges, one flat colour per
+  surface, no authored textures, and a dressed mount budgeted under 7,000
+  triangles against about 10,400 today.
+- `tools/gen_art.gd` bakes every model and commits it as `.res`, on the same
+  terms `tools/gen_audio.py`'''s sounds already have: the done-when check
+  regenerates the set and diffs the bytes.
+- No skeletons. The gait becomes a function of speed, which M11 was two thirds
+  of the way to already - the knight was posed by hand with its
+  `AnimationPlayer` removed, and the horse'''s head bone was overridden every
+  frame after the clip ran. A baked clip is honest at one speed, and this game
+  rides from 8 to 18 m/s.
+- The camo needs no UVs - `camo.gdshader` is triplanar in object space and said
+  so at M8. It needs the surface split paint already selects on, and the horse
+  camo scales re-tuned for 1:1 geometry.
+- The pageant is played straight and the kit is not: the helm'''s visor is a
+  block of pixelated shades.
+
+**Split in two, because a horse is the hard one**
+- M12 takes the combatants - generator, horse, rider, gait, the rifle'''s rail and
+  bipod, `tools/forge_check.sh`, and the horse and knight deleted.
+- M13 takes the ground - trees, rocks, fence, lists, towers, banners, pennants,
+  the armory preview, and the Castle Kit deleted, after which
+  `ATTRIBUTION.md` says nothing in this build is downloaded.
+
+**Not done, by design**
+- Nothing was built. `docs/DESIGN.md` carries the decisions and the two
+  milestone rows; the code is M12'''s job.
+- The Deck number is still owed, now for the fourth milestone running. M12 is
+  the pass most likely to pay it down, since it replaces ~10,400 triangles with
+  ~6,000 - but a desktop still cannot answer the question.
+
 ## 0.11.0 — M11: the art pass, the sound and the herald (2026-11-10)
 
 The tournament ground has a horse on it, a knight on the horse, a fence down
