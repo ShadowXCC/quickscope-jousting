@@ -132,7 +132,7 @@ func _process(delta: float) -> void:
 		# and nothing is stored: a peer that disagreed about how fast that horse
 		# is going would already be wrong about the match. See [MountArt].
 		var riding := _mount.flow == null or _mount.flow.rides_at(NetworkTime.tick)
-		_art.drive(_mount.speed, riding, delta)
+		_art.drive(_mount.speed, _mount.distance, riding, delta)
 
 
 static func flat(colour: Color) -> StandardMaterial3D:
@@ -197,12 +197,22 @@ func _apply_dress() -> void:
 	# shared rather than built per mesh.
 	#
 	# [b]It does not make the pattern continuous across the neck joint, and
-	# nothing here could.[/b] The mask is sampled in each mesh's own object
-	# space, and the hide and the neck are separate MeshInstance3Ds at different
-	# transforms, so the pattern restarts at the joint however the material is
-	# shared. On a capsule neck at a 40 degree angle that reads as a change of
-	# blotch rather than as a seam, which is why it is left alone: M11's real
-	# models are one mesh, and a single mesh is continuous for free.
+	# nothing on this path could.[/b] The mask is sampled in each mesh's own
+	# object space, and the greybox hide and neck are separate MeshInstance3Ds at
+	# different transforms, so the pattern restarts at the joint however the
+	# material is shared. On a capsule neck at a 40 degree angle that reads as a
+	# change of blotch rather than as a seam, which is why it is left alone.
+	#
+	# [b]The generated art is continuous, and not because it is one mesh
+	# (M12).[/b] M11's model was a single skinned mesh and got continuity for
+	# free; M12's horse is a body, a neck and eight leg instances, which by the
+	# argument above should restart the pattern at every joint. It does not,
+	# because [code]tools/gen_art.gd[/code] authors the body and the neck in
+	# mount-local metres and cancels the hinge in the node above the mesh - so
+	# both carry the same object space and the pattern runs across the withers
+	# unbroken. The legs are the deliberate exception: one mesh stands at four
+	# hips, so it has to be hinge-local, and the pattern restarts on each leg
+	# where nobody can see it.
 	var dress: Material = camo if camo != null else flat(HIDE_COLOUR)
 	_horse.material_override = dress
 	_neck.material_override = dress

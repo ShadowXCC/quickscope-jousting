@@ -1,143 +1,170 @@
 extends Node3D
 class_name MountArt
-## The drawn horse (M11): a CC0 model fitted to the hit volumes, galloping at
-## the speed the simulation says it is going.
+## The drawn horse (M12): rigid parts, generated from the hit volumes, cantering
+## at the speed the simulation says it is going.
 ##
 ## Built by code rather than authored into mount.tscn, for the reason
 ## [ArtLibrary] gives: the models must not load on a machine with no window,
 ## because every net harness in [code]tests/net/[/code] is one and their timings
 ## are verified.
 ##
-## [b]The gallop is driven, not played.[/b] The clip is one stride and the
-## animal's speed is a replicated number, so the playback rate is
-## [member Mount.speed] over [constant ArtLibrary.HORSE_STRIDE_SPEED] - the speed
-## the stride is honest at. Hooves that skate are the usual tell of a looping
-## animation on a moving body, and this is the one place in the project where a
-## cosmetic layer can read the simulation for free: nothing is sent, nothing is
-## stored, and a peer that disagreed about the speed would already be wrong about
-## the match.
+## [b]No skeleton, and the gait is a function of ground covered.[/b] M11 played a
+## baked gallop and scaled its rate by speed. A clip is honest at exactly one
+## speed - M11's was 7.2 m/s and the game rides from 8 to 18 - so the hooves
+## skated at both ends of the range, and the rate had to be eased every frame to
+## hide the cut. Here the stride phase is [member Mount.distance] over
+## [constant FigureSpec.STRIDE_LENGTH]: a leg is where it is because of how far
+## the animal has travelled, so a hoof cannot skate at any speed, and a peer that
+## disagreed about the distance would already be wrong about the match. Nothing
+## is sent and nothing is stored.
+##
+## [b]Which pieces exist is decided by what has to move.[/b] The barrel and the
+## tail do not bend, so they are one mesh; the neck nods, so it is another; the
+## legs swing and flex, so a thigh and a cannon stand at four hips apiece. That
+## is ten instances for an animal rather than one skinned mesh with a skeleton
+## ticking behind it - and a splitscreen pair draws every mount twice, which is
+## why no part moves unless the motion is worth a draw call.
 ##
 ## [b]It never decides anything.[/b] No hitbox, no collision, no authority. A
-## horse drawn with its legs mid-stride is resolved against the same two capsules
-## it was when it was a grey pill.
+## horse drawn mid-stride is resolved against the same two capsules it was when
+## it was a grey pill.
 
-## Below this, the animal is standing about rather than galloping.
-const WALK_SPEED := 2.0
-## How fast a dead rider's horse settles out of its gallop, per second.
+## How fast the gait settles in or out, per second. A horse pulled up at the end
+## of a pass eases out of its canter rather than cutting to a stand.
 const EASE := 4.0
 
-## Where the head is held, in mount-local metres: down and forward, along
-## [constant Hitboxes.HORSE_NECK_A].
-##
-## [b]The neck is tucked every frame, and the hit volume is why.[/b] Quaternius's
-## horse stands with its head up at 2.14 m; the neck capsule runs from the
-## withers at 1.875 m [i]down[/i] and forward to 1.125 m, which is a horse at the
-## charge with its head extended low. Left alone, the drawn head stood 26 cm
-## clear of anything solid - at 2.14 m, which is the band a rifle is levelled
-## through. A round would have gone through the animal's skull and into the chest
-## behind it. So the neck is aimed down the capsule, which is both what stops the
-## round and what a galloping horse actually does.
-const HEAD_JOINT := Vector3(0.0, 1.33, -1.28)
-const HEAD_TIP := Vector3(0.0, 1.14, -1.48)
-
-var _player: AnimationPlayer
-var _skeleton: Skeleton3D
-var _hide: MeshInstance3D
-var _rate := 1.0
+## The pieces that bob with the body, and the four legs.
+var _rig: Node3D
+var _neck: Node3D
+var _legs: Array[Node3D] = []
+var _knees: Array[Node3D] = []
+## Every mesh the camo goes on: surface 0 of each. See [method paint].
+var _painted: Array[MeshInstance3D] = []
+## How much gait to apply, 0 standing to 1 cantering.
+var _amount := 0.0
 
 
-## Raise the model under [param parent] and return it, or null with no window.
+## Raise the horse under [param parent] and return it, or null with no window.
 static func dress(parent: Node3D) -> MountArt:
-	var model := ArtLibrary.instance(ArtLibrary.HORSE_SCENE)
-	if model == null:
+	if not ArtLibrary.available():
+		return null
+	var body := ArtLibrary.part(FigureSpec.HORSE_BODY)
+	var neck := ArtLibrary.part(FigureSpec.HORSE_NECK)
+	var thigh := ArtLibrary.part(FigureSpec.HORSE_THIGH)
+	var shin := ArtLibrary.part(FigureSpec.HORSE_SHIN)
+	if body == null or neck == null or thigh == null or shin == null:
 		return null
 	var art := MountArt.new()
 	art.name = "HorseArt"
-	art.transform = Transform3D(
-		Basis.from_euler(Vector3(0.0, ArtLibrary.HORSE_YAW, 0.0)).scaled(
-			Vector3.ONE * ArtLibrary.HORSE_SCALE),
-		ArtLibrary.HORSE_OFFSET)
-	art.add_child(model)
 	parent.add_child(art)
-	art._adopt(model)
+	art._assemble(body, neck, thigh, shin)
 	return art
 
 
-func _ready() -> void:
-	# After the AnimationPlayer, which runs at the default priority: the gallop
-	# animates the neck, and the tuck below has to be the last word on where the
-	# head is. See HEAD_JOINT.
-	process_priority = 200
+## Hang the parts off their joints.
+##
+## [b]The body and the neck are placed by cancelling their own hinge.[/b] Those
+## two are authored in mount-local metres - a vertex at y = 2.0 is 2.0 m off the
+## ground - which is what gives the camo one continuous object space across the
+## whole animal. To hinge such a part, the pivot node stands at the joint and the
+## mesh is offset back by it, so the geometry lands exactly where it was authored
+## while the pivot above it is free to turn. The legs are the exception and are
+## authored at their own hinge, because one mesh has to stand at four hips.
+func _assemble(body: Mesh, neck: Mesh, thigh: Mesh, shin: Mesh) -> void:
+	_rig = Node3D.new()
+	_rig.name = "Rig"
+	add_child(_rig)
+	_painted.append(_mesh(_rig, "Body", FigureSpec.HORSE_BODY, body, Vector3.ZERO))
+
+	_neck = Node3D.new()
+	_neck.name = "NeckPivot"
+	_neck.position = FigureSpec.HORSE_NECK_PIVOT
+	_rig.add_child(_neck)
+	_painted.append(_mesh(_neck, "Neck", FigureSpec.HORSE_NECK, neck,
+		-FigureSpec.HORSE_NECK_PIVOT))
+
+	# The legs hang off the figure rather than off the rig, so the bob does not
+	# lift the hooves off the ground with it. The hips are inside the barrel, so
+	# the 4.5 cm the body rises over them is never seen.
+	var legs := Node3D.new()
+	legs.name = "Legs"
+	add_child(legs)
+	for index in FigureSpec.legs().size():
+		var leg: Array = FigureSpec.legs()[index]
+		var hip := Node3D.new()
+		hip.name = "Hip%s" % leg[0]
+		hip.position = FigureSpec.hip_of(index)
+		legs.add_child(hip)
+		_painted.append(_mesh(hip, "Thigh%s" % leg[0], FigureSpec.HORSE_THIGH,
+			thigh, Vector3.ZERO))
+		var knee := Node3D.new()
+		knee.name = "Knee%s" % leg[0]
+		knee.position = Vector3(0.0, FigureSpec.HORSE_KNEE_Y - FigureSpec.HORSE_HIP_Y, 0.0)
+		hip.add_child(knee)
+		_painted.append(_mesh(knee, "Shin%s" % leg[0], FigureSpec.HORSE_SHIN,
+			shin, Vector3.ZERO))
+		_legs.append(hip)
+		_knees.append(knee)
+	ArtLibrary.flatten(meshes())
 
 
-func _process(_delta: float) -> void:
-	_tuck()
-
-
-func _adopt(model: Node3D) -> void:
-	_player = ArtLibrary.player_under(model)
-	_skeleton = ArtLibrary.skeleton_under(model)
-	var meshes := ArtLibrary.meshes_under(model)
-	if not meshes.is_empty():
-		_hide = meshes[0]
-	ArtLibrary.flatten(meshes)
-	if _player == null:
-		return
-	# The imported clips do not loop - a gallop that plays once and stops is a
-	# horse that freezes mid-stride. Set on the shared Animation, so it is done
-	# once for every horse in the arena.
-	for clip: StringName in [ArtLibrary.HORSE_GALLOP, ArtLibrary.HORSE_IDLE]:
-		if _player.has_animation(clip):
-			_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	if _player.has_animation(ArtLibrary.HORSE_IDLE):
-		_player.play(ArtLibrary.HORSE_IDLE)
+func _mesh(parent: Node3D, node_name: String, part: StringName, mesh: Mesh,
+		at: Vector3) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.name = node_name
+	node.mesh = mesh
+	node.position = at
+	parent.add_child(node)
+	# The mane, the tail and the hooves, which never take paint. The hide on
+	# surface 0 is left to the view, which paints it with the camo or a flat.
+	FigureSpec.dress_fixed(node, part)
+	return node
 
 
 ## Put [param material] on the hide, or null for the model's own colouring.
 ##
-## [b]One surface of two.[/b] The import gives the hide as surface 0 and the
-## mane, hooves and eyes as surface 1, which is exactly the division
-## docs/DESIGN.md asked a mask channel for: the paintable surface is marked in
-## the model, and it turns out to be marked by being its own surface. So the
-## shader keeps its [code]paint[/code] uniform at 1 and the choice of [i]what[/i]
-## is painted is a surface override rather than a texture read - one fewer
-## texture fetch than the plan, and no channel to author.
+## [b]Surface 0 and never anything above it.[/b] The generated parts put the
+## paintable geometry in surface 0 and the fixed detail - mane, hooves, eyes -
+## above it, so a camo is a single surface override per mesh and the mane stays
+## dark whatever is painted on the animal. M11 discovered that split in an
+## imported model's surface list and depended on it; M12 builds it, so it cannot
+## be lost to a re-export. See [constant FigureSpec.PAINTED_SURFACE].
 func paint(material: Material) -> void:
-	if _hide == null:
-		return
-	_hide.set_surface_override_material(ArtLibrary.HORSE_HIDE_SURFACE, material)
+	for mesh: MeshInstance3D in _painted:
+		mesh.set_surface_override_material(FigureSpec.PAINTED_SURFACE, material)
 
 
-## Run the legs at [param speed] metres a second. [param riding] is false when
-## the lists are being set or the round is over, which is when a horse should be
-## shifting its weight rather than galloping on the spot.
-func drive(speed: float, riding: bool, delta: float) -> void:
-	if _player == null:
-		return
-	var want := ArtLibrary.HORSE_IDLE
-	var rate := 1.0
-	if riding and absf(speed) > WALK_SPEED:
-		want = ArtLibrary.HORSE_GALLOP
-		rate = absf(speed) / ArtLibrary.HORSE_STRIDE_SPEED
-	if _player.has_animation(want) and _player.current_animation != String(want):
-		_player.play(want)
-	# Eased, so a horse pulled up at the end of a pass slows into its stride
-	# rather than cutting to a stand.
-	_rate = lerpf(_rate, rate, clampf(delta * EASE, 0.0, 1.0))
-	_player.speed_scale = maxf(0.05, _rate)
-
-
-## Hold the head down the neck capsule, whatever the gallop did to it.
+## Run the legs for an animal that has covered [param distance] metres at
+## [param speed].
 ##
-## Aimed at a point rather than turned by an angle, for the reason [BonePose]
-## gives: this is a second artist's armature and the two do not agree about
-## which way a bone's axes run.
-func _tuck() -> void:
-	if _skeleton == null:
+## [param riding] is false when the lists are being set or the round is over,
+## which is when a horse should be shifting its weight rather than cantering on
+## the spot.
+func drive(speed: float, distance: float, riding: bool, delta: float) -> void:
+	var want := 1.0 if riding and absf(speed) > FigureSpec.WALK_SPEED else 0.0
+	_amount = lerpf(_amount, want, clampf(delta * EASE, 0.0, 1.0))
+	if _amount < 0.001:
+		# Standing: put everything back on its rest pose and stop, rather than
+		# leaving the legs wherever the last frame of the canter happened to be.
+		for index in _legs.size():
+			_legs[index].rotation.x = 0.0
+			_knees[index].rotation.x = 0.0
+		_rig.position.y = 0.0
+		_neck.rotation.x = 0.0
 		return
-	var frame := get_parent_node_3d()
-	BonePose.aim(_skeleton, "Neck", "Head", BonePose.world_of(frame, HEAD_JOINT))
-	BonePose.aim(_skeleton, "Head", "Head_end", BonePose.world_of(frame, HEAD_TIP))
+	for index in _legs.size():
+		var phase := FigureSpec.gait_phase(index, distance)
+		var swing := sin(TAU * phase)
+		_legs[index].rotation.x = FigureSpec.GAIT_SWING * swing * _amount
+		# The knee flexes only while the leg is coming forward, which is what
+		# lifts the hoof clear of the ground; a planted leg is a straight one.
+		_knees[index].rotation.x = -FigureSpec.GAIT_KNEE * maxf(0.0, swing) * _amount
+	# The body rises once a stride and the neck answers it a little late, which
+	# is most of what makes a canter read as a canter rather than four legs
+	# moving.
+	var stride := fposmod(distance / FigureSpec.STRIDE_LENGTH, 1.0)
+	_rig.position.y = FigureSpec.GAIT_BOB * sin(TAU * stride) * _amount
+	_neck.rotation.x = 0.06 * sin(TAU * stride - 0.9) * _amount
 
 
 ## Every mesh drawn by this model, for the fit report and for the layer rules.

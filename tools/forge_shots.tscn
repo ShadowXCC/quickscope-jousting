@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1forgeshot12"]
+
+[ext_resource type="Script" path="res://tools/forge_shots.gd" id="1_figures"]
+
+[node name="ForgeShots" type="Node3D"]
+script = ExtResource("1_figures")

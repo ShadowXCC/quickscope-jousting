@@ -41,7 +41,7 @@ func _ready() -> void:
 	# with no window, which is every harness in tests/net/ - see ArtLibrary for
 	# why that rule exists and what it cost to learn. The primitives stay in the
 	# scene, hidden, as what the art is measured against.
-	_art = RiderArt.dress(self)
+	_art = RiderArt.dress(self, _rider.seat if _rider != null else Hitboxes.SEAT_PRIMARY)
 	if _art != null:
 		_body.visible = false
 		_art.paint(MountView.flat(colour.darkened(0.45)))
@@ -132,7 +132,19 @@ func _process(delta: float) -> void:
 	var has_rifle := occupied and _rider.holds_rifle_at(tick)
 	var has_plate := occupied and _rider.holds_shield_at(tick)
 
-	_body.visible = occupied
+	# [b]The greybox torso is drawn only when there is no model over it
+	# (M12).[/b] [ArtLibrary] says the primitives "stay in the scene, hidden, as
+	# the thing the fit is checked against", and [method _ready] hides this one
+	# the moment the art comes up - but this line ran every frame afterwards and
+	# put it straight back. So M11 drew a 3,456-triangle capsule inside every
+	# occupied chair, invisible because the knight was over it: 6,912 triangles a
+	# mount, which is two thirds of the 10,400 the art pass was measured at and
+	# the reason M12's budget looked unreachable.
+	#
+	# [code]_art == null[/code] rather than a flag of its own, because that is
+	# exactly the condition the greybox is for: [code]--greybox[/code] and a
+	# machine with no window both leave it null, and both want the primitive.
+	_body.visible = occupied and _art == null
 	_rifle_mount.visible = has_rifle
 	_shield_mount.visible = has_plate
 

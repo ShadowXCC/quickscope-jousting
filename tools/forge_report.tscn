@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1forgerep0m12"]
+
+[ext_resource type="Script" path="res://tools/forge_report.gd" id="1_forge"]
+
+[node name="ForgeReport" type="Node"]
+script = ExtResource("1_forge")

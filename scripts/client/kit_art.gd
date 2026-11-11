@@ -48,6 +48,30 @@ const SCOPE_TO := -0.46
 const WOOD := Color(0.26, 0.17, 0.10)
 const FURNITURE := Color(0.10, 0.10, 0.11)
 
+## --- The rail and the bipod (M12) ---
+##
+## [b]Both are placed by one rule: stay out of the scoped view.[/b] The scoped
+## camera stands at this mount's origin looking down -Z with a 14 degree field,
+## so anything in front of it inside 7 degrees of the axis is drawn across the
+## player's sight picture. That is measured as
+## [code]atan(drop / -z) > 7 degrees[/code], and it is the whole reason these two
+## have the numbers they do rather than the numbers a rifle photograph would
+## suggest.
+##
+## The rail sits where a rail belongs - on top of the receiver, bridging the bore
+## up to the glass, which is what [constant SIGHT_OVER_BORE] is - and stops at
+## [constant RAIL_TO] because a centimetre further forward brings its top edge
+## inside 7 degrees and lays a bar across the bottom of every scoped frame.
+const RAIL_Y := -0.040
+const RAIL_FROM := 0.12
+const RAIL_TO := -0.22
+## Folded, because nobody deploys a bipod at a canter. It lies back under the
+## fore-end, which is also the one place on the rifle far enough below the sight
+## line to be free of the rule above.
+const BIPOD_Y := -0.105
+const BIPOD_FROM := -0.55
+const BIPOD_TO := -0.30
+
 
 ## Raise a rifle under [param parent]. Returns the node, whose
 ## [code]paint[/code] method takes the barrel-and-scope camo.
@@ -91,6 +115,28 @@ static func rifle(parent: Node3D) -> Node3D:
 	var butt := _box(art, "Butt", Vector3(0.046, 0.115, 0.14),
 		Vector3(0.0, bore - 0.05, BUTT_Z - 0.07), WOOD)
 	butt.rotation = Vector3(deg_to_rad(-7.0), 0.0, 0.0)
+
+	# The rail, carrying the camo with the rest of the metalwork. Three ribs
+	# rather than a Picatinny's twenty: at the range a rifle is read at this is
+	# one dark line, and the ribs exist for the killcam and the armory preview.
+	painted.append(_box(art, "Rail",
+		Vector3(0.024, 0.010, RAIL_FROM - RAIL_TO),
+		Vector3(0.0, RAIL_Y, (RAIL_FROM + RAIL_TO) * 0.5), null))
+	for i in 3:
+		_box(art, "RailRib", Vector3(0.028, 0.004, 0.012),
+			Vector3(0.0, RAIL_Y + 0.006, RAIL_TO + 0.06 + 0.09 * float(i)), FURNITURE)
+
+	# The bipod, folded back along the fore-end. Two legs and a collar; the legs
+	# are boxes rather than tubes because a folded bipod is read as a pair of
+	# lines under the stock and a six-sided tube would cost triple for the same
+	# two pixels.
+	_box(art, "BipodCollar", Vector3(0.030, 0.018, 0.022),
+		Vector3(0.0, BIPOD_Y + 0.012, BIPOD_FROM), FURNITURE)
+	for side in [-1.0, 1.0]:
+		var leg := _box(art, "BipodLeg", Vector3(0.008, 0.008, BIPOD_TO - BIPOD_FROM),
+			Vector3(0.016 * side, BIPOD_Y, (BIPOD_FROM + BIPOD_TO) * 0.5), FURNITURE)
+		# Splayed a little, so the pair reads as two legs rather than one bar.
+		leg.rotation = Vector3(0.0, deg_to_rad(-3.0 * side), 0.0)
 
 	art.set_meta(&"painted", painted.map(func(m: MeshInstance3D) -> NodePath:
 		return art.get_path_to(m)))

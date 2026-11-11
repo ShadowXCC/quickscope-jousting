@@ -71,6 +71,7 @@ func _ready() -> void:
 		ArtLibrary.HORSE_SCALE, ArtLibrary.KNIGHT_SCALE])
 	_report_horse(mount)
 	_report_rider(mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider)
+	_report_second(mount.seat_at(Hitboxes.SEAT_SECOND) as Rider)
 	_report_counts(mount)
 	print("ART problems=%d" % _problems)
 	print("ART done")
@@ -220,6 +221,64 @@ func _report_rider(rider: Rider) -> void:
 			_problems += 1
 
 
+## The second's chair, which from M12 is a different figure and not the same one
+## lower down.
+##
+## [b]New in M12, and it is new because there was nothing to measure before.[/b]
+## M11 drew one upright knight and moved it to the second's offset, so measuring
+## that chair would have re-measured the primary's geometry against the primary's
+## volumes and reported a number that could not fail. The second now has its own
+## hunched body ([constant FigureSpec.CROUCH_PITCH]) and its own leg placement
+## ([constant FigureSpec.CROUCH_KNEE]), so the claim "a crouched second still
+## sits inside the volumes a shot is resolved against" is a real claim.
+##
+## [b]And the horse does not move with the seat, which is the trap.[/b] A seat's
+## own volumes translate; the animal's do not. In the second's frame the barrel
+## is 0.50 m higher and 0.70 m further back, which is why the primary's boot
+## placement lands 11.9 cm outside it - in front of the horse's chest, holding
+## nothing up. Both of the animal's capsules are included here, shifted the other
+## way, because the second's legs are drawn against its neck and shoulder rather
+## than its ribs.
+func _report_second(rider: Rider) -> void:
+	if rider == null:
+		print("ART FAIL there was no second to measure")
+		_problems += 1
+		return
+	var art := rider.get_node_or_null("Visual/KnightArt") as RiderArt
+	if art == null:
+		print("ART FAIL no second was drawn")
+		_problems += 1
+		return
+	var back := -(Hitboxes.SEAT_OFFSETS[Hitboxes.SEAT_SECOND] as Vector3)
+	var volumes: Array[Volume] = [
+		Volume.of("head", Hitboxes.HEAD_CENTRE, Hitboxes.HEAD_CENTRE, Hitboxes.HEAD_RADIUS),
+		Volume.of("torso", Hitboxes.TORSO_A, Hitboxes.TORSO_B, Hitboxes.TORSO_RADIUS),
+		Volume.of("arm+", Hitboxes.ARMS[0][0], Hitboxes.ARMS[0][1], Hitboxes.ARM_RADIUS),
+		Volume.of("arm-", Hitboxes.ARMS[1][0], Hitboxes.ARMS[1][1], Hitboxes.ARM_RADIUS),
+		Volume.of("horse", Hitboxes.HORSE_BODY_A + back, Hitboxes.HORSE_BODY_B + back,
+			Hitboxes.HORSE_BODY_RADIUS),
+		Volume.of("neck", Hitboxes.HORSE_NECK_A + back, Hitboxes.HORSE_NECK_B + back,
+			Hitboxes.HORSE_NECK_RADIUS),
+	]
+	var measured := _measure(_points_of(art, rider), volumes, -INF)
+	print("ART second_outside_cm=%.1f second_outside_pct=%.1f at=(%.2f,%.2f,%.2f)" % [
+		measured.worst * 100.0, measured.share * 100.0,
+		measured.at.x, measured.at.y, measured.at.z])
+	var skull := _skull_of(art, rider)
+	var drift := skull.distance_to(Hitboxes.HEAD_CENTRE)
+	print("ART second_skull_drift_cm=%.1f" % (drift * 100.0))
+	if measured.worst > 0.10:
+		print("ART FAIL the drawn second stands %.1f cm outside anything solid" % (
+			measured.worst * 100.0))
+		_problems += 1
+	# The crouch may not carry the head off the volume people shoot at. This is
+	# the assertion that keeps the hunch at the shoulders: pitching the whole
+	# figure 12 degrees puts the helm 24 cm off this sphere.
+	if drift > 0.08:
+		print("ART FAIL the second's skull is %.1f cm off the head volume" % (drift * 100.0))
+		_problems += 1
+
+
 ## What the whole thing costs to draw.
 func _report_counts(mount: Mount) -> void:
 	var tris := 0
@@ -232,13 +291,53 @@ func _report_counts(mount: Mount) -> void:
 		surfaces += mesh.mesh.get_surface_count()
 		for s in mesh.mesh.get_surface_count():
 			var arrays := mesh.mesh.surface_get_arrays(s)
-			var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			# [b]A non-indexed surface has no index array at all, and it is null
+			# rather than empty (M12).[/b] M11's meshes were imported and every
+			# one of them was indexed, so this read a PackedInt32Array
+			# unconditionally. Generated flat-shaded geometry cannot share a
+			# vertex between faces - each has its own normal - so there is
+			# nothing for an index buffer to address and Godot returns null.
+			# Assigning that to a typed array threw, which killed this function
+			# silently: the triangle count simply stopped being printed, while
+			# the run still reported problems=0.
+			var raw: Variant = arrays[Mesh.ARRAY_INDEX]
+			var indexed: int = (raw as PackedInt32Array).size() if raw != null else 0
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			@warning_ignore("integer_division")
-			tris += (idx.size() if idx.size() > 0 else verts.size()) / 3
+			tris += (indexed if indexed > 0 else verts.size()) / 3
 	print("ART mount_tris=%d mount_surfaces=%d mount_meshes=%d" % [tris, surfaces, instances])
-	print("ART gallop_rate_at_base=%.2f" % (
-		RiderTuning.new().base_speed / ArtLibrary.HORSE_STRIDE_SPEED))
+	if OS.get_environment("ART_DEBUG") != "":
+		# Where the triangles actually are. The budget is on the whole dressed
+		# mount, which is the figures plus the heraldry plus whatever kit each
+		# chair is carrying - so a figure that got cheaper is not the same thing
+		# as a mount that did.
+		var bill := {}
+		for mesh: MeshInstance3D in ArtLibrary.meshes_under(mount):
+			if not mesh.visible:
+				continue
+			var count := 0
+			for s in mesh.mesh.get_surface_count():
+				var arrays := mesh.mesh.surface_get_arrays(s)
+				var raw: Variant = arrays[Mesh.ARRAY_INDEX]
+				var indexed: int = (raw as PackedInt32Array).size() if raw != null else 0
+				var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				@warning_ignore("integer_division")
+				count += (indexed if indexed > 0 else verts.size()) / 3
+			var key := String(mount.get_path_to(mesh))
+			bill[key] = (bill.get(key, 0) as int) + count
+		var names := bill.keys()
+		names.sort_custom(func(a: String, b: String) -> bool:
+			return (bill[a] as int) > (bill[b] as int))
+		for key: String in names:
+			print("ART   bill %-22s tris=%5d" % [key, bill[key]])
+	# [b]Strides a second, not a playback rate (M12).[/b] M11 printed
+	# base_speed over the one speed its baked clip was honest at, which is the
+	# number that made the hooves skate everywhere else. There is no clip now:
+	# the stride is a length of ground, so what there is to report is how often
+	# it comes round at the speed the game is ridden at.
+	print("ART gallop_stride_m=%.2f gallop_strides_per_s_at_base=%.2f" % [
+		FigureSpec.STRIDE_LENGTH,
+		RiderTuning.new().base_speed / FigureSpec.STRIDE_LENGTH])
 
 
 ## Every drawn vertex under [param art], in [param frame]'s local metres, in the
@@ -340,7 +439,14 @@ func _skull_of(art: RiderArt, frame: Node3D) -> Vector3:
 				first = false
 		if not first:
 			return box.get_center()
-	return Vector3.ZERO
+	# [b]No skin, so ask the figure (M12).[/b] The loop above finds the skull by
+	# the vertices the head bone carries, which is the only way to locate it on a
+	# rigged figure whose pose was solved. A generated rider has no skeleton and
+	# no skin, so it carries a marker at the point its helm was authored around
+	# instead - and measuring that against Hitboxes.HEAD_CENTRE still catches the
+	# failure this check exists for, because a helm built around the wrong
+	# constant moves its marker with it.
+	return art.joint("Head")
 
 
 func _skeleton_for(mesh: MeshInstance3D) -> Skeleton3D:

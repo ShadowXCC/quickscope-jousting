@@ -21,16 +21,24 @@ class_name ArtLibrary
 ## seventeen. A headless peer draws nothing, so it loads nothing, and the net
 ## checks keep the timing they were verified at. See [method available].
 ##
-## [b]CC0, vendored, and recorded.[/b] The horse and the knight are Quaternius's,
-## the arena dressing is Kenney's Castle Kit, all under CC0 - see
-## ATTRIBUTION.md for the per-pack source and INSTALLED_SOFTWARE.md for how to
-## remove them. The rifle and the plate are built in this repo from numbers
-## ([RifleArt]), because they are the two objects whose geometry the shot path
-## reads: the muzzle is where a tracer starts and the plate is what stops a
-## round, and neither may be a model somebody else chose the proportions of.
+## [b]The combatants are generated; the dressing is still downloaded (M12).[/b]
+## The horse and the rider are built from this repository's own numbers by
+## [code]tools/gen_art.gd[/code] and loaded from
+## [constant GENERATED_DIR] - see [method part]. The arena dressing is still
+## Kenney's Castle Kit under CC0, which is M13's job to replace. Quaternius's
+## horse and knight remain on disk and are no longer loaded by anything: nothing
+## in this file names them. See ATTRIBUTION.md for the per-pack source and
+## INSTALLED_SOFTWARE.md for how to remove them.
+##
+## The rifle and the plate are built in this repo from numbers ([KitArt]) and
+## stay that way: they are the two objects whose geometry the shot path reads -
+## the muzzle is where a tracer starts and the plate is what stops a round - and
+## at a few hundred triangles of boxes and tubes there is nothing for a baked
+## mesh to buy them.
 
-const HORSE_SCENE := "res://resources/art/horse/horse.fbx"
-const KNIGHT_SCENE := "res://resources/art/knight/knight.fbx"
+## Where [code]tools/gen_art.gd[/code] writes the combatants.
+const GENERATED_DIR := "res://resources/art/generated/figures"
+
 const BANNER_SCENE := "res://resources/art/castle/flag-banner-long.glb"
 const PENNANT_SCENE := "res://resources/art/castle/flag-pennant.glb"
 const FENCE_SCENE := "res://resources/art/castle/wall-narrow-wood-fence.glb"
@@ -43,56 +51,24 @@ const TREE_SMALL_SCENE := "res://resources/art/castle/tree-small.glb"
 const ROCKS_LARGE_SCENE := "res://resources/art/castle/rocks-large.glb"
 const ROCKS_SMALL_SCENE := "res://resources/art/castle/rocks-small.glb"
 
-## --- The horse ---
+## --- The figures, at 1:1 ---
 ##
-## [b]Scaled by height, not by length, because height is where the lies would
-## be.[/b] Quaternius's horse is 6.905 units tall and 9.235 long, which is a real
-## horse's proportions; the hit volumes are a 2.7 m capsule with a 0.26 m neck
-## capsule over it, which is a stubbier animal. The two cannot both be matched.
-## Matching the barrel's girth (scale 0.385) puts the drawn head half a metre
-## above [constant Hitboxes.HORSE_NECK_B] - a head you can see and shoot through,
-## at exactly the height people aim. Matching the height puts the whole drawn
-## animal [i]inside[/i] its volumes and leaves the nose 15 cm short of them,
-## which errs toward a round stopping on thin air rather than passing through
-## something solid. The second mistake is invisible; the first is the game
-## lying.
+## [b]These two are 1.0 now, and the fact that they are is the milestone.[/b]
+## M11 fitted downloaded models by scaling them: 0.3085 was
+## [constant Hitboxes.HORSE_NECK_B]'s 2.135 m top divided by a model that
+## happened to be 6.905 units tall, and 0.3214 was 1.8 m over a 5.6-unit knight.
+## Both numbers were arithmetic about somebody else's export, and the whole art
+## pass was spent trimming those proportions back to constants this repo already
+## held - turning the horse to face the lane, shifting it 3 cm to centre it in
+## its own volume, then overriding the neck bone every frame because the drawn
+## head stood 26 cm clear of anything solid.
 ##
-## 0.3085 = [constant Hitboxes.HORSE_NECK_B]'s 2.135 m top divided by the model's
-## 6.905. Hooves land at y = 0.006, which is the model's own 0.02 of floor gap.
-const HORSE_SCALE := 0.3085
-## Turned to face the lane. The model looks down +Z (nose at z = 5.12, tail at
-## -4.12); this game's horse faces -Z - [constant Hitboxes.HORSE_NECK_A] is the
-## neck, and it is at negative z.
-const HORSE_YAW := PI
-## Shifted back 3 cm so the drawn animal is centred in the volume rather than
-## hanging off its front: drawn z runs -1.58..1.27, the volumes -1.73..1.35.
-const HORSE_OFFSET := Vector3(0.0, 0.0, -0.03)
-## The surface wearing the hide, and therefore the camo. Surface 1 is the mane,
-## the hooves and the eyes, which stay dark whatever is painted on the animal.
-const HORSE_HIDE_SURFACE := 0
-## Which of the imported animations is a gallop, and how far it carries.
-##
-## The clip is 0.833 s of one stride. A galloping horse covers about 6 m in a
-## stride, so the clip is honest at 7.2 m/s and the rate is scaled linearly off
-## that - which is what keeps the hooves from skating at
-## [member RiderTuning.base_speed] of 14 m/s, where it runs at 1.94x.
-const HORSE_GALLOP := &"Armature|Run"
-const HORSE_IDLE := &"Armature|Idle"
-const HORSE_STRIDE_SPEED := 7.2
-
-## --- The knight ---
-##
-## 1.8 m to the crown of a 5.6-unit model. The seat is then found rather than
-## authored: [RiderArt] poses the legs and arms and slides the whole figure until
-## the head bone sits on [constant Hitboxes.HEAD_CENTRE], so a change to the hit
-## volumes moves the rider with it and cannot be forgotten.
-const KNIGHT_SCALE := 0.3214
-## Surfaces, in the order the import gives them: plate, skin, boots. The plate
-## takes the lane's colour, because docs/DESIGN.md makes the body the thing you
-## tell a rider apart by and forbids a camo on it.
-const KNIGHT_ARMOUR_SURFACE := 0
-const KNIGHT_SKIN_SURFACE := 1
-const KNIGHT_BOOTS_SURFACE := 2
+## [code]tools/gen_art.gd[/code] authors in [Hitboxes]' own metres, so there is
+## nothing left to scale. They are kept rather than deleted because
+## [code]tools/pageant_report.gd[/code] prints them, and a run whose scales read
+## 1.0000 is the one-line proof that no fitting is happening any more.
+const HORSE_SCALE := 1.0
+const KNIGHT_SCALE := 1.0
 
 ## --- The heraldry ---
 ##
@@ -126,6 +102,8 @@ static var greybox := false
 
 ## Mesh by scene path, for the dressing's [MultiMeshInstance3D]s.
 static var _meshes := {}
+## Generated part name -> its baked [Mesh]. See [method part].
+static var _parts := {}
 
 
 ## Whether this process draws anything at all.
@@ -168,6 +146,31 @@ static func mesh(path: String) -> Mesh:
 		found = _first_mesh(root)
 		root.free()
 	_meshes[path] = found
+	return found
+
+
+## One baked part of a generated figure, by its name in [FigureSpec].
+##
+## [b]Shared between every instance that draws it, which is the point of
+## baking.[/b] A thigh is one mesh standing at four hips on every horse in the
+## arena, and a splitscreen pair draws all of it twice. Loading it once and
+## handing the same [Mesh] to each [MeshInstance3D] means the vertex data is
+## uploaded once; the gait lives in the node transforms above it, which cost
+## nothing to differ.
+##
+## Returns null on a machine with no window, exactly as [method instance] does,
+## and for the same reason: a headless peer draws nothing, so it loads nothing,
+## and the net harnesses keep the timings they were verified at.
+static func part(name: StringName) -> Mesh:
+	if not available():
+		return null
+	if _parts.has(name):
+		return _parts[name]
+	var path := "%s/%s.tres" % [GENERATED_DIR, name]
+	var found := load(path) as Mesh
+	if found == null:
+		push_warning("[art] generated part %s would not load" % path)
+	_parts[name] = found
 	return found
 
 
@@ -240,3 +243,4 @@ static func player_under(node: Node) -> AnimationPlayer:
 ## same mesh twice over.
 static func clear_cache() -> void:
 	_meshes.clear()
+	_parts.clear()
