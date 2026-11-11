@@ -127,10 +127,12 @@ Throttle is the mind-game layer: brake to stabilise your sway and line up a long
 | **Snap window** (perfect accuracy) | 180 – 280 ms after scope-in starts (280 after the first playtest; see below) |
 | Post-window accuracy | perfect, but full gallop sway applies |
 | Reticle magnetism radius | 3.5°, strength ramps inside the snap window |
-| Bolt cycle | 900 ms |
+| Bolt cycle | 900 ms, **worked with the rifle down** — see below |
 | Scoped FOV | 75° → 14° (**6.25×** magnification — corrected in M2: the plan said ~5.4×, which is 75/14, but what an eye reads is the ratio of the tangents of the half-angles) |
 | Ammo cap | 3 |
 | Chamber thresholds | 400m / 250m / 120m — one round each, per pass |
+
+**The bolt is worked unscoped (v0.12.1).** A shot leaves a spent chamber: the cycle does not begin until the player lets the scope down, and the scope cannot come back up until the bolt is home. Firing does not drop the scope for you, and no separate reload input exists — coming off the glass is the reload. So a missed shot costs a scope-out, 900 ms unscoped with no magnification, and a fresh scope-in, where before the bolt cycled under a scope that never had to come down and there was no reason ever to leave it. A held scope button brings the sight back up the tick the block lifts, on a fresh snap window; the unscoped cycle is paid in full either way, and the scope has never been a press anywhere in this codebase.
 
 The accuracy curve is the whole game: wide cone at the hip, a perfect-accuracy spike as the scope settles, then sway-governed precision if you hold it. Magnetism is applied **client-side** on the local player's own view (aim direction is player input and is sent to the host as such) — this is required for the mechanic to feel right on a controller and is how the reference games did it.
 
@@ -427,8 +429,8 @@ This is deterministic, allocation-free, trivially unit-testable in isolation, an
 > second, four times the rewind window — and those refusals are reported rather
 > than counted as faults, because a shot lost to a stalled link is the link's
 > doing. Arriving late buys nothing either: the bolt is measured from the fire
-> tick and `Rifle.note_shot` only moves forward, so an old tick cannot unspend a
-> shot already taken.
+> tick and the carrier's scope pair, and `Rifle.note_shot` only moves forward,
+> so an old tick cannot unspend a shot already taken.
 >
 > Worth recording because of what it cost to find. The harness had grown four
 > *relaxations* for the 600 ms case — the hit rate, the bolt, the scope claim,
@@ -460,6 +462,59 @@ This is deterministic, allocation-free, trivially unit-testable in isolation, an
 > the shooter charging its own bolt and the host confirming the same tick back
 > are one event, not two. The bolt is never sent, only derived, which is also
 > what stops a shooter being charged its own latency.
+
+> **The bolt being worked unscoped did not change that, and the reason is worth
+> recording (v0.12.1).** Making the cycle start at the unscope rather than at
+> the shot looks like it must put the bolt on the wire: it now depends on when
+> the rider came off the scope, which is a function of input over time, and a
+> latch for "this rifle has been worked" is exactly the derived-but-unreplicated
+> variable the M3 lesson below is about.
+>
+> It needs neither. Because scoping back in is blocked for the whole cycle, **a
+> scope that came up after the shot is itself the proof that the cycle ran** —
+> nothing else can lift the gate. So the question is one integer comparison
+> against `Rider.scope_up_tick` / `scope_down_tick`, which are the same fact as
+> `scope_time` in the unit a fire tick can be compared against, and which are
+> replicated for the accuracy curve's sake anyway. The gate in
+> `Rider._advance_scope` and `Rifle.cycle_start` are one rule read from two
+> places, and that is load-bearing: soften the gate and the predicate becomes
+> wrong rather than merely generous.
+>
+> **What this buys is the late message.** The pair is bookkeeping about the
+> scope, not about the shot, so it is recorded whether or not a peer knows a
+> shot happened. A client fires at 1000 scoped since 990 and releases at 1005;
+> the host learns of the shot at 1030, but it has already simulated 1005–1030
+> from that client's own input, so it holds `up=990, down=1005` and derives the
+> bolt home at 1059 — the shooter's own answer, with no resimulation and no
+> latency charged. A replicated latch cannot do this: it would have been
+> computed through 1005–1030 with a stale fire tick and started the cycle at
+> 1030, costing the shooter 400 ms it did not spend.
+>
+> **The host asks with live values and needs no bound for it.** It evaluates at
+> the fire tick while holding the pair as it stands now, which may be older than
+> that tick (the usual case, the shooter's clock running ahead) or newer (the
+> late message). Newer only ever forgives, because `up` can have passed the shot
+> only by a re-scope the gate allowed, and it allows one only once the cycle
+> finished — so a newer pair turns blocked into clear and never the reverse.
+> Older reaches the same answer by the third branch of `cycle_start`.
+>
+> **The one impurity, stated rather than hidden.** The gate reads
+> `last_shot_tick` inside the tick function and that is not rollback state. Its
+> blast radius is two peers, because `_set_prediction` turns prediction off for
+> riders a peer has no input for, so no third peer ever simulates the shooter's
+> seat. The only divergence window is a shot message delayed past the host's
+> simulation of the release; the host then does not block the re-scope, its
+> state wins, and the first branch has both peers agree the bolt is clear. A
+> stalled link therefore means the shot effectively did not cycle the bolt —
+> shooter-favouring, bounded and self-healing, which is the direction every
+> other trade in this path leans. The host's scope ceiling is one-sided the
+> helpful way too: a gated peer claims a *lower* scope time, which is always
+> accepted, so `scope_mismatches` cannot be tripped by the gate.
+>
+> **The fully pure alternative was considered and rejected:** "the scope cannot
+> come up within 900 ms of coming down, shot or no shot" removes the impurity
+> entirely, and changes the quickscope loop everywhere rather than only after a
+> shot.
 
 > **Anything that indexes rollback state has to roll back with it.** This was
 > M3's worst bug and the one most worth keeping. A turnaround mirrors a rider's

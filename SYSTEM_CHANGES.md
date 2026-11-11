@@ -139,3 +139,11 @@ No system changes. The generated combatants are built by `tools/gen_art.gd`
 through the pinned Godot already in `.tools/`, and committed as text resources
 in the repository. Nothing was installed, downloaded or configured outside the
 project directory, so there is nothing here to reverse.
+
+- **v0.12.1 changed nothing on the system.** Requiring the player to unscope to
+  cycle the bolt is a change to this game's own simulation: no new command line
+  flag, no project setting, no new input binding, and no sound regenerated -
+  the bolt and chamber cues were already on disk and `tools/gen_audio.py` was
+  not run. The harnesses it re-timed open the same `127.0.0.1` UDP ports for
+  the length of a run that they always did. `config/version` moved from 0.12.0
+  to 0.12.1.

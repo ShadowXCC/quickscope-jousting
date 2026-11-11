@@ -1,5 +1,167 @@
 # Changes
 
+## 0.12.1 — the bolt is worked unscoped (2026-11-11)
+
+The player had no reason ever to leave the scope: the bolt cycled while the
+rifle was still up, so the scope went up once at the start of a pass and stayed
+up. That deleted the half of the quickscope loop the game is named for. Now a
+shot leaves a spent chamber, the cycle runs only with the rifle down, and the
+scope cannot come back up until the bolt is home. Verified: full
+`tools/run_tests.sh`, and `tools/shot_check.sh` A/B'd three runs either side of
+the rule.
+
+**The three rules, and the two that fell out of them**
+- Firing does **not** unscope you, and there is no scope blur. Coming off the
+  glass is a decision the player makes, which is the point: a missed shot costs
+  a scope-out, 900 ms unscoped with no magnification, and a fresh scope-in.
+- Scoping back in is **blocked for the whole cycle** — the input is ignored, not
+  queued. A held button therefore brings the sight up the tick the block lifts,
+  on a fresh snap window. That is not a loophole: the unscoped cycle is paid in
+  full either way, and requiring a fresh press would have cost a replicated
+  latch to buy a worse feel.
+- The cycle starts **automatically on unscope**. No reload input was added.
+- A one-tick tap-release shortcuts nothing: the release commits the cycle and
+  the gate immediately forbids the re-scope. Pinned by a test, because the whole
+  derivation rests on it.
+- A no-scope is unchanged. Fired from the hip, the cycle runs from the fire tick
+  exactly as it always did.
+
+**The bolt is still never sent, and this is the one thing worth reading twice**
+- Making the cycle start at the unscope looks like it must put the bolt on the
+  wire: it now depends on input over time, and a latch for "this rifle has been
+  worked" is precisely the derived-but-unreplicated variable that was M3's worst
+  bug.
+- It needs neither, because **the block is the proof**. Scoping back in is
+  impossible for the whole cycle, so a scope that came up after the shot could
+  only have come up once the bolt was home. The question collapses to one
+  integer comparison against `Rider.scope_up_tick` / `scope_down_tick` — the
+  same fact as `scope_time`, in the unit a fire tick can be compared against,
+  and replicated for the accuracy curve's sake already. Two ints a seat a frame,
+  and nothing about the bolt itself on the wire.
+- The gate in `Rider._advance_scope` and `Rifle.cycle_start` are **one rule read
+  from two places**, which is load-bearing rather than tidy: soften the gate and
+  the predicate becomes wrong, not merely generous. Said so at both sites.
+- **What it buys is the late message.** The pair is bookkeeping about the scope,
+  not the shot, so it is recorded whether or not a peer knows a shot happened. A
+  client fires at 1000 scoped since 990 and releases at 1005; the host learns at
+  1030 having already simulated 1005–1030 from that client's own input, so it
+  holds `up=990, down=1005` and derives the bolt home at **1059** — the
+  shooter's own answer, no resimulation, no latency charged. A replicated latch
+  would have started the cycle at 1030 and billed the shooter 400 ms it never
+  spent. There is a test for exactly this.
+- The host asks with **live values and no bound**: a pair newer than the fire
+  tick can only forgive, since `up` passes the shot only via a re-scope the gate
+  allowed, and older reaches the same answer by `cycle_start`'s third branch.
+- The one impurity is that the gate reads `last_shot_tick`, which is not
+  rollback state. Blast radius is two peers, the failure direction is
+  shooter-favouring and self-healing, and it is written down in docs/DESIGN.md
+  next to the 230-tick story rather than left to be discovered.
+- `MatchState` is format 7; the rest sentinels are negative, so `rebase` passes
+  them through untouched.
+
+**Every harness was already mis-sized for this, not just shot_check**
+- Seven rode `80/62/75`, an unscoped run of 62 ticks against a **65-tick wounded
+  bolt**. A wounded carrier's cycle would not have finished, the gate would have
+  bitten, the scope-in would have shortened from 11 ticks to 8, the cone would
+  have opened to ~1.6°, and wounded riders would have started missing — quietly
+  stalling every check that needs kills to make progress. `90/62/75` had the
+  same hole.
+- One schedule everywhere now: `CYCLE_TICKS 90 / SCOPE_AT 70 / FIRE_AT 85 /
+  LANE_B_OFFSET 43`. 70 unscoped ticks, bolt home at 56 clear and 67 wounded,
+  both before the scope goes back up at 72.
+- It also fixed a comment two harnesses had carried for milestones: they claimed
+  13 ticks of scope-in and delivered **11**, having forgotten netfox's two-tick
+  input delay. `85 − (70 + 2)` really is 13, so the claim is now true and the
+  shot lands in the middle of the 180–280 ms window instead of 3 ms inside its
+  edge.
+- Landed as its own commit *before* the rule, and the full suite run on it, so
+  the A/B isolated one variable.
+
+**The A/B, because a cosmetic-looking change has moved the bullets here before**
+- Three `shot_check` runs either side at 80 ms / 5% loss, same seed. Client
+  shots fired 9/10/9 before against 10/9/9 after; rider hits 14/16/15 before
+  against 15/15/15 after; hit ranges 188.1–480.0 m before against 188.1–480.2 m
+  after. Fully overlapping distributions — the first baseline sample was simply
+  the low end of its own spread, which one sample could not have told us.
+- `outside_window`, `bolt_blocked`, `shot_rejections` and `scope_mismatch` were
+  **zero in all six runs**.
+- The bot tiers were A/B'd the same way, which is what caught the metric fault
+  below. Worth doing separately: the tier runs are seeded and deterministic, so
+  three `shot_check` samples a side were needed to see past its jitter, while
+  one tier run a side was conclusive.
+
+**Saying it, because nobody would guess the rule**
+- The HUD's bolt label reads `UNSCOPE` while the chamber is spent and the scope
+  is still up, then `BOLT` while it cycles. Order matters: `bolt_remaining` is 0
+  in the first state, because the cycle has not started — the rifle is waiting
+  on the player, not on itself. `UNSCOPE` names the action, where a word like
+  `SPENT` would name a state nobody can act on.
+- The bolt cue moves off its fixed 0.34 s delay after the shot, which was the
+  wrong moment twice over. The cycle starts when the carrier comes off the
+  scope, and **the round going home has to be audible** because the cycle runs
+  while the player is unscoped watching the field — put the scope up early and
+  you find out the slow way. Both are transitions in replicated state now,
+  watched the same way the hoofbeats are, so no new sounds were generated and
+  `tools/gen_audio.py` is untouched.
+- A trigger pull on a spent chamber with the scope up **clicks dry**. The one
+  refusal worth hearing: mid-cycle the player is unscoped and can already hear
+  the bolt, so a click there would be noise. Lane-guarded, because a bot's
+  machine is the host and without the guard the host clicks for a knight 300 m
+  down the lane — the same trap `_on_shot_fired` already carried a comment
+  about.
+- The trigger buffer needed no new guard. The plan called for one on the theory
+  that a pull latched mid-cycle would fire a 6° hip shot when the bolt cleared,
+  but `FIRE_BUFFER_TICKS` is 6 and the cycle is 54+, so the latch always expires
+  first and the hazard cannot occur. What was added is dropping the latch on a
+  spent-and-scoped refusal, which is what makes the dry click one per press
+  rather than six.
+
+**The bots needed no code, but they did break a check — and it was the check**
+- `_would_take_the_shot` gates on the same `MatchSim.can_fire`, so a bot whose
+  bolt is cycling takes the else branch — `_release()`, scope down — and the
+  cycle starts out of the cover behaviour it was already running. `maybe_fire`
+  has dropped the scope the tick it fires since M7. So no bot logic changed;
+  comments only, including one that had become actively wrong about holding the
+  scope up to wait a bolt out.
+- **What did change is that the rule made every tier better, which failed
+  `bot_check`'s "harder is harder".** Measured either side of the rule, same
+  seed, 5400 ticks against a passive target:
+
+  | tier | before | after |
+  |---|---|---|
+  | squire | 30 shots, 3 hits, 1 kill | 28 shots, 8 hits, 2 kills |
+  | knight | 51 shots, 8 hits, 3 kills | 27 shots, 23 hits, 9 kills |
+  | champion | 19 shots, 9 hits, 9 kills | 13 shots, 9 hits, 9 kills |
+
+- The knight was **spraying**: 51 pulls for 8 hits, which it could afford while
+  the bolt cycled under a scope that never had to come down. Requiring the
+  unscope took the cheap shots away and its hit rate went 0.157 to 0.852, which
+  overtook the champion's 0.692 and tripped the assertion.
+- **The champion had not got worse.** 13 pulls, every one inside the snap
+  window, 9 hits, all 9 of them head shots, all 9 of them kills — against the
+  knight needing 27 pulls for the same 9 kills. `hits/shots` ranked them
+  backwards because it charges the champion for aiming at a head instead of a
+  torso, and it only ordered correctly before because the knight's spray was
+  dragging its own rate down.
+- So the metric moved, not the bots and not the threshold: the tier ordering is
+  now asserted on **kills a shot**, which is the difficulty claim stated as what
+  it means — how dangerous is this tier every time it pulls — and cannot be
+  gamed by picking a bigger target. It orders strictly on both sides of the
+  rule: 0.033 / 0.059 / 0.474 before, 0.071 / 0.333 / 0.692 after. Hit rate, the
+  zones and the window are still printed, because they are what says *why* a
+  tier moved. Kills alone could not do the job: they cap on how many rounds fit
+  in a run, and both top tiers reach that cap at 9.
+- Recorded because changing a failing assertion is the suspicious move, and the
+  reason it is the right one here is that the rule did not break the bots — it
+  removed the noise that had been hiding a bad measure.
+
+**Found while writing it**
+- `Rifle.cycle_start` returned a real tick at rest rather than `NEVER`: with no
+  shot fired, the sentinel pair falls through to the third branch and names a
+  cycle that finished a million ticks ago. True and harmless — `bolt_remaining`
+  clamps to 0 — but not what the function claimed to return, so it now asks
+  outright.
+
 ## 0.12.0 — M12: the combatants are generated, not downloaded (2026-11-11)
 
 `tools/gen_art.gd` builds a faceted horse and rider from the constants in
