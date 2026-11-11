@@ -42,10 +42,12 @@ const RIFLE: RifleTuning = preload("res://resources/tuning/rifle.tres")
 const CHEST_POINT := Vector3(0.0, 2.05, 0.1)
 const HEAD_POINT := Hitboxes.HEAD_CENTRE
 const FIRE_WITHIN_M := 240.0
-const CYCLE_TICKS := 80
-const SCOPE_AT := 62
-const FIRE_AT := 75
-const LANE_B_OFFSET := 37
+## The quickscope cycle, as every other check sizes it: long enough to work the
+## bolt with the rifle down. tests/net/shot_check.gd carries the derivation.
+const CYCLE_TICKS := 90
+const SCOPE_AT := 70
+const FIRE_AT := 85
+const LANE_B_OFFSET := 43
 
 ## How often a peer records what it believed, in ticks. Only samples taken after
 ## the handover are compared: before it, the peers were in a different epoch and

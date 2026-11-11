@@ -48,9 +48,9 @@ const ROUND: RoundTuning = preload("res://resources/tuning/round.tres")
 const SAMPLE_EVERY := 15
 
 ## The harness rider's own quickscope cycle, as every other check sizes it.
-const CYCLE_TICKS := 80
-const SCOPE_AT := 62
-const FIRE_AT := 75
+const CYCLE_TICKS := 90
+const SCOPE_AT := 70
+const FIRE_AT := 85
 const FIRE_WITHIN_M := 300.0
 ## Where the harness aims: the head, so its own shots can end a round.
 const HEAD_POINT := Vector3(0.0, 2.86, 0.1)

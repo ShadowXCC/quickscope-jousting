@@ -37,11 +37,11 @@ const ROUND: RoundTuning = preload("res://resources/tuning/round.tres")
 const SAMPLE_EVERY := 15
 
 ## The quickscope cycle, as the other checks size it.
-const CYCLE_TICKS := 80
-const SCOPE_AT := 62
-const FIRE_AT := 75
+const CYCLE_TICKS := 90
+const SCOPE_AT := 70
+const FIRE_AT := 85
 ## Lane B fires out of phase with lane A.
-const LANE_B_OFFSET := 37
+const LANE_B_OFFSET := 43
 ## Only shoot while closing and inside this.
 const FIRE_WITHIN_M := 260.0
 ## How often a second raises the glass, in ticks, and for how long.

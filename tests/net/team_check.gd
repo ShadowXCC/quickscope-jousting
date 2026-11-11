@@ -37,14 +37,14 @@ const ROUND: RoundTuning = preload("res://resources/tuning/round.tres")
 ## reports can be read against each other.
 const SAMPLE_EVERY := 15
 
-## The quickscope cycle, as tools/round_check.sh sizes it: longer than the bolt,
-## with the scope earned fresh each time.
-const CYCLE_TICKS := 80
-const SCOPE_AT := 62
-const FIRE_AT := 75
+## The quickscope cycle, as tools/round_check.sh sizes it: long enough to work
+## the bolt with the rifle down, with the scope earned fresh each time.
+const CYCLE_TICKS := 90
+const SCOPE_AT := 70
+const FIRE_AT := 85
 ## Lane B fires out of phase with lane A, so the two teams are not trading shots
 ## on the same tick for the whole run.
-const LANE_B_OFFSET := 37
+const LANE_B_OFFSET := 43
 
 ## Only shoot while closing and inside this, so rounds are not spent on a gap
 ## that is reopening.

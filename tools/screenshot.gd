@@ -30,10 +30,12 @@ const RIFLE: RifleTuning = preload("res://resources/tuning/rifle.tres")
 const HEAD_POINT := Hitboxes.HEAD_CENTRE
 ## Hold fire until the pair are this close, in metres.
 const FIRE_WITHIN_M := 300.0
-## The quickscope, in ticks: scope up, then fire as it seats. The 13 ticks
-## between them are 216 ms, inside the 180-280 ms snap window.
-const SCOPE_AT := 62
-const FIRE_AT := 75
+## The quickscope, in ticks: scope up, then fire as it seats. netfox stamps
+## input two ticks ahead, so the 15 between them are 13 ticks of scope-in -
+## 216 ms, inside the 180-280 ms snap window - and the rest of the cycle is the
+## unscoped run the bolt is worked in.
+const SCOPE_AT := 70
+const FIRE_AT := 85
 const CYCLE_TICKS := 90
 
 var _out := "/tmp/quickscope-shots"

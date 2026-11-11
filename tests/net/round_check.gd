@@ -54,14 +54,15 @@ const HEAD_POINT := Hitboxes.HEAD_CENTRE
 ## second has been handed over.
 const FIRE_WITHIN_M := 240.0
 
-## The quickscope cycle, in ticks. Longer than the bolt (54 ticks, or 65 wounded)
-## so a wounded rider is never refused its own rhythm.
-const CYCLE_TICKS := 80
-const SCOPE_AT := 62
-const FIRE_AT := 75
+## The quickscope cycle, in ticks. The bolt is worked with the rifle down, so a
+## cycle has to hold a whole unscoped run - 65 ticks for a wounded rider, and
+## this leaves 70 - as well as the snap window. tests/net/shot_check.gd carries the derivation.
+const CYCLE_TICKS := 90
+const SCOPE_AT := 70
+const FIRE_AT := 85
 ## Lane B fires out of phase with lane A, so the two are never resolving a shot
 ## on the same tick.
-const LANE_B_OFFSET := 37
+const LANE_B_OFFSET := 43
 
 ## How often a peer records what it believed, in ticks. Every tick would make the
 ## comparison message enormous for no gain: the phase changes a dozen times in a

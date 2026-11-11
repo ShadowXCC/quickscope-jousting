@@ -41,14 +41,15 @@ const HEAD_POINT := Hitboxes.HEAD_CENTRE
 const FIRE_WITHIN_M := 420.0
 
 ## The quickscope cycle, in ticks. The fire tick sits 13 ticks after the scope
-## comes up - 216 ms, inside the 180-280 ms snap window - so the harness is
-## quickscoping rather than holding a scope and hoping.
-const CYCLE_TICKS := 80
-const SCOPE_AT := 62
-const FIRE_AT := 75
+## really comes up - 216 ms, inside the 180-280 ms snap window - so the harness
+## is quickscoping rather than holding a scope and hoping, and the unscoped run
+## is long enough to work the bolt. tests/net/shot_check.gd carries the derivation.
+const CYCLE_TICKS := 90
+const SCOPE_AT := 70
+const FIRE_AT := 85
 ## Lane B fires out of phase with lane A, so the two are never resolving a shot
 ## on the same tick.
-const LANE_B_OFFSET := 37
+const LANE_B_OFFSET := 43
 
 ## How often a peer records what it believed, in ticks.
 const SAMPLE_EVERY := 15

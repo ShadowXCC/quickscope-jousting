@@ -49,10 +49,10 @@ const FIRE_WITHIN_M := 420.0
 ## The quickscope cycle, in ticks - the same numbers tools/match_check.sh rides
 ## to, so the shot is taken 216 ms after the scope comes up and lands inside the
 ## 180-280 ms snap window.
-const CYCLE_TICKS := 80
-const SCOPE_AT := 62
-const FIRE_AT := 75
-const LANE_B_OFFSET := 37
+const CYCLE_TICKS := 90
+const SCOPE_AT := 70
+const FIRE_AT := 85
+const LANE_B_OFFSET := 43
 
 ## The meshes that take paint, and the ones that must never. See
 ## [method MountView.paint] and [method RiderView.paint] for why each is on the

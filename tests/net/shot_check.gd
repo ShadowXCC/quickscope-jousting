@@ -60,21 +60,27 @@ const RIFLE: RifleTuning = preload("res://resources/tuning/rifle.tres")
 const DEFAULT_TICKS := 900
 const DEFAULT_TIMEOUT := 90
 
-## The quickscope cycle, in ticks. Longer than the 54-tick bolt so no shot is
-## ever refused for a cooldown that had not finished.
-const CYCLE_TICKS := 66
+## The quickscope cycle, in ticks.
+##
+## [b]Sized by the wounded bolt, not the clear one.[/b] The bolt is worked with
+## the rifle down, so a cycle has to hold a whole unscoped run: 54 ticks clear,
+## 65 with a wound. netfox stamps input two ticks ahead, so a scope released at
+## position 0 is really down from position 2 - which leaves positions 2-71
+## unscoped, 70 ticks, the bolt home at 56 clear and at 67 wounded, both before
+## the scope goes back up at 72.
+const CYCLE_TICKS := 90
 ## Tick within the cycle that the scope goes up.
-const SCOPE_AT := 2
+const SCOPE_AT := 70
 ## Tick within the cycle that the trigger is pulled.
 ##
-## netfox stamps input two ticks ahead, so the scope really starts counting at
-## SCOPE_AT + 2 and this leaves about 230 ms of scope-in - the middle of the
-## 180-300 ms snap window, with room either side for a frame that ran two ticks
-## of the loop at once.
-const FIRE_AT := 17
+## 85 - (70 + 2) is 13 ticks of scope-in, 217 ms: the middle of the 180-280 ms
+## snap window, with room either side for a frame that ran two ticks of the loop
+## at once. Deliberately the same 13 ticks this harness had before the schedule
+## was resized, so the window arithmetic did not move with it.
+const FIRE_AT := 85
 ## Lane B's cycle is offset, so the two riders are never firing on the same tick
 ## and a mistake cannot cancel itself out by symmetry.
-const LANE_B_OFFSET := 33
+const LANE_B_OFFSET := 43
 
 ## Where on the opponent every shot is aimed: the upper torso, in rider-local
 ## space.
@@ -245,10 +251,11 @@ func _build_sim() -> void:
 	_sim.rifle_tuning = RIFLE
 	# This harness measures where the host said a round went, and nothing else.
 	#
-	# The economy would have it firing two rounds in every nine - the bolt is
-	# 54 ticks and the cycle here is 66 - and the damage model would kill the
-	# target twice over inside a run, ending the round and putting both riders
-	# back on the line mid-measurement. Both are M3's own business and are
+	# The economy hands out three rounds a pass and this schedule pulls the
+	# trigger every 90 ticks, so most of a run would be refused for an empty
+	# chamber rather than measured - and the damage model would kill the target
+	# twice over inside a run, ending the round and putting both riders back on
+	# the line mid-measurement. Both are M3's own business and are
 	# checked by tests/sim/ammo_economy_test.gd, tests/sim/damage_test.gd and
 	# tools/round_check.sh.
 	_sim.unlimited_ammo = true
