@@ -148,6 +148,13 @@ func _shoot() -> void:
 		return
 	if sim.fire(rider):
 		_fire_wanted_tick = -1
+		return
+	# A chamber that is spent with the scope still up is not a bolt about to
+	# clear: no amount of buffering changes it, because the cycle does not even
+	# start until the player comes off the scope. Dropped now rather than
+	# retried for six ticks, which also makes the dry click one per press.
+	if rider.spent_and_scoped():
+		_fire_wanted_tick = -1
 
 
 func _advance_aim() -> void:

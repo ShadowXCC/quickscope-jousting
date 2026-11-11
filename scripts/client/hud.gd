@@ -318,8 +318,14 @@ func _refresh_ammo() -> void:
 	if not carrying:
 		_bolt_label.text = ""
 		return
-	var bolt := rifle.bolt_remaining(NetworkTime.tick, _rider.wounds())
-	if bolt > 0:
+	# [b]Three states, and the order matters.[/b] bolt_remaining_at is 0 while
+	# the chamber is spent and the scope is still up, because the cycle has not
+	# started - the rifle is waiting on the player, not on itself. So that case
+	# is asked first and named for the thing the player has to do, because
+	# nobody would guess the rule from a word like SPENT.
+	if _rider.spent_and_scoped():
+		_bolt_label.text = "UNSCOPE"
+	elif _rider.bolt_remaining_at(NetworkTime.tick) > 0:
 		_bolt_label.text = "BOLT"
 	elif ammo <= 0:
 		_bolt_label.text = "EMPTY"

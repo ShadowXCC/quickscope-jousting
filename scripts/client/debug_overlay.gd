@@ -61,7 +61,7 @@ func _lines() -> PackedStringArray:
 	# The version comes from the project; the milestone blurb is hand-written and
 	# has to be changed with it. M12 shipped a frame captioned "M11" because only
 	# the number updates itself, and it is in the top-left of every screenshot.
-	lines.append("%s  —  M12 generated combatants  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
+	lines.append("%s  —  unscope to cycle the bolt  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
 	lines.append("%s  ·  %s" % [NetClock.describe(), _sim.rules.describe()])
 	lines.append("peer %d  tick %d  rtt %.0f ms  %.0f fps" % [
 		multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 0,
@@ -102,12 +102,15 @@ func _lines() -> PackedStringArray:
 			state = "SNAP"
 		elif me.scope_time > 0.0:
 			state = "SCOPED"
-		lines.append("rifle: %s  cone %.2f deg  sway %.0f%%  bolt %d ticks  ammo %d  shots %d" % [
+		lines.append("rifle: %s  cone %.2f deg  sway %.0f%%  bolt %d ticks%s  ammo %d  shots %d" % [
 			state,
 			me.rifle.cone_deg(me.scope_time),
 			me.rifle.total_sway_scale(me.scope_time, me.speed, me.tuning,
 				NetworkTime.tick, me.wounds(), me.graze_tick) * 100.0,
-			me.rifle.bolt_remaining(NetworkTime.tick, me.wounds()),
+			me.bolt_remaining_at(NetworkTime.tick),
+			# 0 ticks and a spent chamber are not the same thing: the cycle has
+			# not started, and will not until the scope comes down.
+			"  (spent, scope up)" if me.spent_and_scoped() else "",
 			me.rifle.ammo,
 			me.rifle.shots_fired,
 		])
@@ -129,6 +132,6 @@ func _lines() -> PackedStringArray:
 		lines.append("last shot: %s" % _last_shot)
 
 	lines.append("")
-	lines.append("W/S throttle · A/D weave · Q/E lean · RMB scope · LMB fire")
+	lines.append("W/S throttle · A/D weave · Q/E lean · RMB scope (release to cycle) · LMB fire")
 	lines.append("Enter ready · Space skip killcam · R restart round (rematch once the match is run) · B target · Esc release")
 	return lines

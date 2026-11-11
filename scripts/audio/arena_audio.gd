@@ -37,8 +37,6 @@ const STRIDE_M := 6.0
 const BEATS_PER_STRIDE := 4
 ## Below this the animal is not galloping and its feet are not worth a cue.
 const HOOF_SPEED := 3.0
-## Seconds after a shot that the bolt is worked, on your own rifle.
-const BOLT_AFTER := 0.34
 ## How loud the ground is under everything else.
 const WIND_DB := -17.0
 const CROWD_DB := -23.0
@@ -52,6 +50,9 @@ var _sim: MatchSim
 var _views: Array[PlayerView] = []
 ## lane -> the last beat of its stride that was cued.
 var _stride := {}
+## Ticks left on each local lane's bolt, as it was last looked at, so the two
+## edges worth hearing can be spotted. See _hear_the_bolt.
+var _bolt := {}
 var _ambience: Array[AudioStreamPlayer] = []
 
 
@@ -62,6 +63,7 @@ func attach(sim: MatchSim, p_mixer: AudioMixer, views: Array[PlayerView]) -> voi
 	sim.shot_fired.connect(_on_shot_fired)
 	sim.shot_resolved.connect(_on_shot_resolved)
 	sim.rounds_chambered.connect(_on_rounds_chambered)
+	sim.trigger_refused.connect(_on_trigger_refused)
 	_raise_ambience()
 
 
@@ -106,13 +108,12 @@ func _on_shot_fired(shot: Dictionary) -> void:
 	if mixer == null or not local_lanes.has(int(shot.get("lane", -1))):
 		return
 	mixer.play(SoundBank.RIFLE_NEAR, SoundField.at_hand(1.0))
-	# The bolt, a third of a second later: it is the player's own rifle cycling
-	# and it is the cue that the next round is on its way. A dry chamber says so
-	# instead.
-	var shooter := _sim.rider_for_lane(int(shot.get("lane", -1))) if _sim != null else null
-	var empty := shooter != null and shooter.rifle != null and shooter.rifle.ammo <= 0
-	var after := SoundBank.DRY if empty else SoundBank.BOLT
-	_after(BOLT_AFTER, after)
+	# The bolt is not played here any more. It used to be a fixed third of a
+	# second after the shot, which is now the wrong moment twice over: the cycle
+	# does not start until the carrier comes off the scope, and the round going
+	# home is worth hearing as well. Both are transitions in replicated state,
+	# so they are watched in _process - the same discipline the hoofbeats are
+	# on. See _hear_the_bolt.
 
 
 ## The host has answered for a shot - anybody's. What plays is the strike, and,
@@ -171,6 +172,7 @@ func _on_rounds_chambered(_tick: int, rounds: int) -> void:
 func _process(_delta: float) -> void:
 	if mixer == null or _sim == null:
 		return
+	_hear_the_bolt()
 	var here := ears()
 	if here.is_empty():
 		return
@@ -192,6 +194,48 @@ func _process(_delta: float) -> void:
 		_stride[lane] = beat
 		mixer.play(SoundBank.HOOF,
 			SoundField.hear(where, ear, SoundBank.carry(SoundBank.HOOF)))
+
+
+## The trigger pulled on a chamber that is spent with the scope still up.
+##
+## Local lanes only, for the reason the rifle report is: a bot's machine is the
+## host, so without the guard the host hears a dry click for a knight 300 m
+## down the lane.
+func _on_trigger_refused(lane: int) -> void:
+	if mixer == null or not local_lanes.has(lane):
+		return
+	mixer.play(SoundBank.DRY, SoundField.at_hand(0.7))
+
+
+## The bolt, heard where it is actually worked.
+##
+## Two edges, and both matter to play. [b]The cycle starting[/b] is the rifle
+## coming down off a spent chamber - the moment the player gave something up
+## for the shot they took. [b]The round going home[/b] is the one cue they
+## cannot see: the cycle runs while they are unscoped and watching the field, so
+## "ready" has to arrive by ear or they put the scope up early and find out the
+## slow way.
+##
+## A dry chamber says so instead of the first, which is the same substitution
+## the old fixed-delay cue made.
+func _hear_the_bolt() -> void:
+	for lane: int in local_lanes:
+		var mount: Mount = _sim.mounts.get(lane)
+		if mount == null or mount.rifle == null:
+			_bolt.erase(lane)
+			continue
+		var carrier := mount.carrier_at(NetworkTime.tick) as Rider
+		if carrier == null:
+			_bolt.erase(lane)
+			continue
+		var left := carrier.bolt_remaining_at(NetworkTime.tick)
+		var was := int(_bolt.get(lane, 0))
+		_bolt[lane] = left
+		if was <= 0 and left > 0:
+			mixer.play(SoundBank.DRY if mount.rifle.ammo <= 0 else SoundBank.BOLT,
+				SoundField.at_hand(0.9))
+		elif was > 0 and left <= 0 and mount.rifle.ammo > 0:
+			mixer.play(SoundBank.CHAMBER, SoundField.at_hand(0.8))
 
 
 ## Play [param id] flat, [param seconds] from now.
