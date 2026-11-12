@@ -114,9 +114,10 @@ func test_the_previews_wear_the_camo_the_profile_has_on() -> void:
 
 	# [b]Some of the meshes, not all of them, and that is M13 rather than a
 	# weakening.[/b] The preview used to be four primitives that were all painted.
-	# It is now the real rifle, which has woodwork the camo deliberately never
-	# touches ([method KitArt.painted_parts]: a painted walnut stock is a
-	# different object), and the real horse, whose mane, hooves and eyes are a
+	# It is now the real rifle, which has furniture the camo deliberately never
+	# touches ([method KitArt.painted_parts]: the grip, the magazine, the bolt and
+	# the bipod stay dark, because that is what keeps a pattern legible on an
+	# object 5 cm across), and the real horse, whose mane, hooves and eyes are a
 	# second surface no camo reaches. So what has to be true is that the camo is
 	# on the preview at all, and that nothing wearing a camo is wearing the wrong
 	# one.

@@ -1,5 +1,106 @@
 # Changes
 
+## 0.13.4 - the rifle is the rifle the plan named (2026-11-12)
+
+`docs/DESIGN.md`'s first paragraph has named the **CheyTac M200 Intervention** as
+this game's rifle since M0, and for thirteen milestones the model was a generic
+walnut-stocked bolt gun that shared none of its silhouette. This is the geometry
+inside `KitArt.rifle()` replaced with the rifle the document always meant.
+Nothing in the simulation changed: the muzzle, the sight, the bore offset and
+the hit volumes are the numbers they were.
+
+Verified: `tools/run_tests.sh` end to end - 525 gdUnit4 cases and every section
+but one - `tools/pageant_check.sh` with the drawn muzzle still on `MUZZLE_Z`,
+`tools/shot_check.sh` across the whole sweep to 600 ms, `tools/perf_check.sh`
+A/B against `28f0a5f`, and the rifle looked at in a rendered side elevation and
+a three-quarter view rather than only measured - because every check in this
+repository can pass on art that is wrong.
+
+**`tools/migration_check.sh` fails, and this change is not why.** The `far` arm
+at 250 ms round trip: `ammo [2, 2]` becomes `[3, 2]` and a wound is erased,
+which is word for word the fault 0.13.2 describes fixing. Stashing everything
+below and running the same check on a clean `28f0a5f` fails identically, so it
+is pre-existing; v0.13.3 reported the suite green at that same commit, so it is
+also intermittent - consistent with 0.13.2's own note that the latency decides
+an ordering and "both orderings happen". It is written down here rather than
+left as an unexplained red check, and it is not fixed here: it is `RoundFlow`
+and host migration, and nothing to do with a rifle's geometry.
+
+**What an M200 is, in the order it reads at range**
+- A fat ported muzzle brake. A long stepped heavy barrel. An aluminium chassis
+  instead of woodwork. A box magazine standing proud under the receiver. A
+  separate pistol grip. A skeleton buttstock with an open gap through it.
+- All six are there now, and there is no wood anywhere on the rifle, because
+  there is none on that one. `WOOD` is gone from `kit_art.gd` with the fore-end,
+  the wrist and the butt it coloured. `docs/DESIGN.md` asks for the contrast of
+  a modern rifle in a medieval world; that comes from the rifle being modern,
+  not from it being half-timbered.
+- Flutes are the one signature that is *not* modelled. A flute is a groove, and
+  additive primitives cannot cut one. Three barrel diameters stepping down read
+  as a heavy target barrel from the side at two meshes, where a ring of fake
+  flutes would cost six for pixels nobody resolves.
+
+**The brake is a sleeve over the barrel, not the end of it**
+- `tools/pageant_report.gd` reads the mesh named `Barrel` and fails the build if
+  its tip is more than 2 cm from `MUZZLE_Z`, because the drawn muzzle has to be
+  where a tracer leaves. Butting a brake onto a shortened barrel would have
+  moved it 12 cm and failed that check.
+- A real brake is threaded onto a muzzle with the bore running through it, so
+  modelling it as a sleeve over the barrel's last 12 cm is both what the rifle
+  looks like and the only shape that keeps the check green. The reason is
+  written at `BRAKE_FROM` rather than only here.
+
+**The camo line moved from wood-against-metal to furniture-against-chassis**
+- The old rule put paint on the barrel and the scope and kept it off the
+  woodwork, on the grounds that a painted walnut stock is a different object.
+  With no walnut left, that rule would have rendered the fore-end and the whole
+  buttstock in plain gunmetal under every camo - which is most of what you see
+  of a rifle from the side.
+- So the line is where the real one is: the aluminium takes the finish, the
+  polymer and steel furniture do not. Paint now covers the barrel, brake, scope,
+  objective bell, turrets, receiver, rail, fore-end, stock struts and cheek
+  piece; the grip, trigger, magazine, bolt, brake ports, rings, ribs and bipod
+  stay dark. More of each camo is visible than before.
+- What has not changed is *why* there is a line: a camo is legible on an object
+  5 cm across only if something on it stays dark.
+
+**The 7-degree scoped-view rule is weaker than it reads, and that is what paid
+for the brake**
+- M12 placed the rail and the bipod by one rule: nothing within 7 degrees of the
+  sight axis, because that is half of `fov_scoped` and anything inside it is
+  drawn across the player's sight picture.
+- It has not been load-bearing since M11. The whole rifle is on its owner's body
+  cull layer and `CameraRig.hide_own_parts_blend` drops it at a scope blend of
+  0.25, so at full scope the rifle is not drawn at all - and at 0.25 the camera
+  is still most of the way out on the third-person orbit. The committed barrel
+  and breech have always sat inside that cone anyway: a bore 6.2 cm under the
+  sight line is 1.8 degrees off it at the muzzle.
+- So the brake, the objective bell and the scope turrets sit where the real
+  rifle has them, near and above the sight axis. The rail and the bipod keep
+  M12's numbers regardless - they are good numbers and nothing about an M200
+  wants them moved.
+
+**Both ends of this rifle are nailed down, which is why the stock is short**
+- An M200 is 54 per cent barrel. Inside a 1.5 m envelope with the sight at the
+  origin, that leaves 0.22 m of stock where the real rifle has 0.33.
+- `BUTT_Z` cannot grow to fix it: at +0.2 the pad clears the rider's 0.32 m
+  torso capsule by about 7 cm, and by +0.34 it is inside its chest. So the
+  skeleton's open gap carries the read instead of the stock's length - which is
+  the right trade anyway, since the hole through the stock is what the rifle is
+  identified by from the side.
+
+**What it costs**
+- 33 meshes and 488 triangles, against 19 and 276 for the rifle it replaces. A
+  dressed mount carries two and went from 2,634 triangles to 3,058, against the
+  7,000 `tools/forge_check.sh` holds it under.
+- Draw calls went from 166 to 169 at one viewport and from 285 to 320 at two,
+  with mean frame time unchanged at 6.2-6.3 ms. **That is a desktop RTX 3080 and
+  says nothing about a Deck**, which is what `docs/DESIGN.md` actually targets;
+  the Deck numbers are still owed, as they were before this.
+- Measured with `ART_DEBUG=1`, which bills every mesh on a mount, rather than
+  estimated. The class comment carries the measured numbers, not the guess that
+  was written beside them first.
+
 ## 0.13.3 - the menus speak, and the lists sound like stone (2026-11-12)
 
 Four sounds have been in the build since M11, generated, committed and pinned
