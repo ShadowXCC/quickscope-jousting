@@ -48,6 +48,14 @@ $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bi
 	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
 
+step "M13 ground check: the ground is generated, placed, desaturated and bare"
+# M13's done-when, for the half a harness can answer. The other half is a
+# picture: tools/ground_shots.sh. It runs before the forge check because what it
+# proves first is that nothing downloaded is left in the repository at all.
+tools/ground_check.sh 2>&1 | tail -8 | grep -E "ground check: (PASS|FAIL)" \
+	|| failed+=("ground check")
+sleep 3
+
 step "M12 forge check: the combatants are generated, fit, paint and regenerate"
 # M12's done-when, for the half a harness can answer. The other half is a
 # picture: tools/forge_shots.sh.

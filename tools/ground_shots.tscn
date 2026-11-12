@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1gshots0m13"]
+
+[ext_resource type="Script" path="res://tools/ground_shots.gd" id="1_gshots"]
+
+[node name="GroundShots" type="Node3D"]
+script = ExtResource("1_gshots")

@@ -38,27 +38,24 @@ already being used by the M1 and M2 checks.
 `tools/net_sim.py` is also taken from nOSS (its `tools/net_sim.py`). Standard
 library Python only, no dependency to install.
 
-**M11 is the first milestone that downloaded anything since M0**, and it
-downloaded art. Three CC0 packs, vendored into `resources/art/` and committed:
+**M11 is the only milestone that has ever downloaded anything since M0**, and
+it downloaded art: three CC0 1.0 packs vendored into `resources/art/` and
+committed - Quaternius's animated horse (1.1 MB) and knight (2.1 MB), and 11 of
+Kenney's Castle Kit 2.0 models with one texture (0.2 MB).
 
-| What | Where | Size | Why | Remove with |
-|---|---|---|---|---|
-| Quaternius's animated horse (1 of 7 animals) | `resources/art/horse/` | 1.1 MB | **Nothing loads it since M12** - the horse is generated. Kept until M13 removes all three packs together | `rm -rf resources/art/horse` |
-| Quaternius's animated knight | `resources/art/knight/` | 2.1 MB | **Nothing loads it since M12** - the rider is generated. Kept until M13 | `rm -rf resources/art/knight` |
-| Kenney's Castle Kit 2.0 (11 of 79 models + one texture) | `resources/art/castle/` | 0.2 MB | The banner, the fencing, the lists, the towers, the trees | `rm -rf resources/art/castle` |
+**All three were deleted in M13, and there is nothing left to remove.** M12
+replaced the two figure packs with generated models and M13 replaced the
+dressing, so `resources/art/` now holds only `generated/` - 19 `.tres` files,
+208 KB, every one of them written by `tools/gen_art.gd` from numbers in this
+repository. `resources/art/licenses/` went with them. The packs are in git
+history and nowhere else; `ATTRIBUTION.md` records what they were and why they
+are gone. `tools/ground_check.sh` fails the build if anything downloaded comes
+back.
 
-All three are **CC0 1.0**, which requires no attribution at all; `ATTRIBUTION.md`
-records where each came from anyway, and the packs' own licence files are kept
-verbatim in `resources/art/licenses/`. Only the files the game draws were
-vendored - 3.4 MB of the 16 MB that was downloaded. Nothing was modified: scale,
-facing, pose and materials are all applied at run time from numbers in
-`ArtLibrary`, `MountArt` and `RiderArt`, so the committed files are byte for
-byte what the artists published.
-
-To take the art back out: delete the three folders above and
-`resources/art/licenses/`, drop `ATTRIBUTION.md`, and delete
-`scripts/client/{art_library,mount_art,rider_art,bone_pose,kit_art}.gd`,
-`scripts/arena/arena_dressing.gd` and `tools/pageant_report.*`. The game then
+To take the art out altogether: `rm -rf resources/art` and delete
+`scripts/client/{art_library,mount_art,rider_art,kit_art,figure_spec,dressing_spec}.gd`,
+`scripts/arena/arena_dressing.gd`, `tools/gen_art.gd`,
+`tools/pageant_report.*`, `tools/forge_*` and `tools/ground_*`. The game then
 draws the greybox primitives it drew before M11, which are still in
 `scenes/rider/*.tscn` - `--greybox` runs exactly that configuration, so the
 result is a state the build can already be put into.
@@ -71,6 +68,14 @@ bytes exactly; `tools/pageant_check.sh` checks that it does. There is no sample
 to licence, credit or remove: `rm -rf resources/audio` and the game is silent.
 No audio library, no ffmpeg, no sox, no text-to-speech. Nothing was installed
 with apt, snap, flatpak or pip.
+
+**M12 and M13 added no software, and downloaded nothing.** The combatants and
+the ground are both written by `tools/gen_art.gd`, which is GDScript in this
+repository using nothing but Godot's own `ArrayMesh` - no modelling tool, no
+mesh library, no importer, no asset pack. The output is 208 KB of text `.tres`
+committed to the repository, and `tools/forge_check.sh` regenerates all 19 of
+them and diffs the bytes. Nothing new was installed with apt, snap, flatpak or
+pip; three packs were **removed** (see above).
 
 Build output, safe to delete any time: `export/`, `.godot/`.
 

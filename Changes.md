@@ -1,5 +1,106 @@
 # Changes
 
+## 0.13.0 - the ground is generated, and nothing is downloaded (2026-11-11)
+
+M12 generated the combatants and left the arena wearing Kenney's Castle Kit.
+M13 takes the ground: the same `tools/gen_art.gd` now writes twelve props as
+well as seven figure parts, `ArenaDressing` instances them at the placement
+numbers it already used, the armory previews the real horse and the real rifle,
+and the three CC0 packs are deleted rather than merely unloaded. Verified:
+`tools/ground_check.sh` (six sections), `tools/forge_check.sh` unchanged in what
+it measures, and eleven views from `tools/ground_shots.sh`.
+
+**The ground is answerable to the placement numbers, the way a figure is
+answerable to the hit volumes**
+- A prop stops nothing, so `tools/pageant_report.gd`'s four thresholds have
+  nothing to say about a tree. What a prop can get wrong is its **size**: the
+  dressing lays fence panels a metre apart, stacks tower courses every 1.6 m and
+  flies a pennant off a 2.2 m post, and each of those numbers was written
+  against a downloaded model of a particular size.
+- So `DressingSpec.EXTENTS` declares the box each prop must fit in and the
+  generator measures what it built against it, failing the run both ways. Over
+  the box is a fence that overlaps itself for 700 m. Under it - the half nobody
+  would ever have noticed - is a gap between every panel.
+- **Every prop is instanced at 1.0**, asserted over every transform in every
+  chunk. That is the ground's `scale_horse=1.0000`: the authored sizes and the
+  placement numbers are now one set of numbers. The only scales left are the
+  layout's own `tilt_height` / `tilt_thickness` on a unit lists panel, so moving
+  the tilt in the resource still moves the stone, and the seeded 0.8-1.3 jitter
+  that keeps a wood from looking stamped.
+
+**"Lane colour is the only saturated thing on screen" is now a measurement**
+- It is a claim about every colour table at once, so it cannot live in a comment
+  beside one of them. `tests/client/dressing_palette_test.gd` reads the prop
+  palette, `ArenaBuilder.COLOURS`, and the sky and fog - which moved out of
+  `_build_lighting` into constants so it could - and holds the ground under
+  **0.35** of saturation, the sky under 0.45, with both lane colours required to
+  clear **0.60**.
+- It asserts the **gap** as well, because two tables that each pass their own
+  ceiling could still sit a hundredth apart, at which point every test is green
+  and the claim is false.
+- Saturation rather than brightness: the turf and the stone may be light or
+  dark, and what finds a 20 px rider at 400 m is hue. Exempt, and said so: lane
+  colour, which is the thing that is meant to be saturated, and the practice
+  dummies, which are targets in a training mode rather than scenery.
+
+**Pavilions, which is the one thing M13 adds rather than replaces**
+- Four tents behind the start lines, outside the rail and inside the tower ring,
+  so the end of a 700 m lane reads as somewhere a tournament is being held
+  rather than as where the ground stops. Nothing new in the corridor a rider
+  actually looks down.
+- The seeded wood had to be kept out of them by **rejection**, because the
+  scenery is scattered exactly where the tents now stand - otherwise a large
+  tree grows through a tent roof, in the same place on every peer, for ever. A
+  rejection is still a function of the same seed, so every peer rejects the same
+  placements and the arena stays identical everywhere.
+- A pennant is painted the colour of the lane it marks, which is the only
+  information the scenery carries. It cannot compete with a rider's banner: the
+  dressing fades out at 340 m, well inside the fog.
+
+**Two bugs a check could not have found, and the pictures did**
+- **An unpainted horse drew white.** `MountArt.paint(null)` meant "the model's
+  own colouring" - which an imported mesh has and a generated one does not, since
+  `tools/gen_art.gd` bakes geometry and no materials at all. Two ordinary paths
+  pass null: the second or so between a mount spawning and the loadout table
+  being published, and `Loadout.BARE`, which is a player choosing "no paint" in
+  the armory. Null now means the hide. Shipped at M12, invisible to every check,
+  because the fit report measures where geometry is and the forge report always
+  had a camo in hand.
+- **A doorway or an arrow slit standing proud of a wall was wound against the
+  cull and was not drawn at all.** Every other shape the generator builds is
+  closed, so whichever faces the engine keeps the silhouette is identical and
+  only the shading tells - and the shading of a flat grey box tells you nothing.
+  A single flat quad has no such cover. The slits were in the mesh, in the right
+  place, with normals pointing out of the wall, and nothing on screen; what
+  proved it was re-rendering that surface with culling disabled. The fix is the
+  one the banner always had - emit the quad twice, wound opposite ways - which
+  is why a banner has always been visible from both sides.
+- `tools/ground_shots.sh` exists because of these two. Eleven fixed views of the
+  real arena under its own sun and fog: the lane from the start line, mid-pass,
+  the crossing, the lists, the rails, a tower, a tent, the wood, the end of the
+  lane, and the banner head-on and side-on.
+
+**The banner, the preview and the packs**
+- The banner is **two crossed panels**. docs/DESIGN.md makes it the thing a
+  rider is spotted by at 500 m unscoped, and the plate it replaces is thin
+  across X - broadside from beside the horse, a bright line from in front of it,
+  which is where an opponent always is. Twelve triangles buys cloth on every
+  bearing. It hangs from the foot M11 fitted by screenshot, unchanged, because
+  `--greybox` still A/Bs against that plate.
+- The **armory preview instances `MountArt` and `KitArt`** instead of rebuilding
+  four primitives. Those need no simulation, so none of the old objection
+  applies - and it fixes what the preview is for, since M12 made the camo scales
+  tiles per unit of the figure's own object space while the preview was still
+  showing them on a capsule. The primitives stay as the `--greybox` fallback.
+- `resources/art/horse/`, `knight/`, `castle/` and `licenses/` are **deleted**,
+  along with `scripts/client/bone_pose.gd`, which had had no callers since M12.
+  `ArtLibrary` loses `instance()`, `mesh()`, `skeleton_under()` and
+  `player_under()`: every one of them existed to cope with a file this project
+  did not write. `ATTRIBUTION.md` now says nothing in this build is downloaded
+  and the check fails the build if that stops being true.
+- The whole dressing is **85,632 triangles in 49 draw calls** over 700 m, of
+  which a frame sees a few chunks. The Deck number is still owed.
+
 ## 0.12.1 — the bolt is worked unscoped (2026-11-11)
 
 The player had no reason ever to leave the scope: the bolt cycled while the

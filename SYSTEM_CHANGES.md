@@ -147,3 +147,20 @@ project directory, so there is nothing here to reverse.
   not run. The harnesses it re-timed open the same `127.0.0.1` UDP ports for
   the length of a run that they always did. `config/version` moved from 0.12.0
   to 0.12.1.
+
+## M13 (v0.13.0)
+
+No system changes. The generated ground is built by the same
+`tools/gen_art.gd` through the same pinned Godot already in `.tools/`, and
+committed as text resources in the repository. Two new harnesses -
+`tools/ground_check.sh` and `tools/ground_shots.sh` - run that same binary;
+neither opens a socket, and the shots tool opens a window to render into and
+writes PNGs to `/tmp` (overridable with `OUT`), which is what
+`tools/forge_shots.sh` and `tools/screenshot.sh` have always done.
+
+**Files were deleted rather than added**, and that is the only thing here worth
+noting: `resources/art/horse/`, `resources/art/knight/`, `resources/art/castle/`
+and `resources/art/licenses/` are gone from the working tree. They are in git
+history, so `git checkout 49b4342 -- resources/art` brings them back. Nothing
+was installed, uninstalled or configured outside the project directory.
+`config/version` moved from 0.12.1 to 0.13.0.

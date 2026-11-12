@@ -202,12 +202,39 @@ func _add_box(node_name: String, size: Vector3, where: Vector3, colour: Color, w
 ## Colour per solid box. Keyed by the ids [StaticWorld] gives them, so adding a
 ## box there and forgetting it here shows up as a glaring white obstacle rather
 ## than as an invisible one.
+##
+## [b]Held under a saturation ceiling by a test, with the sky and the posts
+## below (M13).[/b] docs/DESIGN.md's M13 done-when is that the scenery is
+## desaturated enough that lane colour is the only saturated thing on screen,
+## which is a claim about every colour in the build at once - so these are named
+## constants a test can read rather than literals inside
+## [method _build_lighting]. See [code]tests/client/dressing_palette_test.gd[/code]
+## and [constant DressingSpec.SCENERY_CEILING].
 const COLOURS := {
 	StaticWorld.ID_GROUND: Color(0.26, 0.28, 0.24),
 	StaticWorld.ID_TILT: Color(0.55, 0.52, 0.48),
 	StaticWorld.ID_RAIL_LEFT: Color(0.42, 0.36, 0.30),
 	StaticWorld.ID_RAIL_RIGHT: Color(0.42, 0.36, 0.30),
 }
+
+
+## The sky, which gets a little more colour than the ground does: it is behind
+## everything rather than on it, and a grey sky is a different game. Still well
+## under a lane. See [constant DressingSpec.SKY_CEILING].
+const SKY_TOP := Color(0.36, 0.47, 0.64)
+const SKY_HORIZON := Color(0.72, 0.74, 0.70)
+const SKY_GROUND_BOTTOM := Color(0.22, 0.22, 0.20)
+const SKY_GROUND_HORIZON := Color(0.58, 0.56, 0.50)
+const FOG := Color(0.72, 0.74, 0.72)
+
+## The range posts, alternating so a rider can count them going past rather than
+## just see a blur.
+const MARKER_SHADES := [0.62, 0.44]
+
+
+## What a range post at [param shade] is painted.
+static func marker_colour(shade: float) -> Color:
+	return Color(shade, shade * 0.95, shade * 0.85)
 
 
 ## Raise every solid box in the arena: the ground, the outer rails that tell a
@@ -278,15 +305,13 @@ func _build_range_markers() -> void:
 	var z := -half
 	var index := 0
 	while z <= half + 0.01:
-		# Alternating shades so a rider can count posts going past rather than
-		# just see a blur.
-		var shade := 0.62 if index % 2 == 0 else 0.44
+		var shade := MARKER_SHADES[index % MARKER_SHADES.size()] as float
 		for side in [-1.0, 1.0]:
 			var post := MeshInstance3D.new()
 			var mesh := BoxMesh.new()
 			mesh.size = Vector3(0.3, 2.2, 0.3)
 			post.mesh = mesh
-			post.material_override = _material(Color(shade, shade * 0.95, shade * 0.85))
+			post.material_override = _material(marker_colour(shade))
 			post.position = Vector3(side * layout.lane_width, 1.1, z)
 			markers.add_child(post)
 		z += marker_spacing
@@ -322,10 +347,10 @@ func _build_lighting() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var material := ProceduralSkyMaterial.new()
-	material.sky_top_color = Color(0.36, 0.47, 0.64)
-	material.sky_horizon_color = Color(0.72, 0.74, 0.70)
-	material.ground_bottom_color = Color(0.22, 0.22, 0.20)
-	material.ground_horizon_color = Color(0.58, 0.56, 0.50)
+	material.sky_top_color = SKY_TOP
+	material.sky_horizon_color = SKY_HORIZON
+	material.ground_bottom_color = SKY_GROUND_BOTTOM
+	material.ground_horizon_color = SKY_GROUND_HORIZON
 	sky.sky_material = material
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -334,7 +359,7 @@ func _build_lighting() -> void:
 	# the Mobile renderer minds.
 	env.fog_enabled = true
 	env.fog_density = 0.0012
-	env.fog_light_color = Color(0.72, 0.74, 0.72)
+	env.fog_light_color = FOG
 
 	var world := WorldEnvironment.new()
 	world.name = "WorldEnvironment"
