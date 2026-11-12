@@ -35,6 +35,11 @@ class_name LocalPlayer
 ## expect from a sniper; below 1.0 makes the scope deliberately heavier.
 @export var scoped_aim_multiplier := 1.0
 
+## The player's hip field of view in degrees, or 0 for the rifle's own
+## (v0.13.1). Set by [PlayerView] alongside the two sensitivities above, because
+## all three decide the same thing: how far the view travels for a given flick.
+var hip_fov := 0.0
+
 ## How long a trigger pull is held for while the bolt finishes cycling, in
 ## ticks. 6 is a tenth of a second.
 ##
@@ -166,7 +171,8 @@ func _advance_aim() -> void:
 	var scale := 1.0
 	if rider.rifle_tuning != null:
 		var blend := rider.rifle.scope_blend(rider.scope_time)
-		scale = rider.rifle_tuning.aim_scale_for(blend) * lerpf(1.0, scoped_aim_multiplier, blend)
+		scale = rider.rifle_tuning.aim_scale_for(blend, hip_fov) \
+			* lerpf(1.0, scoped_aim_multiplier, blend)
 
 	# Mouse: a fixed amount of aim per unit of motion, frame rate independent.
 	# Accumulated by the device between ticks, and nothing at all for a pad

@@ -92,6 +92,11 @@ var transport: NetTransport = null
 var is_server := false
 var is_up := false
 
+## Whether the tree is stopped for a pause menu, and the tick it stopped on.
+## See [method freeze].
+var _frozen := false
+var _frozen_tick := -1
+
 ## Whether this session was asked for as practice - host alone against a target
 ## rather than wait for a second player.
 ##
@@ -162,6 +167,15 @@ var requested_loadouts: Array = []
 ## needs a file the harness can write first and read afterwards. See
 ## [code]--stats-path[/code].
 var requested_stats_path := ""
+
+## Where the settings file lives, or empty for
+## [constant LocalSettingsStore.FILE] (v0.13.1).
+##
+## [b]Only a harness sets this[/b], for the reason
+## [member requested_stats_path] gives: a check that dialled the real player's
+## field of view down to 60 degrees to prove it could would be a test that
+## changes the thing it is testing. See [code]--settings-path[/code].
+var requested_settings_path := ""
 
 ## What to connect as, once somebody is ready for it. See [method request_host].
 var _pending := {}
@@ -294,6 +308,93 @@ func suspend() -> void:
 	_disconnect_session_signals()
 
 
+# --- The pause (v0.13.1) ---
+
+## Whether anybody else is in this session.
+##
+## [b]Peers, not [member is_server].[/b] A practice session is a listen server
+## with nobody on it, and so is a host still waiting on the line - both are
+## genuinely offline and can be stopped dead. A practice host somebody joined is
+## not, and neither is a client. What decides it is whether stopping this
+## machine would stop somebody else's pass.
+func is_solo() -> bool:
+	if multiplayer.multiplayer_peer == null:
+		return true
+	return multiplayer.get_peers().is_empty()
+
+
+## Whether the match is frozen. See [method freeze].
+func is_frozen() -> bool:
+	return _frozen
+
+
+## Stop the match where it stands, for a pause menu over a solo session.
+##
+## [b]A tree pause rather than [method suspend], and the difference is the
+## transport.[/b] Stopping netfox's clock does freeze the simulation - that is
+## the whole of the handover freeze, and docs/DESIGN.md says so - but
+## [method suspend] also closes the socket and drops the peer, and
+## [method _NetworkTime.start] sets the tick counter back to zero on the way in
+## again. A pause that reconnected the session and dated every wound a thousand
+## ticks in the future is not a pause. So this stops the tree instead: netfox's
+## autoloads are pausable, so no tick is emitted, and every rider, phase and
+## timer in the simulation stands still because all of them are functions of the
+## tick.
+##
+## [b]Only ever called where [method is_solo] holds.[/b] A pass with somebody
+## else in it keeps riding behind the menu - see [TournamentGrounds].
+func freeze() -> void:
+	if _frozen:
+		return
+	_frozen = true
+	_frozen_tick = NetworkTime.tick
+	get_tree().paused = true
+
+
+## Let it ride again, from the tick the freeze left on.
+##
+## [b]This is the line the pause turns on.[/b] netfox notices a pause
+## ([code]NOTIFICATION_UNPAUSED[/code], network-time.gd) and recovers from it by
+## reading the tick back off [NetworkTimeSynchronizer] - whose clock is
+## [code]Time.get_unix_time_from_system()[/code] plus an offset, which is wall
+## clock and does not stop for anything. Left alone, a thirty second pause snaps
+## the counter forward eighteen hundred ticks [i]without running them[/i]: in
+## this simulation every condition is remembered as the tick it landed on and
+## [RoundFlow] is a timeline of scheduled ticks, so the phase would jump a pass
+## ahead while the riders stood on the start line. That is M9's tick-rebase
+## problem arriving from the other direction, and it would be silent until
+## something desynced.
+##
+## So both clocks are set back to the frozen tick and netfox's own recovery is
+## stood down, which is exactly what [method _NetworkTime.start] does on the way
+## in (network-time.gd, "Set initial clock state"). The tree is unpaused first
+## because that is when netfox latches the notification; overruling it
+## afterwards is what makes this deterministic rather than a race with the
+## length of one frame.
+func thaw() -> void:
+	if not _frozen:
+		return
+	_frozen = false
+	get_tree().paused = false
+	_realign_clock(_frozen_tick)
+
+
+## Put netfox's two clocks back on [param tick]. See [method thaw].
+func _realign_clock(tick: int) -> void:
+	if tick < 0:
+		return
+	var seconds := NetworkTime.ticks_to_seconds(tick)
+	# The sync clock first: netfox's pause recovery and its clock stretch are
+	# both differences against it, so a clock left on wall time would drag the
+	# tick loop back to the pause's length however the counter was set.
+	NetworkTimeSynchronizer._clock.set_time(seconds)
+	NetworkTime._clock.set_time(seconds)
+	NetworkTime._last_process_time = seconds
+	NetworkTime._next_tick_time = seconds
+	NetworkTime._tick = tick
+	NetworkTime._was_paused = false
+
+
 ## Become the host of a session that already exists, on [param port].
 ##
 ## Called by [HostMigration] on the elected peer, after [method suspend].
@@ -347,6 +448,14 @@ func _rebuild_link() -> NetTransport:
 ## being left deliberately.
 func close() -> void:
 	migration_armed = false
+	# A frozen tree outlives this scene, so the pause is lifted even on the way
+	# out: a menu that quit a match while it was frozen would otherwise hand
+	# Boot a paused lobby. No realignment, because there is no tick to go back
+	# to - the session being closed is the end of this epoch.
+	if _frozen:
+		_frozen = false
+		_frozen_tick = -1
+		get_tree().paused = false
 	if not is_up and transport == null:
 		return
 	NetworkTime.stop()

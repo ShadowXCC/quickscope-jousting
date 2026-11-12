@@ -1,0 +1,108 @@
+[gd_scene load_steps=3 format=3 uid="uid://cq1pause0m13a"]
+
+[ext_resource type="Script" path="res://scripts/ui/pause_menu.gd" id="1_pause"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.07, 0.07, 0.09, 0.94)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.55, 0.47, 0.3, 0.55)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+content_margin_left = 26.0
+content_margin_top = 20.0
+content_margin_right = 26.0
+content_margin_bottom = 20.0
+
+[node name="PauseMenu" type="CanvasLayer"]
+layer = 10
+process_mode = 3
+script = ExtResource("1_pause")
+
+[node name="Screen" type="Control" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 1
+
+[node name="Dim" type="ColorRect" parent="Screen"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 0
+color = Color(0.02, 0.02, 0.03, 0.72)
+
+[node name="Main" type="PanelContainer" parent="Screen"]
+custom_minimum_size = Vector2(340, 0)
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="Panel" type="VBoxContainer" parent="Screen/Main"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Screen/Main/Panel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.89, 0.72, 1)
+theme_override_font_sizes/font_size = 26
+text = "REINED IN"
+
+[node name="Note" type="Label" parent="Screen/Main/Panel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78, 0.76, 0.7, 1)
+autowrap_mode = 3
+text = "The match is stopped."
+
+[node name="Resume" type="Button" parent="Screen/Main/Panel"]
+layout_mode = 2
+text = "Ride on"
+
+[node name="Settings" type="Button" parent="Screen/Main/Panel"]
+layout_mode = 2
+text = "Settings"
+
+[node name="Leave" type="Button" parent="Screen/Main/Panel"]
+layout_mode = 2
+text = "Leave the match"
+
+[node name="Quit" type="Button" parent="Screen/Main/Panel"]
+layout_mode = 2
+text = "Quit to desktop"
+
+[node name="Settings" type="PanelContainer" parent="Screen"]
+visible = false
+custom_minimum_size = Vector2(540, 0)
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="Panel" type="VBoxContainer" parent="Screen/Settings"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Screen/Settings/Panel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.89, 0.72, 1)
+theme_override_font_sizes/font_size = 26
+text = "SETTINGS"
+
+[node name="Rows" type="VBoxContainer" parent="Screen/Settings/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Back" type="Button" parent="Screen/Settings/Panel"]
+layout_mode = 2
+text = "Back"

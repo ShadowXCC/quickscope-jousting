@@ -10,6 +10,7 @@ extends Node
 ##
 ##   tools/screenshot.sh                   # the default sweep, 1280x800
 ##   tools/screenshot.sh --players=2       # splitscreen, two riders driven
+##   tools/screenshot.sh --pause           # the pause menu, over a frozen pass
 ##
 ## [b]It drives the rider directly, after taking the player's hands off.[/b] The
 ## arena attaches a [LocalPlayer] that samples the keyboard every tick, which
@@ -45,6 +46,8 @@ var _timeout_sec := 90
 var _lobby_only := false
 ## Take the armory - both tabs - instead of riding a match (M8).
 var _armory_only := false
+## Open the pause menu mid-pass and photograph both of its panels (v0.13.1).
+var _pause_shot := false
 ## The paint to ride in, or empty for whatever the save file holds (M8).
 var _camo := ""
 
@@ -73,6 +76,11 @@ func _ready() -> void:
 	_parse_args()
 	DirAccess.make_dir_recursive_absolute(_out)
 	_deadline_msec = Time.get_ticks_msec() + _timeout_sec * 1000
+	# [b]This node has to outlive a pause of the tree (v0.13.1).[/b] The pause
+	# menu freezes a solo match, which is the whole point of photographing it -
+	# and a camera that froze with the match would take no picture of it and
+	# then never reach its own timeout either.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 	if _lobby_only or _armory_only:
 		# The menu, with nothing started: the one screen that is not reachable
@@ -158,6 +166,8 @@ func _parse_args() -> void:
 			_lobby_only = true
 		elif arg == "--armory":
 			_armory_only = true
+		elif arg == "--pause":
+			_pause_shot = true
 		elif arg.begins_with("--camo="):
 			_camo = value
 
@@ -199,6 +209,13 @@ func _on_local_rider_assigned(rider: Rider, slot: int) -> void:
 		func() -> void: _sim.set_local_ready(true, slot))
 	if slot != 0:
 		return
+
+	if _pause_shot:
+		# Mid-pass rather than on the line: the claim the picture has to carry
+		# is that this is a menu over a match in progress, not a title screen.
+		_capture_in(3.4, "pause-menu")
+		_capture_in(4.8, "pause-settings")
+		_capture_in(6.2, "quit")
 
 	# On the line first, so the prompt the arena shows while it waits for a
 	# rider to say it is ready gets into the sweep, then ready a moment later.
@@ -341,6 +358,15 @@ func _capture_in(seconds: float, name: String) -> void:
 
 
 func _capture(name: String) -> void:
+	# The two pause shots open the menu on their way past, so the picture is of
+	# the real screen the real key puts up rather than a scene stood up beside
+	# it. See TournamentGrounds.open_pause.
+	if name == "pause-menu" and _arena != null:
+		(_arena as Node).call("open_pause")
+	elif name == "pause-settings" and _arena != null:
+		var menu: PauseMenu = (_arena as Node).call("pause_menu")
+		if menu != null:
+			(menu.get_node("Screen/Main/Panel/Settings") as Button).pressed.emit()
 	# After the frame has actually been drawn, or the texture is last frame's.
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1pausechk13a"]
+
+[ext_resource type="Script" path="res://tests/net/pause_check.gd" id="1_pause"]
+
+[node name="PauseCheck" type="Node"]
+script = ExtResource("1_pause")

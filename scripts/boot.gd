@@ -42,6 +42,7 @@ class_name Boot
 ##   --camo=HORSE,RIFLE      paint for the first local player (M8)
 ##   --camo2=HORSE,RIFLE     paint for the second
 ##   --stats-path=PATH       where the progression save lives (harness only)
+##   --settings-path=PATH    where the settings file lives (harness only)
 ##   --migrate-port=N        port to listen on if elected host (M9)
 ##   --token=NAME            what this peer calls itself across a migration
 ##   --no-migrate            do not take a match over, and do not hand one on
@@ -129,6 +130,14 @@ var _auto_ready := false
 var _camo_override := {}
 ## Where the progression save lives. See [member NetClock.requested_stats_path].
 var _stats_path := ""
+## Where the settings file lives, and what came out of it (v0.13.1).
+var _settings_path := ""
+var _settings: LocalSettingsStore
+## Whether the command line named a volume. [code]--volume[/code] and
+## [code]--mute[/code] win over the settings file, which is what keeps
+## tools/perf_check.sh and tools/pageant_check.sh behaving however the player
+## left the slider.
+var _volume_named := false
 ## The match rules the host will play under, as the command line left them. The
 ## lobby shows these and may change them before anything is started; what the
 ## host actually plays is read back from the panel at that moment.
@@ -144,6 +153,7 @@ func _ready() -> void:
 	if _profile_sec > 0.0:
 		_start_profiler()
 	_open_store()
+	_open_settings()
 	_build_lobby()
 	_refresh()
 	print("\n".join(_report()))
@@ -175,6 +185,30 @@ func _open_store() -> void:
 	var err := _store.open()
 	if err != OK:
 		push_warning("[progression] %s would not open: error %d" % [_store.path, err])
+
+
+## Open the settings file and apply what is in it (v0.13.1).
+##
+## [b]Applied here, at startup, because two of these four numbers have nowhere
+## else to be applied.[/b] The volume is the process-wide Master bus and the
+## title screen has no mixer; the field of view and the two sensitivities are
+## read by the windows the arena builds, which open a store of their own. So
+## what this does is the volume, and then hands the rest on through
+## [member NetClock.requested_settings_path] so the arena opens the same file.
+##
+## [b]The command line still wins.[/b] [code]--volume[/code] and
+## [code]--mute[/code] are how every check in tools/ runs quietly, and a saved
+## setting that overrode them would make a harness's volume depend on what the
+## developer last dialled in.
+func _open_settings() -> void:
+	_settings = LocalSettingsStore.new(
+		_settings_path if _settings_path != "" else LocalSettingsStore.FILE)
+	var err := _settings.open()
+	if err != OK:
+		push_warning("[settings] %s would not open: error %d" % [_settings.path, err])
+	if not _volume_named:
+		_volume = _settings.settings.master_volume
+	AudioMixer.set_level(_volume)
 
 
 ## [code]--camo=horse_woodland,rifle_walnut[/code].
@@ -336,8 +370,10 @@ func _parse_args() -> String:
 			_set_pads(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--volume="):
 			_volume = clampf(float(arg.split("=", true, 1)[1]), 0.0, 1.0)
+			_volume_named = true
 		elif arg == "--mute":
 			_volume = 0.0
+			_volume_named = true
 		elif arg == "--audio-log":
 			_audio_log = true
 		elif arg == "--greybox":
@@ -358,6 +394,8 @@ func _parse_args() -> String:
 			_set_camo(1, arg.split("=", true, 1)[1])
 		elif arg.begins_with("--stats-path="):
 			_stats_path = arg.split("=", true, 1)[1]
+		elif arg.begins_with("--settings-path="):
+			_settings_path = arg.split("=", true, 1)[1]
 		elif arg.begins_with("--migrate-port="):
 			_migrate_port = clampi(int(arg.split("=", true, 1)[1]), 0, 65535)
 		elif arg.begins_with("--token="):
@@ -471,6 +509,7 @@ func _hand_over_devices() -> void:
 	# it - which is the same store either way, so there is nothing to reconcile.
 	NetClock.requested_loadouts = _session_loadouts()
 	NetClock.requested_stats_path = _stats_path
+	NetClock.requested_settings_path = _settings_path
 	# Identity and the successor's port, for a handover (M9). The token is only
 	# overridden when a flag named one: NetClock mints one for itself, and a
 	# harness names them so a log reads "alice" rather than a number.

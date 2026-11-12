@@ -33,6 +33,11 @@ var device: InputDevice
 ## The chair it is looking out of, or null while waiting for one.
 var rider: Rider
 
+## What this player dialled in (v0.13.1). The live object the arena holds, not
+## a copy: a slider moved in the pause menu has to reach the camera that is
+## already up.
+var settings: GameSettings
+
 var _sim: MatchSim
 var _viewport: SubViewport
 var _rig: CameraRig
@@ -45,10 +50,12 @@ var _replay_rig: CameraRig
 var _caption: Label
 
 
-func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: float = 1.0) -> void:
+func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: float = 1.0,
+		p_settings: GameSettings = null) -> void:
 	_sim = p_sim
 	slot = p_slot
 	device = p_device
+	settings = p_settings if p_settings != null else GameSettings.new()
 	name = "View%d" % (slot + 1)
 
 	stretch = true
@@ -88,6 +95,10 @@ func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: fl
 	_scope = ScopeController.new()
 	_scope.name = "Scope"
 	_viewport.add_child(_scope)
+	# The field of view applies from the first frame, before anybody has a
+	# chair: somebody waiting on the line is looking at the arena through the
+	# camera this builds.
+	_apply_settings()
 
 	_hud = HUD_SCENE.instantiate()
 	_viewport.add_child(_hud)
@@ -118,6 +129,36 @@ func bind(new_rider: Rider) -> void:
 	_player.name = "LocalPlayer%d" % (slot + 1)
 	_player.setup(rider, _sim, device)
 	rider.add_child(_player)
+	# [b]Here and not only in [method setup].[/b] This node is rebuilt every
+	# time the chair changes hands, so a sensitivity applied once would be lost
+	# at the next seat change and the player would be left wondering why the
+	# setting stopped taking.
+	_apply_settings()
+
+
+## Take a changed setting, or the same one changed in place (v0.13.1).
+##
+## Called by [SplitscreenManager] when the pause menu moves a slider, and by
+## this view whenever it rebuilds something that carries one of these numbers.
+func apply_settings(p_settings: GameSettings) -> void:
+	if p_settings != null:
+		settings = p_settings
+	_apply_settings()
+
+
+func _apply_settings() -> void:
+	if settings == null:
+		return
+	if _rig != null:
+		_rig.hip_fov = settings.fov_hip
+	if _replay_rig != null:
+		# The replay too: a killcam shown through a different field of view
+		# from the one the shot was taken on is a picture of a different shot.
+		_replay_rig.hip_fov = settings.fov_hip
+	if _player != null:
+		_player.mouse_sensitivity = settings.mouse_sensitivity
+		_player.stick_sensitivity = settings.stick_sensitivity
+		_player.hip_fov = settings.fov_hip
 
 
 ## Hand this window to a killcam, looking out of [param ghost]'s eyes.
@@ -131,6 +172,7 @@ func enter_replay(ghost: Rider) -> CameraRig:
 		_replay_rig = CameraRig.new()
 		_replay_rig.name = "ReplayRig"
 		_viewport.add_child(_replay_rig)
+		_apply_settings()
 	_replay_rig.setup(ghost)
 	_replay_rig.make_current()
 	# For the length of a replay the scope belongs to the killer, not to the

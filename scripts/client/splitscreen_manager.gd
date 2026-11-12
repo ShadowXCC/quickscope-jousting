@@ -45,6 +45,10 @@ var sim: MatchSim
 
 var _views: Array[PlayerView] = []
 var _devices: Array[InputDevice] = []
+## What this machine's players have dialled in (v0.13.1). One set for the
+## machine: there is one mouse and one pair of speakers, and the pause menu is
+## shared for the same reason.
+var _settings: GameSettings
 ## Full-rect Control the halves are laid out in.
 var _root: Control
 var _row: HBoxContainer
@@ -54,8 +58,10 @@ var _fitted := false
 
 ## Build one view per entry in [param specs], each driven by the device that
 ## entry names. One spec is single player; two is splitscreen.
-func setup(p_sim: MatchSim, specs: Array, render_scale: float = 1.0) -> void:
+func setup(p_sim: MatchSim, specs: Array, render_scale: float = 1.0,
+		settings: GameSettings = null) -> void:
 	sim = p_sim
+	_settings = settings if settings != null else GameSettings.new()
 	name = "Splitscreen"
 	layer = LAYER
 
@@ -83,7 +89,7 @@ func setup(p_sim: MatchSim, specs: Array, render_scale: float = 1.0) -> void:
 
 		var view := PlayerView.new()
 		_row.add_child(view)
-		view.setup(sim, slot, device, render_scale)
+		view.setup(sim, slot, device, render_scale, _settings)
 		_views.append(view)
 
 	if wanted > 1:
@@ -196,6 +202,35 @@ func count() -> int:
 ## The device driving [param slot], or null.
 func device_for(slot: int) -> InputDevice:
 	return _devices[slot] if slot < _devices.size() else null
+
+
+## Take every local player's hands off the controls, or give them back
+## (v0.13.1).
+##
+## [b]Every device at this machine, from one key.[/b] The pause menu is shared -
+## one window, one menu, either player opens it - so suspending one half of a
+## sofa and leaving the other riding would be worse than not suspending at all.
+## See [member InputDevice.suspended] for why swallowing the event cannot do
+## this job.
+func set_input_suspended(value: bool) -> void:
+	for device: InputDevice in _devices:
+		if device != null:
+			device.suspended = value
+
+
+## Whether this machine's hands are off the controls.
+func input_suspended() -> bool:
+	for device: InputDevice in _devices:
+		if device != null and device.suspended:
+			return true
+	return false
+
+
+## Put the settings a player dialled in onto every window (v0.13.1). See
+## [method PlayerView.apply_settings].
+func apply_settings(settings: GameSettings) -> void:
+	for view: PlayerView in _views:
+		view.apply_settings(settings)
 
 
 ## Whether any local player is aiming with the mouse. What decides whether the

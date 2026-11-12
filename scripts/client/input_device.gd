@@ -67,6 +67,45 @@ var kind := Kind.KEYBOARD
 ## Joypad device id, or -1 for the keyboard and mouse.
 var pad := -1
 
+## While true this device reports nothing held and no edges, whatever the
+## player's hands are doing (v0.13.1).
+##
+## [b]A gate here rather than a swallowed event, because none of this is read
+## off the event queue.[/b] Every question below goes down to
+## [method Input.is_physical_key_pressed] and friends - that is the whole reason
+## this class exists - so [method Viewport.set_input_as_handled] cannot reach
+## riding, firing, readiness, the seat keys or the killcam skip, and a d-pad
+## used to walk a menu would steer the horse at the same time.
+##
+## [b]Gated in [method raw_strength], [method just_pressed] and
+## [method _just_joy_pressed], which are the three funnels.[/b] Everything else
+## - [method strength], [method pressed], [method axis], [method vector],
+## [method wants_in], [method wants_out] - is built out of those, so there is no
+## reading that goes round this. [method vector] is the one that would have been
+## missed: it reads [method raw_strength] directly, so a gate in
+## [method strength] alone would have left the aim stick live under the menu.
+##
+## [b]The poll keeps running, and it records the hands rather than the
+## zeroes.[/b] [method _process] shifts [member _was] and [member _now] through
+## [method _held], which does not consult this flag - so a key held down right
+## through the pause reads as held-and-already-known the moment the gate lifts,
+## and no edge fires on resume. Recording zeroes instead would have made the
+## first poll after a resume an edge, which is exactly the shot a player would
+## not have asked for. A press made [i]during[/i] the pause is refused all the
+## same, because [method just_pressed] is gated as well.
+##
+## Two existing gates work the same way and stay as they are -
+## [code]LocalPlayer._process[/code] drops a keyboard player's trigger while the
+## mouse is loose, and [method _input] below ignores mouse motion.
+var suspended := false:
+	set(value):
+		suspended = value
+		# Whatever was accumulated on the way into the menu is dropped rather
+		# than delivered on the way out: mouse motion is consumed a tick at a
+		# time, so a flick that happened to land in the same frame as the
+		# keypress would otherwise be applied to the aim on resume.
+		_mouse_motion = Vector2.ZERO
+
 ## action -> the events of that action that belong to this device.
 var _bindings := {}
 ## action -> whether it was pressed the frame before last. The slot
@@ -117,7 +156,9 @@ func _process(_delta: float) -> void:
 	# against now.
 	for action: StringName in _now.keys():
 		_was[action] = _now[action]
-		_now[action] = pressed(action)
+		# [member suspended] deliberately not applied here: see its comment.
+		# The poll records the hands, the readers below are what is gated.
+		_now[action] = _held(action)
 
 
 func _input(event: InputEvent) -> void:
@@ -125,7 +166,7 @@ func _input(event: InputEvent) -> void:
 	# carries on when the cursor is handed back - freezing a rider mid-pass
 	# because somebody reached for the mouse would be worse - but the motion of
 	# a cursor being used as a cursor is not aim.
-	if kind != Kind.KEYBOARD or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if suspended or kind != Kind.KEYBOARD or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 	if event is InputEventMouseMotion:
 		_mouse_motion += (event as InputEventMouseMotion).relative
@@ -159,8 +200,10 @@ func just_pressed(action: StringName) -> bool:
 		# device that has never been polled has no previous frame to compare
 		# with, and guessing "not pressed before" would fire every key that
 		# happened to be down the moment a menu appeared.
-		_now[action] = pressed(action)
+		_now[action] = _held(action)
 		_was[action] = _now[action]
+		return false
+	if suspended:
 		return false
 	# Both readings come from the poll, never from Input at this moment: asking
 	# again here would read the same frame as _now and compare a value with
@@ -181,12 +224,31 @@ func strength(action: StringName) -> float:
 ## [method strength] without the deadzone, which is what a two-axis reading needs
 ## before it can apply a round one. See [method vector].
 func raw_strength(action: StringName) -> float:
+	return 0.0 if suspended else _raw_held(action)
+
+
+## [method raw_strength] without the suspension gate: what this device's events
+## actually say right now.
+##
+## [b]The one place the gate is not applied, and everything else funnels through
+## here.[/b] [method strength] is a deadzone over it, [method axis] and
+## [method vector] are built from both, and [method pressed] from
+## [method strength] - so suspending at this single point suspends every reading
+## in the class, and the poll can still see past it.
+func _raw_held(action: StringName) -> float:
 	var best := 0.0
 	for event: InputEvent in _bindings_for(action):
 		best = maxf(best, _event_strength(event))
 		if best >= 1.0:
 			break
 	return best
+
+
+## Whether [param action] is held, suspension ignored. What the poll records.
+func _held(action: StringName) -> bool:
+	var deadzone := InputMap.action_get_deadzone(action) if InputMap.has_action(action) else 0.0
+	var raw := _raw_held(action)
+	return raw >= deadzone and raw > 0.0
 
 
 ## One axis from two actions, as [method Input.get_axis] does it.
@@ -355,5 +417,10 @@ func _just_joy_pressed(button: int) -> bool:
 		return false
 	var now := Input.is_joy_button_pressed(pad, button)
 	var before := bool(_joy_was.get(button, false))
+	# Latched even while suspended, and then refused. Not latching would make
+	# the Start press that opened a menu read as an edge the moment it closed,
+	# which is the one button this gate is most likely to be holding.
 	_joy_was[button] = now
+	if suspended:
+		return false
 	return now and not before

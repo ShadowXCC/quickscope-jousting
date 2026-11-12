@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, gdUnit4 unit tests, the M11 pageant check,
+# Runs every check: scripts compile, gdUnit4 unit tests, the pause check, the
+# M11 pageant check,
 # the M9 migration check, the M8 armory check,
 # the M7 bot check, the
 # M6 split check, the M5 team check, the M4 match check, the
@@ -47,6 +48,16 @@ step "gdUnit4: pure logic"
 $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
 	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
+
+step "Pause check: a solo match stops, an online one does not, the hands come off"
+# v0.13.1's done-when, and the one check here that makes a claim about an
+# addon's internals: netfox recovers from a pause by reading a wall clock, so
+# section 1 is what fails loudly the next time netfox is bumped. QUICK skips
+# the paired run and keeps the freeze and the input sections, which are the two
+# that need one process each.
+QUICK="$QUICK" tools/pause_check.sh 2>&1 | tail -6 | grep -E "pause check: (PASS|FAIL)" \
+	|| failed+=("pause check")
+sleep 3
 
 step "M13 ground check: the ground is generated, placed, desaturated and bare"
 # M13's done-when, for the half a harness can answer. The other half is a

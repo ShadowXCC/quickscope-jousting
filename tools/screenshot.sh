@@ -15,6 +15,7 @@
 #     tools/screenshot.sh                    # ride in a chosen camo (M8)
 #   ARMORY=1 tools/screenshot.sh             # the armory, both tabs (M8)
 #   LOBBY=1 tools/screenshot.sh              # the boot screen and its lobby
+#   PAUSE=1 tools/screenshot.sh              # the pause menu, mid-pass (v0.13.1)
 #   OUT=/tmp/shots tools/screenshot.sh       # somewhere else
 #   RES=1920x1080 tools/screenshot.sh        # a desktop screen
 set -uo pipefail
@@ -30,6 +31,7 @@ RANGE="${RANGE:-0}"
 CAMO="${CAMO:-}"
 ARMORY="${ARMORY:-0}"
 LOBBY="${LOBBY:-0}"
+PAUSE="${PAUSE:-0}"
 mkdir -p "$OUT"
 
 extra=("--bot=$BOT")
@@ -37,8 +39,9 @@ extra=("--bot=$BOT")
 [[ -n "$CAMO" ]] && extra+=("--camo=$CAMO")
 [[ "$ARMORY" != "0" ]] && extra+=("--armory")
 [[ "$LOBBY" != "0" ]] && extra+=("--lobby")
+[[ "$PAUSE" != "0" ]] && extra+=("--pause")
 
-echo "== screenshots at $RES into $OUT (${TEAM}v${TEAM}, ${PLAYERS} local, bot: ${BOT}$([[ "$RANGE" != "0" ]] && echo ", range")$([[ -n "$CAMO" ]] && echo ", camo: $CAMO")$([[ "$ARMORY" != "0" ]] && echo ", armory")$([[ "$LOBBY" != "0" ]] && echo ", lobby"))"
+echo "== screenshots at $RES into $OUT (${TEAM}v${TEAM}, ${PLAYERS} local, bot: ${BOT}$([[ "$RANGE" != "0" ]] && echo ", range")$([[ -n "$CAMO" ]] && echo ", camo: $CAMO")$([[ "$ARMORY" != "0" ]] && echo ", armory")$([[ "$LOBBY" != "0" ]] && echo ", lobby")$([[ "$PAUSE" != "0" ]] && echo ", pause"))"
 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
 	res://tools/screenshot.tscn -- "--out=$OUT" "--wins=$WINS" "--team=$TEAM" \
 	"--players=$PLAYERS" "--timeout=$TIMEOUT" "${extra[@]}" 2>&1 \

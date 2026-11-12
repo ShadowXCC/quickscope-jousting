@@ -207,19 +207,37 @@ func condition_sway_scale(tick: int, wounds: int, graze_tick: int) -> float:
 ## same number: the camera, to zoom, and [LocalPlayer], to scale aim sensitivity
 ## by the zoom so that a mouse moves the same number of pixels whether scoped or
 ## not.
-func fov_for(blend: float) -> float:
-	var hip := deg_to_rad(fov_hip) * 0.5
+##
+## [b][param hip_override] is a player's field-of-view setting, and 0 means "the
+## rifle's own" (v0.13.1).[/b] Both callers of this are client-side - the camera
+## and the local player's aim scaling - so an override cannot reach the shot
+## line, cannot differ between two accounts of one shot, and is never written
+## back into the resource. See [GameSettings].
+##
+## [b][member fov_scoped] stays locked whatever the override is[/b], which falls
+## out of the arithmetic rather than being asserted: at full blend the zoom is
+## exactly [code]tan(hip) / tan(scoped)[/code], so the hip cancels and the
+## answer is [member fov_scoped] for any hip at all. The zoom is the mechanic
+## this game is named after; what a player gets to choose is how wide the world
+## is while the rifle is down.
+func fov_for(blend: float, hip_override: float = 0.0) -> float:
+	var hip_deg := hip_override if hip_override > 0.0 else fov_hip
+	var hip := deg_to_rad(hip_deg) * 0.5
 	var scoped := deg_to_rad(fov_scoped) * 0.5
 	if tan(scoped) <= 0.0:
-		return fov_hip
+		return hip_deg
 	var zoom := lerpf(1.0, tan(hip) / tan(scoped), clampf(blend, 0.0, 1.0))
 	return rad_to_deg(2.0 * atan(tan(hip) / zoom))
 
 
 ## How much slower the aim should move at a given scope progress, if the view is
 ## to travel the same distance across the screen for the same input.
-func aim_scale_for(blend: float) -> float:
-	var hip := tan(deg_to_rad(fov_hip) * 0.5)
+## [param hip_override] has the same meaning as in [method fov_for], and has to
+## be passed through: a player on a 110 degree hip covers more of the world with
+## the same flick, so the scoped reading is measured against the field of view
+## they actually ride with rather than the resource's.
+func aim_scale_for(blend: float, hip_override: float = 0.0) -> float:
+	var hip := tan(deg_to_rad(hip_override if hip_override > 0.0 else fov_hip) * 0.5)
 	if hip <= 0.0:
 		return 1.0
-	return tan(deg_to_rad(fov_for(blend)) * 0.5) / hip
+	return tan(deg_to_rad(fov_for(blend, hip_override)) * 0.5) / hip

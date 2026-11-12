@@ -44,6 +44,8 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Tone | **Sincere medieval world, MLG-nostalgia meta layer** (heralds + killcams). The herald is on-screen text with a natural-harmonic horn behind it; the rifle is a modern crack, and that contrast is the joke (M11). The pageant is played straight and the kit is not: the helm's visor is a block of **pixelated shades** (decided at M12) |
 | Camos | **Shader + pattern mask + palette** — a new camo is a data entry, not new art |
 | Assets | **Generated from numbers in this repo, not downloaded** (decided at M12) — `tools/gen_art.gd` bakes every model, committed as `.tres` and verified to regenerate byte for byte (text, not the binary this originally said - see the M12 decisions). The rifle and the plate were always built this way; M12 extended it to the horse and the rider, M13 to the ground. The greybox stays in the scenes as what the fit is measured against |
+| Pause | **Freeze offline, overlay online** (decided at v0.13.1). Escape or the pad's Start opens a menu over the pass; a session with no peers in it stops dead by pausing the tree, and one with real peers keeps riding behind the menu and says so. Either player of a splitscreen pair opens the one shared menu, and both players' hands come off the controls either way |
+| Settings | **Four numbers in `user://settings.json`**: mouse aim, stick aim, volume, hip field of view. All client-side; the field of view is an argument to `RifleTuning`, never a write to it, and `fov_scoped` stays locked because the zoom is the mechanic. No key rebinding and no per-player split yet |
 | Arena | **One arena, data-driven** lane length / tilt height / gaps / obstacles |
 
 ---
@@ -1002,6 +1004,63 @@ Chosen, but scheduled late (M9) — it's the most complex networking item here. 
 > at (250 ms round trip, 5% loss) and notices a dead host while the players are
 > still looking at the same pass.
 
+### Pausing a match (v0.13.1)
+
+Escape opens a menu over the pass. Whether that menu *stops* the pass is
+`NetClock.is_solo()` — peers rather than `is_server`, because a practice host
+nobody joined is as offline as a session with no socket, and a practice host
+somebody did join is not. Offline the tree is paused; online the menu only
+covers, and the panel says which it is, because a player who believes the game
+is paused and is in fact still rideable is the one failure this screen can cause.
+
+> **This is the third time this project has had to freeze a match, and the first
+> two answers were both wrong here.**
+>
+> M9's handover freeze is `NetClock.suspend()`: stop netfox's clock and every
+> rider, phase and timer in the simulation stands still, because all of them are
+> functions of the tick. That is still the right answer for a handover and it is
+> still what the section above describes. It is not a pause, because it also
+> closes the transport — and `NetworkTime.start()` sets the tick counter back to
+> **zero** on the way in again, which would date every wound in the match a
+> thousand ticks in the future. The other obvious answer, a pause flag in
+> `sim/`, is the one this project has refused since M3: every condition is
+> remembered as the tick it landed on, so a flag would have to be consulted by
+> everything that reads a tick, for ever.
+>
+> So a pause is `get_tree().paused`, which stops netfox emitting ticks without
+> touching the session. **The danger is not the stopping. It is the starting.**
+> netfox notices a pause (`NOTIFICATION_UNPAUSED`) and recovers by reading its
+> tick back off `NetworkTimeSynchronizer`, whose clock is
+> `Time.get_unix_time_from_system()` plus an offset — wall clock, which does not
+> stop for anything. Left alone, a three second pause snaps the counter forward
+> 180 ticks *without running them*, and `RoundFlow` being a timeline of
+> scheduled ticks, the phase jumps most of a pass ahead while the riders stand
+> on the start line. That is M9's tick-rebase problem arriving from the other
+> direction, and it is silent until something desyncs.
+>
+> **`NetClock.thaw()` therefore sets both clocks back to the frozen tick and
+> stands netfox's own recovery down**, which is exactly what
+> `NetworkTime.start()` does on the way in. The tree is unpaused first, because
+> that is when netfox latches the notification; overruling it afterwards is what
+> makes this deterministic rather than a race with the length of one frame.
+>
+> **The input gate is a separate job, and it cannot be done with the event
+> queue.** Per-player input is *polled* — `InputDevice` reads
+> `Input.is_physical_key_pressed` and friends directly, which is the whole
+> reason that class exists (M6) — so `set_input_as_handled()` reaches nothing
+> that matters: not riding, not the trigger, not readiness, not the seat keys,
+> not the killcam skip. `InputDevice.suspended` gates `raw_strength` (not
+> `strength`: `vector()` reads the raw value, so a gate one level up leaves the
+> aim stick live), `just_pressed` and `_just_joy_pressed`. The poll keeps
+> recording what the hands are really doing, so a key held right through the
+> pause is held-and-already-known when the gate lifts and no edge fires on
+> resume.
+>
+> **`tools/pause_check.sh` is the only check in `tools/` that makes a claim
+> about an addon's internals**, and it is deliberately sharp about it: with the
+> realignment removed it reports "the tick counter moved 181 after the thaw
+> while 0 tick(s) ran". It is the thing to run first after a netfox bump.
+
 ### Rendering & Deck budget
 
 - **Mobile renderer**, chosen deliberately: the stylized flat-shaded art needs no SDFGI, volumetrics, SSAO or SSR, and Mobile has lower bandwidth cost plus cheaper MSAA — which matters doubly for 2-viewport splitscreen. Decide this in M0; migrating renderers after shaders are written is expensive.
@@ -1231,6 +1290,14 @@ scripts/
                                 #   horse under it. Kept out of the arena scene
                                 #   so tools/armory_check.sh exercises the same
                                 #   rule the game does (M8)
+  ui/
+    lobby.gd                    # M4: who to play and under what rules
+    armory.gd                   # M8: the paint and the record
+    pause_menu.gd               # v0.13.1: the menu over a pass. Decides
+                                #   nothing - it collects a choice and emits
+                                #   it, like the lobby. PROCESS_MODE_ALWAYS,
+                                #   because offline the tree under it is
+                                #   genuinely stopped
   progression/
     progression_store.gd        # interface
     local_progression_store.gd  # user:// JSON, written through a temporary and
@@ -1252,6 +1319,12 @@ scripts/
                                 #   and the whole of what the cosmetic layer
                                 #   sends (M8)
     unlock_rules.gd
+    game_settings.gd            # v0.13.1: the four numbers a player dials in,
+                                #   clamped on assignment so the file, the
+                                #   sliders and a hand edit are one case
+    local_settings_store.gd     # v0.13.1: user://settings.json, written the
+                                #   way the record is - temporary, parsed back,
+                                #   backup kept, corrupt file set aside
   arena/
     arena_builder.gd            # the grounds, from the layout
     arena_dressing.gd           # M11: the lists, the rails, the towers and the
@@ -1259,7 +1332,7 @@ scripts/
 scenes/
   arena/tournament_grounds.tscn
   rider/rider.tscn
-  ui/{hud,lobby,killcam,armory}.tscn
+  ui/{hud,lobby,killcam,armory,pause_menu}.tscn
                                 # armory.tscn (M8): a Camo tab with horse and
                                 #   rifle pickers over two live previews, and a
                                 #   Record tab showing both buckets
@@ -1276,12 +1349,18 @@ shaders/
 tests/
   sim/                          # gdUnit4, no window: lane geometry, riding, match state;
                                 #   later ammo economy, damage, ray math, unlock rules
+  client/                       # gdUnit4, the client logic that is still pure:
+                                #   M4's replay ring, the input edge, and from
+                                #   v0.13.1 the pause menu - whose process mode
+                                #   is a thing only a paused game would show you
   net/                          # two real processes over an impaired link (ride_check),
                                 #   and from M5 four of them (team_check). From
                                 #   M11 also pageant_check, which rides a
                                 #   scripted quickscope and reads back the cues
                                 #   the mixer raised and the lines the herald
-                                #   said
+                                #   said; from v0.13.1 pause_check, which stops
+                                #   one and deliberately does not stop the
+                                #   other
   spike/                        # the M0 netfox spike, kept as an engine-bump check
 ```
 
@@ -1326,6 +1405,7 @@ M10's Steam transport was skipped rather than dropped: nothing in M11 depends on
 
 - **Art and audio (M11):** an art pass fails invisibly, so none of it is checked by looking. Every drawn vertex of the horse and the rider is skinned on the CPU into the pose the game puts it in and measured against the capsules the rewind resolves against - the skull on the head volume, the hands on the arm capsules, the plate inside the slab that stops a round, the barrel where a tracer leaves. The audio is checked by reading back what *would* have been played: a harness has no ears, but `SoundField` is pure arithmetic and the mixer keeps every cue it raised, so "an enemy rifle at 491 m arrives 1432 ms later in the far recording, from the right direction" is an assertion rather than an impression. Three passes are needed to cover it, because no single pass contains all of it: a champion opens at 490 m and is dead before the horses are near each other, a squire cannot reach past 185 m so its report arrives inside the near recording's range, and the stereo field only moves in a pass nobody dies in - the crossing is the one place in a round that anything is beside you rather than in front of you.
 - **Bots (M7):** practice is a match, so it is checked as one. Each kind fills every empty chair through the ordinary seat mapping and the round forms with nobody pressing anything; the two that promise not to shoot are measured for shots fired and for how far they weave; the three firing tiers are measured for hit rate, kills, and where in the scope-in the trigger actually went. A bot second is measured against **the job it took**, not against the shot the enemy happened to take: one plate covers one of two things, so a plate exactly where it meant to be still lets the other round through. And one run is two processes, because a bot writes input the host owns — so a client's account of a chair nobody is sitting in is the claim that nothing downstream can tell a bot from a person.
+- **The pause (v0.13.1):** three sections, and the first one is a claim about `addons/netfox/` rather than about this game - which makes it the only check here that an engine or addon bump can falsify on its own. A solo match is stopped for longer than netfox's 1.0 s `stall_threshold` and must come back with the tick, the rider's distance, the phase, the pass and the *time elapsed inside the phase* all where they were left, and must then run on at the right rate: a tick counter that moved further than the number of ticks actually emitted is precisely "the clock read wall time and skipped the difference", and is what netfox does by default. Online, two processes where only one opens the menu - the watcher's clock must keep running, the pauser's rider must keep coasting with its hands off, neither may be frozen, and the two must still agree about both riders. Then a synthesised pad on a real `LocalPlayer`: a held throttle and a held trigger under an open menu must produce no throttle, no edge and no shot, and nothing may fire on the way out. Both halves have a **control arm** that has been run and must fail - the freeze without its realignment reports a 181-tick jump, and the input gate removed reports a shot and an edge under the menu.
 - **Splitscreen (M6):** three real processes for four seats, the third holding two. Every peer must agree that the pair's two chairs belong to one peer; the two must carry visibly different input; every shot must resolve for the chair that fired it; and the round must wait for both of them. A pair that was quietly driving one rider twice rides, shoots and replicates perfectly, so "it looked fine" is not evidence here.
 
 - **Host migration (M9):** the host is the thing being destroyed, so it cannot be asked at the end what it believed - which is how every other check here works. Its account is written to its **log** instead, reprinted the instant anything in it changes, so the last line in a killed host's file is exactly what it believed when it died; that is the reference everything else is compared against. And the account is in **answers, not ticks**: a migration deliberately changes every tick it carries, so comparing ticks would fail on a correct handover and comparing nothing would pass on a broken one. What must be identical is what those ticks are asked - how many wounds this rider carries, whether that plate is gone, whether this one is dead. The kill is not on a timer either: it waits for the host to report that damage has actually been applied, because a host killed before anything had happened would hand over four unhurt riders and a 0:0 score, and every comparison would pass on a migration that carried nothing. Finally there is a **control arm** (`--no-migrate`), required to fail: a survivor that simply kept running would otherwise produce a log that looks exactly like a successful handover.
@@ -1340,7 +1420,9 @@ M10's Steam transport was skipped rather than dropped: nothing in M11 depends on
 - `stat_sheet` (M8) — combined is the sum of the stored splits and is not itself stored; the two buckets do not leak; a hand-edited file cannot inject a counter, a split or a bucket the game does not declare; and a negative count is clamped away.
 - `stats_tracker` (M8) — what a shot is worth, as a pure function: a refusal and a standing dummy are both nothing, a graze and a wound earn nothing, a head shot moves two counters, and a no-scope is a kill fired **before the snap window opens** rather than merely outside it. That last one is tested here and nowhere else, because a no-scope kill needs a round from the hip to land and the hip cone is 6° — forty metres of scatter at these ranges — so shooting at a bot until one connected would be a test measuring a seed.
 - `camo` / `loadout` (M8) — every shipped camo is well formed and every id unique; a camo is only offered for its own slot; an unknown id, an id from the wrong slot and an id that is not even a string all resolve to the default rather than to a null material; `bare` is the one id that survives resolution; the palette handed to the shader is always four entries whatever the camo declares; and a palette spanning more than 0.35 of luminance is refused.
-- `armory` (M8) — the one suite here that stands a **scene** up rather than testing pure logic, and it earned the exception: the preview cameras were being aimed with `look_at` before being added to the tree, which is an `ERR_FAIL_COND` on a node outside the tree, so both silently kept pointing down their own −Z at nothing. The headless check never opens this screen and a screenshot would only have shown it to somebody looking. So it asserts the wiring a picture would show: each camera genuinely looks at its subject and from a distance, the preview meshes wear the camo the profile has on, no paint really is no shader, the record table has a cell per counter per bucket and shows what the save holds, and choosing a camo reaches the file.
+- `game_settings` (v0.13.1) — clamped on assignment rather than on save, so a hand-edited file and a dragged slider are one case; a field of the wrong type keeps its default rather than taking the load down; the file survives a round trip, keeps a backup, is recovered from that backup and is set aside rather than lost when it will not parse. And the assertion that is about netcode rather than about a file: a field-of-view override never reaches `rifle.tres`, which both ends resolve a shot against - and `fov_scoped` is identical at 60 degrees of hip and at 110, because the hip cancels out of the arithmetic at full blend.
+- `pause_menu` (v0.13.1) — the second suite to stand a **scene** up, for the same kind of reason the armory one does: two of its assertions are about things only a running, paused game would have shown you. That the menu is `PROCESS_MODE_ALWAYS`, without which it would freeze with the match it covers and the game would simply look hung; and that the dim layer stops a click, without which a click past the panel reaches the arena's recapture branch and takes the cursor away from the screen being used. The rest is the wiring a picture would show: the focus ring wraps both ways for a pad, the sliders' ranges and `GameSettings`' clamps are the same numbers, and filling the sliders in is not four players' worth of changes.
+- `armory` (M8) — the first suite here to stand a **scene** up rather than test pure logic, and it earned the exception: the preview cameras were being aimed with `look_at` before being added to the tree, which is an `ERR_FAIL_COND` on a node outside the tree, so both silently kept pointing down their own −Z at nothing. The headless check never opens this screen and a screenshot would only have shown it to somebody looking. So it asserts the wiring a picture would show: each camera genuinely looks at its subject and from a distance, the preview meshes wear the camo the profile has on, no paint really is no shader, the record table has a cell per counter per bucket and shows what the save holds, and choosing a camo reaches the file.
 - `progression_store` (M8) — a first run is not an error and still has paint; what a match earned survives a reopen; an unchanged store writes nothing; the previous save is kept as a backup and recovered from if the main file vanishes mid-replace; a file that will not parse is moved aside rather than lost, and the session still saves afterwards.
 - `round_flow` — pass separations descend as specified and clamp at 140m; no draw state is reachable.
 - `shield` (M5) — the plate blocks exactly once, is gone for the rest of the round, comes back at round start, and answers "was it there at tick N" the same way every time.

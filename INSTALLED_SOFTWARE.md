@@ -120,3 +120,9 @@ reticle alignment and the free-ammunition rule are GDScript and one `.gdshader`
 edit in this repo. `tests/client/input_edge_test.gd` presses keys through
 Godot's own `Input` singleton - no automation tool, no virtual input device, no
 `xdotool`. Nothing new was installed with apt, snap, flatpak or pip.
+
+**v0.13.1 added no software.** The pause menu, the settings file and
+`tools/pause_check.sh` are GDScript, one `.tscn` and one shell script in this
+repo. The check's synthetic pad goes through Godot's own `Input` singleton -
+no automation tool, no virtual input device, nothing new from apt, snap,
+flatpak or pip.

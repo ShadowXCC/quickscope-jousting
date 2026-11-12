@@ -83,6 +83,9 @@ class_name CameraRig
 @export var basis_lead := 1.6
 
 var rider: Rider
+## The player's hip field of view in degrees, or 0 for the rifle's own
+## (v0.13.1). Set by [PlayerView]; see [method RifleTuning.fov_for].
+var hip_fov := 0.0
 
 ## Tick to read sway and the scope from, or -1 for "now".
 ##
@@ -253,7 +256,7 @@ func _process(delta: float) -> void:
 	_camera.global_position = _third_position.lerp(sight, minf(1.0, _blend * position_lead))
 	_camera.global_basis = Basis(third_basis.get_rotation_quaternion().slerp(
 		aim_basis.get_rotation_quaternion(), minf(1.0, _blend * basis_lead)))
-	_camera.fov = rifle_tuning.fov_for(_blend)
+	_camera.fov = rifle_tuning.fov_for(_blend, hip_fov)
 
 	_track_shot_line(sight, aim_basis * Vector3.FORWARD, mount, rifle_tuning)
 

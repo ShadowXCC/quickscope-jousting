@@ -18,9 +18,21 @@ extends Node3D
 ## one player; they are now a [PlayerView] each, one per person on the sofa. What
 ## is left in this scene is what the whole machine shares: the grounds, the
 ## recording, the replay, and the keys that belong to nobody in particular.
+##
+## [b]The pause is one of those shared things (v0.13.1).[/b] There is one window
+## and one menu, so either player opens it and it covers both halves - matching
+## how this scene already treats leaving, the round reset and adding a bot. What
+## the pause actually does depends on who else is in the session, and that
+## decision lives here because this is the node that can see both the session
+## and the devices: see [method _open_pause].
 
 const LAYOUT: ArenaLayout = preload("res://resources/tuning/arena_layout.tres")
 const TUNING: RiderTuning = preload("res://resources/tuning/rider.tres")
+const PAUSE_MENU := preload("res://scenes/ui/pause_menu.tscn")
+## Where "leave the match" goes. Not preloaded: this scene would then hold the
+## title screen open for the whole match, and the point of leaving is to be rid
+## of this one.
+const BOOT := "res://scenes/boot.tscn"
 
 @onready var _arena: ArenaBuilder = $Arena
 @onready var _sim: MatchSim = $MatchSim
@@ -45,6 +57,11 @@ var _dresser: CamoDresser
 var _mixer: AudioMixer
 var _audio: ArenaAudio
 var _heralds: Array[Herald] = []
+## The pause menu, and what a player has dialled in (v0.13.1). The settings
+## store is opened here for the reason the progression store is: it is edited on
+## this screen and read by the windows this screen builds. See _open_settings.
+var _pause: PauseMenu
+var _settings: LocalSettingsStore
 
 
 func _ready() -> void:
@@ -70,12 +87,16 @@ func _ready() -> void:
 	add_child(_dresser)
 	_dresser.attach(_sim)
 	_overlay.setup(_sim)
+	# Before the windows, because what a player dialled in is what their camera
+	# comes up on.
+	_open_settings()
 
 	# One window per player, each with a camera from the first frame - so
 	# somebody still waiting for a chair sees the arena rather than a grey void.
 	_split = SplitscreenManager.new()
 	add_child(_split)
-	_split.setup(_sim, NetClock.requested_devices, NetClock.requested_render_scale)
+	_split.setup(_sim, NetClock.requested_devices, NetClock.requested_render_scale,
+		_settings.settings)
 	_split.ready_declared.connect(_on_ready_declared)
 	_split.seat_requested.connect(_on_seat_requested)
 	_split.skip_requested.connect(_on_skip_requested)
@@ -93,7 +114,7 @@ func _ready() -> void:
 	_mixer.name = "AudioMixer"
 	_mixer.dry = NetClock.requested_audio_log
 	add_child(_mixer)
-	_mixer.set_level(NetClock.requested_volume)
+	AudioMixer.set_level(NetClock.requested_volume)
 	_audio = ArenaAudio.new()
 	_audio.name = "ArenaAudio"
 	add_child(_audio)
@@ -121,6 +142,17 @@ func _ready() -> void:
 	# Every window watches the same replay. See Killcam.views.
 	_killcam.views = _split.views()
 	_killcam.setup(_sim, _recorder, _shots)
+
+	# Built and hidden rather than instanced on the keypress, for the reason
+	# Boot gives for the armory (see Boot._build_lobby): doing the work when
+	# the key is pressed is a stall on the one screen that must not have one.
+	_pause = PAUSE_MENU.instantiate()
+	add_child(_pause)
+	_pause.setup(_settings.settings)
+	_pause.resumed.connect(_close_pause)
+	_pause.settings_changed.connect(_on_settings_changed)
+	_pause.leave_requested.connect(_on_leave_requested)
+	_pause.quit_requested.connect(_on_quit_requested)
 
 	# Connect only now, with the riders already in the tree. Doing it the other
 	# way round means the host starts replicating to a peer whose riders do not
@@ -306,15 +338,12 @@ func _on_skip_requested() -> void:
 ## as signals. What is left is deliberately shared - there is one window to
 ## close, one round to put back on the line, and one arena to add a bot to.
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed(&"ui_cancel"):
-		# First press gives the mouse back, second leaves the match. Quitting
-		# straight out of a captured mouse is a good way to lose a session by
-		# accident.
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		else:
-			NetClock.close()
-			get_tree().quit()
+	if event.is_action_pressed(&"pause_menu"):
+		# Escape, or the pad's Start. One menu for the machine, whichever
+		# player asked for it - the same way leaving, resetting the round and
+		# adding a bot are already machine-wide. See _open_pause.
+		get_viewport().set_input_as_handled()
+		_open_pause()
 	elif event.is_action_pressed(&"ride_reset"):
 		# One key, two jobs, decided by whether there is a match left to ride:
 		# a finished match restarts at nothing all, and anything else puts the
@@ -336,6 +365,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		# nothing they try answers.
 		_sim.set_local_ready(true, _sim.sole_awaiting_slot())
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		# Not while the menu is up: the cursor is the only way to use it, and a
+		# click that landed past the panel would otherwise take it away. The
+		# menu's own dim layer stops most of these; this is the case it cannot
+		# reach, which is a click on a player's half of the screen while the
+		# match is still riding behind an online menu.
+		if _pause != null and _pause.is_open():
+			return
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _split != null \
 				and _split.uses_mouse():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -367,6 +403,124 @@ func _ready_press(event: InputEvent) -> bool:
 		return (event as InputEventMouseButton).pressed \
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	return false
+
+
+# --- The pause (v0.13.1) ---
+
+## Open the menu. Public because tools/screenshot.gd opens it to photograph it,
+## and because a dev tool reaching into a private handler is how a refactor
+## breaks a tool nobody runs in CI - the same argument [method Boot.open_armory]
+## is public for.
+func open_pause() -> void:
+	_open_pause()
+
+
+func close_pause() -> void:
+	_close_pause()
+
+
+## The menu itself, for a tool that wants to photograph the settings panel.
+func pause_menu() -> PauseMenu:
+	return _pause
+
+
+## Put the menu up, and stop the match if stopping it would stop nobody else.
+##
+## [b]Offline it freezes, online it only covers.[/b] A solo or practice session
+## is one person's time and genuinely stops ([method NetClock.freeze]); a
+## session with real peers keeps riding, because the alternative is either
+## stopping three other people's pass or quietly playing on with the player's
+## hands off the controls while they believe the game is paused. The menu says
+## which of the two it is, in a line, because it is the one thing a player most
+## needs told.
+##
+## [b]The input is suspended either way.[/b] A frozen tree already stops the
+## devices by stopping their [code]_process[/code]; an online pause does not,
+## and a held trigger under an open menu would be a shot nobody asked for. See
+## [member InputDevice.suspended] - and note that swallowing the event cannot do
+## this job, because per-player input is polled rather than read off the queue.
+func _open_pause() -> void:
+	if _pause == null or _pause.is_open():
+		return
+	if _split != null:
+		_split.set_input_suspended(true)
+	# The cursor comes back first: it is the only way to use the menu, and on a
+	# frozen tree nothing else is going to hand it over.
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var solo := NetClock.is_solo()
+	if solo:
+		NetClock.freeze()
+	_pause.open(solo)
+	print("[pause] %s" % ("the match is stopped" if solo else "the pass rides on"))
+
+
+## Take it down again, exactly reversing the above.
+func _close_pause() -> void:
+	if _pause == null or not _pause.is_open():
+		return
+	_pause.close()
+	# Thawed before the hands go back on: the realignment inside thaw() writes
+	# netfox's tick counter, and a device that answered a frame early would be
+	# read against a tick that is about to move.
+	NetClock.thaw()
+	if _split != null:
+		_split.set_input_suspended(false)
+	if _split != null and _split.uses_mouse():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	print("[pause] riding on at tick %d" % NetworkTime.tick)
+
+
+## A slider moved. The settings object is held live by every window, so what is
+## left is the two things that are not a number in a view: the Master bus, and
+## the file.
+##
+## [b]Flushed on every change, not on the way out[/b], for the reason the armory
+## gives: a player who dials something in and then kills the process should not
+## lose it, and the file is a few hundred bytes written through a temporary.
+func _on_settings_changed() -> void:
+	if _settings == null:
+		return
+	AudioMixer.set_level(_settings.settings.master_volume)
+	if _split != null:
+		_split.apply_settings(_settings.settings)
+	_settings.touch()
+	var err := _settings.flush()
+	if err != OK and _split != null:
+		_split.say("Could not save settings: error %d" % err)
+
+
+func _on_leave_requested() -> void:
+	# Thawed, then closed, then out. NetClock.close() lifts a pause of its own
+	# accord as well, but leaving a frozen tree behind for the next scene is
+	# the kind of thing that works until somebody reorders these three lines.
+	NetClock.thaw()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	NetClock.close()
+	get_tree().change_scene_to_file(BOOT)
+
+
+func _on_quit_requested() -> void:
+	NetClock.thaw()
+	NetClock.close()
+	get_tree().quit()
+
+
+## Open the settings file and take this machine's four numbers out of it.
+##
+## A store per screen, opened where it is used - the same argument
+## [method _open_store] makes about the record, and for the same reason: [Boot]
+## opens one to apply the volume at startup, this opens one for the pause menu
+## to write through, and the two never exist at the same time.
+func _open_settings() -> void:
+	_settings = LocalSettingsStore.new(
+		NetClock.requested_settings_path if NetClock.requested_settings_path != "" \
+			else LocalSettingsStore.FILE)
+	var err := _settings.open()
+	if err != OK:
+		# Said out loud and carried on, exactly as an unreadable record is: four
+		# numbers back at their defaults is not a reason to refuse a match.
+		print("[settings] %s would not open: error %d" % [_settings.path, err])
+	print("[settings] %s · %s" % [_settings.describe(), _settings.settings.describe()])
 
 
 ## Open the progression save and take this machine's paint out of it.

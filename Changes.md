@@ -1,5 +1,104 @@
 # Changes
 
+## 0.13.1 - Escape opens a pause menu (2026-11-12)
+
+Escape used to hand the mouse back, and Escape again quit the game outright -
+game code, not the window manager, and the arena's own comment admitted the
+two-press guard was standing in for a menu that did not exist. This is that
+menu: **Ride on, Settings, Leave the match, Quit to desktop**, on Escape and on
+the pad's Start, walkable with no mouse. Verified: `tools/pause_check.sh` (three
+sections, with control runs for both halves), `tools/shot_check.sh` A/B against
+`v0.13.0`, `tools/match_check.sh`, `tools/split_check.sh`, 512 gdUnit4 cases and
+two pictures from `PAUSE=1 tools/screenshot.sh`.
+
+**A solo match genuinely stops; a match with other people in it does not**
+- The branch is `NetClock.is_solo()` - peers, not `is_server`, because a
+  practice host nobody joined is as offline as a session with no socket, and a
+  practice host somebody *did* join is not. Offline the tree is paused and the
+  match stops dead. Online the menu only covers, and says so in a line: *"Others
+  are riding. You can still be shot."*
+- The alternative was worse in both directions. Freezing online stops three
+  other people's pass; not saying anything online leaves a player who believes
+  the game is paused riding on with their hands off the controls.
+
+**The freeze is a clock realignment, and that is the whole risk in this change**
+- `get_tree().paused` stops netfox emitting ticks, which stops every rider,
+  phase and timer - the same property M9's handover freeze relies on. The danger
+  is not the stopping, it is the starting. netfox recovers from a pause by
+  reading its tick back off `NetworkTimeSynchronizer`, whose clock is
+  `Time.get_unix_time_from_system()` plus an offset. **Wall clock, which does
+  not stop for a pause.**
+- Left alone, a three second pause snaps the counter forward 180 ticks *without
+  running them*. Every condition in this simulation is dated by the tick it
+  landed on and `RoundFlow` is a timeline of scheduled ticks, so the phase would
+  have jumped most of a pass ahead while the riders stood on the start line -
+  M9's tick-rebase problem arriving from the other direction, and silent until
+  something desynced.
+- So `NetClock.thaw()` sets **both** clocks back to the frozen tick and stands
+  netfox's own recovery down, which is precisely what `NetworkTime.start()` does
+  on the way in. The tree is unpaused first, because that is when netfox latches
+  the notification; overruling it afterwards makes this deterministic rather
+  than a race with the length of one frame.
+- `tools/pause_check.sh` section 1 is the proof and the alarm. With the
+  realignment taken out it reports *"the tick counter moved 181 after the thaw
+  while 0 tick(s) ran"* - the bug, by name. It is the only check in `tools/` that
+  makes a claim about an addon's internals, so it is the one to watch after a
+  netfox bump.
+
+**Swallowing the event does nothing, because per-player input is polled**
+- `InputDevice` reads `Input.is_physical_key_pressed` and friends directly -
+  that is the whole reason the class exists (M6) - so
+  `set_input_as_handled()` cannot reach riding, firing, readiness, the seat keys
+  or the killcam skip, and a d-pad walking the menu would steer the horse at the
+  same time. The gate is `InputDevice.suspended`, fanned out over every device
+  at the machine.
+- It sits in **`raw_strength`**, not `strength`: `vector()` reads the raw
+  reading directly, so a gate one level up would have left the aim stick live
+  under the menu.
+- **The poll still records the hands, not zeroes.** Shifting zeroes into
+  `_was`/`_now` would make the first poll after a resume an edge - one shot
+  nobody asked for, every time a player closed the menu with the trigger down.
+  So `_process` reads past the gate and `just_pressed` is gated instead, which
+  refuses a press made *during* the pause and reports nothing for one held right
+  through it. With the gate removed, the check reports a shot and a trigger edge
+  under an open menu and the horse still driving.
+
+**Four settings, and one of them had to be shown not to move the bullets**
+- Mouse aim, stick aim, volume and hip field of view, in `user://settings.json`
+  - written through a temporary, parsed back, kept as a backup and set aside
+  rather than lost, which is `LocalProgressionStore`'s dance rather than a
+  second one invented beside it.
+- The field of view is an **optional argument** on `RifleTuning.fov_for` and
+  `aim_scale_for`, never a write: `rifle.tres` is a shared `Resource` that both
+  ends resolve a shot against, and a build that wrote an override into it would
+  retune the game for everybody on the machine with nothing to say so. Both
+  callers are client-side, and `fov_scoped` falls out of the arithmetic
+  unchanged at full blend - **the zoom is the mechanic, so it stays locked** at
+  60 degrees of hip and at 110.
+- Touching the camera FOV path is exactly the cosmetic-looking change that moved
+  the bullets once, so `tools/shot_check.sh` was run on both sides of it: every
+  `SHOT` field is byte-identical to `v0.13.0` - 6 fired, 12 resolved, 11 found a
+  rider, 290.6 m to 480.5 m, zero divergences.
+- Applied in `PlayerView.bind()` and not only in `setup()`, because that node is
+  rebuilt every time a chair changes hands: a sensitivity applied once would
+  have quietly stopped taking at the next seat change.
+
+**Three smaller decisions**
+- **Start comes off `match_ready`.** It was bound to the pad's Start *and* its
+  A, and the menu swallows its own opening press - so a pad on the line would
+  have pressed Start, got a menu, and never readied. A still readies, and so
+  does anything at all while exactly one chair is waiting.
+- **One menu for the machine**, whichever of a splitscreen pair opens it,
+  matching how the arena already treats leaving, the round reset and adding a
+  bot. There is one window; two menus over it would be two people arguing about
+  one screen.
+- **The overlay caption**, which the version number does not update for itself.
+  It still read "unscope to cycle the bolt" beside a 0.13.x build. See `99618fa`.
+
+**Not done here**: key rebinding, and per-player settings in splitscreen. One
+mouse exists and it belongs to whoever claimed it, so one sensitivity is enough
+for now. **The Deck number is still owed.**
+
 ## 0.13.0 - the ground is generated, and nothing is downloaded (2026-11-11)
 
 M12 generated the combatants and left the arena wearing Kenney's Castle Kit.

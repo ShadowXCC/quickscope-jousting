@@ -216,8 +216,15 @@ func _free_voice() -> AudioStreamPlayer:
 	return null
 
 
-## Set the whole mix's level, 0 to 1. Called from the command line (--volume).
-func set_level(linear: float) -> void:
+## Set the whole mix's level, 0 to 1. Called from the command line (--volume),
+## from the pause menu's slider, and from [Boot] at startup for whatever the
+## settings file holds.
+##
+## [b]Static, because it writes the process-wide Master bus and nothing on this
+## node (v0.13.1).[/b] That is also what makes it survive a scene change on its
+## own: the title screen has no mixer to ask, and the arena's mixer is built
+## and freed with the match.
+static func set_level(linear: float) -> void:
 	var master := AudioServer.get_bus_index(&"Master")
 	if master < 0:
 		return

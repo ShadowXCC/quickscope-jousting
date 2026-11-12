@@ -61,7 +61,7 @@ func _lines() -> PackedStringArray:
 	# The version comes from the project; the milestone blurb is hand-written and
 	# has to be changed with it. M12 shipped a frame captioned "M11" because only
 	# the number updates itself, and it is in the top-left of every screenshot.
-	lines.append("%s  —  unscope to cycle the bolt  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
+	lines.append("%s  —  Esc opens the pause menu  ·  F3 hides this" % ProjectSettings.get_setting("application/config/version", "?"))
 	lines.append("%s  ·  %s" % [NetClock.describe(), _sim.rules.describe()])
 	lines.append("peer %d  tick %d  rtt %.0f ms  %.0f fps" % [
 		multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 0,

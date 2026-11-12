@@ -164,3 +164,26 @@ and `resources/art/licenses/` are gone from the working tree. They are in git
 history, so `git checkout 49b4342 -- resources/art` brings them back. Nothing
 was installed, uninstalled or configured outside the project directory.
 `config/version` moved from 0.12.1 to 0.13.0.
+
+## v0.13.1
+
+**Nothing outside the project directory changed.** No package was installed or
+removed, and no system setting was touched.
+
+Two things are worth writing down anyway, because both are state this version
+creates on the machine rather than in the repository:
+
+- **`user://settings.json`** is new - the mouse and stick sensitivity, the
+  volume and the hip field of view. On Linux that is
+  `~/.local/share/godot/app_userdata/QuickscopeJousting/settings.json`, beside
+  the progression save it is modelled on. Deleting it puts every setting back
+  to the value the game had before there was a screen to change it on; the game
+  writes a fresh one the next time a slider moves. A `.bak` and, if the file
+  ever failed to parse, a `.corrupt` may sit beside it.
+- **The pad's Start button no longer readies a chair** - it opens the pause
+  menu. A is still the pad's ready button, and so is anything at all while
+  exactly one chair at this machine is waiting. To put it back, add
+  `JOY_BUTTON_START` (button 6) to `match_ready` in `project.godot` and take
+  `pause_menu`'s Escape-and-Start binding out with it.
+
+`config/version` moved from 0.13.0 to 0.13.1.
