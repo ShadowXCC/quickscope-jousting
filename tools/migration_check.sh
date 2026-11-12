@@ -4,20 +4,33 @@
 #
 # This is M9's done-when, and it is the only check in this directory whose host
 # is not around at the end to be asked what it believed. So the reference comes
-# out of its log: tests/net/migration_check.gd reprints an ACCOUNT line the
-# moment anything in it changes, which makes the last one in a killed host's
-# file exactly what that host believed when it died. Everything else here is
-# compared against that line.
+# out of its log: tests/net/migration_check.gd prints an ACCOUNT line for every
+# heartbeat that changed it, stamped with the tick it went out on and the wall
+# clock. The successor says which heartbeat it took over from, and is held to
+# two things (judge_handover):
+#
+#   - what it inherited is that heartbeat's line, field for field - the handover
+#     changed nothing it was given. This is what catches a corrupting migration
+#     (v0.13.2's re-ridden pass handing back a fired round)
+#   - nothing newer is missing that the host sent long enough before the kill to
+#     have left its process. This is what catches a heartbeat path that drops
+#     things
+#
+# Not the host's last line. The link is impaired by LatencyPeer, which holds
+# each packet in the sender's own process for the one-way delay, so a SIGKILL
+# destroys whatever was still waiting: a dead host's last line is sometimes a
+# snapshot nobody was ever sent. Holding the successor to it failed the far arm
+# one run in a handful (v0.13.5).
 #
 # The account is in answers, not in ticks - how many wounds this rider carries,
 # whether that plate is gone - because a migration deliberately changes the
 # ticks and must not change the answers. See the harness's class comment.
 #
 # The kill is not on a timer. The harness says ACCOUNT armed=1 once damage has
-# actually been applied, and the kill waits for it: a host killed before
-# anything had happened to anybody would hand over a 0:0 score and four unhurt
-# riders, and every comparison here would pass on a migration that carried
-# nothing.
+# been applied and the heartbeat carrying it has had time to leave, and the kill
+# waits for it: a host killed before anything had happened to anybody would hand
+# over a 0:0 score and four unhurt riders, and every comparison here would pass
+# on a migration that carried nothing.
 #
 # The six runs:
 #
@@ -51,6 +64,7 @@
 #   tools/migration_check.sh            # everything, 80 ms rtt / 5% loss
 #   QUICK=1 tools/migration_check.sh    # duel, teams and control only
 #   DELAY=125 tools/migration_check.sh  # 250 ms rtt throughout
+#   ARM_POLL=0.05 tools/migration_check.sh  # kill each host the moment it arms
 #
 # DELAY is one way, per end, so the round trip is twice it - matching every
 # other check in this directory.
@@ -89,6 +103,10 @@ FPS="${FPS:-60}"
 QUICK="${QUICK:-0}"
 # How long to wait for the host to report that there is something worth losing.
 ARM_WAIT="${ARM_WAIT:-90}"
+# How often to look, in seconds. The kill lands anywhere up to one poll after
+# the host arms; a small value (0.05) kills it within a frame or two, which is
+# the worst case for whatever is still in its outbox - see judge_handover.
+ARM_POLL="${ARM_POLL:-1}"
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
 
@@ -99,46 +117,162 @@ bad() { echo "FAIL $*"; problems=$((problems + 1)); }
 field() { grep -m1 "^MIGRATE $2=" "$OUT/$1.log" 2>/dev/null | cut -d= -f2-; }
 num() { local v; v=$(field "$1" "$2"); [[ "$v" =~ ^-?[0-9]+$ ]] && echo "$v" || echo 0; }
 
-# The last ACCOUNT line a process printed: for a killed host, what it believed
-# when it died.
-last_account() {
-	grep "^ACCOUNT {" "$OUT/$1.log" 2>/dev/null | tail -1 | cut -d' ' -f2-
+# Kill a host, noting the moment on the clock the harness stamps its accounts
+# with. Usage: kill_host <pid>. Sets KILL_MS.
+#
+# Read before the signal, so the host is if anything a little younger than this
+# says when it dies - which can only make the freshness bound below more
+# lenient, never fail a correct run.
+kill_host() {
+	KILL_MS=$(date +%s%3N)
+	kill -9 "$1" 2>/dev/null
 }
 
-# Compare two accounts on every field a migration must carry unchanged -
-# including the ammunition, which docs/DESIGN.md names explicitly and which was
-# the first thing this check caught: a round spent between heartbeats was still
-# in the successor's chamber.
-accounts_agree() {
-	python3 - "$1" "$2" "${3:-wins,wounds,dead,plate,horse,round,ammo}" <<'PY'
+# Judge a handover, from the dead host's log and the successor's. Prints NOTE
+# and FAIL lines. Usage: judge_handover <dead host> <successor> <kill_ms>
+#
+# The fields compared are every one a migration must carry unchanged - including
+# the ammunition, which docs/DESIGN.md names explicitly and which was the first
+# thing this check caught: a round spent between heartbeats was still in the
+# successor's chamber.
+judge_handover() {
+	python3 - "$OUT/$1.log" "$OUT/$2.log" "$3" <<'PY'
 import json, sys
-try:
-    a = json.loads(sys.argv[1])
-    b = json.loads(sys.argv[2])
-except Exception as exc:
-    print("unreadable account: %s" % exc)
-    sys.exit(2)
-bad = []
-for field in sys.argv[3].split(","):
-    if a.get(field) != b.get(field):
-        bad.append("%s: %s became %s" % (field, a.get(field), b.get(field)))
-if bad:
-    print("; ".join(bad))
+
+host_log, successor_log, kill_ms = sys.argv[1], sys.argv[2], int(sys.argv[3])
+FIELDS = ("wins", "wounds", "dead", "plate", "horse", "round", "ammo")
+
+
+def read(path):
+    try:
+        with open(path, errors="replace") as f:
+            return f.read().splitlines()
+    except OSError:
+        return []
+
+
+def fail(text):
+    print("FAIL " + text)
     sys.exit(1)
-sys.exit(0)
+
+
+def show(account):
+    return json.dumps({k: account.get(k) for k in FIELDS}, sort_keys=True,
+                      separators=(",", ":"))
+
+
+window = None
+sent = []
+for line in read(host_log):
+    if line.startswith("ACCOUNT window_ms="):
+        window = int(line.split("=", 1)[1])
+    elif line.startswith("ACCOUNT {"):
+        try:
+            account = json.loads(line[len("ACCOUNT "):])
+        except ValueError:
+            continue
+        if "sent" in account and "at_ms" in account:
+            sent.append(account)
+if window is None:
+    fail("the dead host never said how long its outbox is (no ACCOUNT window_ms)")
+
+# Its last hosting epoch only. A peer that took a match over restarted its tick
+# counter, so a drop in the tick is where the match it was killed in began.
+start = 0
+for i in range(1, len(sent)):
+    if sent[i]["sent"] < sent[i - 1]["sent"]:
+        start = i
+sent = sent[start:]
+
+said = {}
+for line in read(successor_log):
+    if line.startswith("MIGRATE ") and "=" in line:
+        key, value = line[len("MIGRATE "):].split("=", 1)
+        said.setdefault(key, value)
+try:
+    held = int(said.get("snapshot_tick", ""))
+except ValueError:
+    fail("the successor never said which snapshot it took over from")
+if held < 0:
+    fail("the successor held no snapshot when the host died")
+try:
+    after = json.loads(said.get("after", ""))
+except ValueError:
+    after = None
+if not after:
+    fail("the successor never rode again, so there is no account to judge")
+
+reference = None
+missed = []
+for account in sent:
+    if account["sent"] <= held:
+        reference = account
+    else:
+        missed.append(account)
+if reference is None:
+    fail("the successor took over from tick %d, older than anything the host sent"
+         % held)
+print("NOTE took over from the host's heartbeat of tick %d: %s"
+      % (reference["sent"], show(reference)))
+
+ok = True
+# Anything newer it does not have must have been sent too recently to have
+# left the host's process - LatencyPeer holds a packet there for the one-way
+# delay, and the SIGKILL takes the queue with it. Only the first miss matters:
+# every later one was sent later still.
+if missed:
+    age = kill_ms - missed[0]["at_ms"]
+    if age > window:
+        print("FAIL the successor is missing a change the host sent %d ms before it "
+              "died, and nothing older than %d ms can still have been in its outbox: "
+              "the heartbeat path dropped %s" % (age, window, show(missed[0])))
+        ok = False
+    else:
+        print("NOTE %d newer change(s) were still in the dead host's outbox, the "
+              "first sent %d ms before the kill (outbox %d ms)"
+              % (len(missed), age, window))
+
+changed = ["%s: %s became %s" % (k, reference.get(k), after.get(k))
+           for k in FIELDS if reference.get(k) != after.get(k)]
+if changed:
+    print("FAIL the match changed across the handover - " + "; ".join(changed))
+    ok = False
+else:
+    print("NOTE and carried it across the handover field for field")
+sys.exit(0 if ok else 1)
 PY
+}
+
+# Judge a handover and report it as this arm's. Usage:
+#   judge <arm> <dead host> <successor> <kill_ms>
+#
+# A judge that crashed without saying FAIL is a failure too: silence must not
+# read as a pass.
+judge() {
+	local arm="$1" out rc line
+	out=$(judge_handover "$2" "$3" "$4" 2>&1)
+	rc=$?
+	while IFS= read -r line; do
+		case "$line" in
+			"FAIL "*) bad "$arm: ${line#FAIL }" ;;
+			"NOTE "*) note "${line#NOTE }" ;;
+			"") ;;
+			*) note "$line" ;;
+		esac
+	done <<<"$out"
+	if [[ "$rc" -ne 0 ]] && ! grep -q "^FAIL " <<<"$out"; then
+		bad "$arm: the handover could not be judged (exit $rc)"
+	fi
 }
 
 # Wait for a process to say it has damage on the board. Usage: wait_armed <name>
 wait_armed() {
-	local name="$1" waited=0
-	while [[ "$waited" -lt "$ARM_WAIT" ]]; do
+	local name="$1" deadline=$((SECONDS + ARM_WAIT))
+	while [[ "$SECONDS" -lt "$deadline" ]]; do
 		if grep -q "^ACCOUNT armed=1" "$OUT/$name.log" 2>/dev/null; then
 			return 0
 		fi
-		# A process that has already exited is never going to arm.
-		sleep 1
-		waited=$((waited + 1))
+		sleep "$ARM_POLL"
 	done
 	return 1
 }
@@ -183,28 +317,18 @@ ALICE_PID=$PEER_PID
 
 if wait_armed duel-host; then
 	note "host has damage on the board; killing it"
-	host_account=$(last_account duel-host)
-	kill -9 "$HOST_PID" 2>/dev/null
 else
 	bad "duel: the host never got any damage on the board, so there was nothing to migrate"
-	host_account=""
-	kill -9 "$HOST_PID" 2>/dev/null
 fi
+kill_host "$HOST_PID"
 wait "$ALICE_PID"; check_run duel-alice "$?"
 wait "$HOST_PID" 2>/dev/null
 
-note "host's last account:  ${host_account:-none}"
 note "survivor took over:   $(field duel-alice took_over), after $(field duel-alice handover_ms) ms"
 note "survivor's inherited: $(field duel-alice after)"
 [[ "$(num duel-alice took_over)" -eq 1 ]] \
 	|| bad "duel: nobody took the match over"
-if [[ -n "$host_account" && -n "$(field duel-alice after)" ]]; then
-	if diff_out=$(accounts_agree "$host_account" "$(field duel-alice after)"); then
-		note "the successor's account matches the dead host's, field for field"
-	else
-		bad "duel: the match changed across the handover - $diff_out"
-	fi
-fi
+judge duel duel-host duel-alice "$KILL_MS"
 # The award. A 1v1 whose only opponent quit has to end, and end in favour of the
 # rider still standing - which is lane B, since the host held lane A.
 [[ "$(num duel-alice match_ended)" -eq 1 ]] \
@@ -232,19 +356,15 @@ done
 
 if wait_armed teams-host; then
 	note "host has damage on the board; killing it"
-	host_account=$(last_account teams-host)
-	kill -9 "$HOST_PID" 2>/dev/null
 else
 	bad "teams: the host never got any damage on the board"
-	host_account=""
-	kill -9 "$HOST_PID" 2>/dev/null
 fi
+kill_host "$HOST_PID"
 for i in 0 1 2; do
 	wait "${SURVIVOR_PIDS[$i]}"; check_run "${SURVIVORS[$i]}" "$?"
 done
 wait "$HOST_PID" 2>/dev/null
 
-note "host's last account: ${host_account:-none}"
 took=0
 for name in "${SURVIVORS[@]}"; do
 	note "$name: took_over=$(field "$name" took_over) rejoined=$(field "$name" rejoined) \
@@ -259,13 +379,7 @@ new_host=""
 for name in "${SURVIVORS[@]}"; do
 	[[ "$(num "$name" took_over)" -eq 1 ]] && new_host="$name"
 done
-if [[ -n "$new_host" && -n "$host_account" ]]; then
-	if diff_out=$(accounts_agree "$host_account" "$(field "$new_host" after)"); then
-		note "$new_host inherited the dead host's account field for field"
-	else
-		bad "teams: the match changed across the handover - $diff_out"
-	fi
-fi
+[[ -n "$new_host" ]] && judge teams teams-host "$new_host" "$KILL_MS"
 # And it rode on afterwards, which is the actual done-when: not that the
 # handover happened, but that the match continued through it.
 for name in "${SURVIVORS[@]}"; do
@@ -312,14 +426,8 @@ else
 	peer pair-solo --client --token=solo "--migrate-port=$((RUN_PORT + 21))" --team=2 --wins=3
 	SOLO_PID=$PEER_PID
 
-	if wait_armed pair-host; then
-		host_account=$(last_account pair-host)
-		kill -9 "$HOST_PID" 2>/dev/null
-	else
-		bad "pair: the host never got any damage on the board"
-		host_account=""
-		kill -9 "$HOST_PID" 2>/dev/null
-	fi
+	wait_armed pair-host || bad "pair: the host never got any damage on the board"
+	kill_host "$HOST_PID"
 	wait "$SOFA_PID"; check_run pair-sofa "$?"
 	wait "$SOLO_PID"; check_run pair-solo "$?"
 	wait "$HOST_PID" 2>/dev/null
@@ -341,13 +449,7 @@ PY
 	else
 		bad "pair: the pair's two chairs did not both come back to it - $(field pair-sofa seats)"
 	fi
-	if [[ -n "$host_account" ]]; then
-		if diff_out=$(accounts_agree "$host_account" "$(field pair-sofa after)"); then
-			note "the pair inherited the dead host's account field for field"
-		else
-			bad "pair: the match changed across the handover - $diff_out"
-		fi
-	fi
+	judge pair pair-host pair-sofa "$KILL_MS"
 fi
 
 # --- 4: two migrations in one match ---------------------------------------
@@ -368,19 +470,13 @@ else
 	peer chain-p2 --client --token=p2 "--migrate-port=$((RUN_PORT + 31))" --team=2 --wins=3
 	P2_PID=$PEER_PID
 
-	if wait_armed chain-host; then
-		kill -9 "$HOST_PID" 2>/dev/null
-	else
-		bad "chain: the host never got any damage on the board"
-		kill -9 "$HOST_PID" 2>/dev/null
-	fi
+	wait_armed chain-host || bad "chain: the host never got any damage on the board"
+	kill_host "$HOST_PID"
 	# p1 joined first, so p1 is the one that takes over. Give the handover room
-	# to complete, then take the new host away as well - the account to beat is
-	# now p1's last line, not the original host's.
+	# to complete, then take the new host away as well - the log to judge by is
+	# now p1's, not the original host's.
 	sleep 25
-	first_account=$(last_account chain-p1)
-	note "the second host's last account: ${first_account:-none}"
-	kill -9 "$P1_PID" 2>/dev/null
+	kill_host "$P1_PID"
 	wait "$P2_PID"; check_run chain-p2 "$?"
 	wait "$P1_PID" 2>/dev/null
 	wait "$HOST_PID" 2>/dev/null
@@ -399,13 +495,7 @@ handover=$(field chain-p2 handover_ms) ms"
 		|| bad "chain: p2 lived through $(field chain-p2 migrations) migration(s), wanted 2"
 	[[ "$(num chain-p2 took_over)" -eq 1 ]] \
 		|| bad "chain: nobody took the match over the second time, so the path is single-use"
-	if [[ -n "$first_account" && -n "$(field chain-p2 after)" ]]; then
-		if diff_out=$(accounts_agree "$first_account" "$(field chain-p2 after)"); then
-			note "the second handover carried the match as faithfully as the first"
-		else
-			bad "chain: the match changed across the second handover - $diff_out"
-		fi
-	fi
+	judge chain chain-p1 chain-p2 "$KILL_MS"
 fi
 
 # --- 5: the same thing on a bad link --------------------------------------
@@ -433,14 +523,8 @@ else
 	done
 	DELAY="$DELAY_SAVED"
 
-	if wait_armed far-host; then
-		host_account=$(last_account far-host)
-		kill -9 "$HOST_PID" 2>/dev/null
-	else
-		bad "far: the host never got any damage on the board"
-		host_account=""
-		kill -9 "$HOST_PID" 2>/dev/null
-	fi
+	wait_armed far-host || bad "far: the host never got any damage on the board"
+	kill_host "$HOST_PID"
 	for i in 0 1 2; do
 		wait "${FAR_PIDS[$i]}"; check_run "${FAR[$i]}" "$?"
 	done
@@ -456,13 +540,7 @@ compared $(field "$name" compared)"
 	done
 	[[ "$took" -eq 1 ]] || bad "far: $took of three took over at 250 ms, wanted exactly 1"
 	for name in "${FAR[@]}"; do
-		if [[ "$(num "$name" took_over)" -eq 1 && -n "$host_account" ]]; then
-			if diff_out=$(accounts_agree "$host_account" "$(field "$name" after)"); then
-				note "the handover carried the match unchanged at 250 ms too"
-			else
-				bad "far: the match changed across the handover at 250 ms - $diff_out"
-			fi
-		fi
+		[[ "$(num "$name" took_over)" -eq 1 ]] && judge far far-host "$name" "$KILL_MS"
 	done
 fi
 
@@ -477,12 +555,8 @@ sleep 3
 peer control-alice --client --token=alice --no-migrate --team=1 --wins=2
 ALICE_PID=$PEER_PID
 
-if wait_armed control-host; then
-	kill -9 "$HOST_PID" 2>/dev/null
-else
-	bad "control: the host never got any damage on the board"
-	kill -9 "$HOST_PID" 2>/dev/null
-fi
+wait_armed control-host || bad "control: the host never got any damage on the board"
+kill_host "$HOST_PID"
 wait "$ALICE_PID"; control_rc=$?
 wait "$HOST_PID" 2>/dev/null
 

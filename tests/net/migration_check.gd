@@ -7,10 +7,12 @@ extends Node
 ## other check in this directory ends by having the host send what it believed
 ## and the client compare - and here the host is sent a SIGKILL, so there is
 ## nobody left to ask. So the host's account is written to its [i]log[/i] as it
-## goes: an [code]ACCOUNT[/code] line, reprinted the moment anything in it
-## changes, so the last one in the file is exactly what the host believed when it
-## died. The shell takes that as the reference and compares it with what the
-## successor comes up with. See tools/migration_check.sh.
+## goes: an [code]ACCOUNT[/code] line for every heartbeat that changed it,
+## stamped with the tick it went out on and the wall-clock time. The successor
+## reports which heartbeat it took over from, and the shell holds it to the line
+## for that heartbeat - and separately to having missed nothing the host sent
+## long enough before it died to have arrived. See [method _publish_account] and
+## tools/migration_check.sh.
 ##
 ## [b]The account is in answers, not in ticks, and that distinction is the whole
 ## measurement.[/b] Every condition in this game is remembered as the tick it
@@ -54,6 +56,19 @@ const LANE_B_OFFSET := 43
 ## the ticks do not line up.
 const SAMPLE_EVERY := 15
 
+## Slack on top of the configured delay and jitter before a heartbeat counts as
+## gone, in milliseconds. See [method _delivery_window_ms].
+##
+## [LatencyPeer] releases a held packet in its [code]_poll[/code], once a frame,
+## and calls ENet's poll [i]before[/i] it releases - so a packet released this
+## frame reaches the socket on the next one. Two frames is 34 ms at the 60 fps
+## these runs are capped at; the rest is headroom for a loaded machine, where a
+## frame runs long. Generous on purpose: too small and the check fails a correct
+## migration, which is the fault this constant was introduced to fix, while too
+## large only blunts the freshness bound slightly - and it stays far inside the
+## half-second cadence a dropped heartbeat would leave behind.
+const DELIVERY_SLACK_MS := 100
+
 const DEFAULT_TICKS := 3600
 const DEFAULT_TIMEOUT := 240
 
@@ -88,13 +103,20 @@ var _my_id := 0
 var _final := {}
 var _fire_pending := false
 
-## The last account printed, so a line goes out exactly when something in it
-## changes. See the class note.
+## The last account printed, without its stamps, so a line goes out exactly when
+## a heartbeat carries something new. See the class note.
 var _last_account := ""
 ## Whether this peer has said it has something worth losing - damage applied, so
 ## the state a migration has to carry is not all zeroes. The shell waits for this
 ## before killing the host.
 var _armed := false
+## When to say so, in [method Time.get_ticks_msec], or -1: one delivery window
+## after the first heartbeat carrying damage went out. See [method _publish_account].
+var _arm_at_msec := -1
+## The tick of the snapshot this peer held when the host went away, in the dead
+## host's epoch, or -1 for none. Read in [method _on_host_lost] because
+## [method MatchSim.assume_authority] rebases that very object in place.
+var _snapshot_tick := -1
 
 ## The handover, measured.
 var _host_lost_msec := 0
@@ -172,6 +194,10 @@ func _ready() -> void:
 
 	_session_up = true
 	_my_id = multiplayer.get_unique_id()
+	# Every peer says it, because any of them may be the host that is killed -
+	# the chain run kills the successor as well. The shell reads it out of the
+	# dead host's log, so the window is defined here and only here.
+	print("ACCOUNT window_ms=%d" % _delivery_window_ms())
 	_sim.begin(NetClock.is_server)
 	NetworkTime.before_tick_loop.connect(_on_before_tick_loop)
 	NetworkTime.after_tick_loop.connect(_on_after_tick_loop)
@@ -274,8 +300,11 @@ func _on_host_lost() -> void:
 	_host_lost_msec = Time.get_ticks_msec()
 	_account_before = _account()
 	_pass_before = _sim.pass_index()
-	print("[migrate:%s] host lost at tick %d, pass %d, holding %s" % [
-		_role(), NetworkTime.tick, _pass_before + 1, JSON.stringify(_account_before)])
+	var held: MatchState = _sim.migration.snapshot
+	_snapshot_tick = held.tick if held != null else -1
+	print("[migrate:%s] host lost at tick %d, pass %d, holding %s from the snapshot of tick %d" % [
+		_role(), NetworkTime.tick, _pass_before + 1, JSON.stringify(_account_before),
+		_snapshot_tick])
 	# The run is measured from the handover, not from the start: the ticks before
 	# it belong to an epoch that has ended.
 	_end_tick = 0
@@ -386,12 +415,12 @@ func _on_after_tick_loop() -> void:
 	if _sim == null or _run_complete:
 		return
 	_publish_account()
-	# Something has been done to somebody, so there is now state a migration can
-	# be judged on, and the shell may kill the host. Announced on its own rather
-	# than off the back of an account line: damage forces a heartbeat out, but the
-	# account only prints when one goes, and the shell should not be waiting on
-	# that coincidence.
-	if not _armed and _sim.hits_applied > 0 and _sim.migration.heartbeats_sent > 0:
+	# Something has been done to somebody, and the heartbeat that says so has had
+	# time to leave this process, so there is now state a migration can be judged
+	# on and the shell may kill the host. Not on the tick the damage went out: the
+	# survivors cannot have it yet, and a kill then would hand over an account
+	# with the damage still in this host's outbox.
+	if not _armed and _arm_at_msec >= 0 and Time.get_ticks_msec() >= _arm_at_msec:
 		_armed = true
 		print("ACCOUNT armed=1 tick=%d" % NetworkTime.tick)
 	_record(NetworkTime.tick)
@@ -441,7 +470,8 @@ func _account() -> Dictionary:
 	}
 
 
-## Print the account on exactly the ticks a heartbeat went out on.
+## Print the account on exactly the ticks a heartbeat went out on, stamped with
+## that tick ([code]sent[/code]) and the wall-clock time ([code]at_ms[/code]).
 ##
 ## [b]The reference has to be something the host actually sent, not something it
 ## merely believed.[/b] Printing whenever the account changed looked more exact
@@ -451,21 +481,47 @@ func _account() -> Dictionary:
 ## a false failure - a round spent after the last heartbeat, so the dead host's
 ## log claimed ammunition the successor was never told about.
 ##
-## Tied to the heartbeat, the last ACCOUNT line in a killed host's log is by
-## construction the content of the last snapshot it sent, and reproducing it is a
-## claim the successor can be held to exactly. What is left over - the sub-tick
-## window between a change and the kill - is not a fault in anything: a host
-## killed a microsecond after a round was chambered cannot have told anybody.
-## That the heartbeat itself is never stale is a separate claim, and it is the
-## one [method MatchSim._mark_dirty] exists to keep.
+## [b]And "went out" is not "arrived", which tying the line to the heartbeat
+## alone did not see (v0.13.5).[/b] [LatencyPeer] makes its delay by holding
+## each packet in the [i]sender's own process[/i] for the configured one-way
+## delay, so the SIGKILL that ends a host destroys every heartbeat still waiting
+## to leave: the last 133 ms of them on the 250 ms arm, the last 48 ms on the
+## others. The last line in the log was therefore sometimes a snapshot nobody
+## had been sent yet, and the successor was failed for not holding it - a
+## wound and a round "erased" that it had never been told about. The far arm
+## failed that way one run in a handful; the gap is three times wider there.
+##
+## So the last line is not the reference any more. The successor reports the
+## tick of the snapshot it took over from, the shell holds it to the line for
+## that tick, and anything newer it missed must have been sent within
+## [method _delivery_window_ms] of the kill - which is what still catches a
+## heartbeat path that drops things. That the heartbeat is never stale in the
+## first place is a separate claim, and it is the one
+## [method MatchSim._mark_dirty] exists to keep.
 func _publish_account() -> void:
 	if _lanes_filled_tick < 0 or _sim.migration.last_heartbeat_tick != NetworkTime.tick:
 		return
-	var line := JSON.stringify(_account())
+	# The window opens on the first heartbeat that carries damage - this one, if
+	# damage has been applied, since damage forces a heartbeat out on its tick.
+	if _arm_at_msec < 0 and _sim.hits_applied > 0:
+		_arm_at_msec = Time.get_ticks_msec() + _delivery_window_ms()
+	var account := _account()
+	var line := JSON.stringify(account)
 	if line == _last_account:
 		return
 	_last_account = line
-	print("ACCOUNT %s" % line)
+	account["sent"] = NetworkTime.tick
+	# The shell's clock, so it can be set against the moment of the kill.
+	account["at_ms"] = int(Time.get_unix_time_from_system() * 1000.0)
+	print("ACCOUNT %s" % JSON.stringify(account))
+
+
+## How long after a heartbeat goes out it can still be inside this process, in
+## milliseconds: the link's one-way delay and jitter as [LatencyPeer] holds them,
+## plus [constant DELIVERY_SLACK_MS]. Anything sent longer ago than this before a
+## kill has left, and a successor can be held to having it.
+func _delivery_window_ms() -> int:
+	return ceili(maxf(0.0, _delay_ms) + maxf(0.0, _jitter_ms)) + DELIVERY_SLACK_MS
 
 
 
@@ -721,6 +777,7 @@ func _report() -> void:
 	print("MIGRATE match_winner=%d" % _match_winner)
 	print("MIGRATE pass_before=%d" % _pass_before)
 	print("MIGRATE pass_after=%d" % _pass_after)
+	print("MIGRATE snapshot_tick=%d" % _snapshot_tick)
 	print("MIGRATE before=%s" % JSON.stringify(_account_before))
 	print("MIGRATE after=%s" % JSON.stringify(_account_after))
 	print("MIGRATE seats=%s" % (_sim.seats.describe() if _sim != null else "none"))

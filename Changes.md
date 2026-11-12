@@ -1,5 +1,87 @@
 # Changes
 
+## 0.13.5 - migration_check judges what the survivor received (2026-11-12)
+
+`tools/migration_check.sh` went red intermittently on its 250 ms arm, with a
+wound and a round "erased" across the handover. 0.13.4 recorded it as the fault
+0.13.2 fixed, come back. It was not, and the migration lost nothing: the check
+was holding the survivor to a heartbeat that had never left the dead host. No
+game code changed. This is the check, its harness, and the docs that describe
+them.
+
+**What was happening**
+- The debug link is `LatencyPeer`, which delays a packet by holding it in the
+  *sender's own process* for the one-way delay. The SIGKILL that ends a host
+  takes that queue with it: the last 133 ms of traffic on the 250 ms arm, the
+  last 48 ms on the others.
+- The reference was the last ACCOUNT line in the dead host's log. 0.13.2 had
+  already tied that line to heartbeats rather than to every change, and called
+  what was left over "the sub-tick window between a change and the kill". It
+  was the whole outbox.
+- The kill lands up to a second after the host arms. A change in the host's
+  last 133 ms was in its log but in nobody's snapshot, so the successor was
+  failed for not having it. That is three times likelier at 250 ms than at 80,
+  which is why the far arm was the one that went red.
+- Both logs left by the report fit that and nothing else. In each, every survivor
+  held exactly the host's second-to-last line, and the successor's `after` was
+  identical to its `before`. In the second, all three survivors, each on its own
+  link, were missing the same one event, which 5% loss cannot do. 0.13.2's fault
+  looked different: it corrupted state the successor *had*, so `before` and
+  `after` disagreed.
+- Reproduced on demand before changing anything. `ARM_POLL=0.05` kills each
+  host within a frame of it arming, and with that, four of the five judged arms
+  failed in one run, the 80 ms ones included. Every successor was one change
+  behind and uncorrupted.
+
+**What the check holds a successor to now**
+- Each ACCOUNT line is stamped with the tick its heartbeat went out on and the
+  wall clock. The successor reports the tick of the snapshot it held when the
+  host died (read before `assume_authority` rebases that object in place).
+- It must reproduce *that* heartbeat's line field for field. This is what
+  catches a corrupting handover, the 0.13.2 class of fault.
+- Any newer change it is missing must have been sent within the outbox window
+  of the kill: one-way delay plus jitter plus 100 ms. Anything older had left
+  the host, and missing it fails as "the heartbeat path dropped it". This is
+  what catches a heartbeat path that loses things.
+- When a change *was* still in the outbox, the check says so rather than
+  excusing it silently: `1 newer change(s) were still in the dead host's
+  outbox, the first sent 37 ms before the kill`.
+- The host arms one window after the first heartbeat carrying damage, not on
+  the tick it went out. The survivors have certainly been sent the damage
+  before the kill, so the guarantee that a migration is judged on something
+  still holds.
+- The 100 ms slack is two frames by measurement plus headroom: `LatencyPeer`
+  polls ENet *before* releasing what is due, so a released packet reaches the
+  socket a frame later. Too small fails a correct migration, which is this bug;
+  too large only blunts the freshness bound, and it stays far inside the
+  half-second heartbeat cadence a dropped heartbeat would leave behind.
+
+**Also**
+- `ARM_POLL` (seconds, default 1): how often the shell looks for the host to
+  arm. 0.05 is the worst case for the outbox and the way to reproduce this.
+- The old comparison is gone (`last_account`, `accounts_agree`). One judge
+  reads both logs. A judge that crashes without saying FAIL is reported as a
+  failure, so silence cannot pass.
+
+**Verified**
+- Before the fix, `ARM_POLL=0.05`: one run, four of five judged arms red, every
+  successor one change behind with `before == after`.
+- After the fix: five full runs, all `MIGRATION CHECK PASS`. Three were at
+  `ARM_POLL=0.05` and two at the default poll, and all 25 judged arms carried
+  field for field. One run caught the race in the act: the far host fired again
+  after arming, and the check reported the change as still in the outbox, sent
+  133 ms before the kill, instead of failing on it. That a change 133 ms old had
+  not arrived is the measurement behind the slack.
+- Negative control: survivors made to ignore every heartbeat after their third.
+  The check fails as it should, "missing a change the host sent 934 ms before
+  it died ... the heartbeat path dropped it" (902 ms on the teams arm, against
+  a 148 ms window). Reverted.
+- The judge's eight branches were checked against hand-built logs: current,
+  in the outbox, dropped, corrupted, a restarted hosting epoch, no window line,
+  no report, and a crash.
+- `tools/run_tests.sh` end to end: 132 scripts compile, 525/525 gdUnit4
+  cases, every section passes, boot reports v0.13.5.
+
 ## 0.13.4 - the rifle is the rifle the plan named (2026-11-12)
 
 `docs/DESIGN.md`'s first paragraph has named the **CheyTac M200 Intervention** as
