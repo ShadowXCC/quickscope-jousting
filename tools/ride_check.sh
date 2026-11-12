@@ -36,8 +36,14 @@ OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
 
 proxy_pid=""
-cleanup() { [[ -n "$proxy_pid" ]] && kill "$proxy_pid" 2>/dev/null; }
-trap cleanup EXIT
+# The proxy by name, and everything else by parentage: this used to kill only
+# the proxy, so an interrupted run left both headless Godots holding the port
+# (v0.13.2). See the note in tools/round_check.sh.
+cleanup() {
+	[[ -n "$proxy_pid" ]] && kill "$proxy_pid" 2>/dev/null
+	pkill -P $$ >/dev/null 2>&1 || true
+}
+trap cleanup EXIT INT TERM
 
 # Both ends of the in-engine wrapper, or neither: the link has to be symmetric.
 server_args=(--server "--port=$PORT" "--ticks=$TICKS" "--settle=$SETTLE" "--timeout=$TIMEOUT" "--fps=$FPS" "--seed=$SEED")

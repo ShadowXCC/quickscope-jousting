@@ -1,5 +1,160 @@
 # Changes
 
+## 0.13.2 - the review pass (2026-11-12)
+
+A review of the whole project before the next milestone, and what it found. One
+item was a real fault: **host migration lost match state at 250 ms**, repeatably,
+which falsified M9's own done-when. The rest were an input leak either side of
+the pause, an anti-cheat bound with netfox's setting written into it as a
+literal, **two checks that failed intermittently in the gate every milestone
+runs**, nine check scripts that orphaned processes when interrupted, and
+documentation that had drifted from the tree. Verified: `tools/run_tests.sh` end
+to end - which is itself what turned up the second flaky check - 516 gdUnit4
+cases, `tools/migration_check.sh` run against both the fault and the fix, and
+`tools/pause_check.sh` run six times over.
+
+**A re-ridden pass handed back a round it had already fired, and erased a wound**
+- `_advance_reform` sets `_supplied_tick` so that the pass the pair are about to
+  ride again is not supplied when it charges. That line is host-only - the
+  function returns early on a client - and it is followed by
+  `_publish_timeline()`. Every client then applied that CHARGE boundary for
+  itself, found it unvisited and supplied it: `ammo [2, 2]` became `[3, 2]`. The
+  same inherited-boundary path calls `Mount.clear_condition`, so
+  `wounds [0, 0, 1, 0]` became `[0, 0, 0, 0]`.
+- `_adopt_boundary_guards` already described this failure in its own comment -
+  "hands out a fresh pass's ammunition and can wipe the wounds it just restored"
+  - and guards against the *inherited* entry on every peer. What it could not
+  guard against is the *new* entry the new host schedules, because until now
+  only that host knew the pass was a re-ride.
+- So the fact travels with the timeline instead of sitting in one peer's
+  variable. `RoundFlow.Entry` carries `inherited`, the re-form's CHARGE is
+  scheduled with it set, and `_apply_pass_supply` and `_apply_round_boundary`
+  adopt such a boundary rather than applying it. `MatchState.FORMAT` is 8.
+- **Only the 250 ms arm ever failed**, which is why nine milestones of 80 ms
+  runs did not show it: the latency decides whether the restored snapshot lands
+  before or after that CHARGE is scheduled, and both orderings happen.
+
+**The pause leaked input in both modes, by opposite mechanisms**
+- Offline, `InputDevice.suspended` refuses what the readers ask, and the reason
+  no edge fires on the way out is that the poll keeps recording the hands rather
+  than zeroes - its own comment says so. A solo pause freezes the tree, which
+  stopped that poll, so a trigger held under the menu read as unheld-then-held
+  on the first frame after the gate lifted and fired a shot nobody asked for.
+  The device is `PROCESS_MODE_ALWAYS` now, which is what the comment assumed all
+  along.
+- `tools/pause_check.sh` never calls `NetClock.freeze()` in its input section:
+  it drives `suspended` directly on a running tree, so it only ever tested the
+  configuration that works - and so did its control arm. Three gdUnit4 cases pin
+  the invariant and the shape of the fault instead.
+- Online the tree is not frozen, and only the mouse branch of
+  `_unhandled_input` asked whether the menu was open. `R` restarted the round,
+  `B` added a bot, and the any-key readiness floor answered, all from inside an
+  open menu. One `return` at the top of the function covers every key, and the
+  mouse branch's own check went with it.
+
+**An anti-cheat bound with a project setting written into it as a literal**
+- The origin and speed slack in `_resolve_authoritatively` bounded the shooter's
+  claim by `lead + 2`, where the 2 is netfox's `rollback/input_delay`. All eight
+  harnesses under `tests/net/` already derive that quantity from
+  `NetworkRollback.input_delay`, so raising the setting would have left both
+  bounds too tight and refused honest claims, and lowering it would have left
+  them too loose and widened what a client may claim about its own position -
+  with the tests passing either way. Both read the setting now. No behaviour
+  changes at the current value.
+
+**A check that failed about half the time at the top of its own sweep**
+- `tools/shot_check.sh` required that no rewind be clamped below 600 ms rtt, on
+  the reasoning that a shooter's view time trails the host by about its one-way
+  delay. True of the mean, not of the tail: a rewind also has to cover the input
+  delay and the wait for the next 30 Hz snapshot, which is about 191 ms of the
+  250 ms window at `DELAY=125`, so 8 ms of jitter or one dropped snapshot
+  carries a single rewind past the cap. Run twice at the same seed it failed
+  once and passed once.
+- The guard states its margin now - the spare window, and two clamps tolerated
+  once that drops under 100 ms - and in exchange it **asserts** what was
+  previously only printed: that a clamped rewind inside the sweep must not have
+  changed a shot's outcome. In every failing run, none had.
+
+**And the same fault in `pause_check.sh`, found by the verification run itself**
+- The online section required the two peers' `end_tick` to be *equal*. Each peer
+  finishes `_after_ticks` after its own thaw, and only the pauser has a menu -
+  the watcher never pauses - so the two derive that tick from their own clocks.
+  They land one apart often enough to matter: twice in six runs.
+- Nothing it was protecting was ever in doubt. The same failing runs had both
+  peers riding, neither frozen, and their two accounts of both riders agreeing
+  to within 0.30 m against a 3.0 m bound - and 0.30 m *is* one tick at riding
+  speed. The check already lets the two menu windows differ (179 and 173 ticks
+  in one failing run), flooring them rather than matching them.
+- It tolerates a one-tick gap now and fails loudly on anything larger, or on a
+  peer that reported no end tick at all. Six consecutive runs after the change.
+- Both of these are the same mistake and worth naming as one: an exact
+  assertion on a jittery quantity, sitting beside the substantive claim it was
+  standing in for. A gate that fails for reasons unrelated to correctness is one
+  people learn to re-run rather than read, which costs most in a project whose
+  checks are otherwise this good.
+
+**Nine check scripts left headless Godot processes holding their ports**
+- Only `ride_check.sh` and `shot_check.sh` had a `trap`, and theirs killed the
+  proxy and not the two engines. Ports are fixed literals with no free-port
+  scan, so an interrupted run made the *next* run fail for a reason that looks
+  nothing like the cause. All fifteen scripts trap `EXIT INT TERM` and kill
+  their children now. This was not hypothetical: it happened twice during the
+  review.
+
+**Documentation that had drifted, including a line the player reads**
+- The boot screen said `M11 - the art pass, the sound and the herald` three
+  milestones after M11. It takes `application/config/description` from
+  `project.godot` now, because a milestone name in code has nothing to keep it
+  honest.
+- `docs/DESIGN.md`'s project structure named five files that do not exist and
+  omitted fourteen that do. `shield.gd`, `bone_pose.gd` and
+  `remote_rider_view.gd` are explained as what actually happened to each;
+  `steam_transport.gd` and `snapshot.gd` stay, both already labelled unwritten.
+  The omissions are listed, so a file missing from the block now means "no
+  decision to record" rather than "forgotten". `resources/art/` no longer claims
+  to hold the three CC0 packs M13 deleted.
+- `hitboxes.gd` cited `scenes/rider/rider.tscn` as the source of truth for the
+  volumes a shot resolves against. That scene was M1's single-scene rider,
+  nothing has loaded it since M5, and the relationship reversed at M12 - the art
+  is built from these constants now. The scene is deleted and the comments say
+  which way round it goes.
+- `match_rules.gd` still said there was no lobby, which `lobby.gd` quotes as
+  history. `rider_view.gd` still promised M11 would swap its greybox meshes.
+
+**Dead code, and one gap left open deliberately**
+- Gone: `scenes/rider/rider.tscn`, `ArenaAudio._after()` (no call sites), and
+  `LocalProgressionStore._opened` (written, never read).
+- `SNORT`, `HIT_WOOD`, `UI_MOVE` and `UI_CONFIRM` are generated, committed and
+  pinned for byte-identical regeneration, and nothing plays any of them: the
+  menus are silent and a round striking the tilt makes no sound. Wiring them up
+  changes how the game sounds rather than fixing a fault, so `sound_bank.gd`
+  records the gap and leaves it.
+
+**Two smaller things in the pause menu's settings**
+- Moving any of the four sliders pushed the file's master volume to the bus, so
+  dialling in the field of view undid `--mute`. The level is only touched when
+  the volume is what moved.
+- Every slider *step* ran a full atomic save - temporary, read back, parsed, two
+  renames - so one drag of the mouse slider was about 77 of them, and an
+  unwritable path said so 77 times. Settings apply live and are written on the
+  way out of the menu and on both ways out of the match, which keeps the promise
+  that a player who dials something in does not lose it.
+
+**Drawn where it was, not where it is**
+- `Rider.apply_seat_transform()` read the live `NetworkTime.tick` while being
+  called from inside `_rollback_tick`, and the seat offset is not a constant - it
+  answers with the primary's offset once the pair have reseated. A tick being
+  resimulated therefore drew the seat where it is now. Only the drawing was
+  affected, since the volumes a shot resolves against take their own tick, but
+  that is the one disagreement `pose_at` exists to prevent. It takes a tick now,
+  as does `Mount.apply_transform`.
+
+**What the review did not change**
+- The architecture. All four of M1's load-bearing netfox corrections still hold,
+  checked against the code rather than taken from the note that records them.
+- The Deck number, which has been owed since M4 and cannot come from a desktop
+  run. `tools/perf_check.sh` is still outside `run_tests.sh` and still unrun.
+
 ## 0.13.1 - Escape opens a pause menu (2026-11-12)
 
 Escape used to hand the mouse back, and Escape again quit the game outright -

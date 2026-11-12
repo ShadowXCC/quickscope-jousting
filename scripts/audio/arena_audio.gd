@@ -236,11 +236,3 @@ func _hear_the_bolt() -> void:
 				SoundField.at_hand(0.9))
 		elif was > 0 and left <= 0 and mount.rifle.ammo > 0:
 			mixer.play(SoundBank.CHAMBER, SoundField.at_hand(0.8))
-
-
-## Play [param id] flat, [param seconds] from now.
-func _after(seconds: float, id: StringName) -> void:
-	var timer := get_tree().create_timer(seconds)
-	timer.timeout.connect(func() -> void:
-		if mixer != null:
-			mixer.play(id, SoundField.at_hand(0.9)))

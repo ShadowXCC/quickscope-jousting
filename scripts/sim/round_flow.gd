@@ -93,22 +93,36 @@ class Entry extends RefCounted:
 	var phase := PHASE_FORMING
 	var pass_index := 0
 	var round_number := 1
+	## Whether this boundary's side effects were applied before a host migration
+	## took the match over (v0.13.2).
+	##
+	## [b]A re-ridden pass is ridden with the rounds and the wounds the dead host
+	## had handed out, not with a fresh pass's allowance.[/b] The host that takes
+	## over knows that; every other peer applies a boundary off this timeline for
+	## itself, so the fact has to travel with the entry rather than sit in one
+	## peer's guard. See [method MatchSim._apply_pass_supply].
+	var inherited := false
 
-	static func of(p_tick: int, p_phase: int, p_pass: int, p_round: int) -> Entry:
+	static func of(p_tick: int, p_phase: int, p_pass: int, p_round: int,
+			p_inherited := false) -> Entry:
 		var e := Entry.new()
 		e.tick = p_tick
 		e.phase = p_phase
 		e.pass_index = p_pass
 		e.round_number = p_round
+		e.inherited = p_inherited
 		return e
 
 	func to_array() -> Array:
-		return [tick, phase, pass_index, round_number]
+		return [tick, phase, pass_index, round_number, inherited]
 
 	static func from_array(a: Array) -> Entry:
 		if a.size() < 4:
 			return null
-		return Entry.of(int(a[0]), int(a[1]), int(a[2]), int(a[3]))
+		# Index 4 is read when it is there and defaulted when it is not, so a
+		# four-element entry from an older snapshot still parses.
+		return Entry.of(int(a[0]), int(a[1]), int(a[2]), int(a[3]),
+			(a as Array).size() > 4 and bool(a[4]))
 
 	func describe() -> String:
 		return "%s (round %d pass %d) at tick %d" % [
@@ -133,14 +147,15 @@ func clear() -> void:
 ## rebroadcast costs nothing. An entry at or before the newest one replaces the
 ## tail rather than being inserted: the host is the only scheduler, and a
 ## correction it issues is the truth.
-func schedule(tick: int, phase: int, pass_index: int, round_number: int) -> void:
+func schedule(tick: int, phase: int, pass_index: int, round_number: int,
+		inherited := false) -> void:
 	var last := latest()
 	if last.tick == tick and last.phase == phase and last.pass_index == pass_index \
-			and last.round_number == round_number:
+			and last.round_number == round_number and last.inherited == inherited:
 		return
 	while entries.size() > 1 and (entries[entries.size() - 1] as Entry).tick >= tick:
 		entries.remove_at(entries.size() - 1)
-	entries.append(Entry.of(tick, phase, pass_index, round_number))
+	entries.append(Entry.of(tick, phase, pass_index, round_number, inherited))
 	while entries.size() > KEEP:
 		entries.remove_at(0)
 

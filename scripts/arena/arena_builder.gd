@@ -66,9 +66,8 @@ func build(p_layout: ArenaLayout) -> void:
 ## [StaticWorld].[/b] A dummy exists to teach a player what a head and a chest
 ## look like at a known range, so a mesh that sat anywhere other than exactly
 ## where the volumes are would be teaching the wrong lesson. The volumes come
-## from [Hitboxes], which is also where rider.tscn's greybox was measured from -
-## so a dummy, a rider and the ray that resolves against either are one
-## description.
+## from [Hitboxes], which is also what the drawn figures are built from - so a
+## dummy, a rider and the ray that resolves against either are one description.
 func build_dummies(practice: PracticeRange) -> void:
 	if _dummies != null:
 		_dummies.queue_free()

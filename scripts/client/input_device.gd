@@ -148,6 +148,15 @@ func _ready() -> void:
 	# overwriting one - see just_pressed. Running first is also what makes the
 	# reading a reader gets the state of the frame it is actually in.
 	process_priority = -200
+	# [b][constant Node.PROCESS_MODE_ALWAYS], because the poll is the gate.[/b]
+	# [member suspended] refuses what the readers ask, but the reason no edge
+	# fires on the way out is that [method _process] keeps recording the hands
+	# while the menu is up - see that member's comment. An offline pause freezes
+	# the tree, which stopped this poll, so a trigger held through the pause was
+	# an unheld-to-held edge on the first frame after it and fired a shot nobody
+	# asked for. Online never showed it, because an online pause freezes nothing
+	# (v0.13.2).
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func _process(_delta: float) -> void:

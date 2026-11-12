@@ -521,7 +521,7 @@ func _rollback_tick(delta: float, tick: int, is_fresh: bool) -> void:
 		# Nothing else is touched: a mount on the line has been placed by
 		# hold_on_the_line, and one standing over a body keeps the heading and
 		# the side it stopped with.
-		apply_transform()
+		apply_transform(tick)
 	# Then the riders, against a pose that is already current for the tick.
 	for rider: Node in seats():
 		rider.step(delta, tick)
@@ -575,7 +575,7 @@ func advance(delta: float, tick: int) -> void:
 	else:
 		_advance_speed(delta, drive, driver_wounds, horse_hits_at(tick))
 		_advance_distance(delta)
-	apply_transform()
+	apply_transform(tick)
 
 
 ## Cross to the other side of the tilt. Called from the spin, at the half-turn.
@@ -758,13 +758,18 @@ func _advance_distance(delta: float) -> void:
 ## Derive the node transform from the rails state. Lean is the roll: because
 ## side A is yawed 180 degrees, the same roll value tips both mounts toward the
 ## tilt, which is what the sign convention promises.
-func apply_transform() -> void:
+## [param tick] is the tick being drawn. It defaults to the live one, which is
+## right for the callers outside the tick loop; the two inside it pass their own,
+## because a seat offset moves at a handoff - see
+## [method Rider.apply_seat_transform].
+func apply_transform(tick: int = -1) -> void:
 	position = rails.position_at(side, distance, lateral)
 	rotation = Vector3(0.0, heading, lean)
+	var at := NetworkTime.tick if tick < 0 else tick
 	# The seats ride the mount's transform, but their own offsets move at a
 	# handoff, so they are refreshed with it rather than set once.
 	for rider in seats():
-		rider.apply_seat_transform()
+		rider.apply_seat_transform(at)
 
 
 ## The transform the hitboxes hang off. Identical to what

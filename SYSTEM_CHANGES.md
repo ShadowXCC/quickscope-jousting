@@ -187,3 +187,12 @@ creates on the machine rather than in the repository:
   `pause_menu`'s Escape-and-Start binding out with it.
 
 `config/version` moved from 0.13.0 to 0.13.1.
+
+- **v0.13.2 changed nothing outside the project folder**, and makes one of the
+  entries above less likely to bite. Every check script in `tools/` now traps
+  `EXIT INT TERM` and kills its own children, so an interrupted run no longer
+  leaves headless Godot processes holding the UDP ports listed above - which is
+  what used to make the *next* run fail for an unrelated-looking reason. Two
+  scripts had a trap before this and it killed only the `net_sim.py` proxy.
+  Nothing else about the ports, the `user://` folder or the scratch paths has
+  changed.

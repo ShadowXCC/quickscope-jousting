@@ -145,3 +145,52 @@ func test_only_the_keyboard_holds_the_mouse() -> void:
 	# Taken, not read: aim is consumed at tick time, and a motion counted twice
 	# would double the sensitivity at any frame rate above the tick rate.
 	assert_vector(keyboard.take_mouse_motion()).is_equal(Vector2.ZERO)
+
+
+## [b]The poll has to keep running while the tree is paused.[/b] The reason no
+## edge fires when the menu closes is that [method InputDevice._process] records
+## the hands right through the pause, so a key held across it reads as
+## already-known rather than newly pressed - see [member InputDevice.suspended].
+##
+## An offline pause freezes the tree, and at the default process mode that
+## stopped this poll. A trigger held under the menu was then an unheld-to-held
+## edge on the first frame after the gate lifted, and fired a shot nobody asked
+## for. Online never showed it, because an online pause freezes nothing
+## (v0.13.2).
+func test_the_poll_survives_a_paused_tree() -> void:
+	var device := InputDevice.keyboard()
+	add_child(auto_free(device))
+	assert_int(device.process_mode).is_equal(Node.PROCESS_MODE_ALWAYS)
+
+
+## The invariant the process mode above exists to protect, and the shape of the
+## fault underneath it: [method just_pressed] is a two-frame comparison, so what
+## decides whether the gate lifting is an edge is whether the poll was still
+## recording while it was down.
+func test_lifting_the_gate_on_a_held_action_is_not_an_edge() -> void:
+	var device := _device(InputDevice.keyboard())
+
+	# Polled throughout, which is what the game now does: held last frame and
+	# held this frame is not a press.
+	device._was[ACTION] = true
+	device._now[ACTION] = true
+	device.suspended = false
+	assert_bool(device.just_pressed(ACTION)).is_false()
+
+	# And the fault: a poll that stopped while the gate was down leaves the
+	# previous frame reading unheld, which no reader can tell from a real press.
+	device._was[ACTION] = false
+	device._now[ACTION] = true
+	assert_bool(device.just_pressed(ACTION)).is_true()
+
+
+## Nothing is reported while the gate is down, however the hands are recorded -
+## which is the other half of the pair above: a press made *during* the pause is
+## refused rather than deferred.
+func test_nothing_is_reported_while_the_gate_is_down() -> void:
+	var device := _device(InputDevice.keyboard())
+	device._was[ACTION] = false
+	device._now[ACTION] = true
+	device.suspended = true
+	assert_bool(device.just_pressed(ACTION)).is_false()
+	assert_float(device.strength(ACTION)).is_equal(0.0)

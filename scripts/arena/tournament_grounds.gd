@@ -62,6 +62,16 @@ var _heralds: Array[Herald] = []
 ## this screen and read by the windows this screen builds. See _open_settings.
 var _pause: PauseMenu
 var _settings: LocalSettingsStore
+## The master volume as the settings file last had it (v0.13.2).
+##
+## [b]So that moving the field-of-view slider cannot undo [code]--mute[/code].[/b]
+## [method _on_settings_changed] fires for whichever of the four numbers moved
+## and used to push the file's volume to the bus every time, which overwrote the
+## level [Boot] put in force from the command line. The level is only touched now
+## when this value is what actually changed.
+var _volume_dialled := -1.0
+## Whether a setting has moved since the file was last written (v0.13.2).
+var _settings_dirty := false
 
 
 func _ready() -> void:
@@ -344,7 +354,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		# adding a bot are already machine-wide. See _open_pause.
 		get_viewport().set_input_as_handled()
 		_open_pause()
-	elif event.is_action_pressed(&"ride_reset"):
+		return
+	# [b]Nothing below this line while the menu is up.[/b] An online pause does not
+	# freeze the tree, so without this the round could be restarted, a bot added,
+	# and the readiness floor answered, all from inside an open menu. Offline was
+	# safe only by accident, a frozen tree never reaching this function at all
+	# (v0.13.2). [PauseMenu] handles its own keys first and consumes the press
+	# that closes it, so returning here cannot trap a player in the menu.
+	if _pause != null and _pause.is_open():
+		return
+	if event.is_action_pressed(&"ride_reset"):
 		# One key, two jobs, decided by whether there is a match left to ride:
 		# a finished match restarts at nothing all, and anything else puts the
 		# current round back on the line. The second is the playtest key M1
@@ -365,13 +384,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		# nothing they try answers.
 		_sim.set_local_ready(true, _sim.sole_awaiting_slot())
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
-		# Not while the menu is up: the cursor is the only way to use it, and a
-		# click that landed past the panel would otherwise take it away. The
-		# menu's own dim layer stops most of these; this is the case it cannot
-		# reach, which is a click on a player's half of the screen while the
-		# match is still riding behind an online menu.
-		if _pause != null and _pause.is_open():
-			return
+		# The cursor is handed back by the menu; a click on a player's half of the
+		# screen is how the game takes it again. The menu-open case this used to
+		# guard against itself is covered by the return at the top of this
+		# function now, which covers every other key as well (v0.13.2).
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _split != null \
 				and _split.uses_mouse():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -459,6 +475,7 @@ func _close_pause() -> void:
 	if _pause == null or not _pause.is_open():
 		return
 	_pause.close()
+	_flush_settings()
 	# Thawed before the hands go back on: the realignment inside thaw() writes
 	# netfox's tick counter, and a device that answered a frame early would be
 	# read against a tick that is about to move.
@@ -480,9 +497,27 @@ func _close_pause() -> void:
 func _on_settings_changed() -> void:
 	if _settings == null:
 		return
-	AudioMixer.set_level(_settings.settings.master_volume)
+	# Only when the volume is the number that moved: see _volume_dialled.
+	if not is_equal_approx(_settings.settings.master_volume, _volume_dialled):
+		_volume_dialled = _settings.settings.master_volume
+		AudioMixer.set_level(_volume_dialled)
 	if _split != null:
 		_split.apply_settings(_settings.settings)
+	# [b]Applied live, written on the way out.[/b] Every slider step used to run a
+	# full atomic save - temporary, read back, parsed, two renames - so one drag of
+	# the mouse slider was about 77 of them, and an unwritable path said so 77
+	# times. The file is still written before anything that ends the session, so
+	# what the armory's note promises - that a player who dials something in does
+	# not lose it - still holds (v0.13.2).
+	_settings_dirty = true
+
+
+## Write the settings file if anything moved. Called from every way out of the
+## menu, and from both ways out of the match (v0.13.2).
+func _flush_settings() -> void:
+	if _settings == null or not _settings_dirty:
+		return
+	_settings_dirty = false
 	_settings.touch()
 	var err := _settings.flush()
 	if err != OK and _split != null:
@@ -490,6 +525,7 @@ func _on_settings_changed() -> void:
 
 
 func _on_leave_requested() -> void:
+	_flush_settings()
 	# Thawed, then closed, then out. NetClock.close() lifts a pause of its own
 	# accord as well, but leaving a frozen tree behind for the next scene is
 	# the kind of thing that works until somebody reorders these three lines.
@@ -500,6 +536,7 @@ func _on_leave_requested() -> void:
 
 
 func _on_quit_requested() -> void:
+	_flush_settings()
 	NetClock.thaw()
 	NetClock.close()
 	get_tree().quit()
@@ -521,6 +558,7 @@ func _open_settings() -> void:
 		# numbers back at their defaults is not a reason to refuse a match.
 		print("[settings] %s would not open: error %d" % [_settings.path, err])
 	print("[settings] %s · %s" % [_settings.describe(), _settings.settings.describe()])
+	_volume_dialled = _settings.settings.master_volume
 
 
 ## Open the progression save and take this machine's paint out of it.

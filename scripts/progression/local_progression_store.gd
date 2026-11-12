@@ -34,7 +34,6 @@ var _names: Array[String] = []
 ## Whether anything has changed since the last successful write. Keeps a round
 ## boundary from rewriting an identical file.
 var _dirty := false
-var _opened := false
 
 
 func _init(save_path: String = FILE) -> void:
@@ -53,7 +52,6 @@ func _reset() -> void:
 
 
 func open() -> Error:
-	_opened = true
 	var text := _read(path)
 	if text == "":
 		text = _read(_backup_path())

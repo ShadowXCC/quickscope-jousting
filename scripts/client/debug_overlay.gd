@@ -132,6 +132,10 @@ func _lines() -> PackedStringArray:
 		lines.append("last shot: %s" % _last_shot)
 
 	lines.append("")
-	lines.append("W/S throttle · A/D weave · Q/E lean · RMB scope (release to cycle) · LMB fire")
-	lines.append("Enter ready · Space skip killcam · R restart round (rematch once the match is run) · B target · Esc release")
+	# Two lines, each short enough to stay on a 1280x800 half. "Esc release" was
+	# on the second one until v0.13.2 and had been wrong since v0.13.1, which
+	# gave Escape to the pause menu - and the line above this block already says
+	# so (v0.13.2).
+	lines.append("W/S throttle · A/D weave · Q/E lean · RMB scope · LMB fire")
+	lines.append("Enter ready · Space skip · R restart · B target")
 	return lines

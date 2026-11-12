@@ -38,6 +38,17 @@
 # other check in this directory.
 set -uo pipefail
 
+# [b]Every Godot and proxy this check starts, killed however we leave[/b] -
+# a clean finish, a failure, an outer timeout or Ctrl-C. An interrupted run used
+# to leave headless processes holding the fixed ports below, and the next run
+# then failed for a reason that looks nothing like the cause (v0.13.2).
+#
+# Direct children are all of them: tools/godot.sh ends in exec, so the engine is
+# this script's own child rather than a grandchild, and `timeout` forwards the
+# signal to what it wraps.
+cleanup() { pkill -P $$ >/dev/null 2>&1 || true; }
+trap cleanup EXIT INT TERM
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCENE="res://tests/net/pause_check.tscn"
 PORT="${PORT:-48030}"
@@ -189,10 +200,28 @@ rider $(field watcher before_own_d) -> $(field watcher after_own_d) m"
 			|| bad "online: only $(field "$side" menu_ticks) tick(s) ran on the $side during a ${PAUSE_SEC}s menu"
 	done
 
-	# The whole of "both peers still agree": each reports both riders at the
-	# same agreed end tick, so this compares two accounts of one match.
-	[[ "$(field pauser end_tick)" == "$(field watcher end_tick)" ]] \
-		|| bad "online: the two peers measured at different ticks ($(field pauser end_tick) and $(field watcher end_tick))"
+	# The whole of "both peers still agree": the two accounts have to be of one
+	# match, taken close enough together that the distance bound below means
+	# something.
+	#
+	# [b]Within a tick, not on the same tick.[/b] Each peer finishes _after_ticks
+	# after its own thaw, and only the pauser has a menu - the watcher never
+	# pauses, so the two derive that tick from their own clocks and land one
+	# apart often enough to matter: this failed twice in six runs before the
+	# tolerance went in, in the gate every milestone runs. The run's own output
+	# shows why requiring equality was never consistent - the menu windows differ
+	# too (179 and 173 ticks in one failing run) and are deliberately floored
+	# rather than matched. One tick is 0.23-0.30 m at riding speed against the
+	# 3.0 m bound below, so exact equality asserted something far stricter than
+	# the thing it was protecting (v0.13.2).
+	pt=$(field pauser end_tick); wt=$(field watcher end_tick)
+	if [[ -z "$pt" || -z "$wt" ]]; then
+		bad "online: a peer reported no end tick at all"
+	else
+		tick_gap=$(python3 -c "print(abs($pt - $wt))")
+		[[ "$tick_gap" -le 1 ]] \
+			|| bad "online: the two peers measured $tick_gap ticks apart ($pt and $wt)"
+	fi
 	for lane in a b; do
 		p=$(field pauser "end_${lane}_d")
 		w=$(field watcher "end_${lane}_d")

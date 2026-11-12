@@ -8,8 +8,9 @@ class_name MatchRules
 ## made once per match, that changes what the match is. The host picks it and
 ## tells everyone, the way it picks the lane mapping.
 ##
-## There is no lobby yet (M4), so for now the choice arrives on the command line
-## and the default is what a match plays as if nobody says otherwise.
+## [Lobby] is what picks it (M4), and the command line still does too and still
+## wins - see [method Boot._parse_args]. The default is what a match plays as if
+## nobody says otherwise.
 ##
 ## [b]Why ammunition is a rule and not a tuning number.[/b] docs/DESIGN.md
 ## specifies one supply model - a distance-gated drip at 400 / 250 / 120 m with a

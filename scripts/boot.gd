@@ -560,7 +560,11 @@ func _report() -> PackedStringArray:
 			ProjectSettings.get_setting("application/config/name", "?"),
 			ProjectSettings.get_setting("application/config/version", "?"),
 		],
-		"M11 — the art pass, the sound and the herald",
+		# From project.godot rather than written here: this line said
+		# "M11 - the art pass, the sound and the herald" for three milestones
+		# after M11, on the screen, because a milestone name in code has nothing
+		# to keep it honest (v0.13.2).
+		str(ProjectSettings.get_setting("application/config/description", "")),
 		"Godot %s" % Engine.get_version_info()["string"],
 		"Renderer: %s" % RenderingServer.get_current_rendering_method(),
 		"GPU: %s" % RenderingServer.get_video_adapter_name(),
@@ -602,7 +606,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_H:
 				_on_host_requested(false)
 			KEY_S:
-				# Advertised on the boot screen since M2 and never wired up.
+				# Solo practice, which the boot screen has advertised since M2.
 				_on_host_requested(true)
 			KEY_J:
 				_on_join_requested(_join_address)

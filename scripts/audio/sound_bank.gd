@@ -49,6 +49,16 @@ const CROWD := &"crowd"
 const UI_MOVE := &"ui_move"
 const UI_CONFIRM := &"ui_confirm"
 
+## [b]Four of the ids above are on disk and are never played:[/b] [constant
+## SNORT], [constant HIT_WOOD], [constant UI_MOVE] and [constant UI_CONFIRM].
+## They are generated, committed and checked for byte-identical regeneration
+## like the other nineteen, so [method every] names them and
+## [code]tools/pageant_check.sh[/code] pins them - which is why nothing has ever
+## reported them missing, and why it is worth writing down here that the menus
+## are silent and a round striking the tilt makes no sound. Wiring them up is a
+## change to how the game sounds rather than a fault to fix, so v0.13.2 recorded
+## the gap instead of closing it.
+
 ## How far each sound reaches, as a multiple of
 ## [constant SoundField.REFERENCE_M].
 ##

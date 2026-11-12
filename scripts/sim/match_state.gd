@@ -40,7 +40,7 @@ class_name MatchState
 ##    wounds are a thousand ticks in the future and nobody is hurt. See
 ##    [method rebase].
 
-const FORMAT := 7
+const FORMAT := 8
 
 
 ## One mount's state, and both its riders'. Mirrors [Mount]'s replicated

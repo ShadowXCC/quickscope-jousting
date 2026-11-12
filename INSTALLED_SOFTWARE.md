@@ -126,3 +126,11 @@ Godot's own `Input` singleton - no automation tool, no virtual input device, no
 repo. The check's synthetic pad goes through Godot's own `Input` singleton -
 no automation tool, no virtual input device, nothing new from apt, snap,
 flatpak or pip.
+
+**v0.13.2 added no software, and downloaded nothing.** It is a review pass: one
+migration fault fixed, two input leaks closed, a hardcoded setting read from
+where it lives, one check's margin stated, cleanup traps added to every check
+script, and documentation corrected. All GDScript and shell in this repository.
+One file was **deleted** - `scenes/rider/rider.tscn`, M1's single-scene rider,
+which nothing had loaded since M5. Nothing was installed with apt, snap, flatpak
+or pip.

@@ -441,7 +441,7 @@ func step(delta: float, tick: int) -> void:
 		scope_time = 0.0
 		if scope_up_tick > scope_down_tick:
 			scope_down_tick = tick + 1
-		apply_seat_transform()
+		apply_seat_transform(tick)
 
 
 ## The seat's own simulation, separable from netfox so it can be unit tested and
@@ -454,7 +454,7 @@ func advance(delta: float, tick: int) -> void:
 	_advance_aim(tick)
 	_advance_scope(delta, tick)
 	_advance_shield(delta, tick)
-	apply_seat_transform()
+	apply_seat_transform(tick)
 
 
 func _advance_aim(tick: int) -> void:
@@ -582,8 +582,18 @@ func _advance_shield(delta: float, tick: int) -> void:
 
 ## Place the seat's node under the mount, so the visuals ride where the hitboxes
 ## are. Called from [method Mount.apply_transform], because the offset can move.
-func apply_seat_transform() -> void:
-	position = seat_offset_at(NetworkTime.tick)
+##
+## [b][param tick] rather than the live clock.[/b] This runs inside
+## [method Mount._rollback_tick] as well as after it, and
+## [method seat_offset_at] is not a constant - it answers with the primary's
+## offset once the pair have reseated. Reading [member _NetworkTime.tick] here
+## meant that a tick being resimulated drew the seat where it is now instead of
+## where it was then, which is the one disagreement [method pose_at] exists to
+## prevent. Only the drawing was ever wrong - the volumes a shot resolves
+## against take their own tick - but a 0.7 m pop through a handoff is worth not
+## having (v0.13.2).
+func apply_seat_transform(tick: int) -> void:
+	position = seat_offset_at(tick)
 
 
 ## The transform this rider's own volumes hang off: the mount's pose, moved to

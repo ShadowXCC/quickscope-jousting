@@ -1,8 +1,9 @@
 extends Node3D
 class_name RiderView
 ## The visible half of one rider in one seat: the body, the rifle it may be
-## holding, and the plate it may be swinging. Greybox primitives for now; M11
-## swaps the meshes without touching anything else.
+## holding, and the plate it may be swinging. The meshes are the generated ones
+## from [ArtLibrary] since M12; the greybox primitives they replaced are still
+## what [code]--greybox[/code] draws.
 ##
 ## Kept out of [code]sim/[/code] on purpose, and split from [MountView] in M5:
 ## the horse and the banner are the team's and are drawn once, while everything

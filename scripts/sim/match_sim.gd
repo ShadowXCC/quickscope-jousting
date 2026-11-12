@@ -1312,6 +1312,10 @@ func _apply_round_boundary() -> void:
 		return
 	_placed_start_tick = entry.tick
 	round_number = entry.round_number
+	# Adopted rather than applied: clear_condition below would erase the wounds a
+	# migration has just restored. See RoundFlow.Entry.inherited.
+	if entry.inherited:
+		return
 	_place_riders(0)
 	for lane: int in LANES:
 		# Wounds, the horse's degrade, the bodies and both plates. A fresh plate
@@ -1341,6 +1345,10 @@ func _apply_pass_supply() -> void:
 	if entry.phase != RoundFlow.PHASE_CHARGE or entry.tick == _supplied_tick:
 		return
 	_supplied_tick = entry.tick
+	# Adopted rather than applied: the rounds this pass began with were handed out
+	# by the host that has since died. See RoundFlow.Entry.inherited.
+	if entry.inherited:
+		return
 	var supply: Array = rules.pass_start_supply(entry.pass_index)
 	var rounds := int(supply[0])
 	var replace := bool(supply[1])
@@ -2158,7 +2166,17 @@ func _resolve_authoritatively(shooter: int, fire_tick: int, view_tick: int,
 	# clock lead - at 250 ms round trip it would consume the entire 250 ms
 	# fairness window and start denying shots at the top latency the design
 	# supports. Waiting buys exactness with the victim's protection.
-	var slack := float(lead + 2) * (tuning.max_speed + tuning.lateral_speed) / NetworkTime.tickrate
+	# [b]The clock lead plus netfox's input delay, read rather than written
+	# down.[/b] Input is timestamped [member _NetworkRollback.input_delay] ticks
+	# into the future, so that many ticks of the shooter's description are
+	# unsimulated here on top of the lead. This was the literal 2 - the project's
+	# current setting - until v0.13.2. Every harness in tests/net already derives
+	# the same quantity from the setting, so raising it would have left both
+	# bounds below too tight and refused honest claims, and lowering it would
+	# have left them too loose and widened what a client may claim about its own
+	# position - with the tests passing either way.
+	var unsimulated := float(lead + NetworkRollback.input_delay)
+	var slack := unsimulated * (tuning.max_speed + tuning.lateral_speed) / NetworkTime.tickrate
 	# The shooter's own seat, as the host recorded it: a survivor who has
 	# reseated is in a different chair, and one standing in the stirrups over a
 	# second has a sight most of a metre higher. Both are read off the sample
@@ -2177,7 +2195,7 @@ func _resolve_authoritatively(shooter: int, fire_tick: int, view_tick: int,
 	# a disagreement about it is a disagreement about where the round went. Bounded
 	# by what the rider's own acceleration limits allow over the lead.
 	var speed := sample.speed
-	var speed_slack := maxf(tuning.accel, tuning.brake) * float(lead + 2) / NetworkTime.tickrate
+	var speed_slack := maxf(tuning.accel, tuning.brake) * unsimulated / NetworkTime.tickrate
 	if absf(claimed_speed - sample.speed) <= speed_slack:
 		speed = claimed_speed
 	else:
@@ -2923,9 +2941,13 @@ func _advance_reform() -> void:
 	if not _everybody_back() and waited < REJOIN_GRACE_TICKS:
 		return
 	var at := NetworkTime.tick + round_tuning.phase_lead_ticks()
-	flow.schedule(at, RoundFlow.PHASE_CHARGE, _reform_pass, round_number)
-	# Named here so the pass the pair are about to ride again is not supplied
-	# when it charges: what a migration owes is the rounds they had.
+	# [b]Marked inherited, so that no peer supplies the pass the pair are about to
+	# ride again:[/b] what a migration owes is the rounds they had. The guard below
+	# is this host's alone - every client applies this boundary off the published
+	# timeline for itself, and before the flag existed they all re-supplied it,
+	# handing back a round that had already been fired and erasing a wound with it
+	# (v0.13.2). See RoundFlow.Entry.inherited.
+	flow.schedule(at, RoundFlow.PHASE_CHARGE, _reform_pass, round_number, true)
 	_supplied_tick = at
 	_armed_pass = _reform_pass
 	# The drip's thresholds, though, do have to be put back - this host has never

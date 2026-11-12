@@ -45,6 +45,17 @@
 # the profiler drives the riders itself, so no pad has to be claimed.
 set -uo pipefail
 
+# [b]Every Godot and proxy this check starts, killed however we leave[/b] -
+# a clean finish, a failure, an outer timeout or Ctrl-C. An interrupted run used
+# to leave headless processes holding the fixed ports below, and the next run
+# then failed for a reason that looks nothing like the cause (v0.13.2).
+#
+# Direct children are all of them: tools/godot.sh ends in exec, so the engine is
+# this script's own child rather than a grandchild, and `timeout` forwards the
+# signal to what it wraps.
+cleanup() { pkill -P $$ >/dev/null 2>&1 || true; }
+trap cleanup EXIT INT TERM
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RES="${RES:-1280x800}"
 AB="${AB:-1}"

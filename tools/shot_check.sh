@@ -44,8 +44,14 @@ OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
 
 proxy_pid=""
-cleanup() { [[ -n "$proxy_pid" ]] && kill "$proxy_pid" 2>/dev/null; }
-trap cleanup EXIT
+# The proxy by name, and everything else by parentage: this used to kill only
+# the proxy, so an interrupted run left both headless Godots holding the port
+# (v0.13.2). See the note in tools/round_check.sh.
+cleanup() {
+	[[ -n "$proxy_pid" ]] && kill "$proxy_pid" 2>/dev/null
+	pkill -P $$ >/dev/null 2>&1 || true
+}
+trap cleanup EXIT INT TERM
 
 server_args=(--server "--port=$PORT" "--ticks=$TICKS" "--timeout=$TIMEOUT" "--fps=$FPS" "--seed=$SEED")
 client_args=(--client "--ticks=$TICKS" "--timeout=$TIMEOUT" "--fps=$FPS" "--seed=$SEED")
@@ -157,18 +163,42 @@ fi
 
 echo
 echo "== the rewind window"
+# [b]Zero clamps is the right assertion at every latency but the top of the
+# sweep.[/b] A rewind has to cover the shooter's one-way delay, netfox's input
+# delay (2 ticks) and the wait for the next 30 Hz snapshot - about 191 ms of the
+# 250 ms window at DELAY=125 - so 8 ms of jitter or one dropped snapshot can
+# carry a single rewind past the cap without anything being wrong. Requiring
+# zero made the top arm of the sweep fail about half the time, in the gate every
+# milestone runs; a flaky assertion in that position is worse than no assertion,
+# because it is the one people learn to re-run rather than read (v0.13.2).
+#
+# What replaces it is stricter in the half that matters: a clamp at these
+# latencies may happen, but it may not have changed a shot's outcome. Only the
+# CLAMP=1 arm, where the window is deliberately overrun, is allowed that.
+reserved=$(python3 -c "print(int($DELAY) + 33 + 33)")
+headroom=$(python3 -c "print(250 - $reserved)")
+tolerate=0
+if [[ "$headroom" -lt 100 ]]; then
+	tolerate=2
+fi
 for role in server client; do
 	cl=$(field "$role" clamped)
+	kd=$(field "$role" clamp_diverged)
 	if [[ "$CLAMP" == "1" ]]; then
 		if [[ "${cl:-0}" -gt 0 ]]; then
 			note "$role: $cl rewinds cut short at the 250 ms window, as a ${rtt} ms link must produce"
 		elif [[ "$role" == "client" ]]; then
 			bad "no rewind was clamped at ${rtt} ms rtt: the window cap did not engage"
 		fi
-	else
-		if [[ "${cl:-0}" -gt 0 ]]; then
-			bad "$role clamped $cl rewinds at ${rtt} ms rtt, which should be inside the window"
+	elif [[ "${cl:-0}" -gt "$tolerate" ]]; then
+		bad "$role clamped ${cl} rewinds at ${rtt} ms rtt, over the ${tolerate} tolerated with ${headroom} ms of window to spare"
+	elif [[ "${cl:-0}" -gt 0 ]]; then
+		note "$role: ${cl} clamped rewind(s) at ${rtt} ms rtt, within the ${tolerate} tolerated on ${headroom} ms of spare window"
+		if [[ "${kd:-0}" -gt 0 ]]; then
+			bad "$role: a clamped rewind changed a shot's outcome at ${rtt} ms rtt, which the window must not do inside the sweep"
 		fi
+	else
+		note "$role: nothing clamped, on ${headroom} ms of spare window"
 	fi
 done
 

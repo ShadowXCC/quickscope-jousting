@@ -8,12 +8,15 @@ class_name Hitboxes
 ## rather than as colliders - see [RayMath] for why nothing here is a physics
 ## body.
 ##
-## [b]The volumes mirror scenes/rider/rider.tscn.[/b] They are written as
-## constants in rider-local space, taken from the greybox mesh transforms, so
-## that what you shoot at is what you see. They are constants and not an
-## exported resource on purpose: unlike the tuning numbers, these are not
-## balance dials - they are a description of a model, and when M11 replaces the
-## greybox with real art the model and these move together or the game lies.
+## [b]These volumes are the model, and the art is fitted to them.[/b] They are
+## written as constants in rider-local space so that what you shoot at is what
+## you see. The relationship was the other way round until M12: they were taken
+## from the greybox transforms in [code]scenes/rider/rider.tscn[/code], which no
+## longer exists - [code]tools/gen_art.gd[/code] now builds the figures from
+## these constants, and [code]tools/pageant_report.gd[/code] measures every
+## drawn vertex back against them. They are constants and not an exported
+## resource on purpose: unlike the tuning numbers these are not balance dials,
+## they are a description of a model.
 ##
 ## [b]A rider's pose is derived, not stored.[/b] Everything here takes a
 ## [Transform3D] built by [method pose_of] from the rails scalars - distance,
@@ -122,8 +125,10 @@ static func seat_name(seat: int) -> String:
 const HEAD_CENTRE := Vector3(0.0, 2.86, 0.1)
 const HEAD_RADIUS := 0.17
 
-## The torso, matching the Body capsule in rider.tscn (radius 0.32, 1.3 tall,
-## centred at y 2.05): the segment between its cap centres.
+## The torso: the segment between the cap centres of a capsule of radius 0.32,
+## 1.3 tall, centred at y 2.05. Those were the Body mesh's numbers in M1's
+## greybox; they are this constant's own now, and the drawn torso is built from
+## it.
 const TORSO_A := Vector3(0.0, 1.72, 0.1)
 const TORSO_B := Vector3(0.0, 2.38, 0.1)
 const TORSO_RADIUS := 0.32
@@ -153,8 +158,8 @@ const ARMS := [
 	[Vector3(-0.36, 2.26, -0.05), Vector3(-0.40, 1.98, -0.52)],
 ]
 
-## The horse: the body capsule lying along the lane, and the neck, both taken
-## from rider.tscn. This is the volume that makes leaning worth its cost.
+## The horse: the body capsule lying along the lane, and the neck. This is the
+## volume that makes leaning worth its cost.
 const HORSE_BODY_A := Vector3(0.0, 1.05, -0.8)
 const HORSE_BODY_B := Vector3(0.0, 1.05, 0.8)
 const HORSE_BODY_RADIUS := 0.55
