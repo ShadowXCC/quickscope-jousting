@@ -231,3 +231,41 @@ func test_every_picker_offers_bare_last_and_nothing_from_the_other_slot() -> voi
 func test_the_profile_selector_has_one_entry_per_local_slot() -> void:
 	var picker := _screen.get_node("Backdrop/Panel/Profile/Choice") as OptionButton
 	assert_int(picker.item_count).is_equal(ProgressionStore.SLOTS)
+
+
+## [b]The armory makes a sound (v0.13.3).[/b] `UI_CONFIRM` was generated at M11
+## and nothing played it, and this screen is the one where "every menu" is
+## easiest to leave out: it has no focus ring, so the only thing worth marking
+## is a choice actually being made - which on this screen is also the moment
+## the save is written.
+##
+## A dry mixer, which is how every harness here reads back what would have been
+## heard: AudioMixer.cues records a cue before deciding whether anybody is
+## listening.
+func test_choosing_a_camo_is_audible() -> void:
+	var mixer := auto_free(AudioMixer.new()) as AudioMixer
+	mixer.dry = true
+	add_child(mixer)
+	_screen.sound(mixer)
+
+	var picker := _screen.get_node("Backdrop/Panel/Tabs/Camo/Rifle/Choice") as OptionButton
+	var before := mixer.cues_for(SoundBank.UI_CONFIRM).size()
+	picker.selected = 1
+	picker.item_selected.emit(1)
+	assert_int(mixer.cues_for(SoundBank.UI_CONFIRM).size()).override_failure_message(
+		"picking a camo made no sound").is_greater(before)
+
+	# Going back is a choice too, and the same sound.
+	before = mixer.cues_for(SoundBank.UI_CONFIRM).size()
+	(_screen.get_node("Backdrop/Panel/Back") as Button).pressed.emit()
+	assert_int(mixer.cues_for(SoundBank.UI_CONFIRM).size()).override_failure_message(
+		"the back button made no sound").is_greater(before)
+
+
+## And with no mixer it still saves, which is every headless run in this project.
+func test_the_armory_works_with_no_mixer() -> void:
+	_screen.sound(null)
+	var picker := _screen.get_node("Backdrop/Panel/Tabs/Camo/Rifle/Choice") as OptionButton
+	picker.selected = 1
+	picker.item_selected.emit(1)
+	assert_str(String(_store.loadout(0).rifle)).is_not_empty()
