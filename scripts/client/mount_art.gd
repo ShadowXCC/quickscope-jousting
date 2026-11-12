@@ -121,7 +121,7 @@ func _mesh(parent: Node3D, node_name: String, part: StringName, mesh: Mesh,
 	return node
 
 
-## Put [param material] on the hide, or null for the model's own colouring.
+## Put [param material] on the hide, or null for the hide's own colour.
 ##
 ## [b]Surface 0 and never anything above it.[/b] The generated parts put the
 ## paintable geometry in surface 0 and the fixed detail - mane, hooves, eyes -
@@ -129,9 +129,26 @@ func _mesh(parent: Node3D, node_name: String, part: StringName, mesh: Mesh,
 ## dark whatever is painted on the animal. M11 discovered that split in an
 ## imported model's surface list and depended on it; M12 builds it, so it cannot
 ## be lost to a re-export. See [constant FigureSpec.PAINTED_SURFACE].
+##
+## [b]Null means the hide, and it had to stop meaning "no material" (M13).[/b]
+## This took null to mean "the model's own colouring", which is what an imported
+## mesh has and a generated one does not: [code]tools/gen_art.gd[/code] bakes
+## geometry and no materials at all, because a material inside a saved mesh is
+## the unpinnable sub-resource that made the file unreproducible. So clearing
+## surface 0 left the engine's own white on it - and two ordinary paths pass
+## null. [method MountView._apply_dress] does it for the second or so between a
+## mount spawning and the loadout table being published, and
+## [method CamoPaint.for_id] returns null for [constant Loadout.BARE], which is
+## a player choosing "no paint" in the armory. Both drew a white horse. Nothing
+## caught it: the fit report measures where geometry is, the forge report reads
+## back the surface a camo lands on, and a camo was always present in both. It
+## took a picture of the arena.
 func paint(material: Material) -> void:
+	var dress: Material = material
+	if dress == null:
+		dress = MountView.flat(FigureSpec.HIDE)
 	for mesh: MeshInstance3D in _painted:
-		mesh.set_surface_override_material(FigureSpec.PAINTED_SURFACE, material)
+		mesh.set_surface_override_material(FigureSpec.PAINTED_SURFACE, dress)
 
 
 ## Run the legs for an animal that has covered [param distance] metres at

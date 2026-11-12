@@ -29,15 +29,21 @@ class_name Armory
 ## Shut the armory. [Boot] shows the lobby again.
 signal closed()
 
-## The subjects of the two previews, taken from the scenes they are drawn in.
+## The greybox subjects, for a build that is drawing the greybox.
 ##
-## [b]Repeated here rather than instanced from [code]mount.tscn[/code] and
-## [code]seat.tscn[/code], and that is the lesser of two evils.[/b] Those scenes
-## are the simulation: a [Mount] carries rails, a [Rifle] and netfox's
-## synchronizers, and standing one up in a menu would put a replicated node in a
-## scene with no session. So the preview rebuilds the four meshes from the same
-## numbers, and a comment in each scene is the link. M11 replaces both with real
-## models, at which point the preview instances a model scene and these go.
+## [b]These are the fallback now, not the preview (M13).[/b] Until M13 the armory
+## rebuilt four primitives from [code]mount.tscn[/code]'s and
+## [code]seat.tscn[/code]'s own numbers, because standing up those scenes
+## themselves would put a [Mount] - rails, a [Rifle], netfox synchronizers - in a
+## menu with no session. The preview now builds the real horse and the real
+## rifle instead, through the same [MountArt] and [KitArt] the arena uses, which
+## need no simulation at all: they are art, and the whole point of M12 and M13 is
+## that the art is built from numbers rather than carried by a scene.
+##
+## The primitives stay for [code]--greybox[/code], which is a configuration the
+## build can be put into deliberately ([ArtLibrary]) and in which there is no
+## horse to preview. A camo screen that showed nothing in that mode would be
+## the one place the A/B switch broke something.
 const HORSE_RADIUS := 0.55
 const HORSE_LENGTH := 2.7
 const NECK_RADIUS := 0.26
@@ -48,6 +54,24 @@ const SCOPE_SIZE := Vector3(0.05, 0.11, 0.34)
 ## Degrees a second the previews turn. Slow enough to read a pattern, fast
 ## enough that a camo is never judged from one angle.
 const SPIN_DEG_PER_SEC := 22.0
+
+## Where each camera stands and what it looks at.
+##
+## [b]Both stand well to the side, because both subjects are long.[/b] The horse
+## is three metres nose to tail and the rifle is 1.5 m down its own Z; a camera
+## at 45 degrees foreshortens each into a blob, which is what the first framing
+## did. Standing mostly along X shows the length, and the neck then reads as a
+## neck rather than as a knob.
+const HORSE_EYE := Vector3(4.10, 1.90, 0.55)
+const HORSE_LOOK := Vector3(0.0, 1.00, 0.0)
+## How far back the figure hangs inside its pivot, so it turns about its own
+## middle rather than orbiting a point beside it. The generated horse runs from
+## its muzzle at z = -1.71 to its tail at z = 1.28, and the rifle from a muzzle
+## at [constant KitArt.MUZZLE_Z] to its butt.
+const HORSE_CENTRE := 0.215
+const RIFLE_EYE := Vector3(1.78, 0.42, 0.36)
+const RIFLE_LOOK := Vector3(0.0, 0.02, 0.0)
+const RIFLE_CENTRE := 0.55
 
 @onready var _profile: OptionButton = $Backdrop/Panel/Profile/Choice
 @onready var _name_field: LineEdit = $Backdrop/Panel/Profile/Name
@@ -69,6 +93,11 @@ var _rifle_ids: Array[StringName] = []
 ## What the previews paint, rebuilt once and repainted on every change.
 var _horse_pivot: Node3D
 var _rifle_pivot: Node3D
+## The real horse and the real rifle, or null in a greybox build.
+var _horse_art: MountArt
+var _rifle_art: Node3D
+## What gets painted: [MountArt] paints its own surface 0, so this holds the
+## greybox fallback's meshes and the rifle's painted parts.
 var _horse_meshes: Array[MeshInstance3D] = []
 var _rifle_meshes: Array[MeshInstance3D] = []
 ## The value cells of the record table, as "bucket/key" -> Label.
@@ -128,24 +157,25 @@ func _fill(picker: OptionButton, slot: CamoDefinition.Slot) -> Array[StringName]
 ## Stand up the two previews: one framed on the horse, one on the rifle.
 ##
 ## [b]Two viewports rather than one, because the subjects are an order of
-## magnitude apart.[/b] The horse is 2.7 m and the rifle barrel is 5 cm thick;
-## in one frame either the rifle is a line or the horse is off the edge. Two
-## cameras, each framed on its own subject, also means each pattern is seen at
-## the scale it was authored for - which is the whole question a camo preview
-## answers.
+## magnitude apart.[/b] The horse is three metres and the rifle barrel is 4 cm
+## across; in one frame either the rifle is a line or the horse is off the edge.
+## Two cameras, each framed on its own subject, also means each pattern is seen
+## at the scale it was authored for - which is the whole question a camo preview
+## answers, and which M12 changed the answer to: the camo scales are tiles per
+## unit of object space, and the preview now shows the same object space the
+## arena does rather than a capsule's.
 func _build_previews() -> void:
-	# [b]Both cameras stand well to the side, because both subjects are long.[/b]
-	# The horse is a 2.7 m capsule lying along Z and the barrel is 1.5 m along
-	# the same axis; a camera at 45 degrees foreshortens each into a blob, which
-	# is what the first framing did. Standing mostly along X shows the length,
-	# and the neck then reads as a neck rather than as a knob.
-	_horse_pivot = _stage(_horse_view, Vector3(4.2, 1.05, 0.78),
-		Vector3(0.0, 0.15, -0.35), 42.0)
-	_rifle_pivot = _stage(_rifle_view, Vector3(1.62, 0.38, 0.34),
-		Vector3(0.0, 0.04, 0.0), 42.0)
+	_horse_pivot = _stage(_horse_view, HORSE_EYE, HORSE_LOOK, 42.0)
+	_rifle_pivot = _stage(_rifle_view, RIFLE_EYE, RIFLE_LOOK, 42.0)
+	_build_horse()
+	_build_rifle()
 
-	# The horse, at the offsets mount.tscn uses, lifted so the body's centre sits
-	# on the pivot and it turns about itself rather than orbiting.
+
+## The real horse, or the greybox pair when there is no generated art.
+func _build_horse() -> void:
+	_horse_art = MountArt.dress(_centre(_horse_pivot, HORSE_CENTRE))
+	if _horse_art != null:
+		return
 	var body := _mesh(CapsuleMesh.new())
 	(body.mesh as CapsuleMesh).radius = HORSE_RADIUS
 	(body.mesh as CapsuleMesh).height = HORSE_LENGTH
@@ -159,18 +189,39 @@ func _build_previews() -> void:
 	for part: MeshInstance3D in [body, neck]:
 		_horse_pivot.add_child(part)
 		_horse_meshes.append(part)
+	# The greybox horse lies about where it is: mount.tscn's capsule is centred
+	# on the body volume rather than standing on the ground, so the camera has to
+	# drop to it.
+	_look_from(_horse_view, Vector3(4.2, 1.05, 0.78), Vector3(0.0, 0.15, -0.35))
 
-	# The rifle, at seat.tscn's offsets, shifted forward so the barrel's centre
-	# is the pivot.
-	var barrel := _mesh(BoxMesh.new())
-	(barrel.mesh as BoxMesh).size = BARREL_SIZE
-	barrel.position = Vector3(0.0, 0.0, 0.0)
-	var scope := _mesh(BoxMesh.new())
-	(scope.mesh as BoxMesh).size = SCOPE_SIZE
-	scope.position = Vector3(0.0, 0.07, 0.47)
-	for part: MeshInstance3D in [barrel, scope]:
-		_rifle_pivot.add_child(part)
-		_rifle_meshes.append(part)
+
+## The rifle. [KitArt] builds it from numbers in this repository and always has,
+## so there is nothing to fall back to and no greybox branch: [code]--greybox[/code]
+## has never changed what a rifle is.
+func _build_rifle() -> void:
+	_rifle_art = KitArt.rifle(_centre(_rifle_pivot, RIFLE_CENTRE))
+	_rifle_meshes = KitArt.painted_parts(_rifle_art)
+
+
+## A holder inside [param pivot], pushed back by [param back] so that whatever
+## hangs off it turns about its own middle.
+func _centre(pivot: Node3D, back: float) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = "Centre"
+	holder.position = Vector3(0.0, 0.0, back)
+	pivot.add_child(holder)
+	return holder
+
+
+## Re-aim [param view]'s camera, for the greybox fallback's different subject.
+func _look_from(view: SubViewport, from: Vector3, look: Vector3) -> void:
+	for child in view.get_children():
+		var camera := child as Camera3D
+		if camera == null:
+			continue
+		camera.position = from
+		camera.look_at(look)
+		return
 
 
 ## A viewport with its own world, a camera on [param from] aimed at [param look],
@@ -218,6 +269,8 @@ func _stage(view: SubViewport, from: Vector3, look: Vector3, fov: float) -> Node
 	camera.look_at(look)
 
 	var pivot := Node3D.new()
+	# Named, because the suite reaches for what hangs off it by path.
+	pivot.name = "Pivot"
 	view.add_child(pivot)
 	return pivot
 
@@ -316,7 +369,17 @@ func _select(picker: OptionButton, ids: Array[StringName], id: StringName) -> vo
 func _repaint(worn: Loadout) -> void:
 	var horse := CamoPaint.for_id(worn.horse, CamoDefinition.Slot.HORSE,
 		MountView.HIDE_COLOUR)
+	if _horse_art != null:
+		# Surface 0 and nothing above it, through the same call the arena makes:
+		# a material_override here would paint the mane, the hooves and the eyes,
+		# which are the dark edges the whole silhouette is read by. See
+		# [constant FigureSpec.PAINTED_SURFACE]. Null is passed straight through
+		# rather than resolved here, because "no paint" on a real horse is the
+		# animal's own hide and [method MountArt.paint] is where that is decided.
+		_horse_art.paint(horse)
 	for part: MeshInstance3D in _horse_meshes:
+		# The greybox fallback, which has no hide of its own: bare is the grey
+		# the game had before M8.
 		part.material_override = horse if horse != null \
 			else MountView.flat(MountView.HIDE_COLOUR)
 	var rifle := CamoPaint.for_id(worn.rifle, CamoDefinition.Slot.RIFLE,

@@ -21,14 +21,22 @@ class_name ArtLibrary
 ## seventeen. A headless peer draws nothing, so it loads nothing, and the net
 ## checks keep the timing they were verified at. See [method available].
 ##
-## [b]The combatants are generated; the dressing is still downloaded (M12).[/b]
-## The horse and the rider are built from this repository's own numbers by
-## [code]tools/gen_art.gd[/code] and loaded from
-## [constant GENERATED_DIR] - see [method part]. The arena dressing is still
-## Kenney's Castle Kit under CC0, which is M13's job to replace. Quaternius's
-## horse and knight remain on disk and are no longer loaded by anything: nothing
-## in this file names them. See ATTRIBUTION.md for the per-pack source and
-## INSTALLED_SOFTWARE.md for how to remove them.
+## [b]Nothing in the build is downloaded (M13).[/b] The horse and the rider are
+## built from this repository's own numbers by [code]tools/gen_art.gd[/code] and
+## loaded from [constant GENERATED_DIR] (see [method part]); the ground - trees,
+## rocks, fencing, the lists, the towers, the pennants, the banner and the
+## pavilions - is built by the same run and loaded from
+## [constant DRESSING_DIR] (see [method prop]). The three CC0 packs M11 vendored
+## are gone from the repository, not merely unloaded, and ATTRIBUTION.md records
+## that rather than crediting them.
+##
+## [b]Which is why there is no longer a way to load a scene here.[/b] M11 and M12
+## both had an [code]instance()[/code] and a [code]mesh()[/code] that reached into
+## a [PackedScene] and pulled a model out of it, plus helpers for finding the
+## [Skeleton3D] and [AnimationPlayer] inside somebody else's rig. Every one of
+## those existed to cope with a file this project did not write. A generated part
+## is a [Mesh] on disk at a known path, so loading one is [method load] and
+## nothing else.
 ##
 ## The rifle and the plate are built in this repo from numbers ([KitArt]) and
 ## stay that way: they are the two objects whose geometry the shot path reads -
@@ -36,20 +44,9 @@ class_name ArtLibrary
 ## at a few hundred triangles of boxes and tubes there is nothing for a baked
 ## mesh to buy them.
 
-## Where [code]tools/gen_art.gd[/code] writes the combatants.
+## Where [code]tools/gen_art.gd[/code] writes the combatants, and the ground.
 const GENERATED_DIR := "res://resources/art/generated/figures"
-
-const BANNER_SCENE := "res://resources/art/castle/flag-banner-long.glb"
-const PENNANT_SCENE := "res://resources/art/castle/flag-pennant.glb"
-const FENCE_SCENE := "res://resources/art/castle/wall-narrow-wood-fence.glb"
-const WALL_SCENE := "res://resources/art/castle/wall-narrow.glb"
-const TOWER_BASE_SCENE := "res://resources/art/castle/tower-square-base.glb"
-const TOWER_MID_SCENE := "res://resources/art/castle/tower-square-mid.glb"
-const TOWER_ROOF_SCENE := "res://resources/art/castle/tower-square-top-roof.glb"
-const TREE_LARGE_SCENE := "res://resources/art/castle/tree-large.glb"
-const TREE_SMALL_SCENE := "res://resources/art/castle/tree-small.glb"
-const ROCKS_LARGE_SCENE := "res://resources/art/castle/rocks-large.glb"
-const ROCKS_SMALL_SCENE := "res://resources/art/castle/rocks-small.glb"
+const DRESSING_DIR := "res://resources/art/generated/dressing"
 
 ## --- The figures, at 1:1 ---
 ##
@@ -70,22 +67,6 @@ const ROCKS_SMALL_SCENE := "res://resources/art/castle/rocks-small.glb"
 const HORSE_SCALE := 1.0
 const KNIGHT_SCALE := 1.0
 
-## --- The heraldry ---
-##
-## Kenney's long banner is 2.17 m of cloth hanging from its top edge, and
-## docs/DESIGN.md wants 2.6 m of it readable at 500 m unscoped. 1.2 gets the
-## cloth to 2.6 m; the pole stays the primitive it was, because a banner pole is
-## a stick and no model improves on one.
-const BANNER_SCALE := 1.2
-## Where the cloth's bottom edge sits, in mount-local metres.
-##
-## [b]The model's origin is its bottom, not its top, and the first build hung it
-## from the wrong one.[/b] The cloth runs 2.17 m [i]up[/i] from its own origin,
-## so putting that origin where the greybox banner's top edge was left a banner
-## floating a clear metre above the pole it belongs to - which a screenshot
-## showed in about a second and no amount of reading would have.
-const BANNER_FOOT := Vector3(0.0, 1.85, 0.62)
-
 ## Let the models load with no window. Only [code]tools/pageant_report.gd[/code] sets
 ## this: it is the one thing that wants the meshes in a headless process,
 ## because measuring them is its whole job.
@@ -100,10 +81,9 @@ static var allow_headless := false
 ## the models existed, taken on whatever the GPU was doing that day.
 static var greybox := false
 
-## Mesh by scene path, for the dressing's [MultiMeshInstance3D]s.
-static var _meshes := {}
-## Generated part name -> its baked [Mesh]. See [method part].
+## Generated part name -> its baked [Mesh]. See [method part] and [method prop].
 static var _parts := {}
+static var _props := {}
 
 
 ## Whether this process draws anything at all.
@@ -119,33 +99,42 @@ static func available() -> bool:
 	return DisplayServer.get_name() != "headless"
 
 
-## A fresh instance of [param path], or null when there is nothing to draw with.
-static func instance(path: String) -> Node3D:
-	if not available():
-		return null
-	var scene := load(path) as PackedScene
-	if scene == null:
-		push_warning("[art] %s would not load" % path)
-		return null
-	return scene.instantiate() as Node3D
-
-
-## The one mesh inside [param path], cached, for instancing in a [MultiMesh].
+## One baked prop of the ground, by its name in [DressingSpec], coloured.
 ##
-## The dressing puts hundreds of fence panels and range pennants down a 700 m
-## lane. As separate nodes that is hundreds of draw calls for scenery nobody
-## looks at; as a [MultiMesh] it is one apiece. See [ArenaDressing].
-static func mesh(path: String) -> Mesh:
+## [b]Coloured here, on the shared mesh, and that is forced by the
+## [MultiMesh].[/b] Every repeated thing in the dressing is one - hundreds of
+## fence panels down a 700 m lane are one draw call rather than hundreds (see
+## [ArenaDressing]) - and a [MultiMeshInstance3D] has no per-surface override to
+## hang a colour on, only one [member GeometryInstance3D.material_override] for
+## the whole batch. A prop with a body and an accent therefore needs its colours
+## on the [Mesh] itself. That happens once, on the first load, for every instance
+## of it in the arena.
+##
+## [b]The meshes carry no materials on disk, which is the same deal the figures
+## have.[/b] A material inside a saved mesh is a sub-resource, and a
+## sub-resource is a random [code]scene_unique_id[/code] nothing can pin - which
+## is what made the binary format unreproducible in the first place. So the
+## colours live in [constant DressingSpec.PALETTE], where a test can read them
+## and hold them under a saturation ceiling, and are applied on the way out of
+## here.
+##
+## The pennant and the banner are deliberately left bare: their colour is the
+## colour of a lane, which only the node hanging them knows.
+static func prop(name: StringName) -> Mesh:
 	if not available():
 		return null
-	if _meshes.has(path):
-		return _meshes[path]
-	var found: Mesh = null
-	var root := instance(path)
-	if root != null:
-		found = _first_mesh(root)
-		root.free()
-	_meshes[path] = found
+	if _props.has(name):
+		return _props[name]
+	var path := "%s/%s.tres" % [DRESSING_DIR, name]
+	var found := load(path) as ArrayMesh
+	if found == null:
+		push_warning("[art] generated prop %s would not load" % path)
+	elif DressingSpec.PALETTE.has(name):
+		var palette := DressingSpec.palette_of(name)
+		for surface in found.get_surface_count():
+			found.surface_set_material(surface,
+				MountView.flat(palette[mini(surface, 1)] as Color))
+	_props[name] = found
 	return found
 
 
@@ -174,19 +163,21 @@ static func part(name: StringName) -> Mesh:
 	return found
 
 
-## Take the shine off [param meshes]' own materials and keep their silhouettes.
+## Hold [param meshes] off the simplifier, and take the shine off any material
+## they brought with them.
 ##
-## [b]The packs ship glossy materials and this game has no speculars.[/b] The
-## whole look is flat-shaded stylised colour - [method MountView.flat] disables
-## specular on every material this project builds, and an imported one that keeps
-## its highlight reads as a different game sitting in the middle of this one. The
-## materials are shared between every instance of a model, so this is done once
-## and reaches all of them.
+## [b]What is left of this is the LOD bias, and it is the half that mattered
+## anyway.[/b] Under 1.0 the automatic simplification is pushed further away,
+## because docs/DESIGN.md's whole art direction is a silhouette read at 400-500 m
+## and a decimated silhouette is the one thing the art pass must not ship.
 ##
-## [param bias] is the LOD bias: under 1.0 the importer's automatic
-## simplification is pushed further away, because docs/DESIGN.md's whole art
-## direction is a silhouette read at 500 m and a decimated silhouette is the one
-## thing M11 must not ship.
+## The specular loop is now a no-op and is kept deliberately. It existed because
+## the CC0 packs shipped glossy materials into a game with no speculars anywhere,
+## and a generated part carries no material at all - its colours are applied by
+## the assembly ([method FigureSpec.dress_fixed], [method MountArt.paint]) from
+## [method MountView.flat], which disables specular itself. Removing the loop
+## would be removing the guard rather than the cause: this is the one place every
+## drawn mesh in the build passes through.
 static func flatten(meshes: Array[MeshInstance3D], bias: float = 0.6) -> void:
 	for mesh: MeshInstance3D in meshes:
 		mesh.lod_bias = bias
@@ -199,16 +190,6 @@ static func flatten(meshes: Array[MeshInstance3D], bias: float = 0.6) -> void:
 			material.roughness = 0.9
 
 
-static func _first_mesh(node: Node) -> Mesh:
-	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
-		return (node as MeshInstance3D).mesh
-	for child in node.get_children():
-		var found := _first_mesh(child)
-		if found != null:
-			return found
-	return null
-
-
 ## Every [MeshInstance3D] under [param node], in tree order.
 static func meshes_under(node: Node) -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
@@ -219,28 +200,8 @@ static func meshes_under(node: Node) -> Array[MeshInstance3D]:
 	return out
 
 
-static func skeleton_under(node: Node) -> Skeleton3D:
-	if node is Skeleton3D:
-		return node as Skeleton3D
-	for child in node.get_children():
-		var found := skeleton_under(child)
-		if found != null:
-			return found
-	return null
-
-
-static func player_under(node: Node) -> AnimationPlayer:
-	if node is AnimationPlayer:
-		return node as AnimationPlayer
-	for child in node.get_children():
-		var found := player_under(child)
-		if found != null:
-			return found
-	return null
-
-
 ## Drop every model held in the cache. For the report tool, which measures the
 ## same mesh twice over.
 static func clear_cache() -> void:
-	_meshes.clear()
 	_parts.clear()
+	_props.clear()

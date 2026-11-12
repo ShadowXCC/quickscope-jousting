@@ -56,7 +56,7 @@ var _dressed := false
 ## harness in [code]tests/net/[/code]. See [ArtLibrary].
 var _art: MountArt = null
 ## The cloth on the pole (M11): Kenney's banner in place of the grey box.
-var _cloth: Node3D = null
+var _cloth: MeshInstance3D = null
 
 
 func _ready() -> void:
@@ -118,8 +118,7 @@ func _apply_layers() -> void:
 	# concerned, so it goes on the same layer rather than being drawn when the
 	# box it replaced would not be.
 	if _cloth != null:
-		for mesh: MeshInstance3D in ArtLibrary.meshes_under(_cloth):
-			mesh.layers = layer
+		_cloth.layers = layer
 
 
 ## Assigned every frame rather than once, because the lane arrives with
@@ -218,25 +217,34 @@ func _apply_dress() -> void:
 	_neck.material_override = dress
 
 
-## Hang the cloth on the pole (M11).
+## Hang the cloth on the pole (M11, generated at M13).
 ##
 ## [b]The pole stays a box.[/b] A banner pole is a stick, and no model improves
 ## on one - what had to change is the cloth, because docs/DESIGN.md makes the
 ## banner the thing a rider is spotted by at 500 m unscoped and a flat quad was
 ## standing in for it. The lane colour goes on the cloth exactly as it went on
 ## the box, and the camo still never touches either.
+##
+## [b]One [MeshInstance3D] and no scale, since the cloth is this repository's own
+## (M13).[/b] M11 instanced Kenney's long banner, which arrived as a scene with
+## meshes somewhere inside it at 2.17 m of cloth, and scaled the whole thing by
+## 1.2 to reach the 2.6 m docs/DESIGN.md asks be readable at 500 m. The generated
+## banner is 2.6 m of cloth authored as 2.6 m of cloth, hanging from
+## [constant DressingSpec.BANNER_FOOT] - the same foot, because
+## [code]--greybox[/code] still A/Bs against the plate in mount.tscn and moving
+## the banner would make that a comparison of two different arenas.
 func _raise_cloth() -> void:
-	_cloth = ArtLibrary.instance(ArtLibrary.BANNER_SCENE)
-	if _cloth == null:
+	var mesh := ArtLibrary.prop(DressingSpec.BANNER)
+	if mesh == null:
 		return
 	_banner.visible = false
+	_cloth = MeshInstance3D.new()
 	_cloth.name = "Cloth"
-	_cloth.scale = Vector3.ONE * ArtLibrary.BANNER_SCALE
-	_cloth.position = ArtLibrary.BANNER_FOOT
+	_cloth.mesh = mesh
+	_cloth.position = DressingSpec.BANNER_FOOT
+	_cloth.material_override = flat(
+		colour_of(_mount.lane if _mount != null else RailsPath.LANE_A))
+	# Never simplified: this is the shape a rider is found by at 500 m with no
+	# scope up, which is the one silhouette docs/DESIGN.md names.
+	_cloth.lod_bias = 0.0
 	add_child(_cloth)
-	var colour := flat(colour_of(_mount.lane if _mount != null else RailsPath.LANE_A))
-	for mesh: MeshInstance3D in ArtLibrary.meshes_under(_cloth):
-		mesh.material_override = colour
-		# Never simplified: this is the shape a rider is found by at 500 m with
-		# no scope up, which is the one silhouette docs/DESIGN.md names.
-		mesh.lod_bias = 0.0

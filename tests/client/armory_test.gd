@@ -50,13 +50,16 @@ func _camera_in(view: SubViewport) -> Camera3D:
 	return null
 
 
+## Every mesh under [param view], however deep (M13).
+##
+## [b]It used to walk exactly two levels, and M13 made that wrong.[/b] The
+## previews stood four primitives directly under the spin pivot; they now
+## instance the real art through [MountArt] and [KitArt], which hang their own
+## nodes under a holder that centres them on the pivot. Two levels found nothing
+## and the suite went green on empty loops - a preview with no subject passes
+## every assertion about what its subject wears.
 func _meshes_in(view: SubViewport) -> Array[MeshInstance3D]:
-	var out: Array[MeshInstance3D] = []
-	for child in view.get_children():
-		for grandchild in child.get_children():
-			if grandchild is MeshInstance3D:
-				out.append(grandchild as MeshInstance3D)
-	return out
+	return ArtLibrary.meshes_under(view)
 
 
 # --- The previews ---
@@ -109,14 +112,27 @@ func test_the_previews_wear_the_camo_the_profile_has_on() -> void:
 	_store.set_loadout(0, Loadout.make(horse.id, rifle.id))
 	_screen.setup(_store)
 
+	# [b]Some of the meshes, not all of them, and that is M13 rather than a
+	# weakening.[/b] The preview used to be four primitives that were all painted.
+	# It is now the real rifle, which has woodwork the camo deliberately never
+	# touches ([method KitArt.painted_parts]: a painted walnut stock is a
+	# different object), and the real horse, whose mane, hooves and eyes are a
+	# second surface no camo reaches. So what has to be true is that the camo is
+	# on the preview at all, and that nothing wearing a camo is wearing the wrong
+	# one.
 	for pair: Array in [["Horse", horse], ["Rifle", rifle]]:
 		var camo: CamoDefinition = pair[1]
+		var worn := 0
 		for mesh: MeshInstance3D in _meshes_in(_view(pair[0] as String)):
 			var material := mesh.material_override
-			assert_bool(material is ShaderMaterial).override_failure_message(
-				"%s preview mesh carries no camo material" % pair[0]).is_true()
+			if not (material is ShaderMaterial):
+				continue
+			worn += 1
 			assert_object((material as ShaderMaterial).get_shader_parameter(&"pattern")) \
 				.is_same(camo.pattern)
+		assert_int(worn).override_failure_message(
+			"nothing in the %s preview wears the camo the profile has on" % pair[0]) \
+			.is_greater(0)
 
 
 func test_no_paint_really_is_no_shader() -> void:
@@ -129,6 +145,21 @@ func test_no_paint_really_is_no_shader() -> void:
 			# But still a material: an unpainted mesh is the greybox, not a
 			# default white.
 			assert_object(mesh.material_override).is_not_null()
+
+
+func test_the_rifle_preview_is_the_rifle_the_game_draws() -> void:
+	# M13: the previews instance the real art instead of rebuilding primitives
+	# from mount.tscn's and seat.tscn's numbers. The rifle is assertable here
+	# because [KitArt] builds it from constants and loads nothing, so it stands
+	# up in a headless test exactly as it does in the arena; the horse is not,
+	# because [ArtLibrary] refuses to load a model on a machine with no window
+	# and the preview falls back to the greybox - which is the same switch
+	# --greybox throws, and is the reason the fallback still exists.
+	var art := _view("Rifle").find_child("RifleArt", true, false) as Node3D
+	assert_object(art).override_failure_message(
+		"the rifle preview is not KitArt's rifle").is_not_null()
+	assert_array(KitArt.painted_parts(art)).override_failure_message(
+		"the preview rifle has no paintable metalwork").is_not_empty()
 
 
 # --- The record table ---
