@@ -134,3 +134,12 @@ script, and documentation corrected. All GDScript and shell in this repository.
 One file was **deleted** - `scenes/rider/rider.tscn`, M1's single-scene rider,
 which nothing had loaded since M5. Nothing was installed with apt, snap, flatpak
 or pip.
+
+**v0.13.3 added no software, and downloaded nothing.** It wires up `SNORT`,
+`HIT_WOOD`, `UI_MOVE` and `UI_CONFIRM`, which M11 generated and nothing played,
+and adds one new sound - `hit_stone` - for the tilt. That file is **generated**
+by `tools/gen_audio.py` from standard-library Python already in this
+repository, seeded by its own name, and `tools/pageant_check.sh` regenerates
+all twenty-four byte for byte. There is no recording to licence, credit or
+remove. One file was **added**: `resources/audio/hit_stone.wav` (3.9 KB) and
+its `.import`. Nothing was installed with apt, snap, flatpak or pip.

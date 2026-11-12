@@ -40,6 +40,20 @@ const HOOF_SPEED := 3.0
 ## How loud the ground is under everything else.
 const WIND_DB := -17.0
 const CROWD_DB := -23.0
+## The least time between two snorts out of the same horse, in ticks.
+##
+## [b]Three things ask the horse to snort and two of them are half a second
+## apart.[/b] A round forms, and 500 ms later it charges - so the snort at the
+## line and the snort as it picks up would land on top of each other, and the
+## sound is 0.34 s long. Rather than drop a trigger, the horse is simply not
+## allowed to snort twice inside this window: whichever asks first is heard and
+## the other is swallowed. On the passes after the first the two are minutes
+## apart and both play.
+const SNORT_GAP_TICKS := 90
+## How often a standing horse snorts, and how far the second one is offset so
+## that two horses on the line do not breathe in unison.
+const IDLE_SNORT_TICKS := 480
+const IDLE_SNORT_STAGGER := 240
 
 var mixer: AudioMixer
 ## Lanes one of this machine's players is riding. Rebuilt by the arena, exactly
@@ -53,6 +67,13 @@ var _stride := {}
 ## Ticks left on each local lane's bolt, as it was last looked at, so the two
 ## edges worth hearing can be spotted. See _hear_the_bolt.
 var _bolt := {}
+## lane -> whether it was galloping when it was last looked at, so the moment it
+## picks up can be spotted. The same edge-watching _bolt is on.
+var _galloping := {}
+## lane -> the last idle-snort window it was heard in, and the tick it last
+## snorted at for any reason. See _hear_the_horse.
+var _idle_snort := {}
+var _snorted := {}
 var _ambience: Array[AudioStreamPlayer] = []
 
 
@@ -64,6 +85,7 @@ func attach(sim: MatchSim, p_mixer: AudioMixer, views: Array[PlayerView]) -> voi
 	sim.shot_resolved.connect(_on_shot_resolved)
 	sim.rounds_chambered.connect(_on_rounds_chambered)
 	sim.trigger_refused.connect(_on_trigger_refused)
+	sim.round_started.connect(_on_round_started)
 	_raise_ambience()
 
 
@@ -139,7 +161,9 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 	var zone := int(shot.get("zone", Hitboxes.ZONE_NONE))
 	if zone != Hitboxes.ZONE_NONE:
 		var point := shot.get("point", Vector3.ZERO) as Vector3
-		var id := SoundBank.impact_for(zone)
+		# The surface is carried only for a world hit, and only when the sim
+		# named one; everything else falls through to the turf it always was.
+		var id := SoundBank.impact_for(zone, shot.get("surface", &"") as StringName)
 		var ear := SoundField.nearest(point, here)
 		mixer.play(id, SoundField.hear(point, ear, SoundBank.carry(id)))
 
@@ -180,11 +204,13 @@ func _process(_delta: float) -> void:
 		var mount: Mount = _sim.mounts[lane]
 		if mount == null:
 			continue
-		if absf(mount.speed) < HOOF_SPEED:
-			_stride[lane] = -1
-			continue
 		var where := mount.global_position
 		var ear := SoundField.nearest(where, here)
+		var galloping := absf(mount.speed) >= HOOF_SPEED
+		_hear_the_horse(lane, where, ear, galloping)
+		if not galloping:
+			_stride[lane] = -1
+			continue
 		if where.distance_to(ear.origin) > HOOF_RANGE_M:
 			continue
 		# Four beats to a stride and a stride every six metres.
@@ -194,6 +220,66 @@ func _process(_delta: float) -> void:
 		_stride[lane] = beat
 		mixer.play(SoundBank.HOOF,
 			SoundField.hear(where, ear, SoundBank.carry(SoundBank.HOOF)))
+
+
+## A round has formed and the horses are on the line.
+##
+## One snort each, which is the first of the three things that ask for one. The
+## herald blows [constant SoundBank.HORN_SHORT] on this same signal, but flat on
+## the herald bus while this is positional on the sfx one, so they sit beside
+## each other rather than on top.
+func _on_round_started(_number: int) -> void:
+	if mixer == null or _sim == null:
+		return
+	var here := ears()
+	if here.is_empty():
+		return
+	for lane: int in _sim.mounts:
+		var mount: Mount = _sim.mounts[lane]
+		if mount == null:
+			continue
+		var where := mount.global_position
+		_snort(lane, where, SoundField.nearest(where, here))
+
+
+## The horse itself: snorting as it picks up, and again while it stands.
+##
+## [b]Both are read off replicated state, for the reason the hoofbeats are.[/b]
+## Picking up is an edge on [member Mount.speed], watched the way _hear_the_bolt
+## watches the bolt. Standing is a cadence counted in [member NetworkTime.tick],
+## which every peer has the same value of - a frame-clock timer here would be
+## the first cue in this game that tools/pageant_check.sh could not reproduce.
+##
+## The idle window is seeded without playing the first time a lane is seen, so
+## that entering the arena is not itself a snort.
+func _hear_the_horse(lane: int, where: Vector3, ear: Transform3D, galloping: bool) -> void:
+	var was := bool(_galloping.get(lane, galloping))
+	_galloping[lane] = galloping
+	if galloping:
+		if not was:
+			_snort(lane, where, ear)
+		return
+	# Standing between rounds, rather than merely slow inside one: a horse
+	# hauling up into a turnaround is still riding and has other things to do.
+	if _sim.flow == null or _sim.flow.rides_at(NetworkTime.tick):
+		return
+	var window := floori(float(NetworkTime.tick + lane * IDLE_SNORT_STAGGER)
+		/ float(IDLE_SNORT_TICKS))
+	var seen: bool = _idle_snort.has(lane)
+	var last := int(_idle_snort.get(lane, window))
+	_idle_snort[lane] = window
+	if seen and window != last:
+		_snort(lane, where, ear)
+
+
+## One snort from the horse in [param lane], if it has not just had one.
+func _snort(lane: int, where: Vector3, ear: Transform3D) -> void:
+	var now := NetworkTime.tick
+	if now - int(_snorted.get(lane, now - SNORT_GAP_TICKS)) < SNORT_GAP_TICKS:
+		return
+	_snorted[lane] = now
+	mixer.play(SoundBank.SNORT,
+		SoundField.hear(where, ear, SoundBank.carry(SoundBank.SNORT)))
 
 
 ## The trigger pulled on a chamber that is spent with the scope still up.

@@ -224,3 +224,46 @@ func test_the_horses_neck_shields_the_centre_of_the_chest() -> void:
 		assert_int(at_head.zone).override_failure_message(
 			"at %.0f m a head shot resolved as %s" % [gap, at_head.zone_name()]) \
 			.is_equal(Hitboxes.ZONE_HEAD)
+
+
+## [b]The arena's solids now say which one they are (v0.13.3).[/b] Every box
+## here still answers [constant Hitboxes.ZONE_WORLD] - the sim only needs to
+## know the round stopped - but [StaticWorld] built an id for each one and then
+## threw it away in [method StaticWorld.consider], so the ear had nothing to
+## tell the lists from the turf and everything thudded like turf. These pin the
+## id surviving the ray, which is the half that is easy to lose in a refactor.
+func test_the_world_says_which_solid_stopped_the_round() -> void:
+	var layout := ArenaLayout.new()
+	var world := StaticWorld.from_layout(layout)
+	var length := layout.lane_length
+
+	# Straight down, well off the centre line so the barrier is not in the way.
+	var into_turf := Hitboxes.Hit.new()
+	world.consider(into_turf, Vector3(5.0, 5.0, 0.0), Vector3.DOWN, length)
+	assert_int(into_turf.zone).is_equal(Hitboxes.ZONE_WORLD)
+	assert_str(String(into_turf.surface)).is_equal(String(StaticWorld.ID_GROUND))
+
+	# Across the lane at barrier height: the tilt is nearer than the far rail.
+	var into_tilt := Hitboxes.Hit.new()
+	world.consider(into_tilt, Vector3(5.0, layout.tilt_height * 0.5, 0.0),
+		Vector3.LEFT, length)
+	assert_int(into_tilt.zone).is_equal(Hitboxes.ZONE_WORLD)
+	assert_str(String(into_tilt.surface)).is_equal(String(StaticWorld.ID_TILT))
+
+	# The same shot through a turnaround, when the lists are withdrawn: it
+	# carries on to the rail, which is wood and sounds like it.
+	var into_rail := Hitboxes.Hit.new()
+	world.consider(into_rail, Vector3(0.5, layout.tilt_height * 0.5, 0.0),
+		Vector3.LEFT, 0.0)
+	assert_int(into_rail.zone).is_equal(Hitboxes.ZONE_WORLD)
+	assert_str(String(into_rail.surface)).is_equal(String(StaticWorld.ID_RAIL_LEFT))
+
+
+## A miss carries no surface, for the reason it carries no lane: a stale id
+## surviving into an answer about nothing is exactly what [method
+## Hitboxes.settle] exists to stop.
+func test_a_miss_carries_no_surface() -> void:
+	var miss := Hitboxes.Hit.new()
+	miss.surface = StaticWorld.ID_TILT
+	Hitboxes.settle(miss, Vector3.ZERO, Vector3.FORWARD)
+	assert_str(String(miss.surface)).is_equal("")

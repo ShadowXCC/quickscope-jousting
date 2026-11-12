@@ -61,6 +61,8 @@ var _heralds: Array[Herald] = []
 ## store is opened here for the reason the progression store is: it is edited on
 ## this screen and read by the windows this screen builds. See _open_settings.
 var _pause: PauseMenu
+## The roster's voice (v0.13.3), through the arena's own mixer.
+var _ui_sound := UiSound.through(null)
 var _settings: LocalSettingsStore
 ## The master volume as the settings file last had it (v0.13.2).
 ##
@@ -159,6 +161,8 @@ func _ready() -> void:
 	_pause = PAUSE_MENU.instantiate()
 	add_child(_pause)
 	_pause.setup(_settings.settings)
+	_pause.sound(_mixer)
+	_ui_sound.use(_mixer)
 	_pause.resumed.connect(_close_pause)
 	_pause.settings_changed.connect(_on_settings_changed)
 	_pause.leave_requested.connect(_on_leave_requested)
@@ -314,6 +318,11 @@ func _on_rules_published(_rules: MatchRules) -> void:
 ## A player pressed ready. Ignored by the sim unless it is actually waiting on
 ## that chair, so it costs nothing to send and needs no state here.
 func _on_ready_declared(slot: int) -> void:
+	# The roster is a selection screen without being a menu (v0.13.3), so it
+	# gets the menus' two sounds: declaring ready is a choice made, and cycling
+	# to the next chair is the selection moving. Wired here rather than in
+	# SplitscreenManager, which reads hands and has no business holding a mixer.
+	_ui_sound.confirm()
 	_sim.set_local_ready(true, slot)
 
 
@@ -329,6 +338,7 @@ func _on_ready_declared(slot: int) -> void:
 ## carries which player is asking, or one half of a sofa would throw the other
 ## out of its chair.
 func _on_seat_requested(target: int, slot: int) -> void:
+	_ui_sound.move()
 	_sim.request_seat(target, slot)
 
 

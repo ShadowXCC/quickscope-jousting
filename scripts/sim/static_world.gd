@@ -118,16 +118,22 @@ static func build_boxes(arena: ArenaLayout) -> Array[Box]:
 ## Keep the nearest solid surface along the ray in [param best], if it is nearer
 ## than whatever rider is already in there.
 ##
+## Each box hands its own id to the hit (v0.13.3). Every solid here still
+## answers [constant Hitboxes.ZONE_WORLD] - a round into the arena stops, and
+## that is all the sim needs to know - but which solid it was is the difference
+## between stone and wood to the ear, and the ids were being built and then
+## dropped on the floor.
+##
 ## [param tilt_length] is how long the barrier was on the tick being resolved;
 ## zero means there was none, which is the case through a turnaround.
 func consider(best: Hitboxes.Hit, origin: Vector3, dir: Vector3, tilt_length: float) -> void:
 	for box in boxes:
 		Hitboxes.consider(best, RayMath.ray_aabb(origin, dir, box.centre, box.half),
-			Hitboxes.ZONE_WORLD, -1)
+			Hitboxes.ZONE_WORLD, -1, -1, -1, box.id)
 	var tilt := tilt_box(layout, tilt_length)
 	if tilt != null:
 		Hitboxes.consider(best, RayMath.ray_aabb(origin, dir, tilt.centre, tilt.half),
-			Hitboxes.ZONE_WORLD, -1)
+			Hitboxes.ZONE_WORLD, -1, -1, -1, tilt.id)
 
 
 ## Distance to the nearest solid surface, or [constant RayMath.MISS]. For tests

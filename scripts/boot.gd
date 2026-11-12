@@ -93,6 +93,9 @@ const ARMORY := preload("res://scenes/ui/armory.tscn")
 @onready var _label: Label = $UI/Label
 var _lobby: Lobby
 var _armory: Armory
+## The menus' voice (v0.13.3). Null on a headless run, where _build_lobby
+## returns before building anything at all.
+var _mixer: AudioMixer
 ## The record and the paint. Opened here because the armory edits it and the
 ## arena reads it, and this is the screen both are reached from (M8).
 var _store: LocalProgressionStore
@@ -272,8 +275,21 @@ func _armory_is_open() -> bool:
 func _build_lobby() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	# [b]A mixer for the menus, because the title screen never had one
+	# (v0.13.3).[/b] The only AudioMixer in the game was the arena's, built and
+	# torn down with the match - so the lobby and the armory had nothing to
+	# play through and were silent whatever they were asked to do. This one
+	# lives as long as Boot does. Building the buses twice is not a problem:
+	# AudioMixer._build_buses finds them by name and no-ops if they are there,
+	# which is what lets the arena build its own over the top of this.
+	_mixer = AudioMixer.new()
+	_mixer.name = "AudioMixer"
+	_mixer.dry = NetClock.requested_audio_log
+	add_child(_mixer)
+
 	_lobby = LOBBY.instantiate()
 	$UI.add_child(_lobby)
+	_lobby.sound(_mixer)
 	_lobby.show_rules(_rules)
 	_lobby.show_address(_join_address)
 	_lobby.show_devices(_devices)
@@ -289,6 +305,7 @@ func _build_lobby() -> void:
 	_armory.hide()
 	$UI.add_child(_armory)
 	_armory.setup(_store)
+	_armory.sound(_mixer)
 	_armory.closed.connect(_on_armory_closed)
 
 

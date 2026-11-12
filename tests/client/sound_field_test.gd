@@ -133,6 +133,39 @@ func test_a_zone_maps_to_the_sound_of_being_hit_there() -> void:
 	assert_str(String(SoundBank.impact_for(Hitboxes.ZONE_WORLD))).is_equal("hit_ground")
 
 
+## [b]The arena is not all one material, and it used to sound like it was
+## (v0.13.3).[/b] Every solid answered ZONE_WORLD, so the lists thudded like
+## turf - which is a worse fault than silence because nothing reports it. The
+## lists are stone and the outer rails are wood; ArenaDressing says so in as
+## many words, and these are the two sounds that follow from that.
+func test_the_world_sounds_like_whatever_the_round_stopped_in() -> void:
+	assert_str(String(SoundBank.impact_for(Hitboxes.ZONE_WORLD, StaticWorld.ID_TILT))) \
+		.is_equal("hit_stone")
+	assert_str(String(SoundBank.impact_for(Hitboxes.ZONE_WORLD, StaticWorld.ID_RAIL_LEFT))) \
+		.is_equal("hit_wood")
+	assert_str(String(SoundBank.impact_for(Hitboxes.ZONE_WORLD, StaticWorld.ID_RAIL_RIGHT))) \
+		.is_equal("hit_wood")
+	assert_str(String(SoundBank.impact_for(Hitboxes.ZONE_WORLD, StaticWorld.ID_GROUND))) \
+		.is_equal("hit_ground")
+
+
+## A surface is only ever consulted for a world hit: a round in a rider sounds
+## like a rider wherever it was standing.
+func test_a_surface_cannot_change_what_a_rider_sounds_like() -> void:
+	assert_str(String(SoundBank.impact_for(Hitboxes.ZONE_HEAD, StaticWorld.ID_TILT))) \
+		.is_equal("hit_body")
+	assert_str(String(SoundBank.impact_for(Hitboxes.ZONE_HORSE, StaticWorld.ID_RAIL_LEFT))) \
+		.is_equal("hit_horse")
+
+
+## [b]The default is the turf, and that is what keeps every older caller
+## right.[/b] A surface arrives only on a world hit that named one, so anything
+## asking the way it asked before v0.13.3 gets the answer it got before.
+func test_an_unnamed_surface_is_the_ground_it_always_was() -> void:
+	assert_str(String(SoundBank.world_impact_for(&""))).is_equal("hit_ground")
+	assert_str(String(SoundBank.world_impact_for(&"NotASurface"))).is_equal("hit_ground")
+
+
 func test_the_rifle_carries_further_than_anything_else() -> void:
 	# Not a style point: the carry table is the mix, and a shot that does not
 	# out-reach a hoofbeat is a duel you cannot hear coming.

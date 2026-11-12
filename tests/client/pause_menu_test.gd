@@ -242,3 +242,60 @@ func test_the_settings_panel_is_walkable_too() -> void:
 		assert_object(here.get_node(here.focus_neighbor_bottom)) \
 			.is_equal(chain[(i + 1) % chain.size()])
 		assert_int(here.focus_mode).is_equal(Control.FOCUS_ALL)
+
+
+## [b]The menu makes a sound, and the sliders do not (v0.13.3).[/b] The four
+## menu sounds were generated and pinned at M11 and nothing played any of them,
+## so this is the assertion that the wiring exists at all: walking the ring
+## clicks, pressing a button clicks differently, and dragging a slider - which
+## fires about seventy-seven times a drag - stays out of it.
+##
+## The mixer is stood up dry, which is how every harness in this project reads
+## back what would have been heard: AudioMixer.cues records the cue before it
+## decides whether there is anybody to play it to.
+func test_walking_the_menu_makes_a_sound_and_dragging_a_slider_does_not() -> void:
+	var mixer := auto_free(AudioMixer.new()) as AudioMixer
+	mixer.dry = true
+	add_child(mixer)
+	_menu.sound(mixer)
+
+	var moves := func() -> int: return mixer.cues_for(SoundBank.UI_MOVE).size()
+	var confirms := func() -> int: return mixer.cues_for(SoundBank.UI_CONFIRM).size()
+
+	# A pad walking onto a control is the move sound.
+	var before: int = moves.call()
+	_button("Leave").grab_focus()
+	assert_int(moves.call()).override_failure_message(
+		"taking focus made no sound").is_greater(before)
+
+	# Pressing one is the other sound, and not the same one.
+	before = confirms.call()
+	var walked: int = moves.call()
+	_button("Resume").emit_signal("pressed")
+	assert_int(confirms.call()).override_failure_message(
+		"pressing a button made no sound").is_greater(before)
+	assert_int(moves.call()).override_failure_message(
+		"pressing a button also moved the selection").is_equal(walked)
+
+	# [b]And the sliders are silent.[/b] value_changed fires per step, so a
+	# single drag of the volume would otherwise be dozens of clicks - the same
+	# count v0.13.2 measured when it was chasing a different fault through this
+	# signal.
+	walked = moves.call()
+	var said: int = confirms.call()
+	var volume := _slider("Volume")
+	for step in 12:
+		volume.value = volume.min_value + (volume.max_value - volume.min_value) \
+			* (float(step) / 11.0)
+	assert_int(moves.call()).override_failure_message(
+		"dragging a slider clicked %d time(s)" % (moves.call() - walked)).is_equal(walked)
+	assert_int(confirms.call()).is_equal(said)
+
+
+## A screen with no mixer is silent rather than broken: every headless run in
+## this project builds menus that nobody will ever hear.
+func test_a_menu_with_no_mixer_still_works() -> void:
+	_menu.sound(null)
+	_menu.open(true)
+	_button("Resume").emit_signal("pressed")
+	assert_bool(_menu.visible).is_true()

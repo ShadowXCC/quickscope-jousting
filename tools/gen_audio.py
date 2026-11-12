@@ -233,11 +233,30 @@ def hit_ground(rng):
 
 
 def hit_wood(rng):
-    """Into the lists or a rail: a hard knock with a little splinter in it."""
+    """Into an outer rail: a hard knock with a little splinter in it.
+
+    The rails are a wooden fence and this is what a round into one sounds
+    like. It used to say "the lists or a rail", which was written before
+    anything played either - the lists are stone and have hit_stone now.
+    """
     knock = envelope(mix(sine(0.12, 320.0), gain(sine(0.12, 193.0), 0.7)),
                      0.0006, 0.03, curve=5.0)
     chips = envelope(highpass(noise(0.12, rng), 3000.0), 0.001, 0.025, curve=5.0)
     return normalise(mix(gain(knock, 1.0), gain(chips, 0.3)), peak=0.58)
+
+
+def hit_stone(rng):
+    """Into the lists: a dry crack with dust off it and no ring at all.
+
+    hit_wood's opposite number. The lists are stone and the outer rails are
+    wood - ArenaDressing says so in as many words - so the two surfaces get
+    two sounds. Wood is hollow and keeps a splinter; stone is higher, shorter
+    and inharmonic, and what comes off it is dust.
+    """
+    crack = envelope(mix(sine(0.07, 540.0), gain(sine(0.07, 921.0), 0.55)),
+                     0.0004, 0.014, curve=7.0)
+    dust = envelope(highpass(noise(0.09, rng), 4200.0), 0.0008, 0.030, curve=4.0)
+    return normalise(mix(gain(crack, 1.0), gain(dust, 0.42)), peak=0.58)
 
 
 def marker(rng):
@@ -379,7 +398,8 @@ SOUNDS = {
     "rifle_near": rifle_near, "rifle_far": rifle_far, "bolt": bolt,
     "chamber": chamber, "dry": dry,
     "hit_body": hit_body, "hit_horse": hit_horse, "hit_plate": hit_plate,
-    "hit_ground": hit_ground, "hit_wood": hit_wood, "marker": marker,
+    "hit_ground": hit_ground, "hit_wood": hit_wood,
+    "hit_stone": hit_stone, "marker": marker,
     "hoof": hoof, "snort": snort,
     "horn_short": horn_short, "horn_double": horn_double, "horn_low": horn_low,
     "fanfare": fanfare, "sting_kill": sting_kill, "sting_down": sting_down,

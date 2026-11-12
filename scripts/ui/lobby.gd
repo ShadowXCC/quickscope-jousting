@@ -74,6 +74,10 @@ var _devices: Array[InputDevice] = []
 ## Every device that could be claimed, kept as children so the tree frees them.
 var _offered: Array[InputDevice] = []
 
+## This screen's voice (v0.13.3). Silent until [Boot] hands over a mixer,
+## which it does not do on a headless run.
+var _sound := UiSound.through(null)
+
 
 func _ready() -> void:
 	# In the order MatchRules declares them, so the index is the enum value and
@@ -100,6 +104,14 @@ func _ready() -> void:
 	_bots.item_selected.connect(_on_bot_selected)
 	_range.toggled.connect(_on_range_toggled)
 	_free_ammo.toggled.connect(_on_free_ammo_toggled)
+	# Every row that changes a rule says so (v0.13.3). A dropdown and a check
+	# box are both a choice made, which is what the confirm sound is for; there
+	# is no focus ring on this screen to walk, so there is nothing for the move
+	# sound to mark.
+	for chooser: OptionButton in [_ammo, _teams, _bots]:
+		chooser.item_selected.connect(_sound.chose)
+	for box: CheckBox in [_range, _free_ammo]:
+		box.toggled.connect(_sound.chose)
 
 	_host_button.pressed.connect(func() -> void: host_requested.emit(false))
 	_practice_button.pressed.connect(func() -> void: host_requested.emit(true))
@@ -108,6 +120,8 @@ func _ready() -> void:
 	# Enter in the address field joins, which is what anyone typing an address
 	# is about to do anyway.
 	_address.text_submitted.connect(func(_text: String) -> void: _emit_join())
+	_sound.press([_host_button, _practice_button, _join_button, _armory_button])
+	_address.text_submitted.connect(_sound.chose)
 	_on_ammo_selected(_ammo.selected)
 	_build_roster()
 
@@ -240,6 +254,11 @@ func _emit_join() -> void:
 
 
 ## Show the rules the match will be played under, as the command line left them.
+## The mixer this screen clicks through (v0.13.3), from [Boot].
+func sound(mixer: AudioMixer) -> void:
+	_sound.use(mixer)
+
+
 func show_rules(rules: MatchRules) -> void:
 	if rules == null:
 		return

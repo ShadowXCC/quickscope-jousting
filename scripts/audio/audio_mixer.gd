@@ -67,6 +67,14 @@ static func available() -> bool:
 func _ready() -> void:
 	# Last, so a cue raised this frame is heard this frame rather than next.
 	process_priority = 400
+	# [b]Kept running through a pause, so the menus can be heard (v0.13.3).[/b]
+	# An offline pause really does freeze the tree (NetClock.thaw), and a voice
+	# under a frozen node does not play - so with the default mode the pause
+	# menu made no sound at all, which is the one menu that exists over a
+	# running match. PauseMenu itself is PROCESS_MODE_ALWAYS for the same
+	# reason. The frozen world does not leak out through this: see _process,
+	# which holds every delayed cue until the match is running again.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	if not available():
 		# A headless peer has nobody to hear it: no buses, no voices, no
 		# streams. See the class comment - this is the rule that keeps the net
@@ -179,6 +187,13 @@ func cues_for(id: StringName) -> Array[Dictionary]:
 
 func _process(delta: float) -> void:
 	if _pending.is_empty():
+		return
+	# [b]A sound still in the air belongs to the match, so it waits with it.[/b]
+	# This node goes on processing through a pause so that a menu can click, but
+	# a rifle report crossing 400 m of lists is the world talking - maturing it
+	# over a frozen arena would be a crack from a horse that is not moving, and
+	# the delay it is counting down is distance rather than wall-clock time.
+	if get_tree().paused:
 		return
 	var still: Array[Dictionary] = []
 	for cue in _pending:

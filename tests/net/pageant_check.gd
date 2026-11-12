@@ -293,8 +293,12 @@ func _report() -> void:
 
 	# --- what the round arrived at ---
 	var strikes := 0
+	# The two surfaces added in v0.13.3 count as a round arriving like any
+	# other: a shot into the lists or a rail used to raise HIT_GROUND and be
+	# counted here, and leaving them out would have made this quietly stricter.
 	for id: StringName in [SoundBank.HIT_BODY, SoundBank.HIT_HORSE,
-			SoundBank.HIT_PLATE, SoundBank.HIT_GROUND]:
+			SoundBank.HIT_PLATE, SoundBank.HIT_GROUND, SoundBank.HIT_WOOD,
+			SoundBank.HIT_STONE]:
 		strikes += _mixer.cues_for(id).size()
 	print("PAGEANT strikes=%d" % strikes)
 	_want(not (_required.has("own") or _required.has("enemy")) or strikes > 0,
@@ -312,6 +316,17 @@ func _report() -> void:
 	# sounds like. What this is here to catch is silence.
 	_want(hooves.size() > 8, "the horses were barely heard (%d hoofbeats)" % hooves.size())
 	_want(beyond.is_empty(), "%d hoofbeats were cued from beyond the cull" % beyond.size())
+
+	# [b]And the horse itself, which nothing played until v0.13.3.[/b] A snort
+	# is cued on the line as a round forms, as the horse picks up into a gallop,
+	# and on a tick-counted cadence while it stands - so any match that formed a
+	# round at all has at least one, and a count of zero means the wiring is
+	# gone rather than that the match was quiet. The gap rule is the claim worth
+	# pinning: three triggers share one horse and two of them are 500 ms apart,
+	# so without it the line would stutter.
+	var snorts := _mixer.cues_for(SoundBank.SNORT)
+	print("PAGEANT snorts=%d" % snorts.size())
+	_want(snorts.size() > 0, "no horse ever snorted")
 
 	# --- the herald ---
 	print("PAGEANT herald: %s" % " | ".join(_said))

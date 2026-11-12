@@ -103,6 +103,10 @@ var _rifle_meshes: Array[MeshInstance3D] = []
 ## The value cells of the record table, as "bucket/key" -> Label.
 var _cells := {}
 
+## This screen's voice (v0.13.3). Silent until [Boot] hands over a mixer,
+## which it does not do on a headless run.
+var _sound := UiSound.through(null)
+
 
 func _ready() -> void:
 	_build_profiles()
@@ -110,6 +114,7 @@ func _ready() -> void:
 	_build_previews()
 	_build_record()
 	_back.pressed.connect(_on_back)
+	_sound.press([_back])
 	# The tab bar reads as a bar rather than as two buttons floating over the
 	# panel, which is the one thing a TabContainer does not do by default.
 	_tabs.tabs_visible = true
@@ -121,12 +126,19 @@ func setup(store: LocalProgressionStore) -> void:
 	_refresh()
 
 
+## The mixer this screen clicks through (v0.13.3), from [Boot].
+func sound(mixer: AudioMixer) -> void:
+	_sound.use(mixer)
+
+
 func _build_profiles() -> void:
 	_profile.clear()
 	for slot in range(ProgressionStore.SLOTS):
 		_profile.add_item("Player %d" % (slot + 1), slot)
 	_profile.item_selected.connect(_on_profile_selected)
+	_profile.item_selected.connect(_sound.chose)
 	_name_field.text_submitted.connect(_on_name_submitted)
+	_name_field.text_submitted.connect(_sound.chose)
 	_name_field.focus_exited.connect(func() -> void: _on_name_submitted(_name_field.text))
 
 
@@ -141,6 +153,10 @@ func _build_pickers() -> void:
 	_rifle_ids = _fill(_rifle_choice, CamoDefinition.Slot.RIFLE)
 	_horse_choice.item_selected.connect(_on_horse_selected)
 	_rifle_choice.item_selected.connect(_on_rifle_selected)
+	# The one moment on this screen that writes to the save, so the one most
+	# worth a sound.
+	_horse_choice.item_selected.connect(_sound.chose)
+	_rifle_choice.item_selected.connect(_sound.chose)
 
 
 func _fill(picker: OptionButton, slot: CamoDefinition.Slot) -> Array[StringName]:
@@ -286,6 +302,7 @@ func _build_record() -> void:
 	for split: StringName in [StatSheet.COMBINED, StatSheet.DUEL, StatSheet.TEAM]:
 		_split_choice.add_item(_split_label(split))
 	_split_choice.item_selected.connect(func(_index: int) -> void: _refresh_record())
+	_split_choice.item_selected.connect(_sound.chose)
 
 	_grid.columns = 1 + StatSheet.BUCKETS.size()
 	_grid.add_child(_header(""))

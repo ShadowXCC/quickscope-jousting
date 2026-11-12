@@ -2447,7 +2447,7 @@ func _name_target(lane: int, seat: int) -> String:
 ## most worth looking at.
 func _shot_info(shooter: int, requested: int, tick: int, view_tick: int,
 		origin: Vector3, dir: Vector3, hit: Hitboxes.Hit) -> Dictionary:
-	return {
+	var info := {
 		# Who fired, as a target id, and the lane it fired for. Both, because
 		# the client layer wants a team and the shot path wants a person.
 		"shooter": shooter,
@@ -2478,6 +2478,15 @@ func _shot_info(shooter: int, requested: int, tick: int, view_tick: int,
 		"predicted": false,
 		"damage": Damage.OUTCOME_NONE,
 	}
+	# Which solid the round stopped in, for a world hit only (v0.13.3). The
+	# ear wants it - the lists are stone and the rails are wood, and until this
+	# was carried both thudded like turf - but nothing else does, so it is left
+	# off every rider hit and every miss rather than spending a key on every
+	# shot in the match. This whole dictionary goes out over the wire reliably.
+	# Read it with shot.get("surface", &""), which is what its absence means.
+	if hit.zone == Hitboxes.ZONE_WORLD and hit.surface != &"":
+		info["surface"] = hit.surface
+	return info
 
 
 ## Predictions the host can no longer be answering, dropped so the dictionary

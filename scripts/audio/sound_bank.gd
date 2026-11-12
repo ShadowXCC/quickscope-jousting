@@ -32,6 +32,7 @@ const HIT_HORSE := &"hit_horse"
 const HIT_PLATE := &"hit_plate"
 const HIT_GROUND := &"hit_ground"
 const HIT_WOOD := &"hit_wood"
+const HIT_STONE := &"hit_stone"
 const MARKER := &"marker"
 ## --- the horse ---
 const HOOF := &"hoof"
@@ -49,15 +50,25 @@ const CROWD := &"crowd"
 const UI_MOVE := &"ui_move"
 const UI_CONFIRM := &"ui_confirm"
 
-## [b]Four of the ids above are on disk and are never played:[/b] [constant
-## SNORT], [constant HIT_WOOD], [constant UI_MOVE] and [constant UI_CONFIRM].
-## They are generated, committed and checked for byte-identical regeneration
-## like the other nineteen, so [method every] names them and
-## [code]tools/pageant_check.sh[/code] pins them - which is why nothing has ever
-## reported them missing, and why it is worth writing down here that the menus
-## are silent and a round striking the tilt makes no sound. Wiring them up is a
-## change to how the game sounds rather than a fault to fix, so v0.13.2 recorded
-## the gap instead of closing it.
+## [b]The four that nothing played are wired, and one sound was added to do it
+## (v0.13.3).[/b] v0.13.2 recorded the gap here rather than closing it, on the
+## grounds that choosing when a sound fires is a design decision; these are the
+## decisions it was waiting on.
+##
+## [constant UI_MOVE] and [constant UI_CONFIRM] are the menus, flat on the
+## herald bus - every screen goes through [UiSound] so that three menus cannot
+## drift into three different clicks. [constant SNORT] is the horse: once as a
+## round forms, again as it picks up into a gallop, and on a slow cadence while
+## it stands between rounds. [constant HIT_WOOD] is a round into the outer
+## rails, which are a wooden fence, and [constant HIT_STONE] is a round into the
+## lists, which are stone - [ArenaDressing] says both in as many words, so the
+## two surfaces get two sounds.
+##
+## [b]Worth correcting rather than quietly dropping:[/b] the note here used to
+## say a round striking the tilt made no sound. It made the wrong one. Every
+## solid in the arena answered [constant ZONE_WORLD] with [constant HIT_GROUND],
+## so the stone barrier thudded like turf - which is harder to notice than
+## silence, and is why [method impact_for] now takes the surface as well.
 
 ## How far each sound reaches, as a multiple of
 ## [constant SoundField.REFERENCE_M].
@@ -70,7 +81,7 @@ const UI_CONFIRM := &"ui_confirm"
 const CARRY := {
 	RIFLE_NEAR: 12.0, RIFLE_FAR: 12.0, BOLT: 0.8, CHAMBER: 0.6, DRY: 0.5,
 	HIT_BODY: 2.5, HIT_HORSE: 3.0, HIT_PLATE: 5.0, HIT_GROUND: 2.0,
-	HIT_WOOD: 2.5, HOOF: 1.2, SNORT: 1.0,
+	HIT_WOOD: 2.5, HIT_STONE: 2.8, HOOF: 1.2, SNORT: 1.0,
 }
 
 ## The two that loop until they are stopped.
@@ -124,7 +135,12 @@ static func rifle_for(distance: float) -> StringName:
 
 
 ## What a round arriving in [param zone] sounds like.
-static func impact_for(zone: int) -> StringName:
+##
+## [param surface] is which solid it stopped in, and is only consulted for a
+## [constant Hitboxes.ZONE_WORLD] hit. It defaults to the turf so that a caller
+## with no surface to offer gets exactly what this returned before surfaces
+## existed - which is what keeps the zone-only reading of this function true.
+static func impact_for(zone: int, surface: StringName = &"") -> StringName:
 	match zone:
 		Hitboxes.ZONE_HEAD, Hitboxes.ZONE_TORSO, Hitboxes.ZONE_LIMB:
 			return HIT_BODY
@@ -133,7 +149,21 @@ static func impact_for(zone: int) -> StringName:
 		Hitboxes.ZONE_SHIELD:
 			return HIT_PLATE
 		Hitboxes.ZONE_WORLD:
+			return world_impact_for(surface)
+		_:
 			return HIT_GROUND
+
+
+## What the solid named [param surface] sounds like with a round in it.
+##
+## The ids are [StaticWorld]'s, carried out on the shot by [MatchSim]. Anything
+## unnamed is turf: the ground is most of the arena and every stray ends there.
+static func world_impact_for(surface: StringName) -> StringName:
+	match surface:
+		StaticWorld.ID_TILT:
+			return HIT_STONE
+		StaticWorld.ID_RAIL_LEFT, StaticWorld.ID_RAIL_RIGHT:
+			return HIT_WOOD
 		_:
 			return HIT_GROUND
 
@@ -142,7 +172,8 @@ static func impact_for(zone: int) -> StringName:
 ## asserts that each one is on disk rather than trusting that it is.
 static func every() -> Array[StringName]:
 	return [RIFLE_NEAR, RIFLE_FAR, BOLT, CHAMBER, DRY, HIT_BODY, HIT_HORSE,
-		HIT_PLATE, HIT_GROUND, HIT_WOOD, MARKER, HOOF, SNORT, HORN_SHORT,
+		HIT_PLATE, HIT_GROUND, HIT_WOOD, HIT_STONE, MARKER, HOOF, SNORT,
+		HORN_SHORT,
 		HORN_DOUBLE, HORN_LOW, FANFARE, STING_KILL, STING_DOWN, WIND, CROWD,
 		UI_MOVE, UI_CONFIRM]
 

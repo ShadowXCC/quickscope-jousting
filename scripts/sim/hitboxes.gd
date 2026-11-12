@@ -235,6 +235,17 @@ class Hit extends RefCounted:
 	## and [method MatchSim._outcome_for] has nothing to apply the hit to. That is
 	## the whole of why a zeroing target cannot be killed, wounded or scored.
 	var dummy := -1
+	## Which solid the round stopped in (v0.13.3), named by [StaticWorld] -
+	## [constant StaticWorld.ID_TILT] and the rest - or [code]&""[/code] for a
+	## rider, a dummy and a miss.
+	##
+	## [b]Carried beside [member zone] rather than folded into it.[/b] A new
+	## zone for the stone and another for the wood would reach the audio for
+	## free, since the zone already crosses the wire - and would also walk into
+	## every [code]match zone[/code] in the damage and scoring paths, where a
+	## case nobody added means a world hit quietly reading as something else.
+	## [constant ZONE_WORLD] keeps meaning exactly what it meant.
+	var surface := &""
 	var distance := INF
 	var point := Vector3.ZERO
 
@@ -368,7 +379,7 @@ static func consider_shield(best: Hit, origin: Vector3, dir: Vector3, pose: Tran
 ## clears the dummy index as it overwrites the rest, so a stale one cannot
 ## survive into an answer about something else.
 static func consider(best: Hit, candidate: float, zone: int, lane: int, seat: int = -1,
-		dummy: int = -1) -> void:
+		dummy: int = -1, surface: StringName = &"") -> void:
 	if not RayMath.is_hit(candidate) or candidate >= best.distance:
 		return
 	best.distance = candidate
@@ -376,6 +387,7 @@ static func consider(best: Hit, candidate: float, zone: int, lane: int, seat: in
 	best.lane = lane
 	best.seat = seat
 	best.dummy = dummy
+	best.surface = surface
 
 
 ## Finish a hit: fill in the impact point, or make a miss unmistakable.
@@ -389,6 +401,7 @@ static func settle(best: Hit, origin: Vector3, dir: Vector3) -> Hit:
 		best.lane = -1
 		best.seat = -1
 		best.dummy = -1
+		best.surface = &""
 	else:
 		best.point = origin + dir * best.distance
 	return best

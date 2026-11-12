@@ -63,6 +63,9 @@ var _fov: HSlider
 ## Set while the sliders are being filled in from the settings, so writing a
 ## value back does not read as a player moving it.
 var _loading := false
+## The menu's own voice (v0.13.3). Built with no mixer because this node is
+## created before the arena hands one over, and silent until it is.
+var _sound := UiSound.through(null)
 
 
 func _ready() -> void:
@@ -81,6 +84,7 @@ func _ready() -> void:
 	_leave.pressed.connect(func() -> void: leave_requested.emit())
 	_quit.pressed.connect(func() -> void: quit_requested.emit())
 	_back.pressed.connect(_on_back)
+	_sound.press([_resume, _settings_button, _leave, _quit, _back])
 	_wire_focus([_resume, _settings_button, _leave, _quit])
 	_wire_focus([_mouse, _stick, _volume, _fov, _back])
 	# setup() may well have run before this node was in the tree, in which case
@@ -93,6 +97,12 @@ func _ready() -> void:
 func setup(settings: GameSettings) -> void:
 	_settings = settings
 	_fill()
+
+
+## The mixer this menu clicks through (v0.13.3). The arena's own, so a menu
+## opened over a match is heard on the same buses the match is.
+func sound(mixer: AudioMixer) -> void:
+	_sound.use(mixer)
 
 
 ## Show the menu over a match that is [param frozen], or one that is still
@@ -266,6 +276,13 @@ func _set_readout(slider: HSlider, text: String) -> void:
 ## ring also wraps, so holding down past the last button comes back to the
 ## first.
 func _wire_focus(chain: Array) -> void:
+	# Each ring is walked out loud. Deliberately here rather than beside the
+	# other connections: a control is in a ring exactly when a pad can move
+	# onto it, which is exactly when moving onto it should be audible. The
+	# sliders are in the second ring and so click as they are stepped onto -
+	# but not as they are dragged, which is a different signal and fires about
+	# seventy-seven times a drag.
+	_sound.walk(chain)
 	for i in chain.size():
 		var here := chain[i] as Control
 		if here == null:
