@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://cevco276m4ec1"
+path="res://.godot/imported/gamer.fnt-2efbb648211a2975b129d553dace073f.fontdata"
+
+[deps]
+
+source_file="res://resources/ui/fonts/gamer.fnt"
+dest_files=["res://.godot/imported/gamer.fnt-2efbb648211a2975b129d553dace073f.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=1

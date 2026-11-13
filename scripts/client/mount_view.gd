@@ -81,8 +81,21 @@ func _ready() -> void:
 	_apply_dress()
 
 
+## The colour-blind pair (M14, Settings › Gameplay & accessibility): orange against blue, which
+## every common colour vision tells apart, where red against blue leans on the red. Both clear
+## the ground's saturation floor as the shipped pair do (tests/client/dressing_palette_test.gd).
+const COLOUR_BLIND_LANES := {
+	RailsPath.LANE_A: Color(0.90, 0.56, 0.08),
+	RailsPath.LANE_B: Color(0.16, 0.45, 0.80),
+}
+## Which pair is in force. Set by SettingsApply before anything is built, and read wherever a
+## lane is coloured, so the arena, the riders and the HUD agree.
+static var colour_blind := false
+
+
 static func colour_of(lane: int) -> Color:
-	return LANE_COLOURS.get(lane, Color.WHITE)
+	var table := COLOUR_BLIND_LANES if colour_blind else LANE_COLOURS
+	return table.get(lane, Color.WHITE)
 
 
 ## The layer one chair's body is drawn on. See [constant OWN_BODY_BIT].

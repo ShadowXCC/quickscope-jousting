@@ -555,7 +555,7 @@ func _rebuild_pips() -> void:
 
 
 func _lane_colour(lane: int) -> Color:
-	return MountView.LANE_COLOURS.get(lane, Color.WHITE)
+	return MountView.colour_of(lane)
 
 
 ## The lane this machine is riding, falling back to A so the HUD has a side to

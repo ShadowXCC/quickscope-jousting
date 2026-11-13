@@ -39,6 +39,12 @@ class_name LocalPlayer
 ## (v0.13.1). Set by [PlayerView] alongside the two sensitivities above, because
 ## all three decide the same thing: how far the view travels for a given flick.
 var hip_fov := 0.0
+## Pitch the other way (M14, Settings › Controls).
+var invert_y := false
+## Scope on a press and off on the next, instead of held (M14). Set by [PlayerView] with the rest.
+var scope_toggle := false
+## Whether a toggled scope is up.
+var _scope_latched := false
 
 ## How long a trigger pull is held for while the bolt finishes cycling, in
 ## ticks. 6 is a tenth of a second.
@@ -133,7 +139,15 @@ func _sample() -> void:
 	# spyglass instead, and freezes the plate where it stands. One input, because
 	# it is the same gesture: bring the instrument to the eye. See
 	# [method Rider.glass_up_at].
-	rider.input.scope = device.pressed(&"scope")
+	if scope_toggle:
+		# A press flips it. The unscope-to-cycle rule is unchanged: the bolt works when the scope
+		# comes down, and with a toggle that is the second press.
+		if device.just_pressed(&"scope"):
+			_scope_latched = not _scope_latched
+		rider.input.scope = _scope_latched
+	else:
+		_scope_latched = false
+		rider.input.scope = device.pressed(&"scope")
 
 	_advance_aim()
 	rider.input.aim_yaw = _aim_yaw
@@ -188,6 +202,8 @@ func _advance_aim() -> void:
 	if stick != Vector2.ZERO:
 		var rate := deg_to_rad(stick_sensitivity) * tick_delta
 		wanted -= stick * rate
+	if invert_y:
+		wanted.y = -wanted.y
 
 	wanted *= scale
 

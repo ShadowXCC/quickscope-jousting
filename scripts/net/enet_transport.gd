@@ -11,6 +11,21 @@ class_name ENetTransport
 ## server wants.
 var bind_address := "*"
 
+## A closed session (M14, docs/UI_FLOW.md §5): Duel, Practice, Same Couch and the attract joust.
+## It listens on loopback only, on a port the system picks, and refuses every peer - so there is
+## no port on the LAN, no firewall prompt, and nobody can drop into a practice. netfox still
+## runs exactly as it does for a real host, which is the point: a closed session is the same
+## match with the door shut, not a second code path.
+var closed := false
+
+
+## A transport for a closed session. See [member closed].
+static func shut() -> ENetTransport:
+	var t := ENetTransport.new()
+	t.closed = true
+	t.bind_address = "127.0.0.1"
+	return t
+
 ## How long a silent link is given before ENet calls it dead, in milliseconds,
 ## and the multiplier it applies to the measured round trip on the way there.
 ##
@@ -37,12 +52,17 @@ var _remote := ""
 func host(port: int = DEFAULT_PORT, max_peers: int = 4) -> Error:
 	var enet := ENetMultiplayerPeer.new()
 	enet.set_bind_ip(bind_address)
-	var err := enet.create_server(port, max_peers)
+	# A closed session takes whatever port the system gives it: nobody is meant to find it, and
+	# a fixed one would collide with a real host on this machine - or with the attract joust of
+	# a second copy of the game.
+	var err := enet.create_server(0 if closed else port, max_peers)
 	if err != OK:
 		return err
+	if closed:
+		enet.refuse_new_connections = true
 	_peer = enet
 	_is_server = true
-	_port = port
+	_port = enet.host.get_local_port() if closed and enet.host != null else port
 	return OK
 
 
@@ -97,6 +117,8 @@ func address_of(peer_id: int) -> String:
 
 
 func describe() -> String:
+	if _is_server and closed:
+		return "ENet closed on %s:%d, no peers" % [bind_address, _port]
 	if _is_server:
 		return "ENet listening on %s:%d" % [bind_address, _port]
 	return "ENet to %s:%d" % [_remote, _port]

@@ -23,12 +23,19 @@ class_name LocalSettingsStore
 ## [method TournamentGrounds._open_store].
 
 const FILE := "user://settings.json"
-const VERSION := 1
+## 2 from M14: the settings grew (GameSettings) and the menus' memory joined them (MenuPrefs).
+## A version 1 file has only the settings block, and loads as those four numbers with every new
+## field at its default - which is the whole migration; it is written back as version 2 the next
+## time anything is saved.
+const VERSION := 2
 
 var path := FILE
 ## The live settings. Handed to the views and to the menu, and the same object
 ## throughout: a screen that changed a copy would be changing nothing.
 var settings := GameSettings.new()
+var menu := MenuPrefs.new()
+## The version the file on disk said it was, or 0 for no file. 1 means it was migrated on load.
+var loaded_version := 0
 
 ## Whether anything has changed since the last successful write.
 var _dirty := false
@@ -56,9 +63,15 @@ func open() -> Error:
 	var version := int(data.get("version", 0))
 	if version > VERSION:
 		push_warning("[settings] file is version %d, this build writes %d" % [version, VERSION])
+	loaded_version = version
 	var block: Variant = data.get("settings", {})
 	if block is Dictionary:
 		settings = GameSettings.from_dict(block as Dictionary)
+	var prefs: Variant = data.get("menu", {})
+	if prefs is Dictionary:
+		menu = MenuPrefs.from_dict(prefs as Dictionary)
+	if version < VERSION:
+		print("[settings] migrated %s from version %d to %d" % [path, version, VERSION])
 	return OK
 
 
@@ -115,7 +128,7 @@ func flush() -> Error:
 
 
 func to_dict() -> Dictionary:
-	return {"version": VERSION, "settings": settings.to_dict()}
+	return {"version": VERSION, "settings": settings.to_dict(), "menu": menu.to_dict()}
 
 
 func describe() -> String:
@@ -157,4 +170,5 @@ func _set_aside() -> void:
 		dir.rename(path.get_file(), spoiled)
 	push_error("[settings] %s would not parse; moved aside as %s.corrupt" % [path, path])
 	settings = GameSettings.new()
+	menu = MenuPrefs.new()
 	_dirty = false

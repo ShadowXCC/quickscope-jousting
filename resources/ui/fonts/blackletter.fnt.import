@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://c3fge3c7csbyf"
+path="res://.godot/imported/blackletter.fnt-85068c6a9a87a27777d04f717d0e186e.fontdata"
+
+[deps]
+
+source_file="res://resources/ui/fonts/blackletter.fnt"
+dest_files=["res://.godot/imported/blackletter.fnt-85068c6a9a87a27777d04f717d0e186e.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=1

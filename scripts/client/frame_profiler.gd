@@ -113,6 +113,13 @@ func _find_arena() -> void:
 		return
 	_sim = scene.get_node_or_null("MatchSim") as MatchSim
 	if _sim == null:
+		# The attract joust behind the main menu (M14, --profile-menu): the same sim and the same
+		# art in Boot, with the menus drawn over it - which is the frame the Deck owes a number for.
+		_sim = scene.get_node_or_null("Attract/MatchSim") as MatchSim
+		if _sim == null:
+			return
+		drive = false
+		print("[perf] the menu's attract joust is up")
 		return
 	# After LocalPlayer, which samples input on the same signal: this overwrites
 	# what it wrote, leaving its cost in the measurement but not its idle rider.

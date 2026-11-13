@@ -1,0 +1,218 @@
+extends Node3D
+class_name AttractJoust
+## The joust behind the menus (M14, docs/UI_FLOW.md §3): two bots riding real passes in the real
+## generated arena, shooting each other, in a closed session - and a cinematic camera that cuts
+## to the killcam when one lands.
+##
+## [b]A real closed session on netfox, decided at Start M14.[/b] The alternatives were a reel
+## recorded once and played back, and a puppet loop of its own; both avoid netfox, and both are
+## a second picture of the game that drifts from the first. This is the same [MatchSim] the
+## arena runs, with nobody seated and bots in both chairs, on a loopback session that takes no
+## peers ([method ENetTransport.shut]). The risk the plan named is the teardown: it has to be
+## gone before a real session starts. [method shutdown] closes the session and frees the scene,
+## which is the same stop-and-start Leave the Lists → Host has always done; tools/menu_check.sh
+## rides out of a running attract six times in one process to keep it honest.
+##
+## [b]Never a match to anyone else[/b]: no stats are kept (there is no StatsTracker), the heralds'
+## horn does not play, and Discord reads the menus - it only looks for a MatchSim at the top of
+## the scene, and this one is under Boot.
+##
+## [b]The still[/b] (Settings › Display › Menu background) is the grounds with no sim at all and
+## a camera parked over the lists: the Deck's fallback.
+
+## A kill landed: the music drops (MenuMusic) and, rarely, it was a trick shot.
+signal kill(trick: bool)
+
+const LAYOUT: ArenaLayout = preload("res://resources/tuning/arena_layout.tres")
+const SCENE := preload("res://scenes/menu/attract.tscn")
+## One kill in this many is shown as a 360 no-scope (the easter egg). The shot is the bot's
+## real one; only the camera and the caption celebrate it.
+const TRICK_ODDS := 20
+const ORBIT_SEC := 2.2
+## Seconds the final score stands before the bots go again.
+const REMATCH_SEC := 5.0
+
+var mixer: AudioMixer
+var settings: GameSettings
+var view: PlayerView
+var rig: AttractRig
+## The sim is up and riding.
+var running := false
+## Force the next kill to be a trick shot (the checks, and a tester who wants to see it).
+var trick_next := false
+## Kills seen, for the log and the checks.
+var kills := 0
+
+var _arena: ArenaBuilder
+var _sim: MatchSim
+var _layer: CanvasLayer
+var _shots: ShotView
+var _recorder: ReplayRecorder
+var _killcam: Killcam
+var _audio: ArenaAudio
+var _herald: Herald
+var _rng := RandomNumberGenerator.new()
+var _orbit := -1.0
+var _orbit_ghost: Node3D
+var _rematch_at := -1.0
+var _still_camera: Camera3D
+
+
+## A joust for the menus. `live` false is the still: the grounds and a camera, no sim.
+static func make(live: bool, p_mixer: AudioMixer, p_settings: GameSettings) -> AttractJoust:
+	var joust := SCENE.instantiate() as AttractJoust
+	joust.mixer = p_mixer
+	joust.settings = p_settings
+	if not live:
+		var sim := joust.get_node("MatchSim")
+		joust.remove_child(sim)
+		sim.free()
+		return joust
+	# Asked for before the scene enters the tree, because MatchSim reads its rules in _ready. A
+	# tier that shoots, picked fresh each time the menus come up.
+	var tier: String = ["knight", "champion", "champion"][randi() % 3]
+	var rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, tier)
+	NetClock.request_host(0, 4, null, true, rules, true)
+	NetClock.requested_mode = "attract"
+	return joust
+
+
+func _ready() -> void:
+	process_priority = 200
+	_arena = $Arena as ArenaBuilder
+	_sim = get_node_or_null("MatchSim") as MatchSim
+	_arena.build(LAYOUT)
+	if _sim == null:
+		_build_still()
+		return
+	_rng.randomize()
+	_sim.local_players = 0
+	_sim.local_loadouts = []
+	_layer = CanvasLayer.new()
+	_layer.name = "View"
+	_layer.layer = -1
+	add_child(_layer)
+	view = PlayerView.new()
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_layer.add_child(view)
+	view.setup(_sim, 0, null, SettingsApply.render_scale(), settings)
+	# The herald's line shows; the rest of a player's HUD is about a player there is not.
+	for child in view.hud().get_children():
+		if child is CanvasItem:
+			(child as CanvasItem).visible = child.name == "Herald"
+	view.fit_hud.call_deferred()
+	rig = AttractRig.new()
+	rig.name = "AttractRig"
+	rig.sim = _sim
+	view.use_rig(rig)
+
+	_shots = ShotView.new()
+	_shots.name = "ShotView"
+	add_child(_shots)
+	_shots.attach(_sim)
+	var views: Array[PlayerView] = [view]
+	if mixer != null:
+		_audio = ArenaAudio.new()
+		_audio.name = "ArenaAudio"
+		add_child(_audio)
+		_audio.attach(_sim, mixer, views)
+		AudioMixer.duck(true)
+	_herald = Herald.new()
+	_herald.name = "Herald"
+	add_child(_herald)
+	_herald.watch(_sim, 0)
+	# The banner without the horn (docs/UI_FLOW.md §2.3).
+	_herald.announced.connect(func(line: String, _sting: StringName, _weight: int) -> void: view.say(line))
+	_recorder = ReplayRecorder.new()
+	_recorder.name = "ReplayRecorder"
+	add_child(_recorder)
+	_recorder.setup(_sim)
+	_killcam = Killcam.new()
+	_killcam.name = "Killcam"
+	add_child(_killcam)
+	_killcam.views = views
+	_killcam.setup(_sim, _recorder, _shots)
+	_killcam.started.connect(_on_killcam_started)
+	_killcam.finished.connect(func() -> void: _orbit = -1.0)
+
+	_sim.seat_assigned.connect(_on_seat_assigned)
+	_sim.match_ended.connect(func(_w: int, _wins: Dictionary) -> void: _rematch_at = REMATCH_SEC)
+	var err: int = await NetClock.start_pending()
+	if err != OK or not is_inside_tree():
+		print("[attract] no session: error %d" % err)
+		return
+	_sim.begin(true)
+	var filled := _sim.fill_bot_seats()
+	running = true
+	print("[attract] %d bots riding, %s" % [filled, NetClock.describe()])
+
+
+func _build_still() -> void:
+	_still_camera = Camera3D.new()
+	_still_camera.name = "Still"
+	_still_camera.fov = 60.0
+	_still_camera.far = 1200.0
+	add_child(_still_camera)
+	_still_camera.global_position = Vector3(38.0, 24.0, -40.0)
+	_still_camera.look_at(Vector3(0.0, 1.0, 20.0), Vector3.UP)
+	_still_camera.current = true
+
+
+## A chair the bots took needs something driving it, as the arena does (TournamentGrounds).
+func _on_seat_assigned(target: int, peer_id: int) -> void:
+	if peer_id != MatchSim.BOT_PEER_ID or not NetClock.is_server:
+		return
+	var rider := _sim.rider_for_target(target)
+	if rider == null or rider.get_node_or_null("BotRider") != null:
+		return
+	var driver := BotRider.new()
+	driver.name = "BotRider"
+	driver.setup(rider, _sim, _sim.rules.bot())
+	rider.add_child(driver)
+
+
+func _on_killcam_started(ghost: Rider) -> void:
+	kills += 1
+	var trick := trick_next or _rng.randi_range(1, TRICK_ODDS) == 1
+	trick_next = false
+	print("[attract] kill %d%s" % [kills, " · trick shot" if trick else ""])
+	if trick:
+		view.show_replay_caption(Lines.deal("trick_shot"))
+		_orbit = 0.0
+		_orbit_ghost = ghost
+	kill.emit(trick)
+
+
+func _process(delta: float) -> void:
+	if _rematch_at >= 0.0:
+		_rematch_at -= delta
+		if _rematch_at < 0.0 and running and NetClock.is_server:
+			_sim.restart_match()
+	if _orbit >= 0.0 and view != null and is_instance_valid(_orbit_ghost):
+		# After the replay rig has placed its camera this frame (this node runs at 200, the rig
+		# at 100): swing it once round the shooter, looking in.
+		_orbit += delta
+		var replay := view.replay_rig()
+		var camera := replay.camera() if replay != null else null
+		if camera != null and _orbit < ORBIT_SEC:
+			var pivot := _orbit_ghost.global_position + Vector3.UP * 1.6
+			var turn := Basis(Vector3.UP, TAU * _orbit / ORBIT_SEC)
+			var offset := camera.global_position - pivot
+			camera.global_position = pivot + turn * Vector3(offset.x, 0.0, offset.z).normalized() * 4.5 \
+				+ Vector3.UP * 0.6
+			camera.look_at(pivot, Vector3.UP)
+
+
+## Gone, and its session with it, before anything else starts one. The caller lets a frame
+## pass after this, so the freed sim's nodes are out of the tree before the next scene's arrive.
+func shutdown() -> void:
+	running = false
+	AudioMixer.duck(false)
+	if _sim != null:
+		NetClock.close()
+	queue_free()
+
+
+## The sim, for the checks and the profiler.
+func sim() -> MatchSim:
+	return _sim

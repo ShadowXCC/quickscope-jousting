@@ -1,4 +1,5 @@
 extends Node3D
+class_name TournamentGrounds
 ## The playable arena. Builds the grounds, then gives every player at this
 ## machine a window on it, wired to whichever rider they turn out to own.
 ##
@@ -126,6 +127,9 @@ func _ready() -> void:
 	_mixer.name = "AudioMixer"
 	_mixer.dry = NetClock.requested_audio_log
 	add_child(_mixer)
+	# Every bus at its setting, then the Master at the run's own level, which the command line
+	# may hold (SettingsApply.volume_override).
+	SettingsApply.apply(_settings.settings)
 	AudioMixer.set_level(NetClock.requested_volume)
 	_audio = ArenaAudio.new()
 	_audio.name = "ArenaAudio"
@@ -160,7 +164,7 @@ func _ready() -> void:
 	# the key is pressed is a stall on the one screen that must not have one.
 	_pause = PAUSE_MENU.instantiate()
 	add_child(_pause)
-	_pause.setup(_settings.settings)
+	_pause.setup(_settings)
 	_pause.sound(_mixer)
 	_ui_sound.use(_mixer)
 	_pause.resumed.connect(_close_pause)
@@ -171,8 +175,22 @@ func _ready() -> void:
 	# Connect only now, with the riders already in the tree. Doing it the other
 	# way round means the host starts replicating to a peer whose riders do not
 	# exist yet; see NetClock.request_host.
+	#
+	# [b]A join that fails goes back to the Join page with the reason (M14).[/b]
+	# It used to return here and strand the player in an empty arena with no
+	# way out but Escape; docs/UI_FLOW.md §4.3 names this line.
 	if NetClock.has_pending():
+		var joining := not NetClock.requested_closed and NetClock.requested_join_address != "" \
+			and NetClock.requested_mode == "join"
+		if joining:
+			_show_connecting()
+		# Only while connecting: once the session is up, a host going away is the migration's
+		# business (M9), exactly as it was.
+		NetClock.session_failed.connect(_on_session_failed)
 		var err := await NetClock.start_pending()
+		if NetClock.session_failed.is_connected(_on_session_failed):
+			NetClock.session_failed.disconnect(_on_session_failed)
+		_hide_connecting()
 		if err != OK:
 			return
 	# Watching before the first chair is claimed, so a bot filling one is seen:
@@ -191,7 +209,9 @@ func _ready() -> void:
 	_sim.rules_published.connect(_on_rules_published)
 	_raise_dummies()
 
-	if NetClock.requested_practice:
+	# Practice fills every empty chair, and so does Same Couch's 2v2 (M14), which is not called
+	# practice: the pair are on one horse and the other is the bots'.
+	if NetClock.requested_practice or NetClock.requested_fill:
 		_fill_practice_lane()
 	# A chair claimed before this scene finished coming up has already fired the
 	# signal above, so an unattended run has to be asked once more here - for
@@ -507,10 +527,9 @@ func _close_pause() -> void:
 func _on_settings_changed() -> void:
 	if _settings == null:
 		return
-	# Only when the volume is the number that moved: see _volume_dialled.
-	if not is_equal_approx(_settings.settings.master_volume, _volume_dialled):
-		_volume_dialled = _settings.settings.master_volume
-		AudioMixer.set_level(_volume_dialled)
+	# The machine's half is already applied by the Tinkerer (SettingsApply); what is left is the
+	# per-player half, which every window holds a copy of.
+	_volume_dialled = _settings.settings.master_volume
 	if _split != null:
 		_split.apply_settings(_settings.settings)
 	# [b]Applied live, written on the way out.[/b] Every slider step used to run a
@@ -532,6 +551,71 @@ func _flush_settings() -> void:
 	var err := _settings.flush()
 	if err != OK and _split != null:
 		_split.say("Could not save settings: error %d" % err)
+
+
+# --- Connecting, and a join that fails (M14) ---
+
+var _connecting: CanvasLayer
+
+
+## "Connecting…" over the arena while a join waits for the host, with a way back.
+func _show_connecting() -> void:
+	_connecting = CanvasLayer.new()
+	_connecting.name = "Connecting"
+	_connecting.layer = PauseMenu.LAYER + 1
+	add_child(_connecting)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.theme = UiKit.theme()
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_connecting.add_child(root)
+	var stack := MenuStack.new()
+	root.add_child(stack)
+	stack.sound.use(_mixer)
+	var page := MenuPage.new()
+	page.title = Lines.title("connecting")
+	page.crumbs = PackedStringArray(["Multiplayer", "Online casual", "Join", "Connecting"])
+	page.back_text = "Turn back"
+	page.discord = "Joining a joust"
+	page.dim = 0.85
+	page.closed.connect(_cancel_join)
+	stack.push(page)
+	page.add_text(Lines.line("misc", "connecting") % NetClock.requested_join_address, &"Strong")
+
+
+func _hide_connecting() -> void:
+	if _connecting != null:
+		_connecting.queue_free()
+		_connecting = null
+
+
+## Back to the menus, on the page the join was made from, saying why.
+func _back_to_menus(note: String) -> void:
+	_flush_settings()
+	NetClock.thaw()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	NetClock.close()
+	if note != "":
+		MenuMemory.note = note
+	get_tree().change_scene_to_file(BOOT)
+
+
+func _cancel_join() -> void:
+	_hide_connecting()
+	_back_to_menus("")
+
+
+func _on_session_failed(reason: String) -> void:
+	if NetClock.session_failed.is_connected(_on_session_failed):
+		NetClock.session_failed.disconnect(_on_session_failed)
+	print("[arena] session failed: %s" % reason)
+	_hide_connecting()
+	# Back to where it was launched from; a command-line session has no route, and lands on the
+	# Join or Host page with the reason rather than looping on the same address.
+	var joining := NetClock.requested_join_address != ""
+	if MenuMemory.route.is_empty():
+		MenuMemory.route = PackedStringArray(["lists", "open_field", "join" if joining else "host"])
+	_back_to_menus(Lines.line("misc", "join_failed") % reason if joining else "Failed: %s" % reason)
 
 
 func _on_leave_requested() -> void:

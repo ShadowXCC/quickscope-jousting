@@ -85,6 +85,10 @@ func _ready() -> void:
 	if _lobby_only or _armory_only:
 		# The menu, with nothing started: the one screen that is not reachable
 		# from a match in progress.
+		# From M14 the lobby is the main menu and the armory is a page on it;
+		# tools/menu_shots.sh photographs every page, and these two stay for the
+		# muscle memory. The intro is skipped by not being the first Boot.
+		MenuMemory.intro_played = true
 		var boot := BOOT.instantiate() as Node3D
 		add_child(boot)
 		if _armory_only:
@@ -92,12 +96,12 @@ func _ready() -> void:
 			# halves of M8's screen and a picture of one is a picture of half a
 			# feature. The previews turn, so the second shot is also evidence
 			# they are live rather than a still.
-			(boot as Boot).open_armory()
+			await get_tree().process_frame
+			var screen := (boot as Boot).open_page("armory") as ArmoryPage
 			_capture_in(1.6, "armory-camo")
 			await get_tree().create_timer(2.4).timeout
-			var screen := (boot as Boot).armory()
 			if screen != null:
-				screen.select_tab(1)
+				screen.show_tab(1)
 			_capture_in(0.6, "armory-record")
 			_capture_in(1.4, "quit")
 			return

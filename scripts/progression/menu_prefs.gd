@@ -1,0 +1,108 @@
+extends RefCounted
+class_name MenuPrefs
+## What the menus remember for this machine between runs (M14, docs/UI_FLOW.md §4.3-§4.4): the
+## addresses joined lately, the starred ones, the last Custom practice, the last tiers picked,
+## and the port a host last listened on.
+##
+## [b]In the settings file, beside the settings[/b] ([LocalSettingsStore], "menu"), because it is
+## the same kind of thing - this machine's, never sent, written atomically - and a second file
+## would be a second atomic dance for a dozen lines of JSON. It is not a setting, so it has no
+## tab and nothing resets it.
+
+## How many recent addresses are kept, newest first.
+const RECENT_MAX := 8
+const FAVOURITES_MAX := 16
+const NAME_MAX := 24
+
+## {"address", "port"}, newest first.
+var recent: Array[Dictionary] = []
+## {"name", "address", "port"}, in the order they were starred.
+var favourites: Array[Dictionary] = []
+## The last Custom practice, as [method MatchRules.to_dict]; empty for none yet.
+var custom_rules := {}
+var duel_tier := "knight"
+var spar_tier := "knight"
+var host_port := NetTransport.DEFAULT_PORT
+var join_port := NetTransport.DEFAULT_PORT
+
+
+## Put `address`:`port` at the head of the recent list.
+func remember(address: String, port: int) -> void:
+	address = address.strip_edges()
+	if address == "":
+		return
+	recent = recent.filter(func(r: Dictionary) -> bool:
+		return not (String(r.get("address", "")) == address and int(r.get("port", 0)) == port))
+	recent.push_front({"address": address, "port": port})
+	while recent.size() > RECENT_MAX:
+		recent.pop_back()
+
+
+func favourite_index(address: String, port: int) -> int:
+	for i in favourites.size():
+		if String(favourites[i].get("address", "")) == address and int(favourites[i].get("port", 0)) == port:
+			return i
+	return -1
+
+
+## Star `address`:`port` as `name`, or rename it if it is already starred.
+func star(name: String, address: String, port: int) -> void:
+	address = address.strip_edges()
+	if address == "":
+		return
+	name = name.strip_edges().left(NAME_MAX)
+	if name == "":
+		name = address
+	var i := favourite_index(address, port)
+	if i >= 0:
+		favourites[i]["name"] = name
+		return
+	if favourites.size() >= FAVOURITES_MAX:
+		favourites.pop_front()
+	favourites.append({"name": name, "address": address, "port": port})
+
+
+func unstar(address: String, port: int) -> void:
+	var i := favourite_index(address, port)
+	if i >= 0:
+		favourites.remove_at(i)
+
+
+func custom() -> MatchRules:
+	if custom_rules.is_empty():
+		return MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
+	return MatchRules.from_dict(custom_rules)
+
+
+func to_dict() -> Dictionary:
+	return {"recent": recent, "favourites": favourites, "custom_rules": custom_rules,
+		"duel_tier": duel_tier, "spar_tier": spar_tier, "host_port": host_port, "join_port": join_port}
+
+
+## Anything malformed is dropped rather than trusted: an address list is something a person
+## might edit by hand.
+static func from_dict(d: Dictionary) -> MenuPrefs:
+	var out := MenuPrefs.new()
+	for entry: Variant in d.get("recent", []) if d.get("recent") is Array else []:
+		if entry is Dictionary and String((entry as Dictionary).get("address", "")) != "":
+			out.recent.append({"address": String(entry["address"]), "port": _port(entry)})
+	for entry: Variant in d.get("favourites", []) if d.get("favourites") is Array else []:
+		if entry is Dictionary and String((entry as Dictionary).get("address", "")) != "":
+			out.favourites.append({"name": String(entry.get("name", entry["address"])).left(NAME_MAX),
+				"address": String(entry["address"]), "port": _port(entry)})
+	out.recent = out.recent.slice(0, RECENT_MAX)
+	if d.get("custom_rules") is Dictionary:
+		out.custom_rules = d["custom_rules"]
+	for field: String in ["duel_tier", "spar_tier"]:
+		var tier := String(d.get(field, "knight"))
+		out.set(field, tier if tier in ["squire", "knight", "champion"] else "knight")
+	out.host_port = _port({"port": d.get("host_port", NetTransport.DEFAULT_PORT)})
+	out.join_port = _port({"port": d.get("join_port", NetTransport.DEFAULT_PORT)})
+	return out
+
+
+static func _port(entry: Dictionary) -> int:
+	var p: Variant = entry.get("port", NetTransport.DEFAULT_PORT)
+	if p is float or p is int:
+		return clampi(int(p), 1, 65535)
+	return NetTransport.DEFAULT_PORT

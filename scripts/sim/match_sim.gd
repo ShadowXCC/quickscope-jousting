@@ -723,7 +723,10 @@ func begin(is_server: bool) -> void:
 		_paint_declare_tick = NetworkTime.tick + PAINT_SETTLE_TICKS
 		return
 	_accept_loadouts(_own_peer_id(), _loadout_wire())
-	_seat_local_players(_own_peer_id(), local_players)
+	# A host with nobody at it - the menus' attract joust (M14) - takes no chair: both are the
+	# bots'. _seat_local_players clamps to one, because that number usually arrives over the wire.
+	if local_players > 0:
+		_seat_local_players(_own_peer_id(), local_players)
 	# Peers that connected before this scene was up still need a seat. One each:
 	# a pair among them asks for its second chair itself, and has not been able
 	# to yet.

@@ -1,0 +1,182 @@
+{
+	"_about": "Every word the menus say (M14, docs/UI_FLOW.md §1). Prune or reword freely: nothing in the code depends on this text, only on the keys. Labels are [flavour name, plain subtitle]; titles are blackletter, so title case.",
+
+	"labels": {
+		"ride_alone": ["RIDE ALONE", "Single player"],
+		"lists": ["THE LISTS", "Multiplayer"],
+		"yard": ["TRAINING YARD", "Practice"],
+		"armory": ["THE ARMORY", "Camos and record"],
+		"tinkerer": ["THE TINKERER", "Settings"],
+		"rage_quit": ["RAGE QUIT", "Exit to desktop"],
+
+		"duel": ["DUEL", "1v1 a bot"],
+		"long_ride": ["THE LONG RIDE", "Story mode"],
+		"tourney": ["THE TOURNEY", "Tourney mode"],
+
+		"couch": ["SAME COUCH", "Local · two players, one screen"],
+		"open_field": ["OPEN FIELD", "Online casual · host or join"],
+		"ranked": ["RANKED JOUST", "Online comp"],
+
+		"host": ["HOST A JOUST", "Others join you"],
+		"join": ["JOIN A JOUST", "Ride on someone else's field"],
+
+		"pell": ["THE PELL", "Standing targets, free ammo"],
+		"moving": ["MOVING TARGETS", "A rider that never shoots"],
+		"spar": ["SPARRING", "A bot that shoots back, free ammo, no end"],
+		"custom": ["CUSTOM", "Every rule"],
+
+		"squire": ["SQUIRE", "Shoots back, loosely"],
+		"knight": ["KNIGHT", "A real duel"],
+		"champion": ["CHAMPION", "Takes the head"],
+
+		"ride": ["RIDE!", "Into the lists"],
+		"host_go": ["HOST!", "Open the gates"],
+		"join_go": ["JOIN!", "Ride to their field"],
+		"couch_next": ["SET THE RULES", "When everyone is seated"],
+
+		"resume": ["RIDE ON", "Back to the match"],
+		"leave": ["LEAVE THE LISTS", "Back to the menus"]
+	},
+
+	"titles": {
+		"ride_alone": "Ride Alone",
+		"duel": "Duel",
+		"lists": "The Lists",
+		"couch": "Squire Up",
+		"couch_rules": "Same Couch",
+		"open_field": "Open Field",
+		"host": "Host a Joust",
+		"join": "Join a Joust",
+		"yard": "Training Yard",
+		"spar": "Sparring",
+		"custom": "Custom",
+		"armory": "The Armory",
+		"tinkerer": "The Tinkerer",
+		"rage_quit": "Rage Quit?",
+		"connecting": "Connecting…",
+		"keyboard": "Scribe",
+		"pause": "Reined In"
+	},
+
+	"discord": {
+		"main": "In the main menu",
+		"ride_alone": "Riding alone",
+		"duel": "Picking a duel",
+		"lists": "In the lists",
+		"couch": "Squiring up",
+		"couch_rules": "Setting couch rules",
+		"open_field": "On the open field",
+		"host": "Hosting a joust",
+		"join": "Joining a joust",
+		"yard": "In the training yard",
+		"spar": "Picking a sparring partner",
+		"custom": "Writing custom rules",
+		"armory": "In the Armory",
+		"tinkerer": "Tinkering",
+		"rage_quit": "Considering a rage quit"
+	},
+
+	"splash": [
+		"Now with 360° chivalry!",
+		"No scope, no hope!",
+		"Thou hast been hitmarked!",
+		"Get rekt, varlet!",
+		"Ye olde quickscope!",
+		"Huzzah! +100",
+		"Feudal frag fest!",
+		"Git gud, Sir Knight!",
+		"Bring a rifle to a lance fight!",
+		"Hold thy breath. Click heads.",
+		"Approved by the Round Table!",
+		"Plague-free since never!",
+		"Hardscoping is a peasant's art!",
+		"Wombo combo, my liege!",
+		"Rated M for Medieval!",
+		"Ser Pwnsalot approves!",
+		"Joust harder!",
+		"Don't go on tilt. Ride beside it.",
+		"Respawn is for peasants!",
+		"Pro gamer move, milord!",
+		"Unscope to cycle. It is the law.",
+		"Fear not the dragon. Fear the scope.",
+		"Press F for thy horse.",
+		"Lag compensated since the Dark Ages!",
+		"Sixty ticks, as the old gods intended!",
+		"Airhorn sold separately!",
+		"Too swift for thine eyes!",
+		"Mounted and dangerous!",
+		"Knighted for a 360!",
+		"Teabagging is unchivalrous!",
+		"All quiet on the western lists.",
+		"Montage-worthy since 1347!",
+		"For the king. And for the clip.",
+		"Thy K/D is a disgrace!",
+		"Two riders, two scopes, one pass!",
+		"The horse has seen things.",
+		"Quickscope the joust!",
+		"Chivalry is not dead. It is noscoped.",
+		"Sponsored by no one!",
+		"Hitmarkers are a love language!",
+		"MLG: Medieval Lance Gaming!",
+		"1v1 me at the lists!"
+	],
+
+	"locked": {
+		"long_ride": [
+			"The road is still being paved.",
+			"Story mode: coming soon. The bards are drunk.",
+			"The quest giver is on his lunch break."
+		],
+		"tourney": [
+			"The lords haven't sent the invites yet.",
+			"The tourney grounds are still being mown.",
+			"No bracket. No glory. Not yet."
+		],
+		"ranked": [
+			"Ranked needs a matchmaker. The matchmaker is at a wedding.",
+			"The king's servers aren't built yet.",
+			"Thy rank is locked in the tower."
+		]
+	},
+
+	"afk": [
+		"AFK in the lists?",
+		"Thy horse grows restless.",
+		"Art thou still there, knight?",
+		"Even the herald fell asleep."
+	],
+
+	"rage_quit": {
+		"detail": "The realm will remember this.",
+		"flee": "Flee the realm",
+		"stay": [
+			"Stay and fight",
+			"Wise choice",
+			"Thought so",
+			"Couldn't do it, could you",
+			"Stop teasing the door",
+			"The door misses you too"
+		]
+	},
+
+	"trick_shot": [
+		"360 NO-SCOPE!",
+		"GET NOSCOPED!",
+		"MLG CHIVALRY!",
+		"WOMBO COMBO!"
+	],
+
+	"pause": {
+		"frozen": "The match is stopped.",
+		"online": "The pass rides on."
+	},
+
+	"misc": {
+		"press_any": "Press any button",
+		"no_lan": "No network address found",
+		"join_failed": "Couldn't join: %s",
+		"connecting": "Riding to %s…",
+		"two_a_machine": "Two players a machine. P frees the keyboard.",
+		"empty_slot": "press a pad button to join"
+	}
+}

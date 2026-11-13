@@ -394,6 +394,203 @@ def ui_confirm(_rng):
                                                curve=5.0))), peak=0.34)
 
 
+# --- the main menu (M14) --------------------------------------------------------
+#
+# docs/UI_FLOW.md §2.3: the menus are an even mashup, so their sounds are too.
+# The airhorn, the hitmarker tick and the denied buzz are the MLG half; the music
+# is both halves at once - a fanfare-and-lute loop and a wobble-bass loop on the
+# same tempo and the same chords, played together with one of them silent, so the
+# drop is a fade between two layers rather than a cut between two files.
+
+BPM = 120.0
+BEAT = 60.0 / BPM
+BAR = 4 * BEAT
+BARS = 16
+LOOP = BARS * BAR
+
+# B flat, so the loop is in the herald's key: the horn calls (HORN above) are
+# harmonics of the same tube and land on the music rather than against it.
+# Two bars a chord: B flat, A flat, E flat, F - the flat seventh is what makes it
+# sound like a field and not a hymn.
+CHORDS = [(58.27, (0, 4, 7)), (51.91, (0, 4, 7)), (77.78, (0, 4, 7)), (87.31, (0, 4, 7))] * 2
+
+
+def semis(freq, n):
+    return freq * (2.0 ** (n / 12.0))
+
+
+def place(track, start, samples):
+    """Add samples into a track at start seconds, wrapping past the loop's end,
+    so the tail of the last note rings into the head of the first and the loop
+    has no seam to hear."""
+    n = len(track)
+    i0 = int(start * RATE)
+    for i, s in enumerate(samples):
+        track[(i0 + i) % n] += s
+
+
+def chord_at(bar):
+    return CHORDS[(bar // 2) % len(CHORDS)]
+
+
+def pluck(freq, seconds, rng, damp=0.996):
+    """Karplus-Strong: a burst of noise round a delay line. The lute."""
+    period = max(2, int(RATE / freq))
+    line = [rng.uniform(-1.0, 1.0) for _ in range(period)]
+    out = []
+    for i in range(int(seconds * RATE)):
+        a = line[i % period]
+        b = line[(i + 1) % period]
+        line[i % period] = damp * 0.5 * (a + b)
+        out.append(a)
+    return out
+
+
+def saw(seconds, freq):
+    n = int(seconds * RATE)
+    return [2.0 * ((freq * i / RATE) % 1.0) - 1.0 for i in range(n)]
+
+
+def square(seconds, freq, duty=0.5):
+    n = int(seconds * RATE)
+    return [1.0 if (freq * i / RATE) % 1.0 < duty else -1.0 for i in range(n)]
+
+
+def music_medieval(rng):
+    """The fanfare-and-lute half: a tabor, a lute picking the chord, a drone, and
+    a horn tune in the harmonics of the herald's B flat."""
+    track = [0.0] * int(LOOP * RATE)
+    for bar in range(BARS):
+        root, shape = chord_at(bar)
+        t0 = bar * BAR
+        # The tabor: a dull thump on one and three, a light tap on the and of four.
+        for beat, level in ((0.0, 1.0), (2.0, 0.8), (3.5, 0.35)):
+            hit = envelope(mix(sweep(0.18, 120.0, 70.0),
+                               gain(lowpass(noise(0.12, rng), 900.0), 0.5)), 0.002, 0.05, curve=4.0)
+            place(track, t0 + beat * BEAT, gain(hit, 0.32 * level))
+        # The lute: eighth notes up and down the chord, two octaves up.
+        pattern = (0, 1, 2, 1, 0, 2, 1, 2)
+        for step, which in enumerate(pattern):
+            f = semis(root * 4.0, shape[which])
+            place(track, t0 + step * BEAT / 2.0,
+                  gain(envelope(pluck(f, 0.6, rng), 0.002, 0.35, curve=2.0), 0.16))
+        # The drone: root and fifth, a reedy saw kept low and dull.
+        drone = mix(saw(BAR, root * 2.0), gain(saw(BAR, semis(root * 2.0, 7)), 0.6))
+        place(track, t0, gain(lowpass(drone, 600.0, poles=2), 0.05))
+    # The tune: four-bar phrases on the horn's harmonics, call and answer.
+    call = [(0.0, 0.5, 3), (0.5, 0.5, 4), (1.0, 1.0, 5), (2.0, 0.5, 4), (2.5, 0.5, 5),
+            (3.0, 1.5, 6), (5.0, 0.5, 5), (5.5, 0.5, 4), (6.0, 2.0, 3)]
+    answer = [(0.0, 0.5, 4), (0.5, 0.5, 5), (1.0, 1.0, 6), (2.0, 1.0, 5), (3.0, 1.0, 4),
+              (4.0, 0.5, 6), (4.5, 0.5, 5), (5.0, 1.0, 4), (6.0, 2.0, 4)]
+    for phrase in range(BARS // 4):
+        notes = call if phrase % 2 == 0 else answer
+        for start, length, harmonic in notes:
+            place(track, phrase * 4 * BAR + start * BEAT,
+                  gain(brass(length * BEAT + 0.15, HORN * harmonic / 2.0, attack=0.03,
+                             decay=length * BEAT * 0.8, bite=0.6), 0.10))
+    return normalise(track, peak=0.70)
+
+
+def wobble_lowpass(samples, rate_hz, low, high):
+    """A lowpass whose cutoff swings between low and high rate_hz times a
+    second: the wobble. One pole, so it is a growl and not a whistle."""
+    out = []
+    last = 0.0
+    for i, s in enumerate(samples):
+        lfo = 0.5 - 0.5 * math.cos(2.0 * math.pi * rate_hz * i / RATE)
+        cutoff = low + (high - low) * lfo
+        alpha = 1.0 - math.exp(-2.0 * math.pi * cutoff / RATE)
+        last += alpha * (s - last)
+        out.append(last)
+    return out
+
+
+def music_wobble(rng):
+    """The wobble-bass half: half-time drums, a sub that growls in eighths, and
+    a square-wave stab on the chord. Same tempo, same chords, same length."""
+    track = [0.0] * int(LOOP * RATE)
+    for bar in range(BARS):
+        root, shape = chord_at(bar)
+        t0 = bar * BAR
+        # Half time: the kick on one, the snare on three, hats in sixteenths.
+        kick = envelope(sweep(0.35, 160.0, 42.0), 0.001, 0.12, curve=3.0)
+        place(track, t0, gain(kick, 0.55))
+        place(track, t0 + 2.5 * BEAT, gain(kick, 0.35))
+        snare = envelope(mix(gain(highpass(noise(0.25, rng), 1200.0), 0.9),
+                             gain(sweep(0.12, 240.0, 180.0), 0.5)), 0.001, 0.07, curve=3.0)
+        place(track, t0 + 2.0 * BEAT, gain(snare, 0.42))
+        for step in range(16):
+            level = 0.10 if step % 2 == 0 else 0.06
+            # A roll into the next bar on the last beat of every fourth one.
+            hats = 2 if (bar % 4 == 3 and step >= 12) else 1
+            for k in range(hats):
+                hat = envelope(highpass(noise(0.03, rng), 6000.0), 0.0005, 0.012, curve=5.0)
+                place(track, t0 + step * BEAT / 4.0 + k * BEAT / 8.0, gain(hat, level))
+        # The sub: a saw an octave under the root, growling in eighth notes,
+        # then a little bite of distortion so it reads on small speakers.
+        bass = saw(BAR, root)
+        rate = 4.0 if bar % 2 == 0 else 6.0
+        bass = wobble_lowpass(bass, rate, 90.0, 1400.0)
+        bass = [math.tanh(2.2 * b) for b in bass]
+        place(track, t0, gain(bass, 0.30))
+        # The stab: a short square chord on the and of two.
+        stab = mix(*[square(0.16, semis(root * 8.0, n), 0.25) for n in shape])
+        place(track, t0 + 1.5 * BEAT, gain(envelope(lowpass(stab, 2500.0), 0.002, 0.06, curve=4.0), 0.06))
+    return normalise(track, peak=0.72)
+
+
+def airhorn(_rng):
+    """BWAAP BWAP BWAAAAP. Three blasts of a distorted brass stack that sags in
+    pitch as the can runs out - the confirm for Ride, Host, Join and Ready."""
+    def blast(seconds, droop):
+        n = int(seconds * RATE)
+        out = []
+        phases = [0.0, 0.0, 0.0]
+        for i in range(n):
+            t = i / RATE
+            sag = 1.0 - droop * (t / max(seconds, 1e-6))
+            wob = 1.0 + 0.012 * math.sin(2.0 * math.pi * 7.0 * t)
+            s = 0.0
+            for k, f in enumerate((466.16, 587.33, 698.46)):
+                phases[k] += 2.0 * math.pi * f * sag * wob / RATE
+                s += math.sin(phases[k]) + 0.5 * math.sin(2.0 * phases[k]) + 0.33 * math.sin(3.0 * phases[k])
+            out.append(math.tanh(1.6 * s))
+        return envelope(out, 0.01, seconds * 0.9, curve=0.6)
+    return normalise(mix(blast(0.17, 0.02), after(0.22, blast(0.11, 0.02)),
+                         after(0.38, blast(0.62, 0.05))), peak=0.62)
+
+
+def ui_tick(_rng):
+    """The select: a hitmarker's tick, drier and shorter than the one in a match."""
+    tick = envelope(sine(0.04, 2960.0), 0.0003, 0.008, curve=7.0)
+    click = envelope(highpass(noise(0.01, random.Random(7)), 3000.0), 0.0002, 0.003, curve=6.0)
+    return normalise(mix(tick, gain(click, 0.5)), peak=0.34)
+
+
+def denied(_rng):
+    """Nuh-uh: two low square buzzes, the second lower. A locked tile."""
+    one = envelope(lowpass(square(0.12, 140.0), 1800.0), 0.003, 0.10, curve=1.0)
+    two = after(0.16, envelope(lowpass(square(0.20, 104.0), 1800.0), 0.003, 0.18, curve=1.0))
+    return normalise(mix(one, two), peak=0.40)
+
+
+def intro_slam(rng):
+    """The emblem landing: a sub drop, a crash of noise, and an anvil ring."""
+    sub = envelope(sweep(1.1, 95.0, 28.0), 0.002, 0.45, curve=2.5)
+    crash = envelope(lowpass(noise(1.2, rng), 5000.0), 0.001, 0.30, curve=3.0)
+    ring = envelope(mix(sine(1.0, 1245.0), gain(sine(1.0, 2490.0 * 1.007), 0.5),
+                        gain(sine(1.0, 3735.0 * 1.013), 0.25)), 0.001, 0.35, curve=2.5)
+    return normalise(mix(gain(sub, 1.0), gain(crash, 0.45), gain(ring, 0.18)), peak=0.82)
+
+
+def sparkle(_rng):
+    """Bells up an arpeggio, glittering: the wordmark arriving, a tile focused."""
+    notes = (2093.0, 2637.0, 3136.0, 4186.0)
+    parts = [after(0.045 * k, envelope(mix(sine(0.35, f), gain(sine(0.35, f * 2.01), 0.3)),
+                                       0.001, 0.12, curve=3.0)) for k, f in enumerate(notes)]
+    return normalise(mix(*parts), peak=0.30)
+
+
 SOUNDS = {
     "rifle_near": rifle_near, "rifle_far": rifle_far, "bolt": bolt,
     "chamber": chamber, "dry": dry,
@@ -405,6 +602,9 @@ SOUNDS = {
     "fanfare": fanfare, "sting_kill": sting_kill, "sting_down": sting_down,
     "wind": wind, "crowd": crowd,
     "ui_move": ui_move, "ui_confirm": ui_confirm,
+    "music_medieval": music_medieval, "music_wobble": music_wobble,
+    "airhorn": airhorn, "ui_tick": ui_tick, "denied": denied,
+    "intro_slam": intro_slam, "sparkle": sparkle,
 }
 
 

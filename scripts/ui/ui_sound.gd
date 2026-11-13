@@ -23,6 +23,15 @@ class_name UiSound
 ## once and is the one the player is waiting to hear.
 const MOVE_DB := -13.0
 const CONFIRM_DB := -7.0
+## M14's: the hitmarker tick on a select, the airhorn on a big confirm (Ride, Host, Join,
+## Ready), the buzz on a locked tile (docs/UI_FLOW.md §2.3).
+const TICK_DB := -6.0
+const AIRHORN_DB := -8.0
+const DENIED_DB := -6.0
+
+## The bus every menu sound plays on. Its own from M14, with its own slider, rather than the
+## herald's: turning the herald down should not silence the menus.
+const BUS := AudioMixer.MENU
 
 var _mixer: AudioMixer
 
@@ -56,14 +65,47 @@ func use(mixer: AudioMixer) -> void:
 func move() -> void:
 	if _mixer == null or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		return
-	_mixer.play_flat(SoundBank.UI_MOVE, AudioMixer.HERALD, MOVE_DB)
+	_mixer.play_flat(SoundBank.UI_MOVE, BUS, MOVE_DB)
 
 
 ## Something was chosen.
 func confirm() -> void:
 	if _mixer == null:
 		return
-	_mixer.play_flat(SoundBank.UI_CONFIRM, AudioMixer.HERALD, CONFIRM_DB)
+	_mixer.play_flat(SoundBank.UI_CONFIRM, BUS, CONFIRM_DB)
+
+
+## A row was selected: the hitmarker tick (M14).
+func select() -> void:
+	if _mixer == null:
+		return
+	_mixer.play_flat(SoundBank.UI_TICK, BUS, TICK_DB)
+
+
+## A big confirm: Ride, Host, Join, Ready. The airhorn.
+func big() -> void:
+	if _mixer == null:
+		return
+	_mixer.play_flat(SoundBank.UI_TICK, BUS, TICK_DB)
+	_mixer.play_flat(SoundBank.AIRHORN, BUS, AIRHORN_DB)
+
+
+## A locked tile was pressed.
+func denied() -> void:
+	if _mixer == null:
+		return
+	_mixer.play_flat(SoundBank.DENIED, BUS, DENIED_DB)
+
+
+## The intro's two: the emblem landing, and the wordmark's glitter.
+func slam() -> void:
+	if _mixer != null:
+		_mixer.play_flat(SoundBank.INTRO_SLAM, BUS, -3.0)
+
+
+func sparkle() -> void:
+	if _mixer != null:
+		_mixer.play_flat(SoundBank.SPARKLE, BUS, -8.0)
 
 
 ## [method confirm] for the signals that carry a value - [signal

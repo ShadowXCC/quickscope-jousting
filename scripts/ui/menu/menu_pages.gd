@@ -1,0 +1,193 @@
+extends RefCounted
+class_name MenuPages
+## Every page behind the main menu, built by its key (M14, docs/UI_FLOW.md §4) - so a route
+## MenuMemory kept across a match can be rebuilt page by page, and so the checks and the
+## screenshots open a page the same way a press does.
+##
+## [b]Pages decide; Boot acts.[/b] A page that rides hands an intent to [member launch] (Boot's)
+## and starts nothing itself, the rule the old lobby kept too: the arena is what starts a
+## session, because netfox addresses state by node path.
+##
+## The keys: ride_alone, duel, lists, couch, couch_rules, open_field, host, join, yard, spar,
+## custom, armory, tinkerer.
+
+const TINTS := {
+	"duel": Color(0.72, 0.30, 0.28), "couch": Color(0.62, 0.48, 0.30),
+	"open_field": Color(0.34, 0.56, 0.32), "host": Color(0.30, 0.44, 0.72),
+	"join": Color(0.70, 0.36, 0.30), "pell": Color(0.70, 0.60, 0.36),
+	"moving": Color(0.30, 0.58, 0.58), "spar": Color(0.72, 0.30, 0.28),
+	"custom": Color(0.52, 0.38, 0.66), "squire": Color(0.40, 0.60, 0.34),
+	"knight": Color(0.34, 0.46, 0.72), "champion": Color(0.78, 0.56, 0.22),
+}
+
+## Called with an intent: {"mode", "rules", "devices", "practice", "closed", "fill", "port",
+## "address"}. Boot sets it; nothing here rides without it.
+static var launch := Callable()
+## The settings file, for the Tinkerer and the menus' memory.
+static var settings: LocalSettingsStore = null
+## The record and the paint, for the Armory.
+static var store: LocalProgressionStore = null
+
+
+## The page called `key`, built and ready to push; null for a key nobody knows.
+static func make(key: String) -> MenuPage:
+	var page: MenuPage
+	match key:
+		"ride_alone":
+			page = _tiles([{"id": "duel", "go": _open.bind("duel")},
+				{"id": "long_ride", "locked": true}, {"id": "tourney", "locked": true}])
+		"duel":
+			page = _tiers(func(tier: String) -> void:
+				if prefs() != null:
+					prefs().duel_tier = tier
+				_ride({"mode": "duel", "practice": true, "closed": true,
+					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, tier)}),
+				prefs().duel_tier if prefs() else "knight")
+		"lists":
+			page = _tiles([{"id": "couch", "go": _open.bind("couch")},
+				{"id": "open_field", "go": _open.bind("open_field")}, {"id": "ranked", "locked": true}])
+		"couch":
+			page = SquireUpPage.new()
+		"couch_rules":
+			var rp := RulesPage.new()
+			rp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots"])
+			rp.rules = MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
+			rp.team_words = "couch"
+			rp.on_go = func(p: RulesPage) -> void:
+				_ride({"mode": "couch", "rules": p.rules, "closed": true, "fill": true,
+					"devices": MenuMemory.couch_devices})
+			page = rp
+		"open_field":
+			page = _tiles([{"id": "host", "go": _open.bind("host")},
+				{"id": "join", "go": _open.bind("join")}])
+		"host":
+			var hp := RulesPage.new()
+			hp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots", "fill", "range",
+				"free_ammo", "port", "roster", "lan"])
+			hp.rules = MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
+			hp.go_id = "host_go"
+			hp.port = prefs().host_port if prefs() else NetTransport.DEFAULT_PORT
+			hp.roster_specs = MenuMemory.last_devices
+			hp.on_go = func(p: RulesPage) -> void:
+				if prefs() != null:
+					prefs().host_port = p.port
+				_ride({"mode": "host", "rules": p.rules, "fill": p.fill, "port": p.port,
+					"devices": p.devices()})
+			page = hp
+		"join":
+			page = JoinPage.new()
+		"yard":
+			page = _tiles([
+				{"id": "pell", "big": true, "go": func() -> void:
+					_ride({"mode": "practice", "practice": true, "closed": true,
+						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true)})},
+				{"id": "moving", "big": true, "go": func() -> void:
+					_ride({"mode": "practice", "practice": true, "closed": true,
+						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true)})},
+				{"id": "spar", "go": _open.bind("spar")},
+				{"id": "custom", "go": _open.bind("custom")}])
+		"spar":
+			page = _tiers(func(tier: String) -> void:
+				if prefs() != null:
+					prefs().spar_tier = tier
+				_ride({"mode": "practice", "practice": true, "closed": true,
+					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, tier, false, true)}),
+				prefs().spar_tier if prefs() else "knight")
+		"custom":
+			var cp := RulesPage.new()
+			cp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots", "range", "free_ammo"])
+			cp.rules = prefs().custom() if prefs() else MatchRules.new()
+			cp.on_go = func(p: RulesPage) -> void:
+				if prefs() != null:
+					prefs().custom_rules = p.rules.to_dict()
+				_ride({"mode": "practice", "practice": true, "closed": true, "rules": p.rules})
+			page = cp
+		"armory":
+			var ap := ArmoryPage.new()
+			ap.store = store
+			page = ap
+		"tinkerer":
+			var tp := TinkererPage.new()
+			tp.store = settings
+			page = tp
+		_:
+			push_warning("[menu] no page called %s" % key)
+			return null
+	page.key = StringName(key)
+	if page.title == "":
+		page.title = Lines.title(key)
+	if page.discord == "":
+		page.discord = Lines.discord(key)
+	if page.crumbs.is_empty():
+		page.crumbs = crumbs_for(key)
+	return page
+
+
+## The plain names on the way to `key` (docs/UI_FLOW.md §1: "Multiplayer › Online casual › Host").
+static func crumbs_for(key: String) -> PackedStringArray:
+	match key:
+		"ride_alone":
+			return PackedStringArray(["Single player"])
+		"duel":
+			return PackedStringArray(["Single player", "Duel"])
+		"lists":
+			return PackedStringArray(["Multiplayer"])
+		"couch":
+			return PackedStringArray(["Multiplayer", "Local"])
+		"couch_rules":
+			return PackedStringArray(["Multiplayer", "Local", "Rules"])
+		"open_field":
+			return PackedStringArray(["Multiplayer", "Online casual"])
+		"host":
+			return PackedStringArray(["Multiplayer", "Online casual", "Host"])
+		"join":
+			return PackedStringArray(["Multiplayer", "Online casual", "Join"])
+		"yard":
+			return PackedStringArray(["Practice"])
+		"spar":
+			return PackedStringArray(["Practice", "Sparring"])
+		"custom":
+			return PackedStringArray(["Practice", "Custom"])
+		"armory":
+			return PackedStringArray(["Armory"])
+		"tinkerer":
+			return PackedStringArray(["Settings"])
+	return PackedStringArray([key.capitalize()])
+
+
+static func prefs() -> MenuPrefs:
+	return settings.menu if settings != null else null
+
+
+static func _tiles(specs: Array) -> TilePage:
+	var page := TilePage.new()
+	for spec: Dictionary in specs:
+		if not spec.has("tint"):
+			spec["tint"] = TINTS.get(String(spec.id), Color(0.55, 0.42, 0.28))
+	page.tiles = specs
+	return page
+
+
+## The three tiers that shoot back, the last one picked focused first.
+static func _tiers(pick: Callable, last: String) -> TilePage:
+	var specs := []
+	for tier: String in ["squire", "knight", "champion"]:
+		specs.append({"id": tier, "big": true, "go": pick.bind(tier)})
+	var page := _tiles(specs)
+	page.set_meta(&"focus", last)
+	return page
+
+
+## Push the page called `key` over whatever is on top.
+static func _open(key: String) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var boot := tree.get_first_node_in_group(&"boot") as Boot if tree else null
+	if boot != null:
+		boot.open_page(key)
+
+
+static func _ride(intent: Dictionary) -> void:
+	if not intent.has("devices"):
+		intent["devices"] = [MenuMemory.menu_device]
+	if launch.is_valid():
+		launch.call(intent)

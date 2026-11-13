@@ -210,6 +210,11 @@ func test_asking_before_the_poll_only_costs_a_frame() -> void:
 ## the roster has to be reachable both ways. So an action is read if its own name
 ## appears, or if the name with its trailing digits replaced by
 ## [code]%d[/code] does.
+## Bound here and read by the engine rather than by a script: M14 restated ui_accept to add the
+## pad's A to it (the default has no pad button at all), and every Button reads it itself.
+const ENGINE_READ := ["ui_accept"]
+
+
 func test_every_bound_action_has_a_reader() -> void:
 	var actions := _bound_actions()
 	# Guard the guard: a parse that found nothing would pass silently.
@@ -220,7 +225,7 @@ func test_every_bound_action_has_a_reader() -> void:
 
 	var unread: Array[String] = []
 	for action: String in actions:
-		if source.contains('"%s"' % action):
+		if source.contains('"%s"' % action) or ENGINE_READ.has(action):
 			continue
 		var formatted := _digits_to_format(action)
 		if formatted != action and source.contains('"%s"' % formatted):

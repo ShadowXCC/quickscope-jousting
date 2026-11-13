@@ -27,6 +27,15 @@ class_name AudioMixer
 const SFX := &"Sfx"
 const HERALD := &"Herald"
 const AMBIENCE := &"Ambience"
+## The menus' loop and the menus' clicks (M14, docs/UI_FLOW.md §2.3, §4.6), each with its own
+## slider in the Tinkerer.
+const MUSIC := &"Music"
+const MENU := &"Menu"
+## Every bus the settings give a level to, by the GameSettings field that holds it.
+const LEVELS := {SFX: &"sfx_volume", HERALD: &"herald_volume", AMBIENCE: &"ambience_volume",
+	MUSIC: &"music_volume", MENU: &"menu_volume"}
+## How far the attract joust's world sounds sit under the music, in dB.
+const DUCK_DB := -12.0
 ## One per entry in [constant SoundField.PAN].
 const PAN_BUS := "SfxPan%d"
 
@@ -94,17 +103,22 @@ func _ready() -> void:
 ## when a bus is added and this node can be created again when the scene
 ## changes.
 func _build_buses() -> void:
-	if _built or AudioServer.get_bus_index(SFX) >= 0:
-		_built = true
+	if _built:
 		return
-	for name: StringName in [SFX, HERALD, AMBIENCE]:
-		_add_bus(name, &"Master")
+	# Each bus by name, so a graph built by an older mixer in this process (the menus' music
+	# and menu buses arrived at M14) gains what it lacks rather than being taken as complete.
+	for name: StringName in [SFX, HERALD, AMBIENCE, MUSIC, MENU]:
+		if AudioServer.get_bus_index(name) < 0:
+			_add_bus(name, &"Master")
 	for i in SoundField.PAN.size():
+		if AudioServer.get_bus_index(StringName(PAN_BUS % i)) >= 0:
+			continue
 		var index := _add_bus(StringName(PAN_BUS % i), SFX)
 		var panner := AudioEffectPanner.new()
 		panner.pan = SoundField.PAN[i]
 		AudioServer.add_bus_effect(index, panner)
 	_built = true
+	apply_levels(_levels)
 
 
 func _add_bus(name: StringName, send: StringName) -> int:
@@ -245,6 +259,57 @@ static func set_level(linear: float) -> void:
 		return
 	AudioServer.set_bus_mute(master, linear <= 0.0001)
 	AudioServer.set_bus_volume_db(master, linear_to_db(clampf(linear, 0.0001, 1.0)))
+
+
+## The settings the buses were last levelled from, so a mixer built later levels its own.
+static var _levels: GameSettings = null
+static var _ducked := false
+
+
+## Level every bus from `settings` (M14): Master, then each of [constant LEVELS]. Static for
+## the reason [method set_level] is - the buses outlive any one mixer - and remembered, so a
+## mixer that builds the graph afterwards levels it the same way. The Master level is left to
+## [method set_level] when `master` is false, which is how --volume keeps winning.
+static func apply_levels(settings: GameSettings, master := true) -> void:
+	if settings == null:
+		return
+	_levels = settings
+	if master:
+		set_level(settings.master_volume)
+	for bus: StringName in LEVELS:
+		_level_bus(bus, float(settings.get(LEVELS[bus])))
+
+
+static func _level_bus(bus: StringName, linear: float) -> void:
+	var index := AudioServer.get_bus_index(bus)
+	if index < 0:
+		return
+	var db := linear_to_db(clampf(linear, 0.0001, 1.0))
+	if _ducked and (bus == SFX or bus == AMBIENCE):
+		db += DUCK_DB
+	AudioServer.set_bus_mute(index, linear <= 0.0001)
+	AudioServer.set_bus_volume_db(index, db)
+
+
+## Put the world's sounds under the music (the attract joust), or take them back out.
+static func duck(on: bool) -> void:
+	_ducked = on
+	if _levels != null:
+		for bus: StringName in [SFX, AMBIENCE]:
+			_level_bus(bus, float(_levels.get(LEVELS[bus])))
+	else:
+		for bus: StringName in [SFX, AMBIENCE]:
+			_level_bus(bus, 1.0)
+
+
+static func is_ducked() -> bool:
+	return _ducked
+
+
+## A bus's level in dB as it stands, for the settings check (docs/UI_FLOW.md §7).
+static func bus_db(bus: StringName) -> float:
+	var index := AudioServer.get_bus_index(bus)
+	return AudioServer.get_bus_volume_db(index) if index >= 0 else NAN
 
 
 ## How many voices are in use. Read by the checks and by the debug overlay.

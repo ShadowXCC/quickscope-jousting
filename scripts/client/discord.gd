@@ -129,9 +129,11 @@ func _describe() -> Dictionary:
 	var scene := get_tree().current_scene
 	var activity := {"large_image": LOGO, "large_text": TITLE, "start_unix": _launched}
 	if scene is Boot:
+		# The page on top of the menus (M14, docs/UI_FLOW.md §6): "In the main menu", "Picking a
+		# duel", "Tinkering". The attract joust behind them is a MatchSim too, but under Boot
+		# rather than at the top of the scene, so it never reads as a match.
 		_match_id = 0
-		var armory := (scene as Boot).armory()
-		activity["details"] = "In the Armory" if armory and armory.visible else "In the lobby"
+		activity["details"] = (scene as Boot).menu_line()
 		return activity
 	var sim: MatchSim = null
 	if scene:

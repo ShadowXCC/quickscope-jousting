@@ -113,6 +113,23 @@ var requested_practice := false
 ## still can.
 var requested_rules: MatchRules = null
 
+## Whether the session about to start is closed (M14, docs/UI_FLOW.md §5): loopback only, no
+## peers, no port on the LAN. Duel, Practice, Same Couch, the attract joust and --solo are; an
+## Open Field host and --host are not. See [method ENetTransport.shut].
+var requested_closed := false
+
+## Fill every empty chair with the rules' bot once the session is up, without calling the
+## session practice. Same Couch's 2v2 is the case: the pair are on one horse and the other is
+## the bots', and Discord should still say "Splitscreen".
+var requested_fill := false
+
+## What the menus launched, for the arena, Discord and the checks: "duel", "practice", "couch",
+## "host", "join", or "" for the command line.
+var requested_mode := ""
+
+## The address a join is dialling, for the Connecting page and a failure's note (M14).
+var requested_join_address := ""
+
 ## Whether this peer should declare itself ready the moment it has a lane,
 ## rather than waiting for somebody to press something.
 ##
@@ -220,16 +237,31 @@ func _mint_token() -> String:
 ## it does not have, which Godot reports as "Node not found" and drops. So the
 ## scene that owns the replicated nodes is what calls [method start_pending],
 ## once it is actually built.
-func request_host(port: int = NetTransport.DEFAULT_PORT, max_peers: int = 4, with_transport: NetTransport = null, practice: bool = false, rules: MatchRules = null) -> void:
+func request_host(port: int = NetTransport.DEFAULT_PORT, max_peers: int = 4, with_transport: NetTransport = null, practice: bool = false, rules: MatchRules = null, closed: bool = false) -> void:
+	# A closed session is plain ENet on loopback whatever link was asked for: there is nobody at
+	# the other end for a debug delay to delay.
+	if closed:
+		with_transport = ENetTransport.shut()
 	_pending = {"mode": "host", "port": port, "max_peers": max_peers, "transport": with_transport}
 	requested_practice = practice
 	requested_rules = rules
+	requested_closed = closed
+	requested_join_address = ""
 
 
 ## Record the intent to join. See [method request_host].
 func request_join(address: String, port: int = NetTransport.DEFAULT_PORT, with_transport: NetTransport = null) -> void:
 	_pending = {"mode": "join", "address": address, "port": port, "transport": with_transport}
 	requested_practice = false
+	requested_closed = false
+	requested_fill = false
+	requested_join_address = address
+
+
+## Whether the session up now is closed. See [member requested_closed].
+func is_closed() -> bool:
+	var enet := transport as ENetTransport
+	return enet != null and enet.closed
 
 
 func has_pending() -> bool:
@@ -463,7 +495,11 @@ func close() -> void:
 		transport.close()
 	transport = null
 	is_up = false
-	multiplayer.multiplayer_peer = null
+	# Offline rather than none (M14): Godot starts every process with an offline peer, and the
+	# arena asks for its own id before it connects. With the attract joust closing a session in
+	# the menus, every match is now the second session of the process, and a null peer there
+	# printed a dozen "No multiplayer peer is assigned" errors on the way into each one.
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	_disconnect_session_signals()
 
 

@@ -49,6 +49,15 @@ const WIND := &"wind"
 const CROWD := &"crowd"
 const UI_MOVE := &"ui_move"
 const UI_CONFIRM := &"ui_confirm"
+## The main menu's (M14, docs/UI_FLOW.md §2.3): the hitmarker tick on a select, the airhorn on a
+## big confirm, the buzz on a locked tile, the intro's slam and sparkle, and the two music layers.
+const UI_TICK := &"ui_tick"
+const AIRHORN := &"airhorn"
+const DENIED := &"denied"
+const INTRO_SLAM := &"intro_slam"
+const SPARKLE := &"sparkle"
+const MUSIC_MEDIEVAL := &"music_medieval"
+const MUSIC_WOBBLE := &"music_wobble"
 
 ## [b]The four that nothing played are wired, and one sound was added to do it
 ## (v0.13.3).[/b] v0.13.2 recorded the gap here rather than closing it, on the
@@ -85,7 +94,7 @@ const CARRY := {
 }
 
 ## The two that loop until they are stopped.
-const LOOPING := [WIND, CROWD]
+const LOOPING := [WIND, CROWD, MUSIC_MEDIEVAL, MUSIC_WOBBLE]
 
 ## id -> AudioStream, filled on first use.
 static var _loaded := {}
@@ -175,7 +184,8 @@ static func every() -> Array[StringName]:
 		HIT_PLATE, HIT_GROUND, HIT_WOOD, HIT_STONE, MARKER, HOOF, SNORT,
 		HORN_SHORT,
 		HORN_DOUBLE, HORN_LOW, FANFARE, STING_KILL, STING_DOWN, WIND, CROWD,
-		UI_MOVE, UI_CONFIRM]
+		UI_MOVE, UI_CONFIRM, UI_TICK, AIRHORN, DENIED, INTRO_SLAM, SPARKLE,
+		MUSIC_MEDIEVAL, MUSIC_WOBBLE]
 
 
 static func forget() -> void:

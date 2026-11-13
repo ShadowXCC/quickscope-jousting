@@ -1,0 +1,167 @@
+extends Node
+## Photographs every menu page at 1280x800 (M14, docs/UI_FLOW.md §7), in the real game: Boot
+## with its attract joust, every page opened the way a press opens it, a Duel ridden into so
+## the pause menu can be shot over a real match, and a join to nobody so the Connecting page and
+## the failed join's return can be. A dev tool: it asserts nothing.
+##
+##   tools/menu_shots.sh                 # into /tmp/quickscope-menu-shots
+##
+## [b]Look at the shots.[/b] Every check in this project can pass on art that looks wrong - M12's
+## horse read as a cow with every number in budget - and a menu is nothing but a picture.
+##
+## The driver hangs off the root rather than the scene, so it outlives every change_scene the
+## menus make; Boot is a real current scene, reading the real command line.
+
+const BOOT := "res://scenes/boot.tscn"
+
+
+func _ready() -> void:
+	var driver := Driver.new()
+	driver.name = "MenuShotsDriver"
+	get_tree().root.add_child.call_deferred(driver)
+	get_tree().change_scene_to_file.call_deferred(BOOT)
+
+
+class Driver extends Node:
+	var out := "/tmp/quickscope-menu-shots"
+	## Stop after the shot of this name (--stop=main-menu), for looking at one page while it is
+	## being worked on.
+	var stop := ""
+	var _count := 0
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--out="):
+				out = arg.split("=", true, 1)[1]
+			elif arg.begins_with("--stop="):
+				stop = arg.split("=", true, 1)[1]
+		DirAccess.make_dir_recursive_absolute(out)
+		_run()
+
+	func _boot() -> Boot:
+		return get_tree().current_scene as Boot
+
+	func _wait(sec: float) -> void:
+		await get_tree().create_timer(sec, true, false, true).timeout
+
+	func _shot(name: String) -> void:
+		await RenderingServer.frame_post_draw
+		var image := get_viewport().get_texture().get_image()
+		_count += 1
+		var path := "%s/%02d-%s.png" % [out, _count, name]
+		image.save_png(path)
+		print("[shot] %s" % path.get_file())
+		if name == stop:
+			print("[shot] done: %d (stopped at %s)" % [_count, name])
+			get_tree().quit()
+
+	func _open(route: Array) -> MenuPage:
+		var boot := _boot()
+		boot.stack().clear()
+		var page: MenuPage = null
+		for key: String in route:
+			page = boot.open_page(key)
+		return page
+
+	func _run() -> void:
+		while _boot() == null or _boot().stack() == null:
+			await get_tree().process_frame
+		var boot := _boot()
+		var intro := boot.get_node_or_null("UI/Menus/Intro")
+		if intro != null:
+			await _wait(0.33)
+			await _shot("intro-slam")
+			await _wait(0.85)
+			await _shot("intro-wordmark")
+			(intro as IntroSting).finish()
+		await _wait(2.0)
+		await _shot("main-menu")
+		for route: Array in [["ride_alone"], ["ride_alone", "duel"], ["lists"], ["lists", "couch"],
+				["lists", "couch", "couch_rules"], ["lists", "open_field"],
+				["lists", "open_field", "host"], ["lists", "open_field", "join"], ["yard"],
+				["yard", "spar"], ["yard", "custom"]]:
+			_open(route)
+			await _wait(0.5)
+			await _shot(String(route[-1]))
+		# A locked tile, pressed: the buzz, the shake and a joke.
+		var ride := _open(["ride_alone"]) as TilePage
+		await _wait(0.4)
+		ride.tile("long_ride").grab_focus()
+		ride.tile("long_ride").pressed.emit()
+		await _wait(0.12)
+		await _shot("locked-tile")
+		# The Armory, both tabs.
+		var armory := _open(["armory"]) as ArmoryPage
+		await _wait(1.2)
+		await _shot("armory-camo")
+		armory.show_tab(1)
+		await _wait(0.4)
+		await _shot("armory-record")
+		# The Tinkerer, every tab.
+		var tinkerer := _open(["tinkerer"]) as TinkererPage
+		for i in tinkerer.tabs.size():
+			tinkerer.show_tab(i)
+			await _wait(0.35)
+			await _shot("tinkerer-%s" % tinkerer.tabs[i].to_lower().replace(" & ", "-"))
+		# The keyboard, as a pad opens it from Join's address field.
+		var join := _open(["lists", "open_field", "join"]) as JoinPage
+		await _wait(0.3)
+		var keyboard := KeyboardPage.new()
+		keyboard.title = "Address"
+		keyboard.text = "192.168.1."
+		keyboard.keys = "address"
+		join.open_over(keyboard)
+		await _wait(0.4)
+		await _shot("keyboard")
+		_boot().stack().clear()
+		_boot().open_page("rage_quit")
+		await _wait(0.4)
+		await _shot("rage-quit")
+
+		# A Duel, for the pause menu over a real match.
+		_open(["ride_alone", "duel"])
+		await _wait(0.3)
+		_boot().launch({"mode": "duel", "practice": true, "closed": true,
+			"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")})
+		var arena: TournamentGrounds = null
+		var deadline := Time.get_ticks_msec() + 20000
+		while arena == null and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+			arena = get_tree().current_scene as TournamentGrounds
+		if arena == null:
+			print("[shot] FAIL the duel never reached the arena")
+			get_tree().quit(1)
+			return
+		await _wait(4.0)
+		await _shot("duel-arena")
+		arena.open_pause()
+		await _wait(0.4)
+		await _shot("pause")
+		arena.pause_menu().button("Settings").pressed.emit()
+		await _wait(0.4)
+		await _shot("pause-tinkerer")
+		arena.close_pause()
+		arena.pause_menu().leave_requested.emit()
+		while _boot() == null or _boot().stack() == null:
+			await get_tree().process_frame
+		await _wait(1.5)
+		await _shot("back-from-duel")
+
+		# A join to nobody: the Connecting page, then the failure landing back on Join.
+		_open(["lists", "open_field", "join"])
+		_boot().launch({"mode": "join", "address": "127.0.0.1", "port": 47993})
+		deadline = Time.get_ticks_msec() + 10000
+		while not (get_tree().current_scene is TournamentGrounds) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		await _wait(1.5)
+		await _shot("connecting")
+		deadline = Time.get_ticks_msec() + 20000
+		while not (get_tree().current_scene is Boot) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		while _boot() == null or _boot().stack() == null:
+			await get_tree().process_frame
+		await _wait(1.0)
+		await _shot("join-failed")
+		print("[shot] done: %d" % _count)
+		get_tree().quit()

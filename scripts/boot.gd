@@ -1,16 +1,25 @@
 extends Node3D
 class_name Boot
-## Entry point and launcher.
+## Entry point, launcher, and from M14 the home of the menus.
 ##
 ## Still reports what it came up on, as it did in M0 - the renderer decision in
 ## docs/DESIGN.md is only worth anything if it stays a checkable claim on every
-## target. On top of that it now starts a session, by key or by command line,
-## and hands over to the arena.
+## target. On top of that it starts a session, by command line or from the
+## menus, and hands over to the arena.
 ##
-## The lobby is here as of M4, and the command line still does everything it
-## did: the harness drives this with flags, a person drives it with the panel or
-## with the keys, and a flag that names a rule is shown in the panel rather than
-## silently overriding it. See [Lobby].
+## [b]The menus (M14, docs/UI_FLOW.md).[/b] The main menu and a [MenuStack] of
+## pages over a live attract joust ([AttractJoust]), with an intro the first
+## time and the menu music under it all. A page decides and this acts: every
+## ride comes through [method launch], which tears the attract down, records the
+## session intent on [NetClock] and changes scene, the way the lobby's buttons
+## did. Leaving a match lands back on the page it was launched from
+## (MenuMemory), with the reason if a join failed.
+##
+## [b]The command line still does everything it did[/b], and skips the menus to
+## do it: --host, --join, --solo and --profile go straight to the arena, once -
+## coming back from that session lands in the menus rather than starting it
+## again. The H / S / J / A keys went with the lobby; the report this screen
+## prints moved behind F3 and is still printed to stdout.
 ##
 ## The flags:
 ##
@@ -50,6 +59,13 @@ class_name Boot
 ##   --no-discord            no Discord status (read by the Discord autoload,
 ##                           scripts/client/discord.gd, v0.13.6)
 ##   --discord-log           print every Discord status as it is sent
+##   --attract[=on|off]      the joust behind the menus regardless of the setting;
+##                           headless runs have none unless this says on (M14)
+##   --no-intro              skip the intro sting (M14)
+##   --menu=KEY[,KEY…]       open these pages over the main menu on arrival, the
+##                           keys MenuPages knows (tools/menu_shots.sh) (M14)
+##   --profile-menu[=SEC]    measure the main menu with its attract joust instead
+##                           of a match - the Deck number M14 owes (M14)
 ##
 ## And the handover M9's done-when kills a host mid-round to see. Four peers on
 ## one machine cannot all listen on one port, so a successor is told which one is
@@ -88,20 +104,40 @@ class_name Boot
 ## and the game boots to the menu instead.
 ##
 ##   ./QuickscopeJousting.x86_64 -- --profile=20 --players=2 --team=2
+##
+## And the menu, with the joust behind it, which is M14's owed Deck number:
+##
+##   ./QuickscopeJousting.x86_64 -- --profile-menu=20
 
 const ARENA := "res://scenes/arena/tournament_grounds.tscn"
-const LOBBY := preload("res://scenes/ui/lobby.tscn")
-const ARMORY := preload("res://scenes/ui/armory.tscn")
+## How long a big confirm's airhorn is given before the scene changes under it.
+const LAUNCH_HOLD_SEC := 0.45
 
 @onready var _label: Label = $UI/Label
-var _lobby: Lobby
-var _armory: Armory
-## The menus' voice (v0.13.3). Null on a headless run, where _build_lobby
-## returns before building anything at all.
+## The menus (M14): the main menu as the stack's base, the stack, the attract
+## joust, the intro and the music. All null on a command-line launch, which skips
+## them.
+var _menu_root: Control
+var _main: MainMenu
+var _stack: MenuStack
+var _attract: AttractJoust
+var _intro: IntroSting
+var _music: MenuMusic
+## The menus' voice (v0.13.3), and the attract joust's. Null on a headless run.
 var _mixer: AudioMixer
 ## The record and the paint. Opened here because the armory edits it and the
 ## arena reads it, and this is the screen both are reached from (M8).
 var _store: LocalProgressionStore
+## --attract: "on", "off", or empty for the setting (and none headless).
+var _attract_flag := ""
+var _no_intro := false
+## --menu: pages to open on arrival.
+var _open_route := PackedStringArray()
+## --profile-menu: measure the menu rather than a match.
+var _profile_menu := false
+## Whether the command line named a render scale, which then wins over the
+## setting for the run (SettingsApply.render_override).
+var _render_named := false
 
 var _port := NetTransport.DEFAULT_PORT
 var _join_address := "127.0.0.1"
@@ -148,30 +184,37 @@ var _volume_named := false
 ## lobby shows these and may change them before anything is started; what the
 ## host actually plays is read back from the panel at that moment.
 var _rules := MatchRules.new()
-var _status := "H to host · S for solo practice · J to join · A for the armory · Esc to quit"
+var _status := "F3 hides this report"
 var _busy := false
 
 
 func _ready() -> void:
+	add_to_group(&"boot")
 	NetClock.session_failed.connect(_on_session_failed)
 
 	var auto := _parse_args()
+	# The command line's own session is started once per process: coming back
+	# from it (Leave the Lists) lands in the menus rather than starting it again.
+	if MenuMemory.auto_done:
+		auto = ""
 	if _profile_sec > 0.0:
 		_start_profiler()
 	_open_store()
 	_open_settings()
-	_build_lobby()
 	_refresh()
 	print("\n".join(_report()))
+	_label.visible = false
 
 	if auto == "":
+		_build_menus()
 		return
+	MenuMemory.auto_done = true
 	# Out of _ready's call stack before changing scenes. The tree is still
 	# building this one, and swapping it from in here is what Godot refuses
 	# with "parent node is busy adding/removing children".
 	await get_tree().process_frame
 	if auto == "host":
-		_host()
+		_host(_practice)
 	else:
 		_join(_join_address)
 
@@ -214,7 +257,15 @@ func _open_settings() -> void:
 		push_warning("[settings] %s would not open: error %d" % [_settings.path, err])
 	if not _volume_named:
 		_volume = _settings.settings.master_volume
+	# Everything the machine owns, applied once here (M14): the buses, the window,
+	# the frame cap, the quality, the lane colours, the menus' text. The command
+	# line's volume and render scale win for the run and are not saved.
+	SettingsApply.volume_override = _volume if _volume_named else -1.0
+	SettingsApply.render_override = _render_scale if _render_named else -1.0
+	SettingsApply.apply(_settings.settings)
 	AudioMixer.set_level(_volume)
+	if not _render_named:
+		_render_scale = _settings.settings.render_scale
 
 
 ## [code]--camo=horse_woodland,rifle_walnut[/code].
@@ -241,90 +292,214 @@ func _set_camo(slot: int, list: String) -> void:
 	_camo_override[clampi(slot, 0, ProgressionStore.SLOTS - 1)] = worn
 
 
-## Show the armory. Public because tools/screenshot.gd opens it to photograph
-## it, and a dev tool reaching into a private handler is how a refactor breaks a
-## tool nobody runs in CI.
-func open_armory() -> void:
-	if _armory == null:
+# --- The menus (M14) ---
+
+## Build the main menu, the stack, the attract joust, the music and the intro,
+## and come back to wherever the last match was launched from.
+func _build_menus() -> void:
+	MenuPages.launch = launch
+	MenuPages.settings = _settings
+	MenuPages.store = _store
+	if AudioMixer.available():
+		# [b]A mixer for the menus, because the title screen never had one
+		# (v0.13.3).[/b] Building the buses twice is not a problem:
+		# AudioMixer._build_buses finds them by name.
+		_mixer = AudioMixer.new()
+		_mixer.name = "AudioMixer"
+		_mixer.dry = _audio_log
+		add_child(_mixer)
+		AudioMixer.apply_levels(_settings.settings, not _volume_named)
+	_music = MenuMusic.new()
+	_music.dry = _audio_log or not AudioMixer.available()
+	add_child(_music)
+	_music.start()
+
+	_menu_root = Control.new()
+	_menu_root.name = "Menus"
+	_menu_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_menu_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_root.theme = UiKit.theme()
+	_menu_root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	$UI.add_child(_menu_root)
+	$UI.move_child(_label, -1)
+	_main = MainMenu.new()
+	_main.set_profile(_store.profile_name(0) if _store != null else "")
+	_menu_root.add_child(_main)
+	_main.chosen.connect(_on_main_chosen)
+	_stack = MenuStack.new()
+	_stack.base = [_main]
+	_stack.refocus_base = _main.focus_last
+	_stack.sound.use(_mixer)
+	_menu_root.add_child(_stack)
+
+	var live := _settings.settings.menu_background == GameSettings.MenuBackground.LIVE
+	var want := _attract_flag == "on" or (_attract_flag != "off" and AudioMixer.available())
+	if want or _profile_menu:
+		_attract = AttractJoust.make(live or _profile_menu or _attract_flag == "on", _mixer,
+			_settings.settings)
+		add_child(_attract)
+		_attract.kill.connect(_on_attract_kill)
+
+	var route := MenuMemory.route if not MenuMemory.route.is_empty() else _open_route
+	MenuMemory.route = PackedStringArray()
+	for key in route:
+		var page := open_page(key)
+		if page == null:
+			break
+	var top := _stack.top() as MenuPage
+	if top != null:
+		var note := MenuMemory.take_note()
+		var focus := MenuMemory.focus
+		MenuMemory.focus = ""
+		(func() -> void:
+			if note != "":
+				top.say(note)
+			var row := top.row_named(focus) if focus != "" else null
+			if row != null:
+				row.grab_focus()).call_deferred()
+	var intro := not MenuMemory.intro_played and _settings.settings.intro_sting and not _no_intro \
+		and route.is_empty() and AudioMixer.available() and not _profile_menu
+	if intro:
+		_intro = IntroSting.new()
+		_intro.sound = _stack.sound
+		_menu_root.add_child(_intro)
+		_intro.finished.connect(func() -> void: _main.focus_last())
+	MenuMemory.intro_played = true
+
+
+## Open the page called `key` over whatever is up. Public for the pages, the
+## checks and tools/menu_shots.sh, which open pages the way a press does.
+func open_page(key: String) -> MenuPage:
+	if _stack == null:
+		return null
+	if key == "rage_quit":
+		return _open_rage_quit()
+	var page := MenuPages.make(key)
+	if page != null:
+		_stack.push(page)
+	return page
+
+
+func _on_main_chosen(id: String) -> void:
+	open_page(id)
+
+
+## Rage Quit (docs/UI_FLOW.md §4.7): the safe answer first, and smugger every
+## time the player backs out of it this session.
+func _open_rage_quit() -> MenuPage:
+	var confirm := ConfirmPage.new()
+	confirm.title = Lines.title("rage_quit")
+	confirm.crumbs = PackedStringArray(["Exit to desktop"])
+	confirm.discord = Lines.discord("rage_quit")
+	var stays := Lines.list("rage_quit.stay")
+	confirm.no_text = stays[mini(MenuMemory.rage_quit_backs, stays.size() - 1)] if not stays.is_empty() else "Stay"
+	confirm.yes_text = Lines.line("rage_quit", "flee", "Quit")
+	confirm.detail = Lines.line("rage_quit", "detail", "")
+	confirm.confirmed.connect(quit_game)
+	confirm.closed.connect(func() -> void: MenuMemory.rage_quit_backs += 1)
+	_stack.push(confirm)
+	return confirm
+
+
+## Out of the game, the settings written first.
+func quit_game() -> void:
+	if _settings != null:
+		_settings.touch()
+		_settings.flush()
+	if _attract != null:
+		_attract.shutdown()
+	NetClock.close()
+	get_tree().quit()
+
+
+func _on_attract_kill(trick: bool) -> void:
+	if _music != null:
+		_music.drop()
+	if trick and _stack != null:
+		_stack.sound.big()
+		if _stack.fx != null and not UiKit.reduced_flashing():
+			var view := get_viewport().get_visible_rect().size
+			for i in 6:
+				var at := Vector2(view.x * (0.55 + 0.07 * i), view.y * (0.3 + 0.08 * (i % 3)))
+				_stack.fx.sparkle(at, 0.8)
+
+
+## Ride (M14). The one way out of the menus into a match: a page hands over what
+## it decided, and this tears the attract down, records the intent where the
+## arena will read it, and changes scene - the same order the lobby's buttons
+## kept, because the arena is what starts the session.
+##
+## The intent: {"mode": duel|practice|couch|host|join, "rules", "devices",
+## "practice", "closed", "fill", "port", "address"}.
+func launch(intent: Dictionary) -> void:
+	if _busy:
 		return
-	_lobby.hide()
-	_armory.show()
-	_refresh()
+	_busy = true
+	var focused := UiKit.focus_owner(_stack) if _stack != null else null
+	MenuMemory.leave_from(_stack.route() if _stack != null else PackedStringArray(),
+		String(focused.name) if focused != null else "")
+	_devices = intent.get("devices", _devices)
+	MenuMemory.last_devices = _devices
+	if intent.has("rules"):
+		_rules = intent.rules as MatchRules
+	_practice = bool(intent.get("practice", false))
+	NetClock.requested_mode = String(intent.get("mode", ""))
+	NetClock.requested_fill = bool(intent.get("fill", false))
+	if _settings != null:
+		_settings.touch()
+		_settings.flush()
+	print("[menu] launch %s" % JSON.stringify({"mode": intent.get("mode", ""),
+		"rules": _rules.describe(), "devices": _devices.size(),
+		"closed": intent.get("closed", false), "address": intent.get("address", "")}))
+	# The airhorn, given a moment before the scene - and the mixer - go.
+	if _mixer != null:
+		await get_tree().create_timer(LAUNCH_HOLD_SEC).timeout
+	if _attract != null:
+		_attract.shutdown()
+		_attract = null
+		await get_tree().process_frame
+	if _music != null:
+		_music.stop()
+	_busy = false
+	if String(intent.get("mode", "")) == "join":
+		_port = int(intent.get("port", _port))
+		_join(String(intent.get("address", _join_address)))
+	else:
+		_port = int(intent.get("port", _port))
+		_host(bool(intent.get("closed", false)))
 
 
-## The armory, if this screen has one. Null on a headless run.
-func armory() -> Armory:
-	return _armory
+## The stack, the main menu, the attract and the music, for the checks and tools.
+func stack() -> MenuStack:
+	return _stack
 
 
-func _on_armory_requested() -> void:
-	open_armory()
+func main_menu() -> MainMenu:
+	return _main
 
 
-func _on_armory_closed() -> void:
-	if _armory == null:
-		return
-	_armory.hide()
-	_lobby.show()
-	_refresh()
+func attract() -> AttractJoust:
+	return _attract
 
 
-func _armory_is_open() -> bool:
-	return _armory != null and _armory.visible
+func music() -> MenuMusic:
+	return _music
 
 
-## The menu, unless this is a headless run - where there is nobody to use it,
-## and a Control that cannot measure a font would be built for nothing.
-func _build_lobby() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	# [b]A mixer for the menus, because the title screen never had one
-	# (v0.13.3).[/b] The only AudioMixer in the game was the arena's, built and
-	# torn down with the match - so the lobby and the armory had nothing to
-	# play through and were silent whatever they were asked to do. This one
-	# lives as long as Boot does. Building the buses twice is not a problem:
-	# AudioMixer._build_buses finds them by name and no-ops if they are there,
-	# which is what lets the arena build its own over the top of this.
-	_mixer = AudioMixer.new()
-	_mixer.name = "AudioMixer"
-	_mixer.dry = NetClock.requested_audio_log
-	add_child(_mixer)
-
-	_lobby = LOBBY.instantiate()
-	$UI.add_child(_lobby)
-	_lobby.sound(_mixer)
-	_lobby.show_rules(_rules)
-	_lobby.show_address(_join_address)
-	_lobby.show_devices(_devices)
-	_lobby.host_requested.connect(_on_host_requested)
-	_lobby.join_requested.connect(_on_join_requested)
-	_lobby.armory_requested.connect(_on_armory_requested)
-
-	# Built now and hidden, rather than instanced when asked for. The previews
-	# are two SubViewports with their own worlds and the camo patterns are
-	# generated on load; doing all of that on a button press is a visible stall
-	# on the one screen that has nothing else to do.
-	_armory = ARMORY.instantiate()
-	_armory.hide()
-	$UI.add_child(_armory)
-	_armory.setup(_store)
-	_armory.sound(_mixer)
-	_armory.closed.connect(_on_armory_closed)
+## What Discord says while this screen is up (docs/UI_FLOW.md §6): the page on
+## top's line, or the main menu's.
+func menu_line() -> String:
+	var top := _stack.top() as MenuPage if _stack != null else null
+	if top != null and top.discord != "":
+		return top.discord
+	return Lines.discord("main")
 
 
-func _on_host_requested(practice: bool) -> void:
-	# Read back at the moment the button is pressed, so the panel is the
-	# authority on the rules and the command line is only its starting state.
-	if _lobby != null:
-		_rules = _lobby.rules()
-	_practice = practice
-	_host()
-
-
-func _on_join_requested(address: String) -> void:
-	# A client is told the rules by the host (see MatchSim), so nothing in the
-	# panel but the address matters here.
-	_join(address if address != "" else _join_address)
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"debug_report"):
+		_label.visible = not _label.visible
+		_refresh()
+		get_viewport().set_input_as_handled()
 
 
 func _parse_args() -> String:
@@ -400,6 +575,7 @@ func _parse_args() -> String:
 			ArtLibrary.greybox = true
 		elif arg.begins_with("--render-scale="):
 			_render_scale = clampf(float(arg.split("=", true, 1)[1]), 0.5, 1.0)
+			_render_named = true
 		elif arg == "--profile" or arg.begins_with("--profile="):
 			_profile_sec = float(arg.split("=", true, 1)[1]) if arg.contains("=") else 20.0
 			# A profiling run is unattended by definition: it is a number being
@@ -426,6 +602,16 @@ func _parse_args() -> String:
 			_migrate = false
 		elif arg == "--ready":
 			_auto_ready = true
+		elif arg == "--attract" or arg.begins_with("--attract="):
+			_attract_flag = arg.split("=", true, 1)[1].to_lower() if arg.contains("=") else "on"
+		elif arg == "--no-intro":
+			_no_intro = true
+		elif arg.begins_with("--menu="):
+			_open_route = PackedStringArray(arg.split("=", true, 1)[1].split(",", false))
+		elif arg == "--profile-menu" or arg.begins_with("--profile-menu="):
+			_profile_sec = float(arg.split("=", true, 1)[1]) if arg.contains("=") else 20.0
+			_profile_menu = true
+			_no_intro = true
 	return auto
 
 
@@ -488,16 +674,21 @@ func build_transport() -> NetTransport:
 ## Records what to connect as and hands over to the arena, which connects once
 ## its riders are in the tree. See [method NetClock.request_host] for why the
 ## order matters.
-func _host() -> void:
+##
+## [b]A closed session takes no peers and opens no port on the LAN[/b] (M14,
+## docs/UI_FLOW.md §5): Duel, Practice, Same Couch, and --solo and --profile from
+## the command line. --host and Open Field's Host listen.
+func _host(closed := false) -> void:
 	if _busy:
 		return
 	_busy = true
-	if _lobby != null:
-		_lobby.set_busy(true)
-	_set_status("hosting %son port %d…" % ["practice " if _practice else "", _port])
+	_set_status("hosting %s%s…" % ["practice " if _practice else "",
+		"closed" if closed else "on port %d" % _port])
 	_hand_over_devices()
 	NetClock.requested_ready = _auto_ready
-	NetClock.request_host(_port, 4, build_transport(), _practice, _rules)
+	NetClock.request_host(_port, 4, build_transport(), _practice, _rules, closed)
+	if closed:
+		NetClock.migration_enabled = false
 	get_tree().change_scene_to_file(ARENA)
 
 
@@ -505,8 +696,6 @@ func _join(address: String) -> void:
 	if _busy:
 		return
 	_busy = true
-	if _lobby != null:
-		_lobby.set_busy(true)
 	_set_status("joining %s:%d…" % [address, _port])
 	_hand_over_devices()
 	NetClock.requested_ready = _auto_ready
@@ -517,10 +706,6 @@ func _join(address: String) -> void:
 ## Hand the device claims to the arena. See
 ## [member NetClock.requested_devices].
 func _hand_over_devices() -> void:
-	# The panel is the authority while there is one, exactly as it is for the
-	# rules: somebody who sat down after the command line was parsed is a player.
-	if _lobby != null:
-		_devices = _lobby.devices()
 	NetClock.requested_devices = _devices
 	NetClock.requested_render_scale = _render_scale
 	NetClock.requested_volume = _volume
@@ -558,9 +743,9 @@ func _session_loadouts() -> Array:
 
 func _on_session_failed(reason: String) -> void:
 	_busy = false
-	if _lobby != null:
-		_lobby.set_busy(false)
-		_lobby.say("Failed: %s" % reason)
+	var top := _stack.top() as MenuPage if _stack != null else null
+	if top != null:
+		top.say("Failed: %s" % reason)
 	_set_status("failed: %s" % reason)
 
 
@@ -609,24 +794,3 @@ func _describe_devices() -> String:
 	for spec: Dictionary in _devices:
 		parts.append(InputDevice.describe_spec(spec))
 	return " · ".join(parts)
-
-
-func _unhandled_key_input(event: InputEvent) -> void:
-	# The armory takes Esc for itself before this runs (see Armory), so reaching
-	# here with it open means it has already closed. Hosting and joining are
-	# still refused while it is up: a key press belongs to the screen in front.
-	if _armory_is_open():
-		return
-	if event.is_action_pressed(&"ui_cancel"):
-		get_tree().quit()
-	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
-		match (event as InputEventKey).keycode:
-			KEY_A:
-				_on_armory_requested()
-			KEY_H:
-				_on_host_requested(false)
-			KEY_S:
-				# Solo practice, which the boot screen has advertised since M2.
-				_on_host_requested(true)
-			KEY_J:
-				_on_join_requested(_join_address)

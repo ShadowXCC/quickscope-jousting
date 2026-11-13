@@ -1,0 +1,175 @@
+extends Control
+class_name MenuStack
+## Pages over one another (M14, docs/UI_FLOW.md §1): push and pop, only the top one shows, and
+## when it goes the one under comes back with the focus where it was. Ported from nOSS
+## (game/ui/page/menu_stack.gd); what is new here is everything a page shares rather than owns:
+##
+## - [b]the theme[/b], set on this node and inherited by every page, refitted when the window
+##   changes size (UiKit.refit);
+## - [b]the voice[/b] ([member sound]): a move on every focus change, a tick on every press;
+## - [b]the MLG layer[/b] ([UiFx]): a hitmarker where the focus lands and a flash on a press;
+## - [b]which glyphs to show[/b]: every input passing through notes its device (Glyphs.note).
+##
+## The base - the main menu's own column, or the pause menu's - is shown while no page is up.
+
+## The last page went: the base is back.
+signal emptied
+## The page on top changed (Discord reads it; docs/UI_FLOW.md §6).
+signal top_changed(page: Control)
+
+## Shown while no page is up, hidden under the first page.
+var base: Array[CanvasItem] = []
+## Called when the base comes back and nothing it had focused is there to return to - a route
+## rebuilt after a match pushes its pages before anything on the base had the focus.
+var refocus_base := Callable()
+## The menus' voice. Silent until somebody hands it a mixer.
+var sound := UiSound.through(null)
+var fx: UiFx
+
+var _entries: Array[Dictionary] = []
+var _base_focus := 0
+
+
+func _init() -> void:
+	name = "MenuStack"
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Every pixel in the menus is a sprite drawn at a whole scale: nearest, or they smear.
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	theme = UiKit.theme()
+
+
+func _ready() -> void:
+	fx = UiFx.new()
+	add_child(fx)
+	get_viewport().size_changed.connect(_refit)
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+	_refit()
+
+
+func _input(event: InputEvent) -> void:
+	Glyphs.note(event)
+
+
+func _refit() -> void:
+	UiKit.refit(get_viewport_rect().size)
+
+
+## Puts `page` on top, hiding the one under it.
+func push(page: Control) -> Control:
+	var focus := UiKit.focus_owner(self) if is_inside_tree() else null
+	var id := focus.get_instance_id() if focus else 0
+	if _entries.is_empty():
+		_base_focus = id
+		for c in base:
+			if is_instance_valid(c):
+				c.visible = false
+	else:
+		var below: Dictionary = _entries[-1]
+		below.focus = id
+		(below.page as Control).visible = false
+	_entries.append({"page": page, "focus": 0})
+	if page.has_signal(&"closed"):
+		page.connect(&"closed", close.bind(page))
+	add_child(page)
+	if fx:
+		move_child(fx, -1)
+	top_changed.emit(page)
+	return page
+
+
+## Takes the top page off.
+func pop() -> void:
+	if not _entries.is_empty():
+		close(_entries[-1].page)
+
+
+## Takes `page` off, and any over it; the one under comes back.
+func close(page: Control) -> void:
+	var i := index_of(page)
+	if i < 0:
+		return
+	while _entries.size() > i:
+		var gone: Control = _entries.pop_back().page
+		if is_instance_valid(gone):
+			gone.visible = false
+			gone.queue_free()
+	_show_top()
+
+
+## Every page off (the base back).
+func clear() -> void:
+	if not _entries.is_empty():
+		close(_entries[0].page)
+
+
+func top() -> Control:
+	return _entries[-1].page if not _entries.is_empty() else null
+
+
+func pages() -> Array[Control]:
+	var out: Array[Control] = []
+	for e in _entries:
+		out.append(e.page)
+	return out
+
+
+func depth() -> int:
+	return _entries.size()
+
+
+func index_of(page: Control) -> int:
+	for i in _entries.size():
+		if _entries[i].page == page:
+			return i
+	return -1
+
+
+## The route to the top page, as the keys of every page on the way ("lists", "open_field",
+## "join"). MenuMemory keeps it across a match, so leaving lands where the player launched from.
+func route() -> PackedStringArray:
+	var out := PackedStringArray()
+	for e in _entries:
+		var page := e.page as MenuPage
+		if page != null and page.key != &"":
+			out.append(String(page.key))
+	return out
+
+
+func _show_top() -> void:
+	if _entries.is_empty():
+		for c in base:
+			if is_instance_valid(c):
+				c.visible = true
+		_restore(_base_focus, null)
+		top_changed.emit(null)
+		emptied.emit()
+		return
+	var e: Dictionary = _entries[-1]
+	var page: Control = e.page
+	page.visible = true
+	_restore(e.focus, page)
+	top_changed.emit(page)
+
+
+func _restore(id: int, page: Control) -> void:
+	var c := instance_from_id(id) as Control if id else null
+	if c and c.is_inside_tree() and c.is_visible_in_tree():
+		c.grab_focus()
+	elif page is MenuPage:
+		(page as MenuPage).focus_first()
+	elif page == null and refocus_base.is_valid():
+		refocus_base.call()
+
+
+func _on_focus_changed(c: Control) -> void:
+	if c == null or not c.is_visible_in_tree():
+		return
+	# Its pages, or its base (the main menu's buttons, the pause menu's panel).
+	if not is_ancestor_of(c) and not base.any(func(b: CanvasItem) -> bool:
+			return is_instance_valid(b) and b.is_ancestor_of(c)):
+		return
+	sound.move()
+	if fx:
+		fx.marker(c)

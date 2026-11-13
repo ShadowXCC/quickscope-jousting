@@ -1,0 +1,22 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/menu/attract_joust.gd" id="1_attract"]
+[ext_resource type="Script" path="res://scripts/arena/arena_builder.gd" id="2_builder"]
+[ext_resource type="Script" path="res://scripts/sim/match_sim.gd" id="3_sim"]
+[ext_resource type="Resource" path="res://resources/tuning/arena_layout.tres" id="5_layout"]
+[ext_resource type="Resource" path="res://resources/tuning/rider.tres" id="6_tuning"]
+[ext_resource type="Resource" path="res://resources/tuning/rifle.tres" id="7_rifle"]
+[ext_resource type="Resource" path="res://resources/tuning/round.tres" id="8_round"]
+
+[node name="Attract" type="Node3D"]
+script = ExtResource("1_attract")
+
+[node name="Arena" type="Node3D" parent="."]
+script = ExtResource("2_builder")
+
+[node name="MatchSim" type="Node" parent="."]
+script = ExtResource("3_sim")
+layout = ExtResource("5_layout")
+tuning = ExtResource("6_tuning")
+rifle_tuning = ExtResource("7_rifle")
+round_tuning = ExtResource("8_round")

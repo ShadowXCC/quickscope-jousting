@@ -1,0 +1,156 @@
+extends MenuPage
+class_name RulesPage
+## A page of match rules and a button to ride under them (M14, docs/UI_FLOW.md §4.3-§4.4):
+## Training Yard › Custom, Same Couch's rules, and Host a Joust. The rows are the old lobby's,
+## as spinners a pad can step, and they say what a choice means while there is still time to
+## change it, as the lobby did.
+##
+## Which rows show is [member rows]; the page hands back a [MatchRules] (and the roster's
+## devices, and the port) through [member on_go] and starts nothing itself.
+
+## Row ids, in order: "team", "wins", "ammo", "rounds", "bots", "fill", "range", "free_ammo",
+## "port", "roster", "lan".
+var rows := PackedStringArray()
+var rules := MatchRules.new()
+## The main action's label id in lines.json ("ride", "host_go").
+var go_id := "ride"
+## Called with this page when the main action is pressed.
+var on_go := Callable()
+## Team row wording: "couch" says where the pair sit.
+var team_words := "online"
+## Empty chairs filled with bots (the "fill" row).
+var fill := false
+var port := NetTransport.DEFAULT_PORT
+var roster: DeviceRoster
+## Seat these on the roster when it is built (a route coming back, --pads).
+var roster_specs: Array = []
+
+var _rounds_row: Control
+var _port_field: LineEdit
+
+
+func _build() -> void:
+	for id in rows:
+		match id:
+			"team":
+				var words := [[1, "1v1 — a couch duel"], [2, "2v2 — the pair on one horse"]] \
+					if team_words == "couch" else [[1, "1v1 — the duel"], [2, "2v2 — a second on each horse"]]
+				add_row(UiKit.spinner("Teams", words, rules.team_size, func(v: int) -> void:
+					rules.team_size = v
+					_tick()
+					say("2v2: two riders a horse. Claim a chair on the line with 1-4." if v > 1 and team_words != "couch" else ""),
+					"The duel, or a rider and a second on each horse"))
+			"wins":
+				var wins := [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [7, "7"], [10, "10"], [99, "No end"]]
+				if not wins.any(func(w: Array) -> bool: return w[0] == rules.rounds_to_win):
+					wins.append([rules.rounds_to_win, str(rules.rounds_to_win)])
+				add_row(UiKit.spinner("First to", wins, rules.rounds_to_win, func(v: int) -> void:
+					rules.rounds_to_win = v
+					_tick(), "Round wins that take the match"))
+			"ammo":
+				var modes := []
+				for mode: int in [MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.AmmoMode.DRIP_CARRY,
+						MatchRules.AmmoMode.DRIP_STRICT]:
+					modes.append([mode, MatchRules.mode_name(mode)])
+				add_row(UiKit.spinner("Ammo", modes, int(rules.ammo_mode), func(v: int) -> void:
+					rules.ammo_mode = v as MatchRules.AmmoMode
+					_tick()
+					_dim_rounds(), "How rounds reach the chamber"))
+			"rounds":
+				var counts := []
+				for n in range(1, 7):
+					counts.append([n, str(n)])
+				_rounds_row = add_row(UiKit.spinner("Rounds a pass", counts, rules.rounds_per_pass,
+					func(v: int) -> void:
+						rules.rounds_per_pass = v
+						_tick(), "Under the fixed rule only; the drips hand rounds out by distance"))
+				_dim_rounds()
+			"bots":
+				var kinds := []
+				for key: String in ["dummy", "mobile", "squire", "knight", "champion"]:
+					kinds.append([key, _bot_label(key)])
+				add_row(UiKit.spinner("Empty chairs", kinds, rules.bot_key, func(v: String) -> void:
+					rules.bot_key = v
+					_tick()
+					say("Empty chairs ride and never fire." if v in ["dummy", "mobile"] \
+						else "Empty chairs shoot back at %s." % v), "What rides a chair nobody is in"))
+			"fill":
+				add_row(UiKit.spinner("Fill with bots", [[false, "No — wait for riders"], [true, "Yes"]],
+					fill, func(v: bool) -> void:
+						fill = v
+						_tick(), "Put a bot in every chair nobody takes"))
+			"range":
+				add_row(UiKit.check("Range dummies", rules.practice_range, func(on: bool) -> void:
+					rules.practice_range = on
+					say("Dummies stand off the rails at each pass range." if on else ""),
+					"Standing dummies at each pass range"))
+			"free_ammo":
+				add_row(UiKit.check("Free ammo", rules.free_ammunition, func(on: bool) -> void:
+					rules.free_ammunition = on
+					say("The trigger never comes up empty. The supply rule is ignored." if on else ""),
+					"The trigger never comes up empty"))
+			"port":
+				var row := UiKit.text_field("Port", str(port), func(t: String) -> void:
+					if t.is_valid_int():
+						port = clampi(int(t), 1, 65535), 5, "The UDP port to listen on", Callable(), "47910")
+				_port_field = UiKit.field_of(row)
+				_port_field.set_meta(&"keys", "digits")
+				add_row(row)
+			"roster":
+				add_heading("On this machine")
+				roster = DeviceRoster.new()
+				add_row(roster)
+				if not roster_specs.is_empty():
+					roster.seat.call_deferred(roster_specs)
+			"lan":
+				add_heading("This machine on the LAN")
+				for line in lan_addresses():
+					add_text(line, &"Strong")
+	var labels := Lines.label(go_id)
+	var go := UiKit.button(labels[0], func() -> void:
+		if on_go.is_valid():
+			on_go.call(self), labels[1])
+	go.name = "Go"
+	go.set_meta(&"big", true)
+	add_action(go)
+
+
+## This machine's LAN addresses, never an outside lookup (docs/UI_FLOW.md §4.3).
+static func lan_addresses() -> PackedStringArray:
+	var out := PackedStringArray()
+	for address in IP.get_local_addresses():
+		if address.contains(":") or address.begins_with("127.") or address.begins_with("169.254."):
+			continue
+		out.append(address)
+	if out.is_empty():
+		out.append(Lines.line("misc", "no_lan"))
+	return out
+
+
+func devices() -> Array:
+	return roster.devices() if roster != null else [MenuMemory.menu_device]
+
+
+func _dim_rounds() -> void:
+	if _rounds_row != null:
+		_rounds_row.modulate.a = 1.0 if rules.ammo_mode == MatchRules.AmmoMode.FIXED_PER_PASS else 0.45
+
+
+func _tick() -> void:
+	var s := stack()
+	if s != null:
+		s.sound.move()
+
+
+static func _bot_label(key: String) -> String:
+	match key:
+		"dummy":
+			return "Dummies — ride, nothing else"
+		"mobile":
+			return "Mobile — weave, no rifle"
+		"squire":
+			return "Squire — shoots back, loosely"
+		"knight":
+			return "Knight — a real duel"
+		_:
+			return "Champion — takes the head"

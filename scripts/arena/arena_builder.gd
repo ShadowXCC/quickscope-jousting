@@ -324,7 +324,9 @@ func _build_lighting() -> void:
 	sun.name = "Sun"
 	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(38.0), 0.0)
 	sun.light_energy = 1.1
-	sun.shadow_enabled = true
+	# Off on the Low preset (M14, Settings › Display): the one setting that buys back the most
+	# frame on a Deck, at the price of the horse looking pasted on.
+	sun.shadow_enabled = SettingsApply.shadows()
 	# [b]Two splits over 180 m, which is a Deck decision (M11).[/b] The default
 	# is four parallel splits over whatever range it is given, and each one is
 	# another pass over the shadow casters - on a 700 m lane with four riders,
@@ -336,7 +338,7 @@ func _build_lighting() -> void:
 	# longest pass.
 	#
 	# The arena's dressing casts none at all - see [ArenaDressing].
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_mode = SettingsApply.shadow_mode()
 	sun.directional_shadow_max_distance = 180.0
 	# Past the last split the shadow fades out rather than ending on a line.
 	sun.directional_shadow_fade_start = 0.8

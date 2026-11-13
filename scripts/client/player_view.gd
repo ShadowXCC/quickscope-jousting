@@ -73,8 +73,7 @@ func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: fl
 	# renderer decision in docs/DESIGN.md is about has to be restated here or a
 	# splitscreen half would quietly be drawn without it. MSAA is the one that
 	# matters most: the whole art direction is a silhouette read at 500 m.
-	_viewport.msaa_3d = ProjectSettings.get_setting(
-		"rendering/anti_aliasing/quality/msaa_3d", Viewport.MSAA_2X) as Viewport.MSAA
+	_viewport.msaa_3d = SettingsApply.msaa()
 	_viewport.scaling_3d_scale = render_scale
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	# This viewport is a window on the world, not a place input arrives: the
@@ -103,6 +102,30 @@ func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: fl
 	_hud = HUD_SCENE.instantiate()
 	_viewport.add_child(_hud)
 	_hud.setup(_sim, slot)
+
+
+## Swap the camera for `rig` (M14): the attract joust's cinematic one, which has no player
+## behind it. The old rig goes; a killcam still borrows the window through [method enter_replay]
+## and hands it back to this one.
+func use_rig(rig: CameraRig) -> void:
+	if _rig != null:
+		_rig.queue_free()
+	_rig = rig
+	_viewport.add_child(rig)
+	_rig.make_current()
+	if _scope != null:
+		_scope.setup(null, _rig)
+
+
+## The killcam's rig while one is playing, else null. The attract joust turns it for a trick shot.
+func replay_rig() -> CameraRig:
+	return _replay_rig
+
+
+## The 3D resolution, again (M14: it became a setting).
+func set_render_scale(scale: float) -> void:
+	if _viewport != null:
+		_viewport.scaling_3d_scale = scale
 
 
 ## Put the HUD at the size this view is actually being drawn at. Called once the
@@ -149,6 +172,11 @@ func apply_settings(p_settings: GameSettings) -> void:
 func _apply_settings() -> void:
 	if settings == null:
 		return
+	if _viewport != null:
+		# Both became settings at M14 (SettingsApply): the render scale, held by --render-scale
+		# when the command line names one, and multisampling, which the quality preset decides.
+		_viewport.scaling_3d_scale = SettingsApply.render_scale()
+		_viewport.msaa_3d = SettingsApply.msaa()
 	if _rig != null:
 		_rig.hip_fov = settings.fov_hip
 	if _replay_rig != null:
@@ -159,6 +187,8 @@ func _apply_settings() -> void:
 		_player.mouse_sensitivity = settings.mouse_sensitivity
 		_player.stick_sensitivity = settings.stick_sensitivity
 		_player.hip_fov = settings.fov_hip
+		_player.invert_y = settings.invert_y
+		_player.scope_toggle = settings.scope_toggle
 
 
 ## Hand this window to a killcam, looking out of [param ghost]'s eyes.
