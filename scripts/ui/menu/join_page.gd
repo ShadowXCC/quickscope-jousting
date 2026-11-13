@@ -4,6 +4,10 @@ class_name JoinPage
 ## ones newest first, and who at this machine is riding. Pressing a starred or recent host joins
 ## it; the star button (Y) stars a recent one or unstars a favourite. A join that fails comes
 ## back here with the reason (Boot, MenuMemory) - it no longer strands anybody in the arena.
+##
+## [b]And the rooms on the LAN (M15, docs/UI_FLOW.md §4.9)[/b], heard by a [LanScout] while this
+## page is up and listed first, because a room somebody on the same network just opened is the
+## likeliest thing to want. Every join from here is ready to be shown a lobby room.
 
 var address := "127.0.0.1"
 var port := NetTransport.DEFAULT_PORT
@@ -11,6 +15,9 @@ var roster: DeviceRoster
 
 var _address_field: LineEdit
 var _port_field: LineEdit
+var scout: LanScout
+var _lan_box: VBoxContainer
+var _lan_heard := PackedStringArray()
 
 
 func _init() -> void:
@@ -18,6 +25,14 @@ func _init() -> void:
 
 
 func _build() -> void:
+	scout = LanScout.new()
+	add_child(scout)
+	scout.changed.connect(_refresh_lan)
+	add_heading(Lines.line("misc", "on_the_lan"))
+	_lan_box = VBoxContainer.new()
+	_lan_box.name = "Lan"
+	add_row(_lan_box)
+	_fill_lan()
 	var prefs := MenuPages.prefs()
 	if prefs != null:
 		port = prefs.join_port
@@ -80,7 +95,78 @@ func _join(to: String, at: int) -> void:
 	if prefs != null:
 		prefs.remember(to, at)
 		prefs.join_port = at
-	MenuPages._ride({"mode": "join", "address": to, "port": at, "devices": roster.devices()})
+	MenuPages._ride({"mode": "join", "address": to, "port": at, "devices": roster.devices(),
+		"room": true})
+
+
+# --- The LAN (M15) ---
+
+## The rooms heard lately, as buttons. Built into a box of its own so the list can change under
+## a page somebody is using without rebuilding the rest of it.
+func _fill_lan() -> void:
+	for old in _lan_box.get_children():
+		_lan_box.remove_child(old)
+		old.queue_free()
+	_lan_heard = PackedStringArray()
+	var rooms := scout.listed() if scout != null else []
+	if rooms.is_empty():
+		_lan_box.add_child(UiKit.label(Lines.line("misc", "none_on_lan"), &"Crumb"))
+		return
+	for room: Dictionary in rooms:
+		var label := Lines.line("misc", "lan_room") % [String(room.name), int(room.seated), int(room.chairs),
+			"riding" if String(room.phase) == "riding" else String(room.rules)]
+		var b := UiKit.button(label, _join.bind(String(room.address), int(room.port)),
+			"%s:%d" % [room.address, room.port])
+		b.name = "LanRoom%d" % _lan_heard.size()
+		b.set_meta(&"lan_room", room)
+		_wire(b)
+		_lan_box.add_child(b)
+		_lan_heard.append("%s:%d" % [room.address, room.port])
+
+
+func _refresh_lan() -> void:
+	if _lan_box == null:
+		return
+	var focused := UiKit.focus_owner(self)
+	var keep := String(focused.name) if focused != null and _lan_box.is_ancestor_of(focused) else ""
+	_fill_lan()
+	chain(false)
+	if keep != "":
+		var again := _lan_box.get_node_or_null(keep) as Control
+		if again != null:
+			again.grab_focus()
+		else:
+			focus_first()
+
+
+## Every room button in the focus chain, not just the box's first: the box is one row to the page,
+## and a pad has to be able to walk down the list.
+func _focus_list() -> Array:
+	var list := super._focus_list()
+	var at := list.find(_lan_box)
+	if at >= 0:
+		list.remove_at(at)
+		var buttons := _lan_box.get_children().filter(func(c: Node) -> bool: return c is Button)
+		for i in buttons.size():
+			list.insert(at + i, buttons[i])
+	return list
+
+
+## Rooms the scout lists, for the checks: "address:port" each.
+func lan_rooms() -> PackedStringArray:
+	return _lan_heard
+
+
+## The room button for `address`:`port`, or null.
+func lan_button(address: String, at: int) -> Button:
+	if _lan_box == null:
+		return null
+	for b in _lan_box.get_children():
+		if b is Button and b.has_meta(&"lan_room"):
+			var room: Dictionary = b.get_meta(&"lan_room")
+			if String(room.address) == address and int(room.port) == at:
+				return b
+	return null
 
 
 func _star_typed() -> void:

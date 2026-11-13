@@ -8,8 +8,8 @@ class_name MenuPages
 ## and starts nothing itself, the rule the old lobby kept too: the arena is what starts a
 ## session, because netfox addresses state by node path.
 ##
-## The keys: ride_alone, duel, lists, couch, couch_rules, open_field, host, join, yard, spar,
-## custom, armory, tinkerer.
+## The keys: ride_alone, duel, lists, couch, open_field, host, join, yard, spar, custom, armory,
+## tinkerer. (Same Couch's rules page went at M15: the rules are the lobby room's now.)
 
 const TINTS := {
 	"duel": Color(0.72, 0.30, 0.28), "couch": Color(0.62, 0.48, 0.30),
@@ -21,7 +21,7 @@ const TINTS := {
 }
 
 ## Called with an intent: {"mode", "rules", "devices", "practice", "closed", "fill", "port",
-## "address"}. Boot sets it; nothing here rides without it.
+## "address", "room", "lan"}. Boot sets it; nothing here rides without it.
 static var launch := Callable()
 ## The settings file, for the Tinkerer and the menus' memory.
 static var settings: LocalSettingsStore = null
@@ -48,31 +48,26 @@ static func make(key: String) -> MenuPage:
 				{"id": "open_field", "go": _open.bind("open_field")}, {"id": "ranked", "locked": true}])
 		"couch":
 			page = SquireUpPage.new()
-		"couch_rules":
-			var rp := RulesPage.new()
-			rp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots"])
-			rp.rules = MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
-			rp.team_words = "couch"
-			rp.on_go = func(p: RulesPage) -> void:
-				_ride({"mode": "couch", "rules": p.rules, "closed": true, "fill": true,
-					"devices": MenuMemory.couch_devices})
-			page = rp
 		"open_field":
 			page = _tiles([{"id": "host", "go": _open.bind("host")},
 				{"id": "join", "go": _open.bind("join")}])
 		"host":
+			# The rules moved into the lobby room at M15 (decided at Start M15): the host edits them
+			# live there, and the room opens on the last ones it rode. What is left here is how to
+			# be found.
 			var hp := RulesPage.new()
-			hp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots", "fill", "range",
-				"free_ammo", "port", "roster", "lan"])
-			hp.rules = MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
+			hp.rows = PackedStringArray(["port", "announce", "roster", "lan"])
+			hp.rules = prefs().room() if prefs() else MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
 			hp.go_id = "host_go"
 			hp.port = prefs().host_port if prefs() else NetTransport.DEFAULT_PORT
+			hp.announce = prefs().host_lan if prefs() else true
 			hp.roster_specs = MenuMemory.last_devices
 			hp.on_go = func(p: RulesPage) -> void:
 				if prefs() != null:
 					prefs().host_port = p.port
-				_ride({"mode": "host", "rules": p.rules, "fill": p.fill, "port": p.port,
-					"devices": p.devices()})
+					prefs().host_lan = p.announce
+				_ride({"mode": "host", "rules": p.rules, "room": true, "lan": p.announce,
+					"port": p.port, "devices": p.devices()})
 			page = hp
 		"join":
 			page = JoinPage.new()
@@ -134,8 +129,6 @@ static func crumbs_for(key: String) -> PackedStringArray:
 			return PackedStringArray(["Multiplayer"])
 		"couch":
 			return PackedStringArray(["Multiplayer", "Local"])
-		"couch_rules":
-			return PackedStringArray(["Multiplayer", "Local", "Rules"])
 		"open_field":
 			return PackedStringArray(["Multiplayer", "Online casual"])
 		"host":

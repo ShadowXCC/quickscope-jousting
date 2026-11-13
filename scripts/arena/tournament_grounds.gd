@@ -75,6 +75,10 @@ var _settings: LocalSettingsStore
 var _volume_dialled := -1.0
 ## Whether a setting has moved since the file was last written (v0.13.2).
 var _settings_dirty := false
+## The lobby room (M15, docs/UI_FLOW.md §4.9), in every arena and dormant until there is one, and
+## what it puts over the arena: the Pavilion, the results, the chat feed, a spectator's camera.
+var _room: Room
+var _screen: RoomScreen
 
 
 func _ready() -> void:
@@ -172,6 +176,11 @@ func _ready() -> void:
 	_pause.leave_requested.connect(_on_leave_requested)
 	_pause.quit_requested.connect(_on_quit_requested)
 
+	# The room, before the session: it is addressed by path like everything else, and a host's first
+	# word to a joiner may be its room (M15). See Room.
+	_room = Room.new()
+	add_child(_room)
+
 	# Connect only now, with the riders already in the tree. Doing it the other
 	# way round means the host starts replicating to a peer whose riders do not
 	# exist yet; see NetClock.request_host.
@@ -219,6 +228,19 @@ func _ready() -> void:
 	if NetClock.requested_ready:
 		for slot in _sim.local_riders.size():
 			_sim.set_local_ready(true, slot)
+
+	# The room, or just the results for a session that has none (M15).
+	_room.begin(_sim, NetClock.requested_room and NetClock.is_server, NetClock.requested_closed,
+		NetClock.requested_lan)
+	_screen = RoomScreen.new()
+	add_child(_screen)
+	_screen.setup(_sim, _room, _split, _killcam, _mixer)
+	_screen.covering_changed.connect(_on_covering_changed)
+	_screen.leave.connect(_on_screen_leave)
+	_screen.ride_again.connect(_on_ride_again)
+	_pause.room = _room
+	if _screen.is_covering():
+		_on_covering_changed(true)
 
 
 ## The barrier is as long as the pass and withdrawn through a turnaround, so the
@@ -292,22 +314,48 @@ func _on_announced(line: String, sting: StringName, _weight: int, view: PlayerVi
 ## picked it in the lobby or on the command line and broadcast it with the seat
 ## mapping, so every peer can say what it is watching and a bot cannot differ
 ## between two accounts of the same match. See [member MatchRules.bot_key].
-func _on_seat_assigned(target: int, peer_id: int) -> void:
-	if peer_id != MatchSim.BOT_PEER_ID or not NetClock.is_server:
+func _on_seat_assigned(_target: int, _peer_id: int) -> void:
+	_drive_bots()
+
+
+## [b]Every chair, every time it could have changed (M15).[/b] Until the lobby room a bot sat
+## down once and never got up; now a bot makes way for a person who arrives, the host takes one
+## out of a chair, or swaps a squire for a champion without the chair changing hands. So the
+## drivers are reconciled with the table whenever the seats or the rules move: a bot's chair has
+## a driver of its own tier, and any other chair has none.
+func _drive_bots() -> void:
+	if not NetClock.is_server or _sim == null:
 		return
-	var rider := _sim.rider_for_target(target)
-	if rider == null or rider.get_node_or_null("BotRider") != null:
-		return
-	var bot := _sim.rules.bot()
-	var driver := BotRider.new()
-	driver.name = "BotRider"
-	driver.setup(rider, _sim, bot)
-	rider.add_child(driver)
-	_bots.append(driver)
-	print("[arena] lane %s %s: %s" % [
-		RailsPath.lane_name(Hitboxes.lane_of_target(target)),
-		Hitboxes.seat_name(Hitboxes.seat_of_target(target)),
-		bot.key()])
+	for target: int in SeatTable.TARGETS:
+		var rider := _sim.rider_for_target(target)
+		if rider == null:
+			continue
+		var driver := rider.get_node_or_null("BotRider") as BotRider
+		if _sim.seats.peer_of(target) != MatchSim.BOT_PEER_ID:
+			if driver != null:
+				_bots.erase(driver)
+				rider.remove_child(driver)
+				driver.queue_free()
+				# Left as it was, the bot's last throttle would drive the chair until somebody
+				# else's input arrives - or for ever, if nobody sits down.
+				rider.input.clear()
+			continue
+		var bot := _sim.rules.bot_for(target)
+		if driver != null and driver.bot != null and driver.bot.key() == bot.key():
+			continue
+		if driver != null:
+			_bots.erase(driver)
+			rider.remove_child(driver)
+			driver.queue_free()
+		driver = BotRider.new()
+		driver.name = "BotRider"
+		driver.setup(rider, _sim, bot)
+		rider.add_child(driver)
+		_bots.append(driver)
+		print("[arena] lane %s %s: %s" % [
+			RailsPath.lane_name(Hitboxes.lane_of_target(target)),
+			Hitboxes.seat_name(Hitboxes.seat_of_target(target)),
+			bot.key()])
 
 
 ## Fill every chair nobody is in, so practice is the match the rules describe.
@@ -333,6 +381,8 @@ func _raise_dummies() -> void:
 
 func _on_rules_published(_rules: MatchRules) -> void:
 	_raise_dummies()
+	# A chair's bot is a rule (M15): a new tier for a chair already held is a new driver.
+	_drive_bots()
 
 
 ## A player pressed ready. Ignored by the sim unless it is actually waiting on
@@ -379,6 +429,11 @@ func _on_skip_requested() -> void:
 ## as signals. What is left is deliberately shared - there is one window to
 ## close, one round to put back on the line, and one arena to add a bot to.
 func _unhandled_input(event: InputEvent) -> void:
+	# [b]A page over the arena owns the keys (M15).[/b] The room, the results and the chat handle
+	# their own; nothing here may answer under them - the pause menu least of all, which would open
+	# over the room with a second way out.
+	if _screen != null and _screen.is_covering():
+		return
 	if event.is_action_pressed(&"pause_menu"):
 		# Escape, or the pad's Start. One menu for the machine, whichever
 		# player asked for it - the same way leaving, resetting the round and
@@ -393,6 +448,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	# (v0.13.2). [PauseMenu] handles its own keys first and consumes the press
 	# that closes it, so returning here cannot trap a player in the menu.
 	if _pause != null and _pause.is_open():
+		return
+	# In a room the room starts matches, seats people and readies them; the machine-wide keys below
+	# are the command line's playtest keys, and would go round it.
+	if _room != null and _room.active:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+				and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _split != null and _split.uses_mouse() \
+				and not _sim.local_riders.is_empty():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
 	if event.is_action_pressed(&"ride_reset"):
 		# One key, two jobs, decided by whether there is a match left to ride:
@@ -552,6 +615,52 @@ func _flush_settings() -> void:
 	var err := _settings.flush()
 	if err != OK and _split != null:
 		_split.say("Could not save settings: error %d" % err)
+
+
+# --- The room's pages (M15) ---
+
+## A page went up over the arena or came down: the hands come off the controls under it, and the
+## cursor is the page's while it is up.
+func _on_covering_changed(covering: bool) -> void:
+	if _split != null:
+		_split.set_input_suspended(covering)
+	if covering:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif _split != null and _split.uses_mouse() and not _sim.local_riders.is_empty():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Out of the room or off the results page: where to, and what to say there.
+func _on_screen_leave(note: String, route: PackedStringArray) -> void:
+	if route.size() == 1 and route[0] == RoomScreen.TO_MAIN:
+		MenuMemory.route = PackedStringArray()
+	elif not route.is_empty():
+		MenuMemory.route = route
+	# A note needs a page to be said on, and a command-line session has no route: land on Join, as
+	# a failed join already does (M14).
+	if note != "" and MenuMemory.route.is_empty():
+		MenuMemory.route = PackedStringArray(["lists", "open_field", "join"])
+	_back_to_menus(note)
+
+
+## The results page's RIDE AGAIN, for a session that is not a room: the rematch R always was.
+func _on_ride_again() -> void:
+	if NetClock.is_server and _sim.match_over():
+		_sim.restart_match()
+
+
+## What Discord says while a page is over the arena (docs/UI_FLOW.md §6), or empty for the match.
+func menu_line() -> String:
+	return _screen.menu_line() if _screen != null else ""
+
+
+## The room, for the checks and tools/menu_shots.sh.
+func room() -> Room:
+	return _room
+
+
+func room_screen() -> RoomScreen:
+	return _screen
 
 
 # --- Connecting, and a join that fails (M14) ---

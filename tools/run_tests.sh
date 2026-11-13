@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs every check: scripts compile, the Discord check, gdUnit4 unit tests, the
-# pause check, the M11 pageant check,
+# pause check, the M14 menu check, the M15 room check, the M11 pageant check,
 # the M9 migration check, the M8 armory check,
 # the M7 bot check, the
 # M6 split check, the M5 team check, the M4 match check, the
@@ -69,6 +69,13 @@ sleep 3
 step "M14 menu check: every page by pad, every ride as promised, settings that stick"
 tools/menu_check.sh 2>&1 | tail -4 | grep -E "menu check: (PASS|FAIL)" \
 	|| failed+=("menu check")
+sleep 3
+
+step "M15 room check: three riders meet on the LAN, ride, read the same results, go again"
+# M15's done-when: a lobby room at 80 ms / 5% found by LAN discovery, a late joiner who spectates
+# and is then shown the door, and a host who closes the room. Four processes, a few minutes.
+tools/room_check.sh 2>&1 | tail -2 | grep -E "room check: (PASS|FAIL)" \
+	|| failed+=("room check")
 sleep 3
 
 step "M13 ground check: the ground is generated, placed, desaturated and bare"

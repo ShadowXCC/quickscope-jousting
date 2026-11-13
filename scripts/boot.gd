@@ -66,6 +66,14 @@ class_name Boot
 ##                           keys MenuPages knows (tools/menu_shots.sh) (M14)
 ##   --profile-menu[=SEC]    measure the main menu with its attract joust instead
 ##                           of a match - the Deck number M14 owes (M14)
+##   --room                  open a --host session in a lobby room, as Open Field
+##                           does; a --join is shown the host's room if it has one
+##                           (M15)
+##   --lan=on|off            whether a --room host announces itself on the LAN,
+##                           default on (M15)
+##   --name=NAME             what the first local player is called in the room and
+##                           on the results, instead of the profile's name (M15)
+##   --name2=NAME            the same for the second
 ##
 ## And the handover M9's done-when kills a host mid-round to see. Four peers on
 ## one machine cannot all listen on one port, so a successor is told which one is
@@ -110,6 +118,9 @@ class_name Boot
 ##   ./QuickscopeJousting.x86_64 -- --profile-menu=20
 
 const ARENA := "res://scenes/arena/tournament_grounds.tscn"
+## Machines a lobby room takes besides the host's (M15): four chairs, and room on the bench for
+## late joiners to watch from. ENet's own cap is far above it.
+const ROOM_PEERS := 8
 ## How long a big confirm's airhorn is given before the scene changes under it.
 const LAUNCH_HOLD_SEC := 0.45
 
@@ -135,6 +146,11 @@ var _no_intro := false
 var _open_route := PackedStringArray()
 ## --profile-menu: measure the menu rather than a match.
 var _profile_menu := false
+## --room and --lan, or what the menus launched (M15).
+var _in_room := false
+var _lan := true
+## --name, --name2: slot -> name for this run, never saved (M15).
+var _names := {}
 ## Whether the command line named a render scale, which then wins over the
 ## setting for the run (SettingsApply.render_override).
 var _render_named := false
@@ -443,6 +459,8 @@ func launch(intent: Dictionary) -> void:
 	if intent.has("rules"):
 		_rules = intent.rules as MatchRules
 	_practice = bool(intent.get("practice", false))
+	_in_room = bool(intent.get("room", false))
+	_lan = bool(intent.get("lan", true))
 	NetClock.requested_mode = String(intent.get("mode", ""))
 	NetClock.requested_fill = bool(intent.get("fill", false))
 	if _settings != null:
@@ -606,6 +624,15 @@ func _parse_args() -> String:
 			_attract_flag = arg.split("=", true, 1)[1].to_lower() if arg.contains("=") else "on"
 		elif arg == "--no-intro":
 			_no_intro = true
+		elif arg == "--room":
+			_in_room = true
+		elif arg.begins_with("--lan="):
+			var lan := arg.split("=", true, 1)[1].to_lower()
+			_lan = lan != "off" and lan != "0" and lan != "false"
+		elif arg.begins_with("--name="):
+			_names[0] = arg.split("=", true, 1)[1]
+		elif arg.begins_with("--name2="):
+			_names[1] = arg.split("=", true, 1)[1]
 		elif arg.begins_with("--menu="):
 			_open_route = PackedStringArray(arg.split("=", true, 1)[1].split(",", false))
 		elif arg == "--profile-menu" or arg.begins_with("--profile-menu="):
@@ -686,9 +713,11 @@ func _host(closed := false) -> void:
 		"closed" if closed else "on port %d" % _port])
 	_hand_over_devices()
 	NetClock.requested_ready = _auto_ready
-	NetClock.request_host(_port, 4, build_transport(), _practice, _rules, closed)
+	NetClock.request_host(_port, ROOM_PEERS if _in_room else 4, build_transport(), _practice, _rules, closed)
 	if closed:
 		NetClock.migration_enabled = false
+	NetClock.requested_room = _in_room
+	NetClock.requested_lan = _lan
 	get_tree().change_scene_to_file(ARENA)
 
 
@@ -700,6 +729,7 @@ func _join(address: String) -> void:
 	_hand_over_devices()
 	NetClock.requested_ready = _auto_ready
 	NetClock.request_join(address, _port, build_transport())
+	NetClock.requested_room = _in_room
 	get_tree().change_scene_to_file(ARENA)
 
 
@@ -715,6 +745,15 @@ func _hand_over_devices() -> void:
 	NetClock.requested_loadouts = _session_loadouts()
 	NetClock.requested_stats_path = _stats_path
 	NetClock.requested_settings_path = _settings_path
+	# What the room and the results call this machine's players: their profiles, unless the command
+	# line named them for this run (M15).
+	var names: Array = []
+	for slot in range(_devices.size()):
+		var named := String(_names.get(slot, ""))
+		if named == "" and _store != null:
+			named = _store.profile_name(mini(slot, ProgressionStore.SLOTS - 1))
+		names.append(named)
+	NetClock.requested_names = names
 	# Identity and the successor's port, for a handover (M9). The token is only
 	# overridden when a flag named one: NetClock mints one for itself, and a
 	# harness names them so a log reads "alice" rather than a number.

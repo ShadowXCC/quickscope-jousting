@@ -127,6 +127,28 @@ var requested_fill := false
 ## "host", "join", or "" for the command line.
 var requested_mode := ""
 
+## Whether this session opens in a lobby room (M15, docs/UI_FLOW.md §4.9): Open Field and Same
+## Couch from the menus, and [code]--room[/code] on the command line. A host with it on runs the
+## room; a joiner with it on is ready to be shown one, and stays in the plain arena if the host it
+## reached has none.
+var requested_room := false
+
+## Whether an Open Field host announces itself on the LAN (M15; a toggle on the Host page, decided
+## at Start M15). Closed sessions never do, whatever this says.
+var requested_lan := true
+
+## What this machine's players are called in the room and on the results page, in slot order:
+## their profile names, or [code]--name[/code]. Empty entries fall back to the profile.
+var requested_names: Array = []
+
+## Whether a lost host closes the session instead of being handed over (M15).
+##
+## [b]The room is not a match, and migration stays an in-match feature[/b] (settled at Start
+## M15: "the host leaving the room closes it"). [Room] holds this while its doors are open and
+## lets go while a match rides, on every peer, so a host who walks out of the room ends it with
+## "The host fled" rather than electing somebody to keep an empty lobby going.
+var migration_held := false
+
 ## The address a join is dialling, for the Connecting page and a failure's note (M14).
 var requested_join_address := ""
 
@@ -196,6 +218,17 @@ var requested_settings_path := ""
 
 ## What to connect as, once somebody is ready for it. See [method request_host].
 var _pending := {}
+
+## Which bringing-up this is: bumped by every [method _begin], [method close] and [method suspend].
+##
+## [b]A session attempt that has been given up on must not come back (M15).[/b] [method _begin]
+## awaits - the far end, then netfox's clock - and a join that was refused is reported at once
+## while its wait for an answer runs on for [constant CONNECT_TIMEOUT]. Leave, host a room, and
+## ten seconds later that old wait woke, found the new host's peer connected, started a clock that
+## was already running, failed, and suspended the new session out from under the room. Found by
+## tools/menu_shots.sh, which hosts a room straight after a join to nobody. An attempt now checks
+## it is still the current one each time it wakes, and leaves quietly if not.
+var _epoch := 0
 
 ## The port this peer brought the session up on, so a successor can reuse it.
 var _session_port := NetTransport.DEFAULT_PORT
@@ -313,6 +346,12 @@ func migration_port() -> int:
 	return requested_migration_port if requested_migration_port > 0 else _session_port
 
 
+## The port this session is on: what a host listens on, or what a client dialled (M15: what the
+## LAN beacon announces).
+func session_port() -> int:
+	return _session_port
+
+
 ## Take the session down without reporting a failure, keeping what it would take
 ## to bring another one up.
 ##
@@ -323,6 +362,7 @@ func migration_port() -> int:
 ## single line that has to remember to check one. The arena is still standing and
 ## nothing has been freed; it resumes mid-match when a new clock starts.
 func suspend() -> void:
+	_epoch += 1
 	# [b]Unconditionally, not only when the session came up.[/b] netfox's clock
 	# is started partway through [method _begin] and keeps emitting ticks once it
 	# has been, whether or not this ever reached [member is_up] - and a tick loop
@@ -479,7 +519,9 @@ func _rebuild_link() -> NetTransport:
 ## it: a migration is disarmed, so nothing tries to take over a match that is
 ## being left deliberately.
 func close() -> void:
+	_epoch += 1
 	migration_armed = false
+	migration_held = false
 	# A frozen tree outlives this scene, so the pause is lifted even on the way
 	# out: a menu that quit a match while it was frozen would otherwise hand
 	# Boot a paused lobby. No realignment, because there is no tick to go back
@@ -512,6 +554,8 @@ func describe() -> String:
 ## [param connect_timeout] is how long a client waits for the far end. A
 ## migration passes a short one: it has other candidates to try.
 func _begin(t: NetTransport, connect_timeout: float = CONNECT_TIMEOUT) -> Error:
+	_epoch += 1
+	var epoch := _epoch
 	transport = t
 	is_server = t.is_server()
 	multiplayer.multiplayer_peer = t.peer()
@@ -531,6 +575,9 @@ func _begin(t: NetTransport, connect_timeout: float = CONNECT_TIMEOUT) -> Error:
 			# Whichever lands first wins; the timer is what turns a dead host
 			# into a reported failure instead of a hang.
 			await _race(multiplayer.connected_to_server, timeout.timeout)
+			if epoch != _epoch:
+				# Given up on while it waited: somebody closed it, or another session began.
+				return ERR_UNAVAILABLE
 			if multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 				if connect_timeout < CONNECT_TIMEOUT:
 					# A candidate that did not answer. The caller has an order
@@ -542,6 +589,8 @@ func _begin(t: NetTransport, connect_timeout: float = CONNECT_TIMEOUT) -> Error:
 
 	# Awaited because on a client this returns only once the initial sync is in.
 	var start_err: int = await NetworkTime.start()
+	if epoch != _epoch:
+		return ERR_UNAVAILABLE
 	if start_err != OK:
 		# Torn down before reporting, for the reason suspend() gives: a clock
 		# that half-started would otherwise tick against this dead peer for the
@@ -603,7 +652,7 @@ func _on_connection_failed() -> void:
 
 ## The host has gone. A handover if anything is standing by, a failure if not.
 func _on_server_disconnected() -> void:
-	if migration_armed and migration_enabled:
+	if migration_armed and migration_enabled and not migration_held:
 		# [HostMigration] takes it from here, and suspends the session itself -
 		# it has to, because the clock has to stop before anything else happens.
 		print("[net] the host has gone; standing by to re-form")

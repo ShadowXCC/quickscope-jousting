@@ -2,7 +2,8 @@ extends MenuPage
 class_name SquireUpPage
 ## Same Couch's first step (M14, docs/UI_FLOW.md §4.3): who is on the sofa. Whoever is driving
 ## the menus holds the first chair; a pad press takes the next; P frees the keyboard. Then the
-## rules. In M15 this becomes the local lobby room.
+## Pavilion - Same Couch's lobby room from M15, closed like every couch session - where the chairs,
+## the rules, the bots and readiness are settled over the arena itself.
 
 var roster: DeviceRoster
 
@@ -16,8 +17,10 @@ func _build() -> void:
 	var labels := Lines.label("couch_next")
 	var next := UiKit.button(labels[0], func() -> void:
 		MenuMemory.couch_devices = roster.devices()
-		var s := stack()
-		if s != null:
-			MenuPages._open("couch_rules"), labels[1])
+		var prefs := MenuPages.prefs()
+		MenuPages._ride({"mode": "couch", "room": true, "closed": true, "devices": roster.devices(),
+			"rules": prefs.couch() if prefs != null else MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")}),
+		labels[1])
+	next.set_meta(&"big", true)
 	next.name = "Next"
 	add_action(next)

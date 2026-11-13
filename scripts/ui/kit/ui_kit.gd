@@ -643,6 +643,17 @@ static func text_field(text: String, value: String, on_changed: Callable, max_le
 	return row
 
 
+## Put away any tooltip showing under [param root]. Hidden rather than freed: the viewport owns
+## the popup and frees it itself. See [method MenuStack._input] for why.
+## Returns how many tooltips there were, shown or already put away and not yet freed.
+static func hide_tooltips(root: Node) -> int:
+	var found := root.find_children("*", "PopupPanel", true, false)
+	for popup in found:
+		if (popup as Window).visible:
+			(popup as Window).hide()
+	return found.size()
+
+
 ## The LineEdit in a text_field row.
 static func field_of(row: Control) -> LineEdit:
 	return row.get_node_or_null(^"Field") as LineEdit

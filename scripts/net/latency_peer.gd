@@ -61,6 +61,8 @@ var _rng := RandomNumberGenerator.new()
 
 # Outgoing, each entry [release_usec, peer, mode, channel, bytes].
 var _queue: Array[Array] = []
+## Peers that have left, so a held packet for one of them is not released (M15).
+var _gone := {}
 var _last_release_usec := 0
 
 # Godot sets these on the peer and then calls put_packet, so they have to be
@@ -80,7 +82,10 @@ func setup(inner: MultiplayerPeer, server: bool, rng_seed: int = 0) -> void:
 	# Relayed rather than re-signalled from scratch: MultiplayerAPI listens to
 	# whichever peer it was given, which is this one, not the peer underneath.
 	_inner.peer_connected.connect(func(id: int) -> void: peer_connected.emit(id))
-	_inner.peer_disconnected.connect(func(id: int) -> void: peer_disconnected.emit(id))
+	_inner.peer_disconnected.connect(func(id: int) -> void:
+		_gone[id] = true
+		peer_disconnected.emit(id))
+	_inner.peer_connected.connect(func(id: int) -> void: _gone.erase(id))
 
 
 
@@ -95,6 +100,12 @@ func _release_due() -> void:
 	var now := Time.get_ticks_usec()
 	while not _queue.is_empty() and _queue[0][0] <= now:
 		var entry: Array = _queue.pop_front()
+		# [b]A packet held for a peer that has since left is dropped here, as ENet would never have
+		# been asked to send it (M15).[/b] Without the delay the multiplayer API stops addressing a
+		# peer the moment it goes; with it, a kicked player's last few hundred milliseconds of
+		# traffic were released after the door shut, and ENet answered each with an error.
+		if int(entry[1]) > 0 and _gone.has(int(entry[1])):
+			continue
 		_inner.set_target_peer(entry[1])
 		_inner.set_transfer_mode(entry[2])
 		_inner.set_transfer_channel(entry[3])

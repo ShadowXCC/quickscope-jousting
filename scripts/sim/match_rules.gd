@@ -129,6 +129,15 @@ const MODE_KEYS := {
 ## pass: a rider is not short of ammunition until they choose a drip.
 @export var free_ammunition := false
 
+## Which bot sits in which chair, when the host has said (M15, docs/UI_FLOW.md §4.9): target id
+## -> a [BotDifficulty] key. A chair not in here that a bot fills gets [member bot_key].
+##
+## [b]A rule, so it travels the way [member bot_key] does[/b] - with the seat mapping, to every
+## peer - and survives a migration for nothing: a successor already holds the rules it was last
+## sent. The lobby room's host puts a squire in one chair and a champion in another; the old one
+## tier for every empty chair is what this falls back to.
+var chair_bots := {}
+
 
 static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3, team: int = 1,
 		bot: String = "mobile", with_range: bool = false,
@@ -157,10 +166,23 @@ func is_teams() -> bool:
 ## there is one place the table is read - the same reason the ammunition rule is
 ## an enum here and a supply decision in [method pass_start_supply].
 func bot() -> BotDifficulty:
-	var difficulty := BotDifficulty.from_key(bot_key)
+	return _difficulty(bot_key)
+
+
+## The bot in [param target]'s chair: the host's pick for that chair, else [member bot_key].
+func bot_for(target: int) -> BotDifficulty:
+	return _difficulty(bot_key_for(target))
+
+
+func bot_key_for(target: int) -> String:
+	return String(chair_bots.get(target, bot_key))
+
+
+func _difficulty(key: String) -> BotDifficulty:
+	var difficulty := BotDifficulty.from_key(key)
 	if difficulty != null:
 		return difficulty
-	push_warning("[rules] unknown bot '%s', filling chairs with mobile targets" % bot_key)
+	push_warning("[rules] unknown bot '%s', filling chairs with mobile targets" % key)
 	return BotDifficulty.of(BotDifficulty.Kind.MOBILE)
 
 
@@ -248,12 +270,22 @@ func pass_start_supply(_pass_index: int) -> Array:
 
 
 func to_dict() -> Dictionary:
-	return {
+	var d := {
 		"ammo": int(ammo_mode), "rounds": rounds_per_pass,
 		"wins": rounds_to_win, "team": team_size,
 		"bot": bot_key, "range": practice_range,
 		"free_ammo": free_ammunition,
 	}
+	# Only when there is something in it, so a dictionary from before M15 - and every check that
+	# compares one - reads exactly as it did.
+	if not chair_bots.is_empty():
+		d["chairs"] = chair_bots.duplicate()
+	return d
+
+
+## A copy that shares nothing, for a page that edits rules the sim is still riding under.
+func copy() -> MatchRules:
+	return MatchRules.from_dict(to_dict())
 
 
 static func from_dict(d: Dictionary) -> MatchRules:
@@ -268,6 +300,16 @@ static func from_dict(d: Dictionary) -> MatchRules:
 	if not BotDifficulty.KEYS.has(key):
 		push_warning("[rules] unknown bot '%s' from the host, using mobile" % key)
 		key = "mobile"
-	return MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)), int(d.get("wins", 3)),
+	var rules := MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)), int(d.get("wins", 3)),
 		int(d.get("team", 1)), key, bool(d.get("range", false)),
 		bool(d.get("free_ammo", false)))
+	# Every entry checked, like the key above: a chair this build has no seat for, or a bot it
+	# does not know, is dropped rather than drawn.
+	var chairs: Variant = d.get("chairs", {})
+	if chairs is Dictionary:
+		for target: Variant in chairs:
+			var chair := int(target)
+			var bot := str((chairs as Dictionary)[target])
+			if SeatTable.TARGETS.has(chair) and BotDifficulty.KEYS.has(bot):
+				rules.chair_bots[chair] = bot
+	return rules

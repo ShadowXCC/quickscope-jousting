@@ -63,7 +63,7 @@ func test_cancel_on_a_page_takes_it_off() -> void:
 
 # --- Every page ---
 
-const KEYS := ["ride_alone", "duel", "lists", "couch", "couch_rules", "open_field", "host", "join",
+const KEYS := ["ride_alone", "duel", "lists", "couch", "open_field", "host", "join",
 	"yard", "spar", "custom", "armory", "tinkerer"]
 
 
@@ -86,7 +86,9 @@ func test_every_tile_has_words_in_lines_json() -> void:
 	for id: String in ["ride_alone", "lists", "yard", "armory", "tinkerer", "rage_quit", "duel",
 			"long_ride", "tourney", "couch", "open_field", "ranked", "host", "join", "pell",
 			"moving", "spar", "custom", "squire", "knight", "champion", "ride", "host_go",
-			"join_go", "couch_next", "resume", "leave"]:
+			"join_go", "couch_next", "resume", "leave", "ready", "unready", "start", "leave_room",
+			"close_room", "fill_bots", "kick", "chat", "to_room", "ride_again", "change_setup",
+			"main_menu", "watch"]:
 		var words := Lines.label(id)
 		# A missing label reads as its key and no subtitle (Lines.label), so the subtitle is what
 		# says the line is really there.

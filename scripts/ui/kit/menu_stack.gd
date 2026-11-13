@@ -50,6 +50,24 @@ func _ready() -> void:
 
 func _input(event: InputEvent) -> void:
 	Glyphs.note(event)
+	# [b]A key or a pad puts a tooltip away before the GUI sees the press (M15).[/b] A tooltip is
+	# a popup, and a popup closes on ui_cancel and swallows it - so a pad player's first Back did
+	# nothing whenever one was up. And one is up more often than a cursor moves: a page lays itself
+	# out from the origin, so a cursor resting there "hovers" whatever is built under it, and the
+	# lobby room rebuilds its rows on every ready and every line of chat. Found by
+	# tools/menu_check.sh, whose first B on the Pavilion went nowhere.
+	#
+	# Hiding the popup is not enough: the viewport still holds it as its tooltip, and still spends
+	# the next cancel on closing it (measured: d-pad presses pass, the cancel does not). So while a
+	# tooltip is about, this stack takes the cancel itself and gives it to the page it meant.
+	if (event is InputEventKey or event is InputEventJoypadButton) and event.is_pressed():
+		var tips := UiKit.hide_tooltips(self)
+		var page := top() as MenuPage
+		if tips > 0 and page != null and page.is_visible_in_tree() and event.is_action_pressed(&"ui_cancel"):
+			var focus := UiKit.focus_owner(page)
+			if not (focus is LineEdit and (focus as LineEdit).is_editing()):
+				get_viewport().set_input_as_handled()
+				page.back()
 
 
 func _refit() -> void:

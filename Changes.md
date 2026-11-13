@@ -1,5 +1,84 @@
 # Changes
 
+## 0.15.0 - M15: the lobby room and the results (2026-11-13)
+
+Open Field and Same Couch now meet in a lobby room, **the Pavilion**, before
+they ride, and every match ends on a results page instead of a banner.
+
+**The room**
+- A full-screen page over the arena itself, with the horses waiting on the
+  line behind it. There's no loading between the room and the match, so a
+  rematch is instant.
+- Your riders, the chairs, who's in the room and where they are (ready,
+  reading the results, on the bench, watching), the rules, and the chat.
+- READY for everyone. START for the host, once everyone seated is ready,
+  then a 3 second countdown. Any change cancels it.
+- The host edits the rules live. Everyone sees it and everyone is
+  un-readied.
+- The host can put a bot of any tier in any empty chair, or fill them all.
+  A person who arrives to a full room takes a bot's chair.
+- The host can show a player the door. They're barred from that room.
+- Chat: fourteen quick lines, or type your own (Enter sends; a pad gets the
+  on-screen keyboard). Mid-match, lines fade in at the lower left; you send
+  from the room, the results or the pause menu. Late arrivals see what was
+  said before.
+- Join lists rooms on your LAN. The Host page can turn that off.
+- Join a match already riding and you spectate: a cinematic camera, and
+  LB/RB to ride along with any rider. You get a chair when it ends.
+- The host leaving the room closes it: "The host fled". A host lost
+  mid-match still hands over, and the new host keeps the room.
+- Discord shows "In the lobby (3/4)".
+
+**The results**
+- Final score, a table of every rider's kills, headshots, no-scopes and
+  horse hits, and callouts like "Horse's least favourite".
+- In a room, everyone reads the same page, then goes back in on their own.
+- Duel and practice offer Ride again, Change setup and Main menu.
+- The last kill's killcam plays first.
+
+**Menus**
+- Host a Joust is now just the port, Show on the LAN, who's at this machine,
+  and your addresses. The rules moved into the room, which opens on the last
+  ones you rode.
+- Same Couch goes from Squire Up straight to a local room.
+- New flags: `--room` (a `--host` session as a room), `--lan=off`,
+  `--name=`, `--name2=`. Without `--room`, `--host` and `--join` work as before.
+
+**Fixed along the way**
+- With a tooltip up, a pad's first Back did nothing (the tooltip ate it).
+- The debug link released a departed player's last packets after they left.
+
+**Verified**
+- `tools/room_check.sh`, M15's done-when: four real arenas at 80 ms / 5%
+  loss, 65 checks. Two joiners find the host's room on the LAN with no
+  address given, sit down, chat, get un-readied by a live rule change, ride
+  a 2v2, and all four peers read the same results (one digest), go back in
+  and ride the rematch. A late joiner spectates, rides along, gets the bot's
+  chair, is kicked, then barred coming back. The host closes the room and
+  everyone lands on Join with "The host fled."
+- `tools/run_tests.sh` on v0.14.0 and on M15 gives the same result in every
+  section: 182 scripts, 585 gdUnit4 cases (30 new), the menu check (Host,
+  Join and Same Couch now land in the room), and every multi-process check.
+  One check failed identically on both: the 250 ms shot check fell below its
+  own hit floor (8 of 12) inside the suite. Alone it passes on both, twice
+  each, interleaved.
+- `tools/menu_shots.sh` shoots 35 pages now, room and results included, and
+  they were looked at. That found and fixed results rows that wrapped out of
+  their columns, quick chat printed bigger than typed chat, a "press any key"
+  prompt showing through the room, and the chat feed sitting on the debug
+  readout.
+- Linux and Windows builds export. The Linux build hosts a room and a second
+  copy joins it; the Windows build boots under Wine.
+
+**Noticed**
+- Bot against bot in 2v2, on a fixed supply, barely ends: the seconds'
+  shields soak up nearly every shot. That's balance, not M15, and worth a
+  look.
+
+**Owed**
+- The Deck number, now owed an eighth time, unchanged from 0.14.0.
+- Only a human can judge the room's music and the mix.
+
 ## 0.14.0 - M14: the main menu, generated, over a live joust (2026-11-13)
 
 The old lobby panel is gone. The game now opens on an intro (the emblem slams in,

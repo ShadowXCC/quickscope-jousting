@@ -69,6 +69,9 @@ var ui_scale := 1.0
 var _herald_left := 0.0
 ## Put up by a round or a match ending, and cleared when the next one forms.
 var _banner := ""
+## Whether this match is a lobby room's (M15): the room page owns readiness, so the forming prompt
+## stays quiet. Set by the arena.
+var in_room := false
 
 @onready var _round_label: Label = $Score/Round
 @onready var _pennants_a: HBoxContainer = $Score/PennantsA
@@ -423,6 +426,9 @@ func _refresh_banner() -> void:
 
 ## What the arena is waiting for, on the line before the first round.
 func _forming_prompt() -> String:
+	# In a lobby room the Pavilion asks for readiness, and no key on the line answers it (M15).
+	if in_room:
+		return ""
 	if sim.awaiting_ready(slot):
 		return _ready_prompt()
 	var theirs := RailsPath.opposing_lane(_mine())

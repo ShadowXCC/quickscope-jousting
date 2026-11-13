@@ -6,10 +6,10 @@ what the game can already do), **M15** (the lobby room and the results page) and
 (the Armory rework and rebinding). The milestone rows and their done-when checks are in
 [DESIGN.md](DESIGN.md#milestones). Section numbers here are what code comments cite.
 
-**M14 is built (v0.14.0).** Its question round settled the drafts it owned; each is recorded
-where it was decided, marked **settled at Start M14**. M15 and M16 are not built, and their
-drafts still wait for their own rounds. The labels and the joke lines went in as drafted, for
-review in `resources/ui/lines.json`.
+**M14 is built (v0.14.0), and M15 (v0.15.0).** Each question round settled the drafts it owned;
+each answer is recorded where it was decided, marked **settled at Start M14** or **settled at
+Start M15**. M16 is not built, and its drafts still wait for their own round. The labels and the
+joke lines went in as drafted, for review in `resources/ui/lines.json`.
 
 ## 1. Everywhere
 
@@ -186,8 +186,8 @@ honorifics arrive in M16), and a small version string in another.
   bot in a chair does today.
 - **Leaving any match** (settled at Start M14) lands back on the page it was launched from,
   with the stack rebuilt and the last pick focused (`MenuMemory`), so "one more" is one press.
-- **After the match:** today's "R — RIDE AGAIN" until M15. From M15 it is the results page
-  (§4.8), then Ride again / Change tier / Main menu.
+- **After the match:** the results page (§4.8, built at M15), then Ride again / Change setup /
+  Main menu. Change setup lands on the page the ride was picked from (the tier pick, here).
 
 ### 4.3 The Lists (Multiplayer)
 
@@ -203,8 +203,10 @@ honorifics arrive in M16), and a small version string in another.
   chair), a pad press joins, P frees the keyboard. Then a rules page: 1v1 couch duel, or 2v2
   with the pair on one horse, first-to-N, ammo, and a bot tier for empty chairs. Then the
   arena, as a closed session (§5).
-- **M15:** this becomes a *local* lobby room (§4.9) with the same claims, seats and ready,
-  and still closed.
+- **M15 (built):** *Squire up* is unchanged, and its button now goes straight to a *local*
+  lobby room (§4.9): the chairs, the rules, the bots and readiness, over the arena, still
+  closed. The separate rules page went - the rules are the room's. The last couch rules are
+  remembered.
 
 **Open Field:** two tiles.
 - **HOST A JOUST:** the rules (everything today's lobby offers), the port (default 47910;
@@ -212,13 +214,16 @@ honorifics arrive in M16), and a small version string in another.
   (M6).
   - **The host's own address:** the page shows this machine's LAN address(es). There is
     no external IP lookup, since that would contact an outside service.
-  - **M14** goes straight to the arena, forming up there as today. **M15** goes to the
-    lobby room.
+  - **M15 (built):** goes to the lobby room. The rules moved into the room, where the host
+    edits them live (settled at Start M15); the room opens on the last rules the host rode.
+    What is left on this page is how to be found: the port, **Show on the LAN** (a toggle,
+    default on - settled at Start M15), who is at this machine, and its addresses.
 - **JOIN A JOUST:**
   - an address field, a port field, **recent** addresses (newest first) and **favourites**
     (named, starred)
   - the same *On this machine* roster
-  - **M15** adds **LAN discovery** (§4.9)
+  - **M15 (built):** **On the LAN** at the top: every room heard lately, by host name, how
+    full it is and its rules ("riding" while a match is on), one press to join
   - **Connecting:** a "Connecting…" page. A failed join returns to Join with the reason.
     Until M14 a join that failed inside the arena stranded the player there.
   - **Typing on a pad** (settled at Start M14): a full on-screen keyboard (`KeyboardPage`), one
@@ -291,47 +296,89 @@ A confirm page titled "RAGE QUIT?". It offers **Stay and fight** (focused first)
 **Flee the realm**. Cancel on the main menu opens it, so a stray Back press never quits the
 game.
 
-### 4.8 Results (M15)
+### 4.8 Results (M15, built)
 
-The final score and each rider's kills, headshots, no-scopes and horse hits, plus joke
-callouts ("Most no-scopes", "Horse's least favourite"). Online and Same Couch then return to
-the lobby room. Duel and Practice offer Ride again / Change setup / Main menu. It replaces
-the HUD's "THE MATCH IS YOURS … R — RIDE AGAIN" banner.
+The final score and each rider's kills, headshots, no-scopes and horse hits, as a table, plus the
+callouts ("Most no-scopes", "Horse's least favourite", from `lines.json`). It replaces the HUD's
+"THE MATCH IS YOURS … R — RIDE AGAIN" banner, in every arena session.
 
-### 4.9 The lobby room (M15)
+- **Online and Same Couch** go back to the lobby room. **Each player continues alone** (settled at
+  Start M15): the room shows who is still "reading the scroll", and the host cannot START while
+  anybody seated is.
+- **Duel and Practice** offer Ride again / Change setup / Main menu.
+- **Everybody reads the same page.** Every peer counts the match (`MatchTally`, with the same
+  credits as the save file); a room's host publishes its count, so the page is one dictionary sent
+  once. A Duel, a practice and a command-line session read their own.
+- **The final killcam plays first.** Results that arrive while it runs wait for it, and so does the
+  room page, which would cover it just the same.
 
-Online (Open Field) and local (Same Couch). Duel and Practice skip it.
+### 4.9 The lobby room (M15, built)
 
+Online (Open Field) and local (Same Couch). Duel and Practice skip it. Its title is **The
+Pavilion**.
+
+- **Over the arena, not in the menus** (settled at Start M15). The plan had the session start in
+  the menus and cross into the arena and back each match; the room is instead a full-screen page
+  over the arena the session already lives in, with the horses on the line behind it. There is no
+  scene change between room and match, a rematch has nothing to load, a late joiner is a spectator
+  by construction, and the `tests/net` harnesses - which build a `MatchSim` of their own - never
+  meet it. The architecture risk this section named went with the scene change.
 - **The baseline:**
-  - a roster of gamertags
-  - seats: lane A / B × shooter / second in 2v2, which moves seat claiming out of the arena
-  - ready toggles
-  - the host starts the match once everyone is ready, with a short countdown
-- **The host edits rules live.** Every player sees the change, and any change un-readies
-  everyone.
+  - a roster of names (profile names; `--name` on the command line) and where each one is: ready,
+    not ready, reading the scroll, on the bench, watching
+  - **Your riders:** the chair each player at this machine is in, stepped left and right through
+    the free chairs and the bots'
+  - **The chairs:** who is in each, ready marked with a tick
+  - **READY** for everybody; **START** for the host, lit once everyone seated is ready and back
+    from the results. **The host presses START** (settled at Start M15), then a 3 s countdown
+    that any un-ready, rule change, seat change or departure cancels
+- **The host edits rules live:** teams, first to, ammo, rounds a pass, range dummies, free ammo.
+  Everyone sees the change and everyone is un-readied. A 2v2 dropped to a duel empties the seconds'
+  chairs and tops a couch pair back up.
 - **Chat:**
-  - **Quick-chat** canned lines in the mashup voice, pad-friendly ("Huzzah!", "GG", "1v1 me
-    at the lists"), from `lines.json`.
-  - **Free text chat:** keyboard-first. On a Deck it uses Steam's on-screen keyboard.
-- **Host powers:** kick a player, and put a bot of any tier in any empty chair, one chair at
-  a time (today one tier fills every empty chair).
-- **Addresses:** the host's LAN address(es) are shown, as on the Host page.
-- **LAN discovery:** hosts announce themselves on the local network, and Join lists them.
-- **Late joiners** spectate the match in progress in the arena, then join the room with
-  everyone when it ends.
-- **The host leaving the room** (before a match) closes it, with "The host fled". Migration
-  stays an in-match feature. This is a **draft**, settled at Start M15.
-- **Architecture risk, M15's main one:** today the arena starts the session
-  (`NetClock.start_pending()` after its riders exist). A room needs the session to start in
-  the menu and live across `change_scene` into the arena and back. The `tests/net/*`
-  harnesses drive the arena directly and must keep passing unchanged. They are the
-  regression net, measured A/B against the commit before M15 rather than judged from one run.
+  - **Quick-chat:** fourteen canned lines from `lines.json`, one press each.
+  - **Free text:** keyboard-first (Enter sends). A pad's A opens the M14 on-screen keyboard.
+    Steam's own keyboard needs Steamworks, which arrives with M10; on a Deck, Steam+X still
+    summons it over the field.
+  - Both live on **The Heralds' Board** page, reached from the room, the results and the pause
+    menu. The room and the results show the log down the right.
+  - **During a match** (settled at Start M15): lines arrive as a fading feed at the lower left;
+    nobody sends with the rifle up.
+  - Somebody who comes in late is sent what was said before.
+- **Host powers:**
+  - **Kick:** "Show the door". The player lands on Join with "Kicked by the host." and is
+    **barred for the life of the room** (settled at Start M15): coming back gets "Barred from
+    that room." The bar is by the player's token, so restarting the game gets round it - a real
+    identity arrives with Steam (M10), as for migration.
+  - **A bot of any tier in any empty chair**, one chair at a time; FILL THE CHAIRS for all of them
+    at the rules' tier. The tier is a rule (`MatchRules.chair_bots`), so it travels with the rules
+    and survives a migration.
+  - **A bot gives up its chair** to a person who arrives when every chair is taken (settled at
+    Start M15). Bots are fillers.
+- **Addresses:** the host's LAN address(es) and port, as on the Host page.
+- **LAN discovery:** a room announces itself once a second by UDP broadcast, and Join lists it.
+  Godot cannot share a UDP port between sockets (measured at Start M15), and every check runs
+  several copies of the game on one machine, so the announcement goes to four ports
+  (`LanBeacon.PORTS`, 47900-47903) and each listener takes the first free one. Only the LAN hears
+  it; a closed session never announces.
+- **Late joiners** spectate the match in progress (a match riding shuts the seating), then join
+  the room with everyone when it ends, seated from the bench. **The camera** (settled at Start
+  M15): the attract joust's cinematic one, with killcam cuts; LB/RB (Q/E) rides along over each
+  occupied chair's shoulder in turn and back.
+- **The host leaving the room closes it** (settled at Start M15), with "The host fled". Migration
+  stays an in-match feature: the room holds it off while its doors are open and lets go while a
+  match rides, on every peer. A host lost mid-match hands over as before, and the new host keeps
+  the room.
+- **Command-line sessions skip it** (settled at Start M15): `--host` and `--join` behave as at
+  v0.14.0, forming in the arena; `--room` opens a `--host` session as a room, and a joiner is
+  shown the host's room if it has one.
 
 ### 4.10 Pause menu
 
 "REINED IN" stays. It is restyled into the theme and keeps its behaviour (freeze offline,
 overlay online). Its buttons are **RIDE ON**, **THE TINKERER** (the shared Settings, §4.6),
-**LEAVE THE LISTS** and **RAGE QUIT** (draft).
+**LEAVE THE LISTS** and **RAGE QUIT** (draft). From M15 a room's online match adds **SAY
+SOMETHING**, the chat page (§4.9).
 
 ## 5. Closed sessions
 
@@ -344,22 +391,24 @@ unchanged: it keys off `NetClock.is_solo()`, which is about peers rather than th
 ## 6. Discord
 
 Built at M14. Each screen gets its own status, for example "In the main menu", "Picking a duel", "In the
-Armory", "Tinkering" and "In the lobby (3/4)". The match lines are unchanged. Per
+Armory", "Tinkering" and, from M15, "In the lobby (3/4)" and "Reading the results" while a page
+is over the arena (`TournamentGrounds.menu_line`). The match lines are unchanged. Per
 DESIGN.md's Discord row, a status never shows an address or a peer's name.
 `Discord._describe` asks Boot for `menu_line()`, the line of the
 `MenuStack`'s top page (`MenuPage.discord`, from `lines.json`). The attract mode is not a match (§3).
 
 ## 7. What changes for the checks
 
-As built at M14:
+As built at M14, and changed at M15 where it says:
 
 | Depends on the old menu | What happened |
 |---|---|
 | `tools/run_tests.sh` boot smoke test | Unchanged: `Boot` still prints the report, and builds the menus headless without an attract joust |
 | `tools/perf_check.sh` (`--profile`) | Unchanged, plus a `menu` arm: `--profile-menu=SEC` measures the main menu with the attract joust riding. The Deck numbers are the user's to run |
-| `tools/screenshot.gd` `LOBBY=1` / `ARMORY=1`, pause shots | Kept, against the new pages: the lobby is the main menu, the Armory a page on it. `tools/menu_shots.sh` shoots every page at 1280×800 (29 pictures, `STOP=` for one) |
+| `tools/screenshot.gd` `LOBBY=1` / `ARMORY=1`, pause shots | Kept, against the new pages: the lobby is the main menu, the Armory a page on it. `tools/menu_shots.sh` shoots every page at 1280×800 (35 pictures from M15, with the room, its chat, the countdown, the feed and both results pages; `STOP=` for one) |
 | `tests/client/armory_test.gd`, `pause_menu_test.gd` | Rewritten against `ArmoryPage` and the page-kit pause menu, with the same claims |
 | `tests/client/discord_test.gd` | Unchanged; every page's status is pinned in `tests/client/menu_kit_test.gd` instead |
 | `tests/client/input_edge_test.gd` | Every new action is read in `scripts/`; `ui_accept`, restated to add the pad's A, is the engine's to read |
-| `tests/net/*_check` | Untouched. They are M15's regression net |
-| **New:** `tools/menu_check.sh` | M14's done-when: the assets regenerate byte for byte, a pad-only walk lands every ride as promised, and every setting survives a restart and reaches where it acts |
+| `tests/net/*_check` | Untouched by M15 - they build their own `MatchSim`, and every room switch on it is off by default. Run A/B against v0.14.0 |
+| **New:** `tools/menu_check.sh` | M14's done-when: the assets regenerate byte for byte, a pad-only walk lands every ride as promised, and every setting survives a restart and reaches where it acts. From M15 Host, Join and Same Couch land in the room, and B on the Pavilion asks first |
+| **New at M15:** `tools/room_check.sh` | M15's done-when: four processes at 80 ms / 5% - a room found by LAN discovery, chat, a live rule change, a ridden match, the same results everywhere, a rematch, a spectating late joiner who is kicked and barred, and "The host fled" |

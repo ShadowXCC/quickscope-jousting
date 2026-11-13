@@ -29,6 +29,10 @@ var _screen: Control
 var _note: Label
 var _buttons := {}
 var _store: LocalSettingsStore
+## The lobby room, when the match has one (M15): a room's online player can say something from
+## here, never with the rifle up (decided at Start M15).
+var room: Room
+var _order: Array = []
 
 
 func _ready() -> void:
@@ -69,7 +73,8 @@ func _ready() -> void:
 	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_note)
 	var list: Array = []
-	for spec: Array in [["resume", "Resume", _on_resume], ["tinkerer", "Settings", _on_settings],
+	for spec: Array in [["resume", "Resume", _on_resume], ["chat", "Chat", _on_chat],
+			["tinkerer", "Settings", _on_settings],
 			["leave", "Leave", func() -> void: leave_requested.emit()],
 			["rage_quit", "Quit", _on_quit]]:
 		var labels := Lines.label(String(spec[0]))
@@ -79,7 +84,10 @@ func _ready() -> void:
 		column.add_child(b)
 		_buttons[spec[0]] = b
 		list.append(b)
-	UiKit.chain_focus(list, false)
+	_order = list
+	# Only a room's online match has anyone to talk to; open() shows it there.
+	(_buttons["chat"] as Button).visible = false
+	UiKit.chain_focus(list.filter(func(b: Button) -> bool: return b.visible), false)
 	stack = MenuStack.new()
 	stack.base = [centre]
 	_screen.add_child(stack)
@@ -103,6 +111,9 @@ func sound(mixer: AudioMixer) -> void:
 func open(frozen: bool) -> void:
 	_note.text = Lines.line("pause", "frozen" if frozen else "online")
 	stack.clear()
+	var chat := _buttons["chat"] as Button
+	chat.visible = room != null and room.active and not room.local
+	UiKit.chain_focus(_order.filter(func(b: Button) -> bool: return b.visible), false)
 	visible = true
 	(_buttons["resume"] as Button).grab_focus()
 
@@ -137,6 +148,17 @@ func _on_resume() -> void:
 	resumed.emit()
 
 
+## SAY SOMETHING: the room's chat page, on this menu's stack (M15).
+func _on_chat() -> void:
+	if room == null:
+		return
+	var page := ChatPage.new()
+	page.room = room
+	page.title = Lines.title("chat")
+	page.crumbs = PackedStringArray(["Paused", "Chat"])
+	stack.push(page)
+
+
 ## THE TINKERER: the shared Settings page, on this menu's stack.
 func _on_settings() -> void:
 	var page := MenuPages.make("tinkerer") as TinkererPage
@@ -158,7 +180,7 @@ func _on_quit() -> void:
 	stack.push(confirm)
 
 
-## A button by its name, for the checks: "Resume", "Settings", "Leave", "Quit".
+## A button by its name, for the checks: "Resume", "Chat", "Settings", "Leave", "Quit".
 func button(which: String) -> Button:
 	for key: String in _buttons:
 		if (_buttons[key] as Button).name == which:

@@ -67,7 +67,7 @@ cat >"$OUT/walk_settings.json" <<JSON
  "menu": {"host_port": $HOST_PORT, "join_port": $JOIN_PORT,
   "recent": [{"address": "127.0.0.1", "port": $JOIN_PORT}]}}
 JSON
-"$GODOT" --headless -- --host "--port=$JOIN_PORT" --no-discord --mute \
+"$GODOT" --headless -- --host --room "--port=$JOIN_PORT" --no-discord --mute \
 	"--settings-path=$OUT/host_settings.json" "--stats-path=$OUT/host_stats.json" \
 	>"$OUT/host.log" 2>&1 &
 HOST_PID=$!

@@ -175,6 +175,30 @@ class Driver extends Node:
 		check(arena.pause_menu().is_open(), "Start opened the pause menu")
 		await choose(arena.pause_menu().button("Leave"))
 
+	## B on the Pavilion, then the confirm's yes: the way a player leaves a lobby room (M15).
+	func leave_room(arena: TournamentGrounds) -> void:
+		var screen := arena.room_screen()
+		check(screen != null and screen.page != null and screen.is_covering(), "the Pavilion is up over the arena")
+		if screen == null:
+			return
+		await press(JOY_BUTTON_B)
+		await _frames(3)
+		var confirm := screen.stack.top() as ConfirmPage
+		check(confirm != null and focus() != null and focus().name == "No",
+			"B on the Pavilion asks first, with the safe answer focused")
+		if confirm != null:
+			await choose(confirm.row_named("Yes"))
+
+	## The room this ride landed in, as promised: hosting or not, local or not.
+	func room_is(what: String, arena: TournamentGrounds, hosting: bool, local: bool) -> void:
+		var deadline := Time.get_ticks_msec() + 10000
+		while (arena.room() == null or not arena.room().active) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		await _frames(3)
+		var room := arena.room()
+		check(room != null and room.active and room.hosting == hosting and room.local == local,
+			"%s lands in a lobby room (hosting %s, local %s)" % [what, hosting, local])
+
 	func main_button(id: String) -> Button:
 		return boot().main_menu().buttons.get(id)
 
@@ -244,6 +268,21 @@ class Driver extends Node:
 						print("PROBE %s -> %s (%s) visible=%s rect=%s" % [t.name, t.focus_neighbor_bottom,
 							below.name if below else "NULL", t.is_visible_in_tree(), t.get_global_rect()])
 				print("PROBE viewport %s" % get_viewport().get_visible_rect())
+			"room-probe":
+				# A dev aid, not a check: Same Couch's room, what has the focus, any tooltip over it, and
+				# whether the first B reaches the page (M15: a tooltip used to swallow it).
+				boot().launch({"mode": "couch", "room": true, "closed": true, "devices": [MenuMemory.menu_device],
+					"rules": MatchRules.new()})
+				var arena := await await_arena()
+				await _wait(1.0)
+				var screen := arena.room_screen()
+				var f := focus()
+				print("PROBE page=%s focus=%s depth=%d" % [screen.page, f.name if f else "none", screen.stack.depth()])
+				for w in get_tree().root.find_children("*", "Window", true, false):
+					print("PROBE window %s visible=%s at %s" % [w.get_path(), (w as Window).visible, (w as Window).position])
+				await press(JOY_BUTTON_B)
+				await _frames(3)
+				print("PROBE after the first B: top=%s depth=%d" % [screen.stack.top(), screen.stack.depth()])
 			_:
 				check(false, "a mode called %s" % mode)
 		finish()
@@ -331,18 +370,16 @@ class Driver extends Node:
 		await choose(tile("couch"))
 		await await_page("couch")
 		await choose(row("Next"))
-		await await_page("couch_rules")
-		await choose(row("Go"))
 		arena = await await_arena()
 		if arena == null:
 			return
-		rules_are("Same Couch", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight"), false, true, true)
+		rules_are("Same Couch", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight"), false, true)
 		check(NetClock.requested_mode == "couch", "Same Couch says it is couch play")
+		await room_is("Same Couch", arena, true, true)
 		no_lan_port("Same Couch")
-		await leave(arena)
+		await leave_room(arena)
 		await await_boot()
-		await await_page("couch_rules")
-		await press(JOY_BUTTON_B)
+		await await_page("couch")
 		await press(JOY_BUTTON_B)
 		await await_page("lists")
 
@@ -356,12 +393,14 @@ class Driver extends Node:
 		if arena == null:
 			return
 		rules_are("Host", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight"), false, false)
+		await room_is("Host", arena, true, false)
+		check(arena.room().beacon != null, "a Host's room is announced on the LAN")
 		var open := sockets()
 		check(Array(open).any(func(a: String) -> bool:
 				return a.ends_with(":%d" % host_port) and not a.begins_with("127.") \
 					and not a.contains("127.0.0.1]")),
 			"a Host listens on the LAN on port %d (sockets: %s)" % [host_port, ", ".join(open)])
-		await leave(arena)
+		await leave_room(arena)
 		await await_boot()
 		await await_page("host")
 		await press(JOY_BUTTON_B)
@@ -370,13 +409,21 @@ class Driver extends Node:
 		# Open Field: Join, from Recent - the host tools/menu_check.sh started.
 		await choose(tile("join"))
 		await await_page("join")
+		# The room tools/menu_check.sh's host opened is heard on the LAN (M15).
+		var heard_by := Time.get_ticks_msec() + 8000
+		while Time.get_ticks_msec() < heard_by and not Array((top() as JoinPage).lan_rooms()).any(
+				func(a: String) -> bool: return a.ends_with(":%d" % join_port)):
+			await get_tree().process_frame
+		check(Array((top() as JoinPage).lan_rooms()).any(func(a: String) -> bool: return a.ends_with(":%d" % join_port)),
+			"Join lists the host's room on the LAN (%s)" % ", ".join((top() as JoinPage).lan_rooms()))
 		await choose(row("Recent0"))
 		arena = await await_arena()
 		if arena == null:
 			return
 		check(NetClock.is_up and not NetClock.is_server, "a Join is connected to the host (%s)" % NetClock.describe())
 		check(NetClock.requested_join_address == "127.0.0.1", "it joined the address it was given")
-		await leave(arena)
+		await room_is("Join", arena, false, false)
+		await leave_room(arena)
 		await await_boot()
 		await await_page("join")
 

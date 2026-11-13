@@ -78,7 +78,7 @@ class Driver extends Node:
 		await _wait(2.0)
 		await _shot("main-menu")
 		for route: Array in [["ride_alone"], ["ride_alone", "duel"], ["lists"], ["lists", "couch"],
-				["lists", "couch", "couch_rules"], ["lists", "open_field"],
+				["lists", "open_field"],
 				["lists", "open_field", "host"], ["lists", "open_field", "join"], ["yard"],
 				["yard", "spar"], ["yard", "custom"]]:
 			_open(route)
@@ -142,7 +142,12 @@ class Driver extends Node:
 		await _wait(0.4)
 		await _shot("pause-tinkerer")
 		arena.close_pause()
-		arena.pause_menu().leave_requested.emit()
+		# The Duel's results (M15): as if lane A had taken it 3-1.
+		_fake_tally(arena.room())
+		arena.room()._conclude(RailsPath.LANE_A, {RailsPath.LANE_A: 3, RailsPath.LANE_B: 1})
+		await _wait(0.8)
+		await _shot("results-duel")
+		arena.room_screen().results_page.change_setup.emit()
 		while _boot() == null or _boot().stack() == null:
 			await get_tree().process_frame
 		await _wait(1.5)
@@ -163,5 +168,66 @@ class Driver extends Node:
 			await get_tree().process_frame
 		await _wait(1.0)
 		await _shot("join-failed")
+
+		# The lobby room (M15, docs/UI_FLOW.md §4.8-§4.9), hosted from the menus: a 2v2 with a bot
+		# of the host's picking in each of lane B's chairs, some chat, the chat page, START's
+		# countdown, the feed over a riding match, and the results.
+		_open(["lists", "open_field", "host"])
+		await _wait(0.3)
+		_boot().launch({"mode": "host", "room": true, "lan": false, "port": 47994,
+			"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 2, "knight")})
+		arena = null
+		deadline = Time.get_ticks_msec() + 20000
+		while (arena == null or arena.room() == null or not arena.room().active) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+			arena = get_tree().current_scene as TournamentGrounds
+		if arena == null:
+			print("[shot] FAIL the room never opened")
+			get_tree().quit(1)
+			return
+		var room := arena.room()
+		await _wait(2.0)
+		room.seat_bot(2, "champion")
+		room.seat_bot(3, "squire")
+		room.say("Huzzah! Who rides?")
+		await _wait(0.4)
+		room.quick(3)
+		await _wait(0.8)
+		await _shot("room")
+		arena.room_screen().page._open_chat()
+		await _wait(0.4)
+		await _shot("room-chat")
+		arena.room_screen().stack.pop()
+		(arena.get_node("MatchSim") as MatchSim).set_local_ready(true, 0)
+		await _wait(0.3)
+		room.start()
+		await _wait(0.8)
+		await _shot("room-countdown")
+		await _wait(3.5)
+		room.say("Hold the line, lads")
+		await _wait(1.0)
+		await _shot("room-riding-feed")
+		_fake_tally(room)
+		room._conclude(RailsPath.LANE_A, {RailsPath.LANE_A: 1, RailsPath.LANE_B: 0})
+		await _wait(1.0)
+		await _shot("results-room")
+		arena.room_screen().results_page.to_room.emit()
+		await _wait(0.6)
+		await _shot("room-after-results")
+		arena.room_screen().leave.emit("", PackedStringArray())
+		while _boot() == null or _boot().stack() == null:
+			await get_tree().process_frame
 		print("[shot] done: %d" % _count)
 		get_tree().quit()
+
+	## Numbers for a results page that was never ridden: a shot needs a match, a screenshot needs
+	## a page.
+	func _fake_tally(room: Room) -> void:
+		var t := room.tally
+		t.chairs[0][StatSheet.KILLS] = 2
+		t.chairs[0][StatSheet.HEADSHOTS] = 1
+		t.chairs[1][StatSheet.HORSE_HITS] = 2
+		t.chairs[2][StatSheet.NOSCOPES] = 1
+		t.chairs[2][StatSheet.KILLS] = 1
+		t.chairs[2][StatSheet.DEATHS] = 2
+		t.chairs[3][StatSheet.HORSE_HITS] = 4

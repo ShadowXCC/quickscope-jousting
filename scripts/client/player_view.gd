@@ -139,6 +139,12 @@ func fit_hud() -> void:
 ## and the input that drives it.
 func bind(new_rider: Rider) -> void:
 	rider = new_rider
+	# A spectator's cinematic camera (M15) has no player behind it: somebody seated from the bench
+	# gets a rider's camera back before it is pointed at their rider.
+	if _rig is AttractRig:
+		var own := CameraRig.new()
+		own.name = "CameraRig"
+		use_rig(own)
 	_rig.setup(rider)
 	_rig.make_current()
 	_scope.setup(rider, _rig)

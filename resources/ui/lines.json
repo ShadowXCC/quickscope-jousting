@@ -32,7 +32,22 @@
 		"ride": ["RIDE!", "Into the lists"],
 		"host_go": ["HOST!", "Open the gates"],
 		"join_go": ["JOIN!", "Ride to their field"],
-		"couch_next": ["SET THE RULES", "When everyone is seated"],
+		"couch_next": ["TO THE PAVILION", "Seat the riders, set the rules"],
+
+		"ready": ["READY!", "Say you'll ride"],
+		"unready": ["STAND DOWN", "Not yet"],
+		"start": ["START!", "Three, two, one, ride"],
+		"leave_room": ["LEAVE", "Back to the menus"],
+		"close_room": ["CLOSE THE ROOM", "Everyone goes home"],
+		"fill_bots": ["FILL THE CHAIRS", "A bot in every empty chair"],
+		"kick": ["SHOW THE DOOR", "Kick them out of the room"],
+		"chat": ["SAY SOMETHING", "Quick chat or type"],
+
+		"to_room": ["TO THE PAVILION", "Back to the room"],
+		"ride_again": ["RIDE AGAIN!", "Same rules, one more"],
+		"change_setup": ["CHANGE SETUP", "Back where you picked it"],
+		"main_menu": ["MAIN MENU", "Back to the title"],
+		"watch": ["KEEP WATCHING", "Roll up the scroll"],
 
 		"resume": ["RIDE ON", "Back to the match"],
 		"leave": ["LEAVE THE LISTS", "Back to the menus"]
@@ -43,7 +58,6 @@
 		"duel": "Duel",
 		"lists": "The Lists",
 		"couch": "Squire Up",
-		"couch_rules": "Same Couch",
 		"open_field": "Open Field",
 		"host": "Host a Joust",
 		"join": "Join a Joust",
@@ -55,7 +69,14 @@
 		"rage_quit": "Rage Quit?",
 		"connecting": "Connecting…",
 		"keyboard": "Scribe",
-		"pause": "Reined In"
+		"pause": "Reined In",
+		"room": "The Pavilion",
+		"results": "The Reckoning",
+		"chat": "The Heralds' Board",
+		"quick_chat": "Shout",
+		"kick": "Show the Door?",
+		"leave_room": "Leave the Pavilion?",
+		"close_room": "Close the Pavilion?"
 	},
 
 	"discord": {
@@ -64,7 +85,6 @@
 		"duel": "Picking a duel",
 		"lists": "In the lists",
 		"couch": "Squiring up",
-		"couch_rules": "Setting couch rules",
 		"open_field": "On the open field",
 		"host": "Hosting a joust",
 		"join": "Joining a joust",
@@ -73,7 +93,10 @@
 		"custom": "Writing custom rules",
 		"armory": "In the Armory",
 		"tinkerer": "Tinkering",
-		"rage_quit": "Considering a rage quit"
+		"rage_quit": "Considering a rage quit",
+		"room": "In the lobby (%d/%d)",
+		"results": "Reading the results",
+		"chat": "Chatting in the lobby"
 	},
 
 	"splash": [
@@ -177,6 +200,68 @@
 		"join_failed": "Couldn't join: %s",
 		"connecting": "Riding to %s…",
 		"two_a_machine": "Two players a machine. P frees the keyboard.",
-		"empty_slot": "press a pad button to join"
+		"empty_slot": "press a pad button to join",
+		"host_fled": "The host fled.",
+		"kicked": "Kicked by the host.",
+		"barred": "Barred from that room.",
+		"on_the_lan": "On the LAN",
+		"none_on_lan": "No rooms heard on the LAN yet.",
+		"lan_room": "%s's room · %d/%d riders · %s",
+		"spectating": "SPECTATING — the pavilion opens when this match ends",
+		"ride_along": "LB / RB — ride along"
+	},
+
+	"room": {
+		"counting": "Already counting down.",
+		"need_both": "Both sides of the tilt need a rider.",
+		"still_reading": "%s is still reading the scroll.",
+		"not_ready": "Not everyone is ready.",
+		"host_only": "Only the host can start.",
+		"countdown": "Riding in %d…",
+		"kicked_line": "%s was shown the door.",
+		"your_riders": "Your riders",
+		"the_chairs": "The chairs",
+		"in_the_room": "In the pavilion",
+		"rules": "The rules",
+		"lan": "This machine on the LAN",
+		"empty_chair": "empty",
+		"chat_empty": "Nobody has said anything. Be the first.",
+		"leave_detail": "Your chair goes to whoever wants it.",
+		"close_detail": "Everyone in the pavilion is sent home.",
+		"kick_detail": "They can't come back to this room."
+	},
+
+	"quick_chat": [
+		"Huzzah!",
+		"GG",
+		"GG, no re",
+		"1v1 me at the lists",
+		"Nice shot, Sir!",
+		"Get noscoped!",
+		"My horse did that",
+		"Lag! Blame the herald",
+		"Rematch?",
+		"Ready when thou art",
+		"Hold, I'm reading",
+		"Thou hast been hitmarked",
+		"Oops",
+		"Well ridden"
+	],
+
+	"results": {
+		"won": "The Match Is Yours",
+		"lost": "The Match Is Theirs",
+		"watched": "Lane %s Takes It",
+		"columns": "Kills · Heads · No-scopes · Horse",
+		"callouts": "Honours and shames"
+	},
+
+	"callouts": {
+		"most_kills": "Most kills",
+		"most_heads": "Head collector",
+		"most_noscopes": "Most no-scopes",
+		"horse_enemy": "Horse's least favourite",
+		"most_deaths": "Most time in the dirt",
+		"trigger_happy": "Trigger happy"
 	}
 }

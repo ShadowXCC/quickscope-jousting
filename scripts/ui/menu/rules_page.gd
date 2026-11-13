@@ -9,7 +9,7 @@ class_name RulesPage
 ## devices, and the port) through [member on_go] and starts nothing itself.
 
 ## Row ids, in order: "team", "wins", "ammo", "rounds", "bots", "fill", "range", "free_ammo",
-## "port", "roster", "lan".
+## "port", "announce", "roster", "lan".
 var rows := PackedStringArray()
 var rules := MatchRules.new()
 ## The main action's label id in lines.json ("ride", "host_go").
@@ -21,6 +21,8 @@ var team_words := "online"
 ## Empty chairs filled with bots (the "fill" row).
 var fill := false
 var port := NetTransport.DEFAULT_PORT
+## Whether a host announces its room on the LAN (the "announce" row, M15).
+var announce := true
 var roster: DeviceRoster
 ## Seat these on the roster when it is built (a route coming back, --pads).
 var roster_specs: Array = []
@@ -96,6 +98,11 @@ func _build() -> void:
 				_port_field = UiKit.field_of(row)
 				_port_field.set_meta(&"keys", "digits")
 				add_row(row)
+			"announce":
+				add_row(UiKit.check("Show on the LAN", announce, func(on: bool) -> void:
+					announce = on
+					say("" if on else "Unlisted: share the address by hand."),
+					"Let Join pages on this network list the room"))
 			"roster":
 				add_heading("On this machine")
 				roster = DeviceRoster.new()

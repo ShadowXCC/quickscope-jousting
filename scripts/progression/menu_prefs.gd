@@ -24,6 +24,12 @@ var duel_tier := "knight"
 var spar_tier := "knight"
 var host_port := NetTransport.DEFAULT_PORT
 var join_port := NetTransport.DEFAULT_PORT
+## The rules a host's lobby room last rode, and a couch room's, as [method MatchRules.to_dict]:
+## what the next room opens on (M15, decided at Start M15). Empty for none yet.
+var room_rules := {}
+var couch_rules := {}
+## Whether an Open Field host announces itself on the LAN (M15, a toggle on the Host page).
+var host_lan := true
 
 
 ## Put `address`:`port` at the head of the recent list.
@@ -74,9 +80,27 @@ func custom() -> MatchRules:
 	return MatchRules.from_dict(custom_rules)
 
 
+## The rules a new room opens on: the last ones it rode, else the standard duel.
+func room() -> MatchRules:
+	return _rules_or_standard(room_rules)
+
+
+func couch() -> MatchRules:
+	return _rules_or_standard(couch_rules)
+
+
+static func _rules_or_standard(d: Dictionary) -> MatchRules:
+	if d.is_empty():
+		return MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
+	var rules := MatchRules.from_dict(d)
+	rules.chair_bots.clear()
+	return rules
+
+
 func to_dict() -> Dictionary:
 	return {"recent": recent, "favourites": favourites, "custom_rules": custom_rules,
-		"duel_tier": duel_tier, "spar_tier": spar_tier, "host_port": host_port, "join_port": join_port}
+		"duel_tier": duel_tier, "spar_tier": spar_tier, "host_port": host_port, "join_port": join_port,
+		"room_rules": room_rules, "couch_rules": couch_rules, "host_lan": host_lan}
 
 
 ## Anything malformed is dropped rather than trusted: an address list is something a person
@@ -93,6 +117,11 @@ static func from_dict(d: Dictionary) -> MenuPrefs:
 	out.recent = out.recent.slice(0, RECENT_MAX)
 	if d.get("custom_rules") is Dictionary:
 		out.custom_rules = d["custom_rules"]
+	for field: String in ["room_rules", "couch_rules"]:
+		if d.get(field) is Dictionary:
+			out.set(field, d[field])
+	if d.get("host_lan") is bool:
+		out.host_lan = d["host_lan"]
 	for field: String in ["duel_tier", "spar_tier"]:
 		var tier := String(d.get(field, "knight"))
 		out.set(field, tier if tier in ["squire", "knight", "champion"] else "knight")

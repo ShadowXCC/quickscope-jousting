@@ -18,7 +18,7 @@ trap 'rm -rf "$TMP"' EXIT
 rm -rf "$OUT"
 mkdir -p "$OUT"
 echo "== menu shots at $RES into $OUT"
-timeout 180 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 res://tools/menu_shots.tscn -- \
+timeout 240 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 res://tools/menu_shots.tscn -- \
 	"--out=$OUT" "--stop=$STOP" --no-discord --audio-log --attract \
 	"--settings-path=$TMP/settings.json" "--stats-path=$TMP/progression.json" 2>&1 \
 	| grep -E "^\[shot\]|^\[menu\]|^\[attract\]|^\[arena\]|SCRIPT ERROR|Parse Error|ERROR" | head -80

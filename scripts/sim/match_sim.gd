@@ -361,6 +361,28 @@ var require_ready := false
 ## the host, broadcast whole for the three reasons the seat mapping is.
 var ready_seats := {0: false, 1: false, 2: false, 3: false}
 
+## [b]The lobby room's three switches (M15, docs/UI_FLOW.md §4.9), all off by default.[/b] The
+## room is a page over this arena, and it is the room that decides when a match starts, who may
+## sit down and whether a bot makes way - so the sim learns three yes-or-no answers and nothing
+## about pages. Off, every harness, the attract joust and a command-line session ride exactly as
+## they did at v0.14.0.
+##
+## [member hold_start]: a filled, ready arena does not form its first round by itself; the host
+## presses START and the room calls [method start_held] after its countdown.
+var hold_start := false
+## [member seating_open]: whether an arriving peer is given a chair, and whether anybody may move.
+## Shut while a match rides, which is what makes a late joiner a spectator: it is sent the whole
+## match as every late joiner always was, and simply has no horse in it. A migrating survivor
+## still gets its own chairs back, by name - that path is [method _reclaim_seats], not this one.
+var seating_open := true
+## [member bots_yield]: a person who needs a chair and finds none free takes a bot's (decided at
+## Start M15). Bots are fillers.
+var bots_yield := false
+
+## peer id -> how many players are at that machine, as it asked. What re-seats a peer that was
+## benched while a match rode, or lost a chair when the team size changed (M15).
+var _wanted := {}
+
 ## When a closing pair earns its next round. Host-side: only the host knows both
 ## riders' authoritative positions, so only the host can decide.
 var _economy: AmmoEconomy
@@ -672,12 +694,16 @@ func _on_peer_joined(peer_id: int) -> void:
 	# request itself seats them; see _reclaim_seats.
 	if _reform_at >= 0:
 		return
+	# A match is riding behind a lobby room (M15): the arrival watches it, and is seated when the
+	# room opens again. See [member seating_open].
+	if not seating_open:
+		return
 	# One chair on arrival, because that is all the host knows to give: how many
 	# players are at the far end is something only that machine can say, and it
 	# says so in [method _rpc_request_assignment]. A pair therefore lands in one
 	# chair for as long as the request is in flight, and is topped up when it
 	# arrives - which is the same ordering a single player has always had.
-	var target := seats.free_seat(rules.team_size)
+	var target := _chair_for_person(-1)
 	if target < 0:
 		push_warning("[sim] peer %d joined with no free seat" % peer_id)
 		return
@@ -698,6 +724,7 @@ func _on_peer_left(peer_id: int) -> void:
 	# that pulls its cable would otherwise leave its second player on the horse
 	# for the rest of the match, driving nothing and blocking the chair.
 	var held := seats.vacate_peer(peer_id)
+	_wanted.erase(peer_id)
 	# Its paint goes with its chairs. Left behind, the next peer to be handed one
 	# of those chairs would ride in the departed player's camo until it declared
 	# its own - and a peer that never declares one would keep it for the match.
@@ -726,13 +753,14 @@ func begin(is_server: bool) -> void:
 	# A host with nobody at it - the menus' attract joust (M14) - takes no chair: both are the
 	# bots'. _seat_local_players clamps to one, because that number usually arrives over the wire.
 	if local_players > 0:
+		_wanted[_own_peer_id()] = local_players
 		_seat_local_players(_own_peer_id(), local_players)
 	# Peers that connected before this scene was up still need a seat. One each:
 	# a pair among them asks for its second chair itself, and has not been able
 	# to yet.
 	for peer_id in multiplayer.get_peers():
-		if seats.seats_of(peer_id).is_empty():
-			var target := seats.free_seat(rules.team_size)
+		if seats.seats_of(peer_id).is_empty() and seating_open:
+			var target := _chair_for_person(-1)
 			if target >= 0:
 				_claim_seat(target, peer_id, 0)
 	_publish_assignment()
@@ -751,11 +779,14 @@ func _rpc_request_assignment(wanted: int = 1, token: String = "", migrate_port: 
 	# migration: the new host has already re-seated the arena from the snapshot,
 	# so the chairs are sitting there with the right tokens on them and no
 	# occupant, waiting for the ids to be filled in.
+	_wanted[peer_id] = clampi(wanted, 1, Hitboxes.SEATS_PER_MOUNT)
 	if not _reclaim_seats(peer_id, token):
 		# Its name goes on whatever it was dealt on arrival, and then it is
-		# topped up to as many chairs as it has players.
+		# topped up to as many chairs as it has players - unless a match is riding
+		# behind a lobby room, when it watches instead (M15).
 		_stamp_token(peer_id, token)
-		_seat_local_players(peer_id, wanted)
+		if seating_open:
+			_seat_local_players(peer_id, wanted)
 	_publish_assignment()
 	# After the mapping, so a peer told what it is riding is told in the same
 	# breath what has already happened to it.
@@ -838,7 +869,7 @@ func _seat_local_players(peer_id: int, wanted: int) -> void:
 	for slot in range(clampi(wanted, 1, Hitboxes.SEATS_PER_MOUNT)):
 		if seats.seat_of(peer_id, slot) >= 0:
 			continue
-		var target := seats.free_seat_beside(seats.seat_of(peer_id, 0), rules.team_size)
+		var target := _chair_for_person(seats.seat_of(peer_id, 0))
 		if target < 0:
 			# Named rather than ignored: a pair that could only be half seated
 			# has a player holding a controller that does nothing, and the one
@@ -847,6 +878,43 @@ func _seat_local_players(peer_id: int, wanted: int) -> void:
 				peer_id, wanted, slot])
 			return
 		_claim_seat(target, peer_id, slot)
+
+
+## A chair for a person: a free one beside [param beside] if there is one, else the balanced
+## order's next - and, behind a lobby room, a bot's when every chair is taken (M15, decided at
+## Start M15: bots are fillers). The bot is moved out here, so the caller claims an empty chair.
+## -1 when there is nothing to give.
+func _chair_for_person(beside: int) -> int:
+	var target := seats.free_seat_beside(beside, rules.team_size) if beside >= 0 \
+		else seats.free_seat(rules.team_size)
+	if target >= 0 or not bots_yield:
+		return target
+	var bots := bot_seats()
+	if bots.is_empty():
+		return -1
+	# Beside the asker first, for the reason free_seat_beside gives; then primaries before
+	# seconds, so the arena stays balanced the way a free chair would have.
+	var pick := -1
+	if beside >= 0:
+		for bot_chair: int in bots:
+			if Hitboxes.lane_of_target(bot_chair) == Hitboxes.lane_of_target(beside):
+				pick = bot_chair
+				break
+	if pick < 0:
+		bots.sort_custom(func(a: int, b: int) -> bool:
+			return Hitboxes.seat_of_target(a) < Hitboxes.seat_of_target(b) \
+				or (Hitboxes.seat_of_target(a) == Hitboxes.seat_of_target(b) and a < b))
+		pick = bots[0]
+	_unseat_bot(pick)
+	print("[sim] the bot in lane %s %s makes way" % [
+		RailsPath.lane_name(Hitboxes.lane_of_target(pick)), Hitboxes.seat_name(Hitboxes.seat_of_target(pick))])
+	return pick
+
+
+func _unseat_bot(target: int) -> void:
+	seats.vacate(target)
+	ready_seats[target] = false
+	rules.chair_bots.erase(target)
 
 
 ## Ask to move to a particular seat. Called by the lobby roster.
@@ -881,10 +949,13 @@ func _rpc_request_seat(target: int, slot: int = 0) -> void:
 ## of the arena every time they changed chairs. A move now empties the chair
 ## belonging to the player who asked, and leaves the other one alone.
 func _take_seat(peer_id: int, target: int, slot: int = 0) -> void:
-	if not TARGETS.has(target) or not _seat_is_offered(target):
+	if not TARGETS.has(target) or not _seat_is_offered(target) or not seating_open:
 		return
 	if not seats.is_free(target):
-		return
+		# A person may take a bot's chair behind a lobby room, as an arrival does (M15).
+		if not (bots_yield and seats.peer_of(target) == BOT_PEER_ID and peer_id != BOT_PEER_ID):
+			return
+		_unseat_bot(target)
 	slot = clampi(slot, 0, Hitboxes.SEATS_PER_MOUNT - 1)
 	var held := seats.seat_of(peer_id, slot)
 	if held == target:
@@ -1826,20 +1897,36 @@ func _apply_ready(seats: Dictionary) -> void:
 ## harmless when it is not - which is what lets the callers stay ignorant of
 ## each other.
 func _try_start() -> void:
-	if not NetClock.is_server:
+	if not NetClock.is_server or hold_start:
 		return
+	if can_start():
+		_form_round(1)
+
+
+## Whether the first round could form now: the arena is between matches, both sides of the tilt
+## have somebody on them, and (when readiness is asked for) every occupied chair is ready.
+func can_start() -> bool:
 	if flow.phase_at(NetworkTime.tick) != RoundFlow.PHASE_FORMING \
 			or flow.latest().phase != RoundFlow.PHASE_FORMING:
-		return
+		return false
 	if not _is_filled():
-		return
+		return false
 	if require_ready:
 		# Every occupied chair, not every chair: an empty one has nobody in it to
 		# press anything, and a 2v2 a rider short still rides.
 		for target: int in TARGETS:
 			if not seats.is_free(target) and not is_ready(target):
-				return
+				return false
+	return true
+
+
+## The room's START, once its countdown has run (M15). Host only; false if the arena is not in a
+## state to ride, which the room reports rather than forcing.
+func start_held() -> bool:
+	if not NetClock.is_server or not can_start():
+		return false
 	_form_round(1)
+	return true
 
 
 # --- Shots ---
@@ -2559,6 +2646,103 @@ func fill_bot_seats() -> int:
 ## other, so this is the ordinary question asked of the ordinary mapping.
 func bot_seats() -> Array[int]:
 	return seats.seats_of(BOT_PEER_ID)
+
+
+# --- The lobby room's hands on the match (M15, docs/UI_FLOW.md §4.9) ---
+
+## The host changes the rules between matches. Host only.
+##
+## [b]Everybody is un-readied, and that is the rule rather than a side effect[/b]: a player who
+## said yes to first-to-3 has not said yes to first-to-10. Chairs the new team size no longer
+## offers are emptied - people and bots alike - and anybody that leaves short is topped back up to
+## as many chairs as it has players, so a couch pair dropped from a 2v2 to a duel ends up on both
+## horses rather than one of them on none. Published whole, with the mapping, as every rule change
+## always was.
+func set_rules(new_rules: MatchRules) -> void:
+	if not NetClock.is_server or new_rules == null:
+		return
+	if not seating_open:
+		push_warning("[sim] the rules cannot change while a match rides")
+		return
+	var kept := rules.chair_bots
+	rules = new_rules
+	# Whose bot sits where is the chairs' business, not the rules page's.
+	if rules.chair_bots.is_empty():
+		rules.chair_bots = kept.duplicate()
+	_economy.rules = rules
+	_apply_practice_range()
+	var short: Array[int] = []
+	for target: int in TARGETS:
+		if _seat_is_offered(target):
+			continue
+		rules.chair_bots.erase(target)
+		var occupant := seats.peer_of(target)
+		if occupant == SeatTable.NOBODY:
+			continue
+		seats.vacate(target)
+		if occupant > 0 and not short.has(occupant):
+			short.append(occupant)
+	for peer_id: int in short:
+		_seat_local_players(peer_id, int(_wanted.get(peer_id, 1)))
+	for target: int in TARGETS:
+		ready_seats[target] = seats.peer_of(target) == BOT_PEER_ID
+	_publish_assignment()
+
+
+## Put a bot of [param key] in [param target]: an empty chair, or a bot's whose tier changes. Host
+## only. A person's chair is theirs; false if anything stops it.
+func seat_bot(target: int, key: String) -> bool:
+	if not NetClock.is_server or not TARGETS.has(target) or not _seat_is_offered(target):
+		return false
+	if not BotDifficulty.KEYS.has(key) or not seating_open:
+		return false
+	var occupant := seats.peer_of(target)
+	if occupant != SeatTable.NOBODY and occupant != BOT_PEER_ID:
+		return false
+	rules.chair_bots[target] = key
+	if occupant != BOT_PEER_ID:
+		_claim_seat(target, BOT_PEER_ID)
+	_publish_assignment()
+	return true
+
+
+## Take the bot out of [param target]. Host only; a person's chair is not the host's to empty.
+func clear_chair(target: int) -> bool:
+	if not NetClock.is_server or seats.peer_of(target) != BOT_PEER_ID or not seating_open:
+		return false
+	_unseat_bot(target)
+	_publish_assignment()
+	return true
+
+
+## Seat everybody who is short of chairs: whoever watched the last match from the bench, and any
+## machine the arena could not fit before. Host only; called by the room when it opens again.
+## Returns how many chairs it filled.
+func seat_waiting() -> int:
+	if not NetClock.is_server or not seating_open:
+		return 0
+	var before := 0
+	for target: int in TARGETS:
+		if seats.peer_of(target) > 0:
+			before += 1
+	var ids: Array = [_own_peer_id()]
+	ids.append_array(multiplayer.get_peers() if multiplayer.multiplayer_peer != null else [])
+	for peer_id: int in ids:
+		var wanted := int(_wanted.get(peer_id, 0))
+		if wanted > 0 and seats.seats_of(peer_id).size() < wanted:
+			_seat_local_players(peer_id, wanted)
+	var after := 0
+	for target: int in TARGETS:
+		if seats.peer_of(target) > 0:
+			after += 1
+	if after != before:
+		_publish_assignment()
+	return after - before
+
+
+## How many players [param peer_id] said it has, or 0 for a peer that has not asked.
+func players_at(peer_id: int) -> int:
+	return int(_wanted.get(peer_id, 0))
 
 
 # --- State ---

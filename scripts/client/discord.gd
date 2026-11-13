@@ -135,6 +135,11 @@ func _describe() -> Dictionary:
 		_match_id = 0
 		activity["details"] = (scene as Boot).menu_line()
 		return activity
+	# A page over the arena (M15): the lobby room, the results, the chat. "In the lobby (3/4)" - a
+	# count, never a name or an address.
+	if scene is TournamentGrounds and (scene as TournamentGrounds).menu_line() != "":
+		activity["details"] = (scene as TournamentGrounds).menu_line()
+		return activity
 	var sim: MatchSim = null
 	if scene:
 		sim = scene.get_node_or_null("MatchSim") as MatchSim
