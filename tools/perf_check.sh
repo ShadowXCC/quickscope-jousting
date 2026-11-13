@@ -71,9 +71,11 @@ run() { # name, players, team, [extra flag]
 	local name="$1" players="$2" team="$3" extra="${4:-}"
 	echo
 	echo "-- $name --"
+	# --no-discord: this is the real game with a window, so without it every arm would put a
+	# practice match on the profile of whoever has Discord open here (v0.13.6).
 	timeout $((SECONDS_EACH + 90)) "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
 		-- "--profile=$SECONDS_EACH" "--players=$players" "--team=$team" \
-		"--render-scale=$SCALE" --mute $extra >"$OUT/$name.log" 2>&1
+		"--render-scale=$SCALE" --mute --no-discord $extra >"$OUT/$name.log" 2>&1
 	if ! grep -q "^PERF done" "$OUT/$name.log"; then
 		echo "   FAILED to produce a report; see $OUT/$name.log"
 		grep -E "SCRIPT ERROR|Parse Error" "$OUT/$name.log" | head -3

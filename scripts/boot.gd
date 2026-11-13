@@ -47,6 +47,9 @@ class_name Boot
 ##   --token=NAME            what this peer calls itself across a migration
 ##   --no-migrate            do not take a match over, and do not hand one on
 ##   --ready                 declare ready on arrival, for an unattended run
+##   --no-discord            no Discord status (read by the Discord autoload,
+##                           scripts/client/discord.gd, v0.13.6)
+##   --discord-log           print every Discord status as it is sent
 ##
 ## And the handover M9's done-when kills a host mid-round to see. Four peers on
 ## one machine cannot all listen on one port, so a successor is told which one is

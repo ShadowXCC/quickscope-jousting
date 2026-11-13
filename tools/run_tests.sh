@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, gdUnit4 unit tests, the pause check, the
-# M11 pageant check,
+# Runs every check: scripts compile, the Discord check, gdUnit4 unit tests, the
+# pause check, the M11 pageant check,
 # the M9 migration check, the M8 armory check,
 # the M7 bot check, the
 # M6 split check, the M5 team check, the M4 match check, the
@@ -30,6 +30,13 @@ step "Godot: scripts compile"
 # the result line, so "the last line" is not the answer.
 $GODOT --headless -s res://tools/check_scripts.gd 2>&1 | grep -E "^[0-9]+ scripts, [0-9]+ failed$" \
 	| tee /dev/stderr | grep -q ", 0 failed$" || failed+=("scripts")
+
+step "Discord check: the native half of Rich Presence loads, binds and tears down"
+# v0.13.6. Seconds long, and the only check that touches native code, so it goes
+# first: a broken extension build shows here rather than as noise in every run
+# after it. It never publishes a status, so it is safe with Discord open.
+tools/discord_check.sh 2>&1 | tail -1 | grep -E "discord check: (PASS|FAIL)" \
+	|| failed+=("discord check")
 
 step "gdUnit4: pure logic"
 # --remote-debug to a closed port stops Godot's interactive debugger looping on

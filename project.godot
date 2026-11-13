@@ -28,6 +28,7 @@ NetworkRollback="*res://addons/netfox/rollback/network-rollback.gd"
 NetworkEvents="*res://addons/netfox/network-events.gd"
 NetworkPerformance="*res://addons/netfox/network-performance.gd"
 NetClock="*res://scripts/net/net_clock.gd"
+Discord="*res://scripts/client/discord.gd"
 
 [input]
 
