@@ -39,13 +39,14 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Splitscreen | **2 players local, side by side**, devices claimed rather than assigned; a local pair can join an online match and may take any two free chairs (decided in M6) |
 | Practice | Static dummies + mobile non-firing bot + **firing duel bot** with difficulty tiers; a tier is a set of human limits and never a hit roll, and the dummies are both a chair holding its line and a row of standing targets at every pass range (decided in M7) |
 | Build order | **Authoritative sim from the first commit**; every mode runs through it |
-| Language | **GDScript**; C++ GDExtension only if profiling on Deck demands it |
+| Language | **GDScript**; C++ GDExtension only if profiling on Deck demands it - **or to reach a native library nothing else can**, which is what the one extension so far, `qsj_native`, is for (decided at v0.13.6: Discord presence) |
 | Art style | **Faceted low-poly, flat colour**, crisp silhouettes, optimized for reading a rider at 500m. One flat colour per surface and no authored textures; the geometry is generated from numbers in this repo (decided at M12) |
 | Tone | **Sincere medieval world, MLG-nostalgia meta layer** (heralds + killcams). The herald is on-screen text with a natural-harmonic horn behind it; the rifle is a modern crack, and that contrast is the joke (M11). The pageant is played straight and the kit is not: the helm's visor is a block of **pixelated shades** (decided at M12) |
 | Camos | **Shader + pattern mask + palette** — a new camo is a data entry, not new art |
 | Assets | **Generated from numbers in this repo, not downloaded** (decided at M12) — `tools/gen_art.gd` bakes every model, committed as `.tres` and verified to regenerate byte for byte (text, not the binary this originally said - see the M12 decisions). The rifle and the plate were always built this way; M12 extended it to the horse and the rider, M13 to the ground. The rifle is a **CheyTac M200 Intervention** as of v0.13.4 - the reference this document names in its first paragraph, which the model had never actually been - built by `KitArt` from the same constants rather than baked, because its geometry is what the shot path reads. The greybox stays in the scenes as what the fit is measured against |
 | Pause | **Freeze offline, overlay online** (decided at v0.13.1). Escape or the pad's Start opens a menu over the pass; a session with no peers in it stops dead by pausing the tree, and one with real peers keeps riding behind the menu and says so. Either player of a splitscreen pair opens the one shared menu, and both players' hands come off the controls either way |
 | Settings | **Four numbers in `user://settings.json`**: mouse aim, stick aim, volume, hip field of view. All client-side; the field of view is an argument to `RifleTuning`, never a write to it, and `fov_scoped` stays locked because the zoom is the mechanic. No key rebinding and no per-player split yet |
+| Discord | **Rich Presence, always on, presence only** (decided at v0.13.6). Ported from nOSS's D186: the Discord Social SDK is loaded at runtime by `qsj_native` and `Connect()` is never called, so there is no login and no token - the Discord app already running on the machine publishes what it is handed. A missing extension or a missing library means presence is off and nothing else changes. Shows the screen, or in a match the mode, team size, round, score (this player's side first), party size and match time; **never** an address, a peer's name or a camo. No in-game switch, by choice; off when headless, in harness scenes, and with `--no-discord` |
 | Arena | **One arena, data-driven** lane length / tilt height / gaps / obstacles |
 
 ---
@@ -1169,6 +1170,13 @@ addons/
   gdUnit4/                      # unit tests for pure logic — gdUnit4 rather than
                                 #   GUT, matching the nOSS project this repo takes
                                 #   its conventions from
+native/                         # v0.13.6: qsj_native, the one C++ GDExtension
+  qsj_native.gdextension        #   ships Discord's library beside the game
+  src/discord/                  #   ported from nOSS: Discord's C ABI declared by
+                                #   hand and loaded at runtime, so the build needs
+                                #   no SDK and a missing library is just "off"
+  thirdparty/godot-cpp/         #   submodule, 10.0.0-stable (nOSS's pin)
+  bin/                          #   build output and Discord's library; gitignored
 scripts/
   net/
     net_transport.gd            # interface
@@ -1268,6 +1276,8 @@ scripts/
     arena_audio.gd              # sim events -> cues: shots, strikes, hooves
   client/
     local_player.gd             # input + prediction + reconciliation
+    discord.gd                  # v0.13.6: autoload "Discord" - reads the current
+                                #   scene every 2 s and hands Discord a status
     art_library.gd              # M11: every model, the numbers that fit it to
                                 #   the hit volumes, and the rule that a machine
                                 #   with no window loads none of it
@@ -1363,6 +1373,8 @@ resources/
                                 #   M12, dressing/ at M13. M11's three CC0 packs
                                 #   stood here and were deleted; nothing in the
                                 #   build is downloaded. See ATTRIBUTION.md
+  branding/logo.png             # v0.13.6: the Discord picture, the window icon and
+                                #   the .exe icon, drawn by tools/gen_logo.gd
   audio/*.wav                   # M11: generated by tools/gen_audio.py, which is
                                 #   committed beside them
 shaders/
@@ -1436,6 +1448,7 @@ M10's Steam transport was skipped rather than dropped: nothing in M11 depends on
 
 - **Art and audio (M11):** an art pass fails invisibly, so none of it is checked by looking. Every drawn vertex of the horse and the rider is skinned on the CPU into the pose the game puts it in and measured against the capsules the rewind resolves against - the skull on the head volume, the hands on the arm capsules, the plate inside the slab that stops a round, the barrel where a tracer leaves. The audio is checked by reading back what *would* have been played: a harness has no ears, but `SoundField` is pure arithmetic and the mixer keeps every cue it raised, so "an enemy rifle at 491 m arrives 1432 ms later in the far recording, from the right direction" is an assertion rather than an impression. Since v0.13.3 the same log is what proves the horse snorts and the menus click: `snorts=` is read back per match, and `pause_menu_test.gd` stands a dry mixer under the menu to assert that walking the ring makes one sound, pressing a button makes a different one, and dragging a slider makes none. Three passes are needed to cover it, because no single pass contains all of it: a champion opens at 490 m and is dead before the horses are near each other, a squire cannot reach past 185 m so its report arrives inside the near recording's range, and the stereo field only moves in a pass nobody dies in - the crossing is the one place in a round that anything is beside you rather than in front of you.
 - **Bots (M7):** practice is a match, so it is checked as one. Each kind fills every empty chair through the ordinary seat mapping and the round forms with nobody pressing anything; the two that promise not to shoot are measured for shots fired and for how far they weave; the three firing tiers are measured for hit rate, kills, and where in the scope-in the trigger actually went. A bot second is measured against **the job it took**, not against the shot the enemy happened to take: one plate covers one of two things, so a plate exactly where it meant to be still lets the other round through. And one run is two processes, because a bot writes input the host owns — so a client's account of a chair nobody is sitting in is the claim that nothing downstream can tell a bot from a person.
+- **Discord presence (v0.13.6):** what reaches a friends list is decided by pure functions, so `tests/client/discord_test.gd` pins the strings - the mode, the score with this player's side first, the party rule that one player is not a party, and that a harness scene describes nothing. The native half is `tools/discord_check.sh`: the extension registers, every symbol the presence path calls is bound out of Discord's library, and a client is made for this game's application id and torn down - **without ever publishing**, so a check run cannot put a status on whoever is logged into Discord. A checkout without the build or the SDK skips rather than fails, because both are optional by design. Whether Discord *takes* a status is the one thing left, and the game answers it in its own log: `Discord status: shown`.
 - **The pause (v0.13.1):** three sections, and the first one is a claim about `addons/netfox/` rather than about this game - which makes it the only check here that an engine or addon bump can falsify on its own. A solo match is stopped for longer than netfox's 1.0 s `stall_threshold` and must come back with the tick, the rider's distance, the phase, the pass and the *time elapsed inside the phase* all where they were left, and must then run on at the right rate: a tick counter that moved further than the number of ticks actually emitted is precisely "the clock read wall time and skipped the difference", and is what netfox does by default. Online, two processes where only one opens the menu - the watcher's clock must keep running, the pauser's rider must keep coasting with its hands off, neither may be frozen, and the two must still agree about both riders. Then a synthesised pad on a real `LocalPlayer`: a held throttle and a held trigger under an open menu must produce no throttle, no edge and no shot, and nothing may fire on the way out. Both halves have a **control arm** that has been run and must fail - the freeze without its realignment reports a 181-tick jump, and the input gate removed reports a shot and an edge under the menu.
 - **Splitscreen (M6):** three real processes for four seats, the third holding two. Every peer must agree that the pair's two chairs belong to one peer; the two must carry visibly different input; every shot must resolve for the chair that fired it; and the round must wait for both of them. A pair that was quietly driving one rider twice rides, shoots and replicates perfectly, so "it looked fine" is not evidence here.
 

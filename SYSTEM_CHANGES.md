@@ -4,7 +4,8 @@ Changes made outside this project directory, to be reversed later if wanted.
 
 | Change | Created by | Reverse with |
 |---|---|---|
-| Nothing yet. | — | — |
+| pip cached ~4 MB of HTTP responses (the SCons 4.11.1 wheel and its index pages, six files written at 2026-11-12 19:01:48) in the **existing** `~/.cache/pip/http-v2/` | Installing SCons into `.venv/` (v0.13.6) | `find ~/.cache/pip/http-v2 -type f -newermt "2026-11-12 19:01:47" ! -newermt "2026-11-12 19:01:49" -delete` - or leave it; pip prunes its own cache |
+| While the game runs with a Discord client open, it tells that client what this player is doing: the screen, or the mode, team size, round, score, party size and match time. It goes only to the local Discord app (here Vesktop, through `/run/user/1000/discord-ipc-0`), which shows it on the profile. No address, peer name or camo is sent | The `Discord` autoload (v0.13.6) | There is no in-game switch (decided at v0.13.6). Run with `--no-discord`, close Discord, or delete `*discord_partner_sdk*` beside the game |
 
 M0 deliberately avoided touching anything outside the project folder. The notes
 below record the places where that was a real choice rather than an accident.
@@ -207,3 +208,29 @@ creates on the machine rather than in the repository:
   so a frozen arena stays silent.
 
 `config/version` moved from 0.13.2 to 0.13.3.
+
+## v0.13.6
+
+Two rows above are new: the pip cache, and the status the game now sends to
+the local Discord app. Everything else this version added lives inside the
+project folder and is listed in `INSTALLED_SOFTWARE.md`.
+
+- **Read from elsewhere, and left unchanged:** `~/Downloads/DiscordSocialSdk-1.10.19337.zip`
+  (four files extracted from it), `~/Projects/nOSS/native/thirdparty/godot-cpp`
+  (cloned from) and `~/Projects/nOSS/.tools/llvm-mingw` (copied from).
+- **The Windows export was run under Wine in a throwaway prefix** in the
+  session's scratch folder, not `~/.wine`, with `mscoree` and `mshtml` disabled,
+  as before. The prefix was deleted afterwards. A `wineserver` belonging to a
+  different Wine (a Star Citizen runner) was running at the time and was not
+  touched.
+- **The windowed test runs during this session put short-lived statuses on the
+  developer's Discord profile** - "In the lobby", "Practice 1v1 · Knight bots",
+  "Online 1v1" - each taken down when the run quit. The headless checks never
+  publish: `tools/discord_check.sh` makes and drops a client without sending
+  anything, and `tools/perf_check.sh` passes `--no-discord`.
+- **Two new command line flags** - `--no-discord` and `--discord-log` - read from
+  `OS.get_cmdline_user_args()`, not project settings.
+- `project.godot` gains a `Discord` autoload and `config/icon`; the Windows
+  export preset gains `application/icon`. Both are inside the project.
+
+`config/version` moved from 0.13.5 to 0.13.6.

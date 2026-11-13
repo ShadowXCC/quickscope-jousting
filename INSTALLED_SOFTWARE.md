@@ -7,7 +7,8 @@ Things added for this project that you may want to remove later.
 **None.** Everything below lives inside the project folder.
 
 Already on the system and used, but **not** installed by this project:
-`wine` 10.0 (used to run the Windows export), `curl`, `unzip`, `python3`, `git`.
+`wine` 10.0 (used to run the Windows export), `curl`, `unzip`, `python3`, `git`,
+and from v0.13.6 `g++` (builds the Linux half of `qsj_native`).
 
 ## Downloaded / vendored into the project
 
@@ -16,6 +17,10 @@ Already on the system and used, but **not** installed by this project:
 | Godot 4.7.2-stable, Linux x86_64 (~140 MB) | `.tools/godot/` (gitignored) | Engine and editor. Self-contained mode (`._sc_`), so editor settings and caches stay in `.tools/godot/editor_data/` instead of `~/.config/godot`. | `rm -rf .tools/` |
 | Godot 4.7.2 export templates, Linux + Windows x86_64 only (~344 MB of a 1.2 GB download) | `.tools/godot/editor_data/export_templates/4.7.2.stable/` (gitignored) | Exporting builds (`tools/export.sh`) | `rm -rf .tools/godot/editor_data/export_templates` |
 | netfox 1.35.3 (~470 KB, GDScript only, no native code) | `addons/netfox/`, `addons/netfox.internals/` (committed) | Tick loop, clock sync, client-side prediction, remote interpolation. See the M0 spike result in `docs/DESIGN.md`. | `rm -rf addons/netfox addons/netfox.internals`, drop the `[autoload]` and `[netfox]` entries plus `[editor_plugins]` from `project.godot`, and delete `tests/spike/` |
+| godot-cpp 10.0.0-stable (~604 MB once built, mostly its generated bindings) | `native/thirdparty/godot-cpp` (git submodule; the build output inside it is ignored by its own `.gitignore`) | C++ bindings for `qsj_native`, the Discord Rich Presence extension (v0.13.6). **Cloned from the copy in `~/Projects/nOSS`**, not downloaded; `.gitmodules` points at GitHub so a fresh checkout can fetch it. | `git submodule deinit -f native/thirdparty/godot-cpp && git rm native/thirdparty/godot-cpp && rm -rf .git/modules/native` |
+| SCons 4.11.1 (~4 MB, pure Python) | `.venv/` (gitignored) | Builds `qsj_native`. **Downloaded from PyPI with pip into the venv** - the only new download v0.13.6 made. Nothing was installed system-wide. | `rm -rf .venv` |
+| LLVM MinGW 20261006, UCRT (~618 MB) | `.tools/llvm-mingw/` (gitignored) | Cross-compiling `qsj_native` for Windows. **Copied from `~/Projects/nOSS/.tools/llvm-mingw`**, not downloaded; `tools/setup_native.sh` fetches the same pinned, checksummed release on a machine without it. | `rm -rf .tools/llvm-mingw` |
+| Discord Social SDK 1.10.19337, four files (~24 MB) | `.tools/discord_social_sdk/` (gitignored); `tools/setup_native.sh` copies the two runtime libraries into `native/bin/` (also gitignored) | Discord Rich Presence. Loaded at runtime, so the build never needs it and the game runs without it. **Extracted from `~/Downloads/DiscordSocialSdk-1.10.19337.zip`** - the zip nOSS used, left where it was - taking only `include/cdiscord.h`, the Linux `.so`, the Windows `.dll` and `License-Notices.txt` out of its 781 MB. | `rm -rf .tools/discord_social_sdk native/bin/*discord_partner_sdk*` |
 | gdUnit4 6.2.2 (~2.9 MB, GDScript only) | `addons/gdUnit4/` (committed) | Unit tests for the pure logic (`tests/sim/`). Copied from the user's nOSS project, which already pins this version, rather than downloaded, so the two projects stay on the same one. Excluded from exports via `export_presets.cfg`. | `rm -rf addons/gdUnit4`, drop it from `project.godot` `[editor_plugins]` and from the export presets' `exclude_filter`, and delete `tests/sim/` |
 
 Both Godot downloads were verified against the published `SHA512-SUMS.txt`
@@ -77,7 +82,9 @@ committed to the repository, and `tools/forge_check.sh` regenerates all 19 of
 them and diffs the bytes. Nothing new was installed with apt, snap, flatpak or
 pip; three packs were **removed** (see above).
 
-Build output, safe to delete any time: `export/`, `.godot/`.
+Build output, safe to delete any time: `export/`, `.godot/`, and from v0.13.6
+`native/bin/` and `native/build/` (re-run `tools/setup_native.sh` to get them
+back, which also re-copies Discord's library).
 
 **M5 added no software.** Two riders to a horse, the spyglass, the plate and the
 four-process team check are all GDScript written in this repo, and
@@ -143,3 +150,20 @@ repository, seeded by its own name, and `tools/pageant_check.sh` regenerates
 all twenty-four byte for byte. There is no recording to licence, credit or
 remove. One file was **added**: `resources/audio/hit_stone.wav` (3.9 KB) and
 its `.import`. Nothing was installed with apt, snap, flatpak or pip.
+
+**v0.13.6 is the first native code in this project, and it brought a
+toolchain.** Discord Rich Presence needs Discord's C library, which GDScript
+cannot call, so `qsj_native` - a C++ GDExtension ported from nOSS - loads it.
+Four things came with it, all inside the project folder and all in the table
+above: godot-cpp (cloned from nOSS), SCons (pip, into `.venv/`), LLVM MinGW
+(copied from nOSS) and four files of the Discord Social SDK (extracted from the
+zip in `~/Downloads`). **SCons is the only one that was downloaded.** Nothing was
+installed with apt, snap or flatpak, and nothing was installed system-wide by
+pip.
+
+To take all of it out: `rm -rf .venv .tools/llvm-mingw .tools/discord_social_sdk
+native/bin native/build`, `git submodule deinit -f native/thirdparty/godot-cpp`,
+then delete `native/`, `scripts/client/discord.gd` and its `Discord` line in
+`project.godot`'s `[autoload]`. Leaving the extension unbuilt is enough to turn
+presence off: the game then prints three "can't open library" errors at start
+and runs normally.

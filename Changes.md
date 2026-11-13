@@ -1,5 +1,103 @@
 # Changes
 
+## 0.13.6 - Discord shows what you're playing (2026-11-12)
+
+With Discord open, your profile now shows Quickscope Jousting: the lobby or the
+Armory, or in a match the mode, the round and the score, how many are riding
+and for how long. It is nOSS's Rich Presence (its D186) ported across, and it
+brings the first native code into this project.
+
+Verified:
+- `tools/run_tests.sh` end to end, every section green: 136 scripts, the new
+  Discord check, 536 gdUnit4 cases (11 new), and every multi-process check
+  including `migration_check` after 0.13.5's fix.
+- All three builds link: Linux debug, Linux release, and Windows release
+  cross-compiled.
+- The Discord check passes three ways: with Discord's library, with it set
+  aside (SKIP), and with the extension unbuilt (SKIP, scripts still compile).
+- Live, with Vesktop running: the lobby, a solo match against knights and a
+  two-process online duel each logged `Discord status: shown`, with the strings
+  above.
+- The Linux export loads Discord's library from beside the binary and is shown
+  the same way.
+- The Windows export loads its `.dll` under Wine in a throwaway prefix, and
+  logs Discord's refusal, since Wine has no Discord. The `.exe` carries the
+  logo as its icon.
+- Not run: `tools/perf_check.sh`. Its only change is the `--no-discord` flag,
+  which was checked on its own.
+
+**What it shows**
+- `In the lobby` / `In the Armory` on the menus, timed from launch.
+- In a match, `Online 2v2`, `Splitscreen 1v1` or `Practice 1v1 · Knight bots`
+  over `Forming up`, `Round 3 · 2–1`, then `Won 3–1` or `Lost 1–3`. The score is
+  always your side first, and the timer restarts with the match.
+- A party size (`2 of 4`) once two or more people are in it. One player alone
+  is not a party.
+- **Never** an address, a peer's name or a camo. The tests pin that down.
+- Always on: there is no switch in the game, by choice. Closing Discord turns it
+  off; so does `--no-discord`. `--discord-log` prints each status as it is sent.
+
+**How it works**
+- **Presence only.** The Discord Social SDK's `Connect()` is never called, so
+  there is no login, no token and no account handling. The Discord app already
+  running here publishes what it is handed. That also works with Vesktop, which
+  is what this machine runs.
+- `qsj_native` is a C++ GDExtension ported from nOSS's
+  `native/src/discord/`. It declares the ~30 C entry points it needs and
+  `dlopen`s Discord's library at runtime, so the build needs no SDK.
+  - A missing library means presence is off, and nothing else changes.
+  - A missing extension means the same. The scripts still parse, because the
+    autoload reaches the native class through `ClassDB.class_call_static` rather
+    than by name.
+- One thing nOSS doesn't have: the presence callback keeps Discord's answer. The
+  game logs it once, as `Discord status: shown` or `not shown (why)`, which is
+  how a run tells "the library loaded" apart from "Discord took it".
+- The `Discord` autoload reads the current scene every 2 s and pushes only on a
+  change, inside Discord's rate limit. No game script reports anything to it.
+  - It stands down on a headless run, and on any scene that is neither the
+    boot screen nor an arena.
+  - So no check publishes anything. `tools/perf_check.sh`, the one windowed
+    check that runs the real game, passes `--no-discord`.
+
+**The logo**
+- `resources/branding/logo.png`: a heater shield split down the middle in the
+  two lane colours, a duplex scope reticle over it, and a lance and the M200
+  crossed behind.
+- It is the Discord picture, the window icon and the `.exe` icon.
+- **Upload it** in the Developer Portal under Rich Presence -> Art Assets, named
+  `logo`. Until then Discord shows the status without a picture.
+- Drawn by `tools/gen_logo.gd` on the CPU from the game's own colour constants.
+  `tools/forge_check.sh` regenerates it and compares the bytes, as it does the
+  models.
+- Looked at, not just checked, at full size and at 64, 32 and 16 px. It took
+  three drafts: the lance's guard read first as a club, then as an arrowhead,
+  and the crossed lance and rifle ran into the corners Discord rounds off. At
+  16 px it is a red and blue shield, which is still this game.
+
+**The toolchain** (all inside the project; see `INSTALLED_SOFTWARE.md`)
+- godot-cpp 10.0.0-stable as a submodule, cloned from nOSS's copy. SCons 4.11.1
+  in `.venv/`, the only download. LLVM MinGW copied from nOSS for the Windows
+  `.dll`. Four files of the Discord SDK extracted from the zip in `~/Downloads`.
+- `tools/setup_native.sh` sets all of it up on a fresh checkout and builds.
+  `tools/setup_dev.sh` now calls it.
+- `tools/build_native.sh` builds one target.
+- `tools/export.sh` builds the release extension for each platform before
+  exporting, and puts Discord's licence notices beside its library.
+- **One difference from nOSS, forced by the folder name.** godot-cpp pastes
+  `mingw_prefix` into the compiler command unquoted, and "Quickscope Jousting"
+  has a space in it. The Windows build puts LLVM MinGW on `PATH` instead.
+
+**Docs**
+- `docs/DESIGN.md`:
+  - The Language row now allows a native extension where a library leaves no
+    other way. It still says GDScript otherwise.
+  - A new Discord row.
+  - `native/` in the tree.
+  - A Verification entry.
+- `ATTRIBUTION.md`: the logo, plus a new section listing the code from
+  elsewhere that ships: netfox, godot-cpp and Discord's library. Its headline now
+  says what it always meant: no art or sound is downloaded.
+
 ## 0.13.5 - migration_check judges what the survivor received (2026-11-12)
 
 `tools/migration_check.sh` went red intermittently on its 250 ms arm, with a
