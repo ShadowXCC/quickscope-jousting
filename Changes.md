@@ -1,5 +1,49 @@
 # Changes
 
+## 0.13.7 - M14-M16 planned: a real main menu (2026-11-13)
+
+A design session, not a build. No code changed. What changed is the plan for
+the menus, written up as `docs/UI_FLOW.md`, plus two locked decisions and three
+milestone rows in `docs/DESIGN.md`.
+
+**What the menus will be**
+- Full-screen pages, using nOSS's page framework, over two bots jousting
+  live in the real arena. A skippable intro sting plays first.
+- The main menu: RIDE ALONE, THE LISTS, TRAINING YARD, THE ARMORY,
+  THE TINKERER and RAGE QUIT, each with a plain subtitle underneath.
+- Tone: an even mashup of the medieval and the MLG in every element. This
+  is the one exception to the pageant being played straight. Includes
+  hitmarkers, an airhorn, rotating splash text, easter eggs and
+  "Sir xX_Name_Xx".
+- Pixel fonts, surface textures, button glyphs and a menu music loop, all
+  generated from numbers in this repo. Nothing is downloaded, which
+  extends M12's decision to the UI.
+
+**What each page will do**
+- Single player: Duel against a bot of your chosen tier. Story and Tourney
+  are shown locked.
+- Multiplayer: couch play, and online host/join with recent addresses,
+  favourites and a port field. Ranked is shown locked until matchmaking
+  exists.
+- Practice: one-press drills plus a Custom page with every rule.
+- Settings: audio, display and accessibility, shared with the pause menu.
+  Rebinding comes at M16.
+- Offline play stops listening on the network.
+
+**Split three ways**
+- M14: the look, the framework, and every page wired to what the game
+  already does.
+- M15: a lobby room for online and couch play (seats, ready, chat, kick,
+  per-chair bots, LAN discovery), a results page, and late joiners
+  spectating.
+- M16: the Armory rework (rider showcase, unlocks, knighthood titles, more
+  profiles) and key/pad rebinding.
+
+**Not done, by design**
+- Nothing was built. Each milestone starts with its own short question
+  round.
+- The Deck number is still owed.
+
 ## 0.13.6 - Discord shows what you're playing (2026-11-12)
 
 With Discord open, your profile now shows Quickscope Jousting: the lobby or the
