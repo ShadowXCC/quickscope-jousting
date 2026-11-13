@@ -516,7 +516,7 @@ class Driver extends Node:
 		var out: Array[Control] = []
 		for child in page.body.get_children():
 			var t := UiKit.focus_target(child as Control) if child is Control else null
-			if t != null and t.name != "Reset":
+			if t != null and t.name != "Reset" and t.name != "Bindings":
 				out.append(t)
 		return out
 

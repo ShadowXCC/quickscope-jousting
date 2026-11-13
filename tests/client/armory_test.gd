@@ -53,8 +53,15 @@ func _spinner(name: String) -> Button:
 	return _page.row_named(name) as Button
 
 
+func _knight_tab() -> void:
+	_page.show_tab(ArmoryPage.TABS.find("Knight"))
+
+
 func _step(name: String, by := 1) -> void:
 	(_spinner(name).get_meta(&"step") as Callable).call(by)
+	# The Profile spinner rebuilds the tab a frame later.
+	if name == "Profile":
+		await await_idle_frame()
 
 
 func _earn(stat: StringName, count: int, bucket := StatSheet.PEOPLE) -> void:
@@ -149,7 +156,7 @@ func test_a_locked_camo_shows_its_progress_in_the_picker() -> void:
 	var items: Array = _spinner("Horse").get_meta(&"items")
 	var woodland: Array = items.filter(func(i: Array) -> bool: return i[0] == &"horse_woodland")[0]
 	# docs/UI_FLOW.md §4.5: "Woodland · 12/25 headshots".
-	assert_str(String(woodland[1])).is_equal("Woodland · 12/25 headshots vs people")
+	assert_str(String(woodland[1])).is_equal("Woodland · 12/25 headshots")
 
 
 func test_stepping_onto_a_locked_camo_tries_it_on_and_saves_nothing() -> void:
@@ -201,12 +208,13 @@ func test_the_profile_spinner_lists_every_profile_and_marks_the_seats() -> void:
 	_open()
 	var items: Array = _spinner("Profile").get_meta(&"items")
 	assert_int(items.size()).is_equal(3)
-	assert_str(String(items[0][1])).ends_with("seat 1")
-	assert_str(String(items[1][1])).ends_with("seat 2")
+	assert_str(String(items[0][1])).ends_with("P1")
+	assert_str(String(items[1][1])).ends_with("P2")
 	assert_str(String(items[2][1])).is_equal("Cador")
 
 
 func test_new_knight_makes_a_profile_and_opens_its_name() -> void:
+	_knight_tab()
 	_page.row_named("New").pressed.emit()
 	assert_int(_store.count()).is_equal(3)
 	assert_str(_page.profile_id()).is_equal(_store.profiles()[2].id)
@@ -222,6 +230,7 @@ func test_new_knight_at_eight_is_refused() -> void:
 		_store.create()
 	_open()
 	var before := _mixer.cues_for(SoundBank.DENIED).size()
+	_knight_tab()
 	_page.row_named("New").pressed.emit()
 	assert_int(_store.count()).is_equal(8)
 	assert_int(_mixer.cues_for(SoundBank.DENIED).size()).is_greater(before)
@@ -230,8 +239,9 @@ func test_new_knight_at_eight_is_refused() -> void:
 func test_strike_out_asks_first_with_the_safe_answer_focused() -> void:
 	var made := _store.create("Cador")
 	_open()
-	_step("Profile", -1)
+	await _step("Profile", -1)
 	assert_str(_page.profile_id()).is_equal(made.id)
+	_knight_tab()
 	_page.row_named("Delete").pressed.emit()
 	var confirm := _stack.top() as ConfirmPage
 	assert_object(confirm).is_not_null()
@@ -245,6 +255,7 @@ func test_strike_out_asks_first_with_the_safe_answer_focused() -> void:
 func test_the_last_profile_cannot_be_struck_out() -> void:
 	_store.remove(_store.seat_id(1))
 	_open()
+	_knight_tab()
 	_page.row_named("Delete").pressed.emit()
 	assert_bool(_stack.top() is ConfirmPage).is_false()
 	assert_int(_store.count()).is_equal(1)
@@ -253,7 +264,8 @@ func test_the_last_profile_cannot_be_struck_out() -> void:
 func test_ride_as_this_makes_the_shown_profile_seat_ones() -> void:
 	var made := _store.create("Cador")
 	_open()
-	_step("Profile", -1)
+	await _step("Profile", -1)
+	_knight_tab()
 	_page.row_named("RideAs").pressed.emit()
 	assert_str(_store.seat_id(0)).is_equal(made.id)
 	var reopened := LocalProgressionStore.new(_path)
@@ -321,7 +333,7 @@ func test_the_record_shows_what_the_save_holds() -> void:
 
 func test_stepping_is_audible() -> void:
 	var before := _mixer.cues_for(SoundBank.UI_MOVE).size()
-	_step("Profile")
+	await _step("Profile")
 	assert_int(_mixer.cues_for(SoundBank.UI_MOVE).size()).override_failure_message(
 		"stepping the profile made no sound").is_greater(before)
 	before = _mixer.cues_for(SoundBank.UI_TICK).size()

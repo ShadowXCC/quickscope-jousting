@@ -81,7 +81,7 @@ func test_a_stick_binds_by_axis_and_direction() -> void:
 	assert_int(bound.axis).is_equal(JOY_AXIS_LEFT_X)
 	assert_float(bound.axis_value).is_equal(-1.0)
 	# Which was Steer left's, so Steer left took the right stick.
-	assert_str(Bindings.name_of(_bindings.event_of(&"ride_left", Bindings.Column.PAD))).is_equal("Right stick left")
+	assert_str(Bindings.name_of(_bindings.event_of(&"ride_left", Bindings.Column.PAD))).is_equal("RS left")
 
 
 func test_binding_back_to_the_default_saves_nothing() -> void:

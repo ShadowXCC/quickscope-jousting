@@ -22,6 +22,8 @@ class_name BindingsPage
 const CAPTURE_SEC := 5.0
 ## A capture ignores what arrives this soon after it starts: the tail of the press that opened it.
 const ARM_MSEC := 150
+## Each column's width, authored at 1280.
+const CELL := 230
 
 var store: LocalSettingsStore
 
@@ -38,12 +40,13 @@ func _init() -> void:
 func _build() -> void:
 	var head := HBoxContainer.new()
 	head.name = "Columns"
+	head.add_theme_constant_override(&"separation", UiKit.px(6))
 	for spec: Array in [["", 1.0], ["Keyboard + mouse", 0.0], ["Pad", 0.0]]:
 		var l := UiKit.label(String(spec[0]), &"Heading")
 		if float(spec[1]) > 0.0:
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		else:
-			l.custom_minimum_size.x = UiKit.px(220)
+			l.custom_minimum_size.x = UiKit.px(CELL)
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		head.add_child(l)
 	body.add_child(head)
@@ -63,6 +66,7 @@ func _bindings() -> Bindings:
 func _row(action: StringName) -> ActionRow:
 	var row := ActionRow.new()
 	row.name = "Row_%s" % action
+	row.add_theme_constant_override(&"separation", UiKit.px(6))
 	var l := UiKit.label(Lines.line("actions", String(action)), &"Strong")
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(l)
@@ -71,7 +75,10 @@ func _row(action: StringName) -> ActionRow:
 			"%s, %s. Press to rebind" % [Lines.line("actions", String(action)),
 				"keyboard and mouse" if column == Bindings.Column.KEYS else "pad"])
 		b.name = "%s_%s" % ["Keys" if column == Bindings.Column.KEYS else "Pad", action]
-		b.custom_minimum_size.x = UiKit.px(220)
+		b.custom_minimum_size.x = UiKit.px(CELL)
+		# A fixed width, or one long name pushes its row's cells out of line with the rest.
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.set_meta(&"action", action)
 		b.set_meta(&"column", column)

@@ -29,11 +29,17 @@ const EASE_SEC := 0.6
 ## far it sways either side of it.
 const RIFLE_YAW := 0.35
 const RIFLE_SWAY := 0.22
-## Eye, look-at and field of view for each frame, in the stand's metres.
-const SHOTS := {
-	Frame.WHOLE: [Vector3(5.6, 2.45, -2.3), Vector3(0.0, 1.45, -0.15), 38.0],
-	Frame.RIFLE: [Vector3(1.55, 2.42, -1.55), Vector3(0.18, 2.10, -0.95), 34.0],
-}
+## Each frame as a sphere to fit and the direction to look at it from: the camera stands back
+## exactly far enough for the sphere to fill the narrower side of the pane, whatever shape the
+## pane is. Fixed eye positions clipped the horse's head in a 1280x800 window (seen in a shot).
+## The rifle's centre is its mount's plus half the barrel, read in [method _build].
+const WHOLE_CENTRE := Vector3(0.0, 1.45, -0.2)
+const WHOLE_RADIUS := 2.2
+const WHOLE_FROM := Vector3(1.0, 0.30, -0.45)
+const RIFLE_RADIUS := 0.85
+const RIFLE_FROM := Vector3(1.0, 0.42, -0.55)
+const RIFLE_ALONG := Vector3(0.0, 0.03, -0.55)
+const FOV := 34.0
 ## Greybox sizes, as M8's previews had them.
 const HORSE_RADIUS := 0.55
 const HORSE_LENGTH := 2.7
@@ -57,6 +63,8 @@ var _rider_art: RiderArt
 var _rifle_art: Node3D
 var _horse_meshes: Array[MeshInstance3D] = []
 var _rider_meshes: Array[MeshInstance3D] = []
+## The middle of the rifle, in the stand's metres.
+var _rifle_centre := Vector3(0.22, 2.15, -0.97)
 var _yaw := 0.0
 var _sway := 0.0
 ## 0 whole, 1 rifle, eased between.
@@ -151,6 +159,7 @@ func _build() -> void:
 	rifle_mount.transform = _seat_point("Visual/RifleMount", Transform3D(Basis(), Vector3(0.22, 2.12, -0.42)))
 	rider.add_child(rifle_mount)
 	_rifle_art = KitArt.rifle(rifle_mount)
+	_rifle_centre = rifle_mount.position + RIFLE_ALONG
 	var shield_mount := Node3D.new()
 	shield_mount.name = "ShieldMount"
 	shield_mount.transform = _seat_point("Visual/ShieldMount", Transform3D(Basis(), Vector3(0.0, 2.15, -0.35)))
@@ -260,11 +269,12 @@ func _process(delta: float) -> void:
 
 func _apply_camera() -> void:
 	var t := smoothstep(0.0, 1.0, _blend)
-	var a: Array = SHOTS[Frame.WHOLE]
-	var b: Array = SHOTS[Frame.RIFLE]
-	var eye := (a[0] as Vector3).lerp(b[0] as Vector3, t)
-	var look := (a[1] as Vector3).lerp(b[1] as Vector3, t)
-	camera.fov = lerpf(float(a[2]), float(b[2]), t)
+	camera.fov = FOV
+	var whole := _fit(WHOLE_CENTRE, WHOLE_RADIUS, WHOLE_FROM)
+	# The rifle turns with the stand, so its middle is found where the stand has put it.
+	var rifle := _fit(stand.transform * _rifle_centre, RIFLE_RADIUS, RIFLE_FROM)
+	var eye: Vector3 = (whole[0] as Vector3).lerp(rifle[0] as Vector3, t)
+	var look: Vector3 = (whole[1] as Vector3).lerp(rifle[1] as Vector3, t)
 	camera.position = eye
 	if camera.is_inside_tree():
 		camera.look_at(look)
@@ -272,3 +282,12 @@ func _apply_camera() -> void:
 		# look_at fails outright on a node outside the tree, silently - the bug
 		# tests/client/armory_test.gd exists for. So aim by basis instead.
 		camera.basis = Basis.looking_at(look - eye)
+
+
+## [eye, look] that fits a sphere of `radius` at `centre` into the view, seen from `from`.
+func _fit(centre: Vector3, radius: float, from: Vector3) -> Array:
+	var size := Vector2(view.size) if view.size.x > 0 and view.size.y > 0 else Vector2(1.0, 1.0)
+	var half_v := deg_to_rad(FOV) * 0.5
+	var half_h := atan(tan(half_v) * size.x / size.y)
+	var distance := radius / sin(minf(half_v, half_h))
+	return [centre + from.normalized() * distance, centre]

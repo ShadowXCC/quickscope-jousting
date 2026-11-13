@@ -77,6 +77,14 @@ class Driver extends Node:
 			(intro as IntroSting).finish()
 		await _wait(2.0)
 		await _shot("main-menu")
+		# A knight worth photographing (M16): an honorific, a title, a camo earned and one half way.
+		_knight()
+		# Back from the Armory, the way the badge learns about a change.
+		_open(["armory"])
+		await _wait(0.3)
+		boot.stack().clear()
+		await _wait(0.5)
+		await _shot("main-menu-knighted")
 		for route: Array in [["ride_alone"], ["ride_alone", "duel"], ["lists"], ["lists", "couch"],
 				["lists", "open_field"],
 				["lists", "open_field", "host"], ["lists", "open_field", "join"], ["yard"],
@@ -91,19 +99,56 @@ class Driver extends Node:
 		ride.tile("long_ride").pressed.emit()
 		await _wait(0.12)
 		await _shot("locked-tile")
-		# The Armory, both tabs.
+		# The Armory (M16): the showcase whole and in close-up, a locked camo tried on, the knight,
+		# the record, and the confirm before a profile is struck out.
 		var armory := _open(["armory"]) as ArmoryPage
 		await _wait(1.2)
-		await _shot("armory-camo")
-		armory.show_tab(1)
+		await _shot("armory-paint")
+		armory.row_named("Rifle").grab_focus()
+		armory.showcase.settle()
+		await _wait(0.3)
+		await _shot("armory-rifle")
+		armory.row_named("Horse").grab_focus()
+		(armory.row_named("Horse").get_meta(&"step") as Callable).call(1)
+		armory.showcase.settle()
+		await _wait(0.3)
+		await _shot("armory-locked")
+		armory.show_tab(ArmoryPage.TABS.find("Knight"))
+		await _wait(0.4)
+		await _shot("armory-knight")
+		armory.show_tab(ArmoryPage.TABS.find("Record"))
 		await _wait(0.4)
 		await _shot("armory-record")
+		armory.show_tab(ArmoryPage.TABS.find("Knight"))
+		armory.row_named("Delete").pressed.emit()
+		await _wait(0.4)
+		await _shot("armory-strike-out")
+		# Squire Up with two seats, each riding as its own profile (M16).
+		var couch := _open(["lists", "couch"]) as SquireUpPage
+		couch.roster.seat([{"kind": InputDevice.Kind.KEYBOARD}, {"kind": InputDevice.Kind.PAD, "pad": 0}])
+		await _wait(0.5)
+		await _shot("couch-two-seats")
 		# The Tinkerer, every tab.
 		var tinkerer := _open(["tinkerer"]) as TinkererPage
 		for i in tinkerer.tabs.size():
 			tinkerer.show_tab(i)
 			await _wait(0.35)
 			await _shot("tinkerer-%s" % tinkerer.tabs[i].to_lower().replace(" & ", "-"))
+		# The Reins (M16): every control, a capture waiting, and a swap said out loud.
+		var reins := _open(["tinkerer", "bindings"]) as BindingsPage
+		await _wait(0.4)
+		await _shot("bindings")
+		reins._begin(&"fire", Bindings.Column.KEYS)
+		await _wait(0.3)
+		await _shot("bindings-capture")
+		var s_key := InputEventKey.new()
+		s_key.physical_keycode = KEY_S
+		s_key.pressed = true
+		reins._take(s_key)
+		await _wait(0.3)
+		await _shot("bindings-swapped")
+		reins._bindings().reset_all()
+		reins._store_and_apply()
 		# The keyboard, as a pad opens it from Join's address field.
 		var join := _open(["lists", "open_field", "join"]) as JoinPage
 		await _wait(0.3)
@@ -142,8 +187,10 @@ class Driver extends Node:
 		await _wait(0.4)
 		await _shot("pause-tinkerer")
 		arena.close_pause()
-		# The Duel's results (M15): as if lane A had taken it 3-1.
+		# The Duel's results (M15): as if lane A had taken it 3-1, with the spoils (M16).
 		_fake_tally(arena.room())
+		arena.room_screen().spoils = func() -> Array:
+			return ["Sir xX_Aldric_Xx earned Woodland", "Sir xX_Aldric_Xx earned the title Helm Splitter"]
 		arena.room()._conclude(RailsPath.LANE_A, {RailsPath.LANE_A: 3, RailsPath.LANE_B: 1})
 		await _wait(0.8)
 		await _shot("results-duel")
@@ -219,6 +266,28 @@ class Driver extends Node:
 			await get_tree().process_frame
 		print("[shot] done: %d" % _count)
 		get_tree().quit()
+
+	## Seat 1 as a knight (M16): "Sir xX_Aldric_Xx", Lucky Peasant, Walnut earned and new, Woodland
+	## at 12/25; and a second profile for the pickers.
+	func _knight() -> void:
+		var store := MenuPages.store
+		if store == null:
+			return
+		var p := store.seated(0)
+		store.rename(p.id, "xX_Aldric_Xx")
+		store.set_honorific(p.id, "Sir")
+		var ledger := StatSheet.new()
+		ledger.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.HEADSHOTS, 12)
+		ledger.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.KILLS, 50)
+		ledger.add(StatSheet.PEOPLE, StatSheet.TEAM, StatSheet.NOSCOPES, 1)
+		ledger.add(StatSheet.PRACTICE, StatSheet.DUEL, StatSheet.KILLS, 31)
+		store.commit(0, ledger)
+		store.set_title(p.id, &"lucky_peasant")
+		var second := store.seated(1)
+		store.rename(second.id, "Brienne")
+		store.set_honorific(second.id, "Dame")
+		store.create("Cador")
+		store.flush()
 
 	## Numbers for a results page that was never ridden: a shot needs a match, a screenshot needs
 	## a page.

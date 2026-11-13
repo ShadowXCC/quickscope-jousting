@@ -11,9 +11,11 @@ class_name ArmoryPage
 ##   is taken off. Something earned and not yet looked at is marked "new" until it is.
 ## - **Knighthood:** a name, an honorific (none until chosen) and a title picked from the earned
 ##   ones, shown as "Sir Aldric, Noscope Paladin".
-## - **Profiles:** up to eight. The Profile row picks which one the page shows; NEW KNIGHT makes
-##   one, STRIKE OUT deletes one (asked first, never the last), and RIDE AS THIS makes it seat 1's
-##   - the main menu's badge. A second player picks theirs on Squire Up.
+## - **Profiles:** up to eight. The Profile row picks which one the page shows; on the Knight tab
+##   NEW KNIGHT makes one, STRIKE OUT deletes one (asked first, never the last), and RIDE AS THIS
+##   makes it seat 1's - the main menu's badge. A second player picks theirs on Squire Up. They are
+##   rows there rather than in the action bar because four buttons in the bar left the showcase a
+##   third of the screen, and the horse did not fit in it (seen in a shot).
 ##
 ## [b]It writes the save and nothing else[/b], flushed on every change, as the old screen did:
 ## a player who picks a camo and then kills the process should not lose it.
@@ -42,12 +44,6 @@ func _build() -> void:
 	showcase = ArmoryShowcase.new()
 	super._build()
 	set_pane(showcase)
-	for spec: Array in [["new_profile", "New", _new_profile], ["delete_profile", "Delete", _ask_delete],
-			["ride_as", "RideAs", _ride_as]]:
-		var labels := Lines.label(String(spec[0]))
-		var b := UiKit.button(labels[0], spec[2] as Callable, labels[1])
-		b.name = String(spec[1])
-		add_action(b)
 	_repaint()
 
 
@@ -76,12 +72,18 @@ func _build_tab(name: String) -> void:
 		_id = v
 		_tick()
 		_repaint()
-		show_tab(tab, "Profile"), "Whose paint, name and record")
+		# Deferred: rebuilding inside the spinner's own input handler frees the button the d-pad
+		# press is still being delivered to, and the press then moved the focus off the new one
+		# (found by tools/knight_check.sh - a direct call in a unit test never sees it).
+		show_tab.call_deferred(tab, "Profile"), "Whose paint, name and record")
 	pick.name = "Profile"
 	add_row(pick)
 	if showcase != null:
 		showcase.showing = name != "Record"
 		showcase.frame_on(ArmoryShowcase.Frame.WHOLE)
+	# What is worn, not what was last tried on, and no stale "not earned" from another tab.
+	_repaint()
+	say("")
 	match name:
 		"Paint":
 			add_row(_picker(CamoDefinition.Slot.HORSE, "Horse"))
@@ -126,9 +128,12 @@ func _picker(slot: CamoDefinition.Slot, label: String) -> Button:
 	return b
 
 
+## "Woodland · 12/25 headshots" (docs/UI_FLOW.md §4.5): the column it counts in is said in full
+## when the locked one is stepped onto, since a spinner has no room for it.
 func _camo_label(p: Profile, camo: CamoDefinition) -> String:
 	if not store.may_wear(p, camo.id):
-		return "%s · %s" % [camo.display_name, store.unlocks.requirement_of(camo, p.stats)]
+		var short := store.unlocks.requirement_of(camo, p.stats).trim_suffix(" vs people").trim_suffix(" in practice")
+		return "%s · %s" % [camo.display_name, short]
 	if store.is_new(p, camo.id):
 		return "%s · %s" % [camo.display_name, Lines.line("misc", "new_mark")]
 	return camo.display_name
@@ -200,12 +205,21 @@ func _knight_rows() -> void:
 	_reads = add_text("", &"Strong")
 	_reads.name = "Reads"
 	_refresh_reads()
+	# The profiles themselves (M16).
+	add_heading("Profiles")
+	for spec: Array in [["new_profile", "New", _new_profile], ["ride_as", "RideAs", _ride_as],
+			["delete_profile", "Delete", _ask_delete]]:
+		var labels := Lines.label(String(spec[0]))
+		var b := UiKit.button(labels[0], spec[2] as Callable, labels[1])
+		b.name = String(spec[1])
+		add_row(b)
 
 
 func _title_item(p: Profile, id: StringName) -> String:
 	var text := TitleBook.text(id)
 	if not TitleBook.owns(id, p.stats):
-		return "%s · %s" % [text, TitleBook.requirement_of(id, p.stats)]
+		var short := TitleBook.requirement_of(id, p.stats).trim_suffix(" vs people").trim_suffix(" in practice")
+		return "%s · %s" % [text, short]
 	if store.is_new(p, id):
 		return "%s · %s" % [text, Lines.line("misc", "new_mark")]
 	return text

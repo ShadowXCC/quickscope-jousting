@@ -149,10 +149,12 @@ func _picker(slot: int) -> Button:
 	var items := []
 	for p: Profile in store.profiles():
 		items.append([p.id, p.display_name()])
-	var b := UiKit.spinner("Rides as", items, store.seat_id(slot), func(id: String) -> void:
-		_choose(slot, id), "Whose paint and record this seat rides with")
+	var b := UiKit.spinner("As", items, store.seat_id(slot), func(id: String) -> void:
+		_choose(slot, id), "Which profile this seat rides as: its paint, name and record")
 	b.name = "Profile%d" % (slot + 1)
-	b.custom_minimum_size.x = UiKit.px(330)
+	# Wider than the device's line: a knight's name is the longer of the two (seen in a shot).
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_stretch_ratio = 1.3
 	return b
 
 

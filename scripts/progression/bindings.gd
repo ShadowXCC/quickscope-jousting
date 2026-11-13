@@ -252,15 +252,17 @@ static func name_of(event: InputEvent, family := "xbox") -> String:
 	if event is InputEventJoypadMotion:
 		var motion := event as InputEventJoypadMotion
 		var up := motion.axis_value < 0.0
+		# "LS left" rather than "Left stick left": the Bindings page is two columns of these, and
+		# the long form widened its buttons out of line (seen in a shot).
 		match motion.axis:
 			JOY_AXIS_LEFT_X:
-				return "Left stick %s" % ("left" if up else "right")
+				return "LS %s" % ("left" if up else "right")
 			JOY_AXIS_LEFT_Y:
-				return "Left stick %s" % ("up" if up else "down")
+				return "LS %s" % ("up" if up else "down")
 			JOY_AXIS_RIGHT_X:
-				return "Right stick %s" % ("left" if up else "right")
+				return "RS %s" % ("left" if up else "right")
 			JOY_AXIS_RIGHT_Y:
-				return "Right stick %s" % ("up" if up else "down")
+				return "RS %s" % ("up" if up else "down")
 			JOY_AXIS_TRIGGER_LEFT:
 				return "L2" if family == "playstation" else "LT"
 			JOY_AXIS_TRIGGER_RIGHT:

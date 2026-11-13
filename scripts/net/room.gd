@@ -234,6 +234,10 @@ func name_of(target: int) -> String:
 	var slot := sim.seats.slot_of(target)
 	if not m.is_empty() and slot < (m.names as Array).size():
 		return String(m.names[slot])
+	# A session with no room - a Duel, a practice - has no members, but its own players still have
+	# names (M16: the knight belongs on the results page, which said "Rider" until then).
+	if peer == _own_id() and slot < local_names().size():
+		return String(local_names()[slot])
 	return "Rider"
 
 
@@ -247,6 +251,9 @@ func title_of(target: int) -> String:
 		return ""
 	var m := member_by_peer(peer)
 	var slot := sim.seats.slot_of(target)
+	if m.is_empty() and peer == _own_id():
+		var mine := local_titles()
+		return String(mine[slot]) if slot < mine.size() else ""
 	var titles: Array = m.get("titles", [])
 	return String(titles[slot]) if slot < titles.size() else ""
 
