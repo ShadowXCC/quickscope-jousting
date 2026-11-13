@@ -1,0 +1,30 @@
+#!/usr/bin/env python
+# Builds the qsj_native GDExtension: Discord Rich Presence (docs/DESIGN.md, v0.13.6) and, so far,
+# nothing else. Run it through tools/build_native.sh, which supplies the pinned SCons and, for
+# platform=windows, the LLVM MinGW flags.
+#   scons                            debug extension -> native/bin/
+#   scons target=template_release    release extension
+#
+# Taken from ~/Projects/nOSS/native/SConstruct with its native tests, SDL and meshoptimizer cut.
+
+env = SConscript("thirdparty/godot-cpp/SConstruct", {"api_version": "4.7"})
+
+
+def use_cxx20(e):
+    flags = [f for f in e["CXXFLAGS"] if not str(f).startswith(("-std=", "/std:"))]
+    flags.append("/std:c++20" if e.get("is_msvc", False) else "-std=c++20")
+    e["CXXFLAGS"] = flags
+
+
+# Objects go to build/, the library to bin/.
+env = env.Clone()
+use_cxx20(env)
+env.Append(CPPPATH=["src/"])
+if env["platform"] == "linux":
+    env.Append(LIBS=["dl"])
+VariantDir("build/src", "src", duplicate=False)
+sources = Glob("build/src/*.cpp") + Glob("build/src/*/*.cpp")
+
+library = env.SharedLibrary("bin/libqsj_native{}{}".format(env["suffix"], env["SHLIBSUFFIX"]), source=sources)
+env.NoCache(library)
+Default(library)

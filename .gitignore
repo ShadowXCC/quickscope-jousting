@@ -4,6 +4,13 @@
 
 # Local dev tools (tools/setup_dev.sh)
 /.tools/
+/.venv/
+
+# Native build output (tools/build_native.sh)
+native/build/
+native/bin/
+*.os
+.sconsign*.dblite
 
 # Scratch / test reports
 /reports/

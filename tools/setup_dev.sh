@@ -2,6 +2,7 @@
 # Bootstraps a fresh checkout: pins Godot and the Linux + Windows export
 # templates inside .tools/ (gitignored), verified against the official
 # SHA512 sums. Nothing is installed system-wide.
+# Then builds the native extension with tools/setup_native.sh (NO_NATIVE=1 skips it).
 #
 # Re-running is safe; it skips what is already in place.
 set -euo pipefail
@@ -80,6 +81,11 @@ if [[ $need_templates -eq 1 ]]; then
 	for t in "${TEMPLATES[@]}"; do paths+=("templates/$t"); done
 	( cd "$TEMPLATE_DEST" && unzip -q -j -o "$WORK/$TEMPLATES_TPZ" "${paths[@]}" )
 	echo "   installed $(ls -1 "$TEMPLATE_DEST" | wc -l) files in $TEMPLATE_DEST"
+fi
+
+# The native extension (Discord Rich Presence). Optional: the game runs without it.
+if [[ "${NO_NATIVE:-0}" != 1 ]]; then
+	"$ROOT/tools/setup_native.sh"
 fi
 
 echo
