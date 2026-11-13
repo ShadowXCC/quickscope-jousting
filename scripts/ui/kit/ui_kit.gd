@@ -544,6 +544,13 @@ static func spinner(text: String, items: Array, value: Variant, on_changed: Call
 		on_changed.call(items[state.i][0])
 	b.set_meta(&"step", step)
 	b.set_meta(&"items", items)
+	# Show `v` without calling back: for a value another control changed (M16's seat swap).
+	b.set_meta(&"set", func(v: Variant) -> void:
+		for i in items.size():
+			if items[i][0] == v:
+				state.i = i
+				show.call()
+				return)
 	b.pressed.connect(func() -> void: step.call(1))
 	b.gui_input.connect(func(e: InputEvent) -> void:
 		if e.is_action_pressed(&"ui_left", true):
@@ -561,6 +568,13 @@ static func spinner(text: String, items: Array, value: Variant, on_changed: Call
 ## The value a spinner shows now.
 static func spinner_value(b: Button) -> Variant:
 	return b.get_meta(&"value", null)
+
+
+## Show `value` on a spinner without calling its callback.
+static func set_spinner_value(b: Button, value: Variant) -> void:
+	var setter: Variant = b.get_meta(&"set", null)
+	if setter is Callable:
+		(setter as Callable).call(value)
 
 
 static func check(text: String, value: bool, on_toggled: Callable, description := "") -> CheckButton:

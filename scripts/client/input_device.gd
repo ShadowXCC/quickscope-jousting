@@ -106,8 +106,14 @@ var suspended := false:
 		# keypress would otherwise be applied to the aim on resume.
 		_mouse_motion = Vector2.ZERO
 
+## Bumped whenever the action map is edited ([method Bindings.apply], M16), so every device
+## drops what it cached and reads the new bindings.
+static var map_generation := 0
+
 ## action -> the events of that action that belong to this device.
 var _bindings := {}
+## The [member map_generation] [member _bindings] was read at.
+var _read_at := -1
 ## action -> whether it was pressed the frame before last. The slot
 ## [method just_pressed] compares against.
 var _was := {}
@@ -367,9 +373,12 @@ func _deadzone(action: StringName) -> float:
 ## The events of [param action] that this device can produce, cached.
 ##
 ## Cached rather than walked every frame because this runs for a dozen actions a
-## tick, and the action map does not change while a match is being played. A
-## remapping screen (not in this project yet) would have to clear it.
+## tick. The Bindings page (M16) edits the map - from the pause menu too, mid-match - and bumps
+## [member map_generation], which empties the cache here.
 func _bindings_for(action: StringName) -> Array:
+	if _read_at != map_generation:
+		_bindings.clear()
+		_read_at = map_generation
 	if _bindings.has(action):
 		return _bindings[action]
 	var mine: Array = []

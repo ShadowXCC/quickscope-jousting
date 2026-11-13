@@ -6,12 +6,12 @@ class_name ProgressionStore
 ##     |- LocalProgressionStore   [now]    user:// save file
 ##     |- ServerProgressionStore  [later]  validated, matchmade-only stats
 ##
-## [b]A store is addressed by local slot, not by player name.[/b] Slot 0 is
+## [b]A session addresses a store by local slot, not by player name.[/b] Slot 0 is
 ## whoever was at the machine first and slot 1 is the person who pressed a pad
-## button to join (see [SeatTable]), and that is the only identity this game has
-## until there is an account behind it. A named profile is what
-## [code]ServerProgressionStore[/code] adds, and it adds it by overriding
-## [method profile_name] rather than by changing any caller.
+## button to join (see [SeatTable]). From M16 a machine holds up to
+## [constant MAX_PROFILES] profiles and each slot rides as one of them
+## ([LocalProgressionStore]), so the slot is still all a session needs to know; a
+## server store would answer the same calls for an account.
 ##
 ## [b]Commit and flush are separate on purpose.[/b] [method commit] adds a
 ## ledger to a profile in memory; [method flush] is what touches the disk. The
@@ -19,8 +19,10 @@ class_name ProgressionStore
 ## the rounds it finished - but a future server store can batch a whole match
 ## into one request without any caller knowing the difference.
 
-## How many local players a store holds a profile for.
+## How many local seats a store answers for: the session's players, by slot.
 const SLOTS := 2
+## How many profiles one machine can hold (settled at Start M16).
+const MAX_PROFILES := 8
 
 
 ## Read whatever is already saved. Returns OK, or an error the caller may show.
@@ -55,6 +57,22 @@ func set_loadout(_slot: int, _choice: Loadout) -> void:
 ## What to call [param slot] in the armory.
 func profile_name(slot: int) -> String:
 	return "Player %d" % (slot + 1)
+
+
+## [param slot]'s name with its honorific: "Sir Aldric" (M16).
+func display_name(slot: int) -> String:
+	return profile_name(slot)
+
+
+## The title [param slot] wears (M16). See [TitleBook].
+func title_of(_slot: int) -> StringName:
+	return TitleBook.STARTER
+
+
+## What [param slot] has earned since its record read [param before] (M16): the camos and
+## titles the results page announces.
+func earned_since(_slot: int, _before: StatSheet) -> Array[StringName]:
+	return []
 
 
 ## Persist. Returns OK, or an error - and a store that cannot write says so

@@ -50,6 +50,8 @@ var sim: MatchSim
 ## ammunition, condition and glass. The score and the pennants are the same on
 ## both, because those are the team's.
 var slot := 0
+## Whether this view's player is on a pad, so a prompt names the pad's button (M16).
+var pad := false
 
 var _rider: Rider = null
 ## Pennant rects, by lane, left to right.
@@ -481,7 +483,7 @@ func _rematch_prompt() -> String:
 	if sim.awaiting_ready(slot):
 		return _ready_prompt()
 	if NetClock.is_server:
-		return "R — RIDE AGAIN"
+		return "%s — RIDE AGAIN" % key_name(&"ride_reset", pad)
 	return "WAITING FOR THE HOST"
 
 
@@ -495,7 +497,16 @@ func _rematch_prompt() -> String:
 ## can work and the prompt says so. See
 ## [method MatchSim.sole_awaiting_slot].
 func _ready_prompt() -> String:
-	return "ANY KEY — READY" if sim.sole_awaiting_slot() == slot else "ENTER — READY"
+	return "ANY KEY — READY" if sim.sole_awaiting_slot() == slot \
+		else "%s — READY" % key_name(&"match_ready", pad)
+
+
+## What `action` is bound to, as a prompt names it (M16): the pad's binding for a pad player when
+## it has one, else the keyboard's. Rebinding is what made this a lookup - it was "ENTER".
+static func key_name(action: StringName, on_pad: bool) -> String:
+	if on_pad and SettingsApply.bindings.event_of(action, Bindings.Column.PAD) != null:
+		return SettingsApply.prompt(action, true)
+	return SettingsApply.prompt(action, false)
 
 
 # --- The score, as pennants ---

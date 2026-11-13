@@ -71,6 +71,11 @@ func test_the_paint_persists_per_slot() -> void:
 	var store := _store()
 	var horse := CamoLibrary.for_slot(CamoDefinition.Slot.HORSE)[1]
 	var rifle := CamoLibrary.for_slot(CamoDefinition.Slot.RIFLE)[1]
+	# Earned, since unlocks are on (M16): a camo nobody has earned does not survive a reopen.
+	var earned := StatSheet.new()
+	earned.add(StatSheet.PEOPLE, StatSheet.DUEL, horse.unlock_stat, horse.unlock_at)
+	earned.add(StatSheet.PEOPLE, StatSheet.DUEL, rifle.unlock_stat, rifle.unlock_at)
+	store.commit(0, earned)
 	store.set_loadout(0, Loadout.make(horse.id, rifle.id))
 	store.set_loadout(1, Loadout.make(Loadout.BARE, Loadout.BARE))
 	assert_int(store.flush()).is_equal(OK)
@@ -190,13 +195,13 @@ func test_a_slot_out_of_range_is_clamped_rather_than_crashing() -> void:
 	assert_bool(store.stats(-3).is_empty()).is_true()
 
 
-func test_everything_is_unlocked_for_now() -> void:
-	# docs/DESIGN.md: "everything is unlocked from the start for now", behind one
-	# flag. If this ever fails, it is because somebody turned unlocks on, and the
-	# armory and the camo definitions are already written for that.
+func test_unlocks_are_on_and_only_the_starters_are_owned_on_a_first_run() -> void:
+	# On from M16 (settled at Start M16).
 	var store := _store()
 	for camo in CamoLibrary.all():
-		assert_bool(store.is_unlocked(0, camo.id)).is_true()
+		assert_bool(store.is_unlocked(0, camo.id)).override_failure_message(
+			"%s on a first run" % camo.id).is_equal(camo.is_starter())
+	assert_bool(store.is_unlocked(0, Loadout.BARE)).is_true()
 
 
 func test_a_hand_edited_name_of_the_wrong_type_is_ignored() -> void:

@@ -25,6 +25,9 @@ var in_room := false
 var may_rematch := true
 ## The room, for its chat on the right.
 var room: Room
+## What this machine's players earned this match (M16): "Sir Aldric earned Woodland". Local to
+## this screen - every peer announces its own - and announced with the airhorn and a sparkle.
+var spoils: PackedStringArray = []
 
 
 func _init() -> void:
@@ -44,6 +47,13 @@ func _build() -> void:
 	big.name = "Score"
 	add_text(String(results.get("rules", "")), &"Crumb")
 	body.add_child(_table())
+	if not spoils.is_empty():
+		add_heading(Lines.line("results", "spoils"))
+		for i in spoils.size():
+			var won := add_text(spoils[i], &"Strong")
+			won.name = "Spoil%d" % i
+			won.add_theme_color_override(&"font_color", UiKit.NEON.lerp(UiKit.PARCHMENT, 0.2))
+		_announce.call_deferred()
 	var callouts: Dictionary = results.get("callouts", {})
 	if not callouts.is_empty():
 		add_heading(Lines.line("results", "callouts"))
@@ -104,8 +114,39 @@ func _table() -> GridContainer:
 				c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			if mine.has(int(rider.lane)):
 				c.add_theme_color_override(&"font_color", UiKit.NEON.lerp(UiKit.PARCHMENT, 0.35))
-			grid.add_child(c)
+			if i == 1 and String(rider.get("title", "")) != "":
+				grid.add_child(_with_title(c, String(rider.title)))
+			else:
+				grid.add_child(c)
 	return grid
+
+
+## A name over its title (M16), one cell of the table.
+func _with_title(name_label: Label, title_text: String) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.name = "%sBox" % name_label.name
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override(&"separation", 0)
+	box.add_child(name_label)
+	var t := UiKit.label(title_text, &"Crumb")
+	t.name = "%sTitle" % name_label.name
+	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	box.add_child(t)
+	return box
+
+
+## The airhorn and a sparkle over the spoils (M16, settled at Start M16). The sparkle follows
+## Reduced flashing, as every effect does (UiFx).
+func _announce() -> void:
+	var s := stack()
+	if s == null or not is_inside_tree():
+		return
+	s.sound.big()
+	if s.fx != null:
+		for i in spoils.size():
+			var won := body.get_node_or_null("Spoil%d" % i) as Control
+			if won != null:
+				s.fx.flash(won)
 
 
 ## "A · shooter  Alice   2 · 1 · 0 · 1": one rider's count as a line, for logs.

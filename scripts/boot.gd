@@ -250,6 +250,12 @@ func _open_store() -> void:
 	var err := _store.open()
 	if err != OK:
 		push_warning("[progression] %s would not open: error %d" % [_store.path, err])
+	# A version 1 save migrated on open is written straight back (M16), so the file on disk is the
+	# shape this build reads before anything else opens it.
+	if _store.has_unsaved():
+		var wrote := _store.flush()
+		if wrote != OK:
+			push_warning("[progression] could not write the migrated save: error %d" % wrote)
 
 
 ## Open the settings file and apply what is in it (v0.13.1).
@@ -279,6 +285,7 @@ func _open_settings() -> void:
 	SettingsApply.volume_override = _volume if _volume_named else -1.0
 	SettingsApply.render_override = _render_scale if _render_named else -1.0
 	SettingsApply.apply(_settings.settings)
+	SettingsApply.apply_bindings(_settings.bindings)
 	AudioMixer.set_level(_volume)
 	if not _render_named:
 		_render_scale = _settings.settings.render_scale
@@ -339,12 +346,14 @@ func _build_menus() -> void:
 	$UI.add_child(_menu_root)
 	$UI.move_child(_label, -1)
 	_main = MainMenu.new()
-	_main.set_profile(_store.profile_name(0) if _store != null else "")
+	_badge()
 	_menu_root.add_child(_main)
 	_main.chosen.connect(_on_main_chosen)
 	_stack = MenuStack.new()
 	_stack.base = [_main]
 	_stack.refocus_base = _main.focus_last
+	# The badge follows seat 1's profile, which the Armory and Squire Up can change (M16).
+	_stack.emptied.connect(_badge)
 	_stack.sound.use(_mixer)
 	_menu_root.add_child(_stack)
 
@@ -698,6 +707,16 @@ func build_transport() -> NetTransport:
 	return DebugLatencyTransport.wrapping(enet, _delay_ms, _jitter_ms, _loss_pct, _seed)
 
 
+## Seat 1's knight on the main menu's badge: "Sir Aldric" over "Prestige Squire" (M16).
+func _badge() -> void:
+	if _main == null:
+		return
+	if _store == null:
+		_main.set_profile("")
+		return
+	_main.set_profile(_store.display_name(0), TitleBook.text(_store.title_of(0)))
+
+
 ## Records what to connect as and hands over to the arena, which connects once
 ## its riders are in the tree. See [method NetClock.request_host] for why the
 ## order matters.
@@ -745,15 +764,29 @@ func _hand_over_devices() -> void:
 	NetClock.requested_loadouts = _session_loadouts()
 	NetClock.requested_stats_path = _stats_path
 	NetClock.requested_settings_path = _settings_path
-	# What the room and the results call this machine's players: their profiles, unless the command
-	# line named them for this run (M15).
+	# What the room and the results call this machine's players: their profiles - "Sir Aldric",
+	# wearing a title (M16) - unless the command line named them for this run (M15), which names
+	# them plainly and with no title.
 	var names: Array = []
+	var titles: Array = []
+	var profiles: Array = []
 	for slot in range(_devices.size()):
+		var seat := mini(slot, ProgressionStore.SLOTS - 1)
 		var named := String(_names.get(slot, ""))
+		var title := ""
 		if named == "" and _store != null:
-			named = _store.profile_name(mini(slot, ProgressionStore.SLOTS - 1))
+			named = _store.display_name(seat)
+			title = TitleBook.text(_store.title_of(seat))
 		names.append(named)
+		titles.append(title)
+		if _store != null:
+			profiles.append(_store.seated(seat).id)
 	NetClock.requested_names = names
+	NetClock.requested_titles = titles
+	NetClock.requested_profiles = profiles
+	# The seats the menus picked are remembered for the next run (settled at Start M16: per seat).
+	if _store != null and _store.has_unsaved():
+		_store.flush()
 	# Identity and the successor's port, for a handover (M9). The token is only
 	# overridden when a flag named one: NetClock mints one for itself, and a
 	# harness names them so a log reads "alice" rather than a number.

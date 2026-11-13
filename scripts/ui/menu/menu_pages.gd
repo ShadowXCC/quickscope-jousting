@@ -9,7 +9,7 @@ class_name MenuPages
 ## session, because netfox addresses state by node path.
 ##
 ## The keys: ride_alone, duel, lists, couch, open_field, host, join, yard, spar, custom, armory,
-## tinkerer. (Same Couch's rules page went at M15: the rules are the lobby room's now.)
+## tinkerer, bindings (M16). (Same Couch's rules page went at M15: the rules are the lobby room's.)
 
 const TINTS := {
 	"duel": Color(0.72, 0.30, 0.28), "couch": Color(0.62, 0.48, 0.30),
@@ -105,6 +105,10 @@ static func make(key: String) -> MenuPage:
 			var tp := TinkererPage.new()
 			tp.store = settings
 			page = tp
+		"bindings":
+			var bp := BindingsPage.new()
+			bp.store = settings
+			page = bp
 		_:
 			push_warning("[menu] no page called %s" % key)
 			return null
@@ -145,6 +149,8 @@ static func crumbs_for(key: String) -> PackedStringArray:
 			return PackedStringArray(["Armory"])
 		"tinkerer":
 			return PackedStringArray(["Settings"])
+		"bindings":
+			return PackedStringArray(["Settings", "Controls", "Bindings"])
 	return PackedStringArray([key.capitalize()])
 
 

@@ -1,0 +1,274 @@
+extends SubViewportContainer
+class_name ArmoryShowcase
+## The Armory's rider showcase (M16, docs/UI_FLOW.md §4.5): one big 3D rider on the horse with the
+## rifle, on a stand that turns. It replaces M8's two small previews.
+##
+## [b]The real figures, through the calls the arena makes[/b]: [MountArt], [RiderArt] and
+## [KitArt], painted by [CamoPaint] - so what the Armory shows is what the lists will. None of
+## them needs a simulation, which is why M8's previews could already stand the horse up in a menu
+## without a [Mount]. Where the rifle and the plate sit on the rider is read off
+## [code]seat.tscn[/code]'s own nodes ([method _seat_point]) rather than copied, so the pose here
+## cannot drift from the arena's.
+##
+## [b]The camera follows the picker[/b] (settled at Start M16). The rifle is about 4 cm across,
+## a line when the whole horse is in frame, so focusing the Rifle picker eases in on it in the
+## rider's hands and anything else eases back out. In close-up the stand stops turning and sways
+## gently instead: a rifle a metre off the axis would otherwise sweep out of the frame.
+##
+## On a machine with no window ([code]--greybox[/code], headless) the horse and rider are the
+## greybox capsules, as M8's previews were; the rifle is always [KitArt]'s, which builds from
+## numbers.
+
+enum Frame { WHOLE, RIFLE }
+
+const SEAT_SCENE := "res://scenes/rider/seat.tscn"
+const SPIN_DEG_PER_SEC := 18.0
+## How long a change of frame takes.
+const EASE_SEC := 0.6
+## The stand's angle in close-up, which turns the rifle side of the rider to the camera, and how
+## far it sways either side of it.
+const RIFLE_YAW := 0.35
+const RIFLE_SWAY := 0.22
+## Eye, look-at and field of view for each frame, in the stand's metres.
+const SHOTS := {
+	Frame.WHOLE: [Vector3(5.6, 2.45, -2.3), Vector3(0.0, 1.45, -0.15), 38.0],
+	Frame.RIFLE: [Vector3(1.55, 2.42, -1.55), Vector3(0.18, 2.10, -0.95), 34.0],
+}
+## Greybox sizes, as M8's previews had them.
+const HORSE_RADIUS := 0.55
+const HORSE_LENGTH := 2.7
+const NECK_RADIUS := 0.26
+const NECK_LENGTH := 1.5
+const STAND_RADIUS := 2.1
+const STAND_COLOUR := Color(0.20, 0.19, 0.18)
+const PLATE_COLOUR := Color(0.62, 0.30, 0.30)
+
+var view: SubViewport
+var camera: Camera3D
+## Whether it is drawn and turning. Off behind another tab: a viewport set to update always draws
+## whether or not anybody can see it.
+var showing := true
+var frame := Frame.WHOLE
+
+## The turntable everything stands on.
+var stand: Node3D
+var _horse_art: MountArt
+var _rider_art: RiderArt
+var _rifle_art: Node3D
+var _horse_meshes: Array[MeshInstance3D] = []
+var _rider_meshes: Array[MeshInstance3D] = []
+var _yaw := 0.0
+var _sway := 0.0
+## 0 whole, 1 rifle, eased between.
+var _blend := 0.0
+
+
+func _init() -> void:
+	name = "Showcase"
+	stretch = true
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Smooth 3D, not sprites: linear, whatever the menus around it use.
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	view = SubViewport.new()
+	view.name = "View"
+	# Its own world: a SubViewport sharing the main one would be lit by Boot's attract joust.
+	view.own_world_3d = true
+	view.transparent_bg = true
+	view.msaa_3d = Viewport.MSAA_4X
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(view)
+	_stage()
+
+
+func _ready() -> void:
+	_build()
+	_apply_camera()
+
+
+func _stage() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.46, 0.48, 0.54)
+	env.ambient_light_energy = 1.0
+	var world := WorldEnvironment.new()
+	world.environment = env
+	view.add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.rotation = Vector3(deg_to_rad(-40.0), deg_to_rad(52.0), 0.0)
+	sun.light_energy = 1.15
+	view.add_child(sun)
+	var rim := DirectionalLight3D.new()
+	rim.name = "Rim"
+	rim.rotation = Vector3(deg_to_rad(-20.0), deg_to_rad(-150.0), 0.0)
+	rim.light_energy = 0.45
+	view.add_child(rim)
+	camera = Camera3D.new()
+	camera.name = "Camera"
+	view.add_child(camera)
+	stand = Node3D.new()
+	stand.name = "Stand"
+	view.add_child(stand)
+
+
+## The stand, the horse, the rider and the kit.
+func _build() -> void:
+	var plinth := MeshInstance3D.new()
+	plinth.name = "Plinth"
+	var disc := CylinderMesh.new()
+	disc.top_radius = STAND_RADIUS
+	disc.bottom_radius = STAND_RADIUS * 1.04
+	disc.height = 0.18
+	disc.radial_segments = 40
+	plinth.mesh = disc
+	plinth.position = Vector3(0.0, -0.09, -0.2)
+	plinth.material_override = MountView.flat(STAND_COLOUR)
+	stand.add_child(plinth)
+
+	_horse_art = MountArt.dress(stand)
+	if _horse_art == null:
+		_greybox_horse()
+	var rider := Node3D.new()
+	rider.name = "Rider"
+	stand.add_child(rider)
+	var body := MountView.flat(MountView.colour_of(RailsPath.LANE_A).darkened(0.45))
+	_rider_art = RiderArt.dress(rider)
+	if _rider_art != null:
+		_rider_art.paint(body)
+	else:
+		var torso := _mesh(CapsuleMesh.new())
+		(torso.mesh as CapsuleMesh).radius = 0.28
+		(torso.mesh as CapsuleMesh).height = 1.1
+		torso.position = Vector3(0.0, 2.05, 0.1)
+		torso.material_override = body
+		rider.add_child(torso)
+		_rider_meshes.append(torso)
+	var rifle_mount := Node3D.new()
+	rifle_mount.name = "RifleMount"
+	rifle_mount.transform = _seat_point("Visual/RifleMount", Transform3D(Basis(), Vector3(0.22, 2.12, -0.42)))
+	rider.add_child(rifle_mount)
+	_rifle_art = KitArt.rifle(rifle_mount)
+	var shield_mount := Node3D.new()
+	shield_mount.name = "ShieldMount"
+	shield_mount.transform = _seat_point("Visual/ShieldMount", Transform3D(Basis(), Vector3(0.0, 2.15, -0.35)))
+	rider.add_child(shield_mount)
+	var plate := KitArt.plate(shield_mount)
+	var face := plate.get_node_or_null("Face") as MeshInstance3D if plate != null else null
+	if face != null:
+		face.material_override = MountView.flat(MountView.colour_of(RailsPath.LANE_A).lightened(0.15))
+
+
+func _greybox_horse() -> void:
+	var body := _mesh(CapsuleMesh.new())
+	(body.mesh as CapsuleMesh).radius = HORSE_RADIUS
+	(body.mesh as CapsuleMesh).height = HORSE_LENGTH
+	body.transform = Transform3D(Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)), Vector3(0.0, 1.05, 0.0))
+	var neck := _mesh(CapsuleMesh.new())
+	(neck.mesh as CapsuleMesh).radius = NECK_RADIUS
+	(neck.mesh as CapsuleMesh).height = NECK_LENGTH
+	neck.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(40.0), 0.0, 0.0)),
+		Vector3(0.0, 1.5, -1.15))
+	for part: MeshInstance3D in [body, neck]:
+		stand.add_child(part)
+		_horse_meshes.append(part)
+
+
+## Where node `path` stands in [code]seat.tscn[/code], read off the packed scene without
+## instancing it: an instance is a [Rider], with netfox behind it, in a menu with no session.
+static func _seat_point(path: String, fallback: Transform3D) -> Transform3D:
+	var scene := load(SEAT_SCENE) as PackedScene
+	if scene == null:
+		return fallback
+	var state := scene.get_state()
+	for i in state.get_node_count():
+		if String(state.get_node_path(i)) != "./" + path:
+			continue
+		for p in state.get_node_property_count(i):
+			if state.get_node_property_name(i, p) == &"transform":
+				return state.get_node_property_value(i, p)
+	return fallback
+
+
+func _mesh(shape: Mesh) -> MeshInstance3D:
+	var instance := MeshInstance3D.new()
+	instance.mesh = shape
+	return instance
+
+
+## Put `worn` on the horse and the rifle, through the calls the arena makes.
+func paint(worn: Loadout) -> void:
+	if worn == null:
+		return
+	var horse := CamoPaint.for_id(worn.horse, CamoDefinition.Slot.HORSE, MountView.HIDE_COLOUR)
+	if _horse_art != null:
+		# Never null into MountArt.paint: null means "the model's own colouring", which a
+		# generated mesh does not have - the white horse M13 found (docs/DESIGN.md).
+		_horse_art.paint(horse if horse != null else MountView.flat(MountView.HIDE_COLOUR))
+	for part: MeshInstance3D in _horse_meshes:
+		part.material_override = horse if horse != null else MountView.flat(MountView.HIDE_COLOUR)
+	var rifle := CamoPaint.for_id(worn.rifle, CamoDefinition.Slot.RIFLE, RiderView.GUNMETAL)
+	for part: MeshInstance3D in rifle_meshes():
+		part.material_override = rifle if rifle != null else MountView.flat(RiderView.GUNMETAL)
+
+
+## Ease to `which` (a [enum Frame]).
+func frame_on(which: Frame) -> void:
+	frame = which
+
+
+func horse_meshes() -> Array[MeshInstance3D]:
+	return _horse_art.meshes() if _horse_art != null else _horse_meshes
+
+
+func rifle_meshes() -> Array[MeshInstance3D]:
+	return KitArt.painted_parts(_rifle_art) if _rifle_art != null else []
+
+
+func rider_meshes() -> Array[MeshInstance3D]:
+	return _rider_art.meshes() if _rider_art != null else _rider_meshes
+
+
+## Jump straight to the frame asked for, with no easing: for the screenshots.
+func settle() -> void:
+	_blend = 1.0 if frame == Frame.RIFLE else 0.0
+	if frame == Frame.RIFLE:
+		_yaw = RIFLE_YAW
+	stand.rotation.y = _yaw
+	_apply_camera()
+
+
+func _process(delta: float) -> void:
+	var on := showing and is_visible_in_tree()
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	if not on:
+		return
+	var want := 1.0 if frame == Frame.RIFLE else 0.0
+	_blend = move_toward(_blend, want, delta / EASE_SEC)
+	if frame == Frame.WHOLE:
+		_yaw = wrapf(_yaw + deg_to_rad(SPIN_DEG_PER_SEC) * delta, -PI, PI)
+		_sway = 0.0
+	else:
+		_sway += delta
+		var target := RIFLE_YAW + sin(_sway * 0.9) * RIFLE_SWAY
+		_yaw = lerp_angle(_yaw, target, clampf(delta * 3.0, 0.0, 1.0))
+	stand.rotation.y = _yaw
+	_apply_camera()
+
+
+func _apply_camera() -> void:
+	var t := smoothstep(0.0, 1.0, _blend)
+	var a: Array = SHOTS[Frame.WHOLE]
+	var b: Array = SHOTS[Frame.RIFLE]
+	var eye := (a[0] as Vector3).lerp(b[0] as Vector3, t)
+	var look := (a[1] as Vector3).lerp(b[1] as Vector3, t)
+	camera.fov = lerpf(float(a[2]), float(b[2]), t)
+	camera.position = eye
+	if camera.is_inside_tree():
+		camera.look_at(look)
+	else:
+		# look_at fails outright on a node outside the tree, silently - the bug
+		# tests/client/armory_test.gd exists for. So aim by basis instead.
+		camera.basis = Basis.looking_at(look - eye)

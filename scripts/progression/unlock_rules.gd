@@ -1,22 +1,23 @@
 extends Resource
 class_name UnlockRules
-## Whether a camo is owned.
+## Whether a camo is owned, and how far a profile is from owning one.
 ##
-## [b]Everything is unlocked, and that is the point of this file existing
-## anyway.[/b] Per the direction recorded in docs/DESIGN.md, M8 ships with
-## [member all_unlocked] on - so nothing here gates anything today. What it buys
-## is that the criteria are already written on each [CamoDefinition] and already
-## read by one function, so turning unlocks on later is this flag plus a
-## [code]ServerProgressionStore[/code], not a redesign of the armory.
+## [b]On from M16[/b] (decided at Start M16, docs/UI_FLOW.md §4.5). M8 wrote the criteria on
+## every camo and shipped with [member all_unlocked] on, so turning unlocks on was this flag
+## and nothing else. [member all_unlocked] stays as the switch a harness can throw.
 ##
-## [b]And when it is turned on, it will be turned on for matchmade games
-## only.[/b] docs/DESIGN.md is explicit that unlock progress has to come from
-## validated matches, which is why [method owns] takes a [StatSheet] and asks it
-## for the [constant StatSheet.PEOPLE] bucket rather than the lifetime total: a
-## camo earned off a practice dummy is a camo earned off nothing.
+## [b]Each criterion names the column it counts in[/b] (settled at Start M16):
+## [constant StatSheet.PEOPLE] or [constant StatSheet.PRACTICE]. M8 read only the people
+## column, on the reasoning that a camo earned off a practice dummy is a camo earned off
+## nothing. That stays the default and every camo shipped at M16 is earned against people; the
+## practice column is there for camos added later. A standing dummy still earns nothing either
+## way, because [method StatsTracker.counts_for_nothing] never credits a shot at one.
+##
+## Titles ([TitleBook]) use the same three numbers - bucket, stat, threshold - and the same
+## functions here, so a camo and a title cannot disagree about what "earned" means.
 
-## Off means the criteria on each camo apply. On means every camo is owned.
-@export var all_unlocked := true
+## On means every camo is owned. Off - as shipped from M16 - means the criteria apply.
+@export var all_unlocked := false
 
 
 ## Whether a sheet has met [param camo]'s criterion.
@@ -25,23 +26,43 @@ func owns(camo: CamoDefinition, sheet: StatSheet) -> bool:
 		return false
 	if all_unlocked or camo.is_starter():
 		return true
-	if sheet == null:
-		return false
-	if not StatSheet.KEYS.has(camo.unlock_stat):
-		# A criterion naming a counter that does not exist can never be met,
-		# which would make the camo permanently unobtainable. Named, and treated
-		# as owned, because a typo in a resource should not take something away
-		# from a player who has no way to see why.
-		push_error("[unlock] %s wants %s, which is not a counter" % [camo.id, camo.unlock_stat])
-		return true
-	return sheet.value(StatSheet.PEOPLE, StatSheet.COMBINED, camo.unlock_stat) >= camo.unlock_at
+	return met(sheet, camo.unlock_bucket, camo.unlock_stat, camo.unlock_at, String(camo.id))
 
 
-## What a locked camo asks for, for the armory to show. Empty when it is owned.
+## What a locked camo asks for, for the Armory: "12/25 headshots vs people". Empty when owned.
 func requirement_of(camo: CamoDefinition, sheet: StatSheet) -> String:
-	if owns(camo, sheet):
+	if camo == null or owns(camo, sheet):
 		return ""
-	var have := 0
-	if sheet != null:
-		have = sheet.value(StatSheet.PEOPLE, StatSheet.COMBINED, camo.unlock_stat)
-	return "%s %d / %d" % [StatSheet.label_of(camo.unlock_stat), have, camo.unlock_at]
+	return requirement(have(sheet, camo.unlock_bucket, camo.unlock_stat), camo.unlock_at,
+		camo.unlock_stat, camo.unlock_bucket)
+
+
+## Whether `sheet` has `at` of `stat` in `bucket` (both splits added together).
+##
+## [b]A criterion naming a counter or a column that does not exist is met[/b], and pushed as an
+## error. It could never be met otherwise, which would take something away from a player who
+## has no way to see why; a typo in a resource is the author's to find, not the player's.
+static func met(sheet: StatSheet, bucket: StringName, stat: StringName, at: int, what := "") -> bool:
+	if at <= 0 or stat == &"":
+		return true
+	if not StatSheet.KEYS.has(stat):
+		push_error("[unlock] %s wants %s, which is not a counter" % [what, stat])
+		return true
+	if not StatSheet.BUCKETS.has(bucket):
+		push_error("[unlock] %s counts in %s, which is not a column" % [what, bucket])
+		return true
+	return have(sheet, bucket, stat) >= at
+
+
+## How many of `stat` the sheet has in `bucket`.
+static func have(sheet: StatSheet, bucket: StringName, stat: StringName) -> int:
+	if sheet == null or not StatSheet.KEYS.has(stat) or not StatSheet.BUCKETS.has(bucket):
+		return 0
+	return sheet.value(bucket, StatSheet.COMBINED, stat)
+
+
+## "12/25 headshots vs people", "3/50 deaths in practice". Capped at the threshold, so a
+## harness that seeds past it never reads "60/50".
+static func requirement(count: int, at: int, stat: StringName, bucket: StringName) -> String:
+	return "%d/%d %s %s" % [mini(count, at), at, StatSheet.label_of(stat).to_lower(),
+		"in practice" if bucket == StatSheet.PRACTICE else "vs people"]

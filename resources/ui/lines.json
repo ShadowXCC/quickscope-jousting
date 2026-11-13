@@ -50,7 +50,13 @@
 		"watch": ["KEEP WATCHING", "Roll up the scroll"],
 
 		"resume": ["RIDE ON", "Back to the match"],
-		"leave": ["LEAVE THE LISTS", "Back to the menus"]
+		"leave": ["LEAVE THE LISTS", "Back to the menus"],
+
+		"new_profile": ["NEW KNIGHT", "Make another profile"],
+		"delete_profile": ["STRIKE OUT", "Delete this profile and its record"],
+		"ride_as": ["RIDE AS THIS", "Seat 1 rides as this profile"],
+		"bindings": ["BINDINGS", "Remap the riding and match controls"],
+		"reset_bindings": ["RESET ALL", "Every control back to how it shipped"]
 	},
 
 	"titles": {
@@ -76,7 +82,10 @@
 		"quick_chat": "Shout",
 		"kick": "Show the Door?",
 		"leave_room": "Leave the Pavilion?",
-		"close_room": "Close the Pavilion?"
+		"close_room": "Close the Pavilion?",
+		"bindings": "The Reins",
+		"delete_profile": "Strike From the Rolls?",
+		"reset_bindings": "Reset Every Control?"
 	},
 
 	"discord": {
@@ -96,7 +105,8 @@
 		"rage_quit": "Considering a rage quit",
 		"room": "In the lobby (%d/%d)",
 		"results": "Reading the results",
-		"chat": "Chatting in the lobby"
+		"chat": "Chatting in the lobby",
+		"bindings": "Rebinding the reins"
 	},
 
 	"splash": [
@@ -208,7 +218,23 @@
 		"none_on_lan": "No rooms heard on the LAN yet.",
 		"lan_room": "%s's room · %d/%d riders · %s",
 		"spectating": "SPECTATING — the pavilion opens when this match ends",
-		"ride_along": "LB / RB — ride along"
+		"ride_along": "LB / RB — ride along",
+		"profile_cap": "Eight knights is plenty.",
+		"last_profile": "Somebody has to ride.",
+		"not_earned": "Not earned yet: %s.",
+		"new_mark": "new",
+		"seat_one": "seat 1",
+		"seat_two": "seat 2",
+		"rides_as": "Seat 1 rides as %s.",
+		"struck_out": "%s was struck from the rolls.",
+		"delete_detail": "%s and their record go for good.",
+		"no_honorific": "None",
+		"press_key": "Press a key or mouse button for %s. Esc cancels.",
+		"press_pad": "Press a button or push a stick for %s. %d…",
+		"swapped": "%s and %s swapped.",
+		"bound": "%s: %s.",
+		"cancelled": "Left as it was.",
+		"mouse_aims": "mouse"
 	},
 
 	"room": {
@@ -253,7 +279,10 @@
 		"lost": "The Match Is Theirs",
 		"watched": "Lane %s Takes It",
 		"columns": "Kills · Heads · No-scopes · Horse",
-		"callouts": "Honours and shames"
+		"callouts": "Honours and shames",
+		"spoils": "Spoils",
+		"earned_camo": "%s earned %s",
+		"earned_title": "%s earned the title %s"
 	},
 
 	"callouts": {
@@ -263,5 +292,42 @@
 		"horse_enemy": "Horse's least favourite",
 		"most_deaths": "Most time in the dirt",
 		"trigger_happy": "Trigger happy"
+	},
+
+	"knight_titles": {
+		"prestige_squire": "Prestige Squire",
+		"lucky_peasant": "Lucky Peasant",
+		"bots_favourite": "The Bots' Favourite",
+		"killfeed_knight": "Knight of the Killfeed",
+		"helm_splitter": "Helm Splitter",
+		"bot_bully": "Bot Bully",
+		"glue_baron": "Glue Factory Baron",
+		"plate_popper": "Plate Popper",
+		"tin_can_tamer": "Tin Can Tamer",
+		"dirt_connoisseur": "Dirt Connoisseur",
+		"tourney_tryhard": "Tourney Tryhard",
+		"noscope_paladin": "Noscope Paladin",
+		"lord_of_the_lobby": "Lord of the Lobby",
+		"mlg_monarch": "MLG Monarch"
+	},
+
+	"actions": {
+		"ride_sprint": "Speed up",
+		"ride_brake": "Slow down",
+		"ride_left": "Steer left",
+		"ride_right": "Steer right",
+		"ride_lean_in": "Lean in",
+		"ride_lean_out": "Lean out",
+		"aim_left": "Aim left",
+		"aim_right": "Aim right",
+		"aim_up": "Aim up",
+		"aim_down": "Aim down",
+		"fire": "Fire",
+		"scope": "Scope",
+		"match_ready": "Ready",
+		"killcam_skip": "Skip the killcam",
+		"ride_reset": "Ride again",
+		"pause_menu": "Pause",
+		"seat_cycle": "Next chair"
 	}
 }

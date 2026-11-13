@@ -88,7 +88,11 @@ func _rows_for_room() -> void:
 	# --- The people ---
 	add_heading(Lines.line("room", "in_the_room"))
 	for m: Dictionary in room.members:
-		var text := "%s%s — %s" % [" · ".join(m.names), " (host)" if bool(m.host) else "", room.status_of(m)]
+		var shown: Array = []
+		var titles: Array = m.get("titles", [])
+		for i in (m.names as Array).size():
+			shown.append(Room.styled(String(m.names[i]), String(titles[i]) if i < titles.size() else ""))
+		var text := "%s%s — %s" % [" · ".join(shown), " (host)" if bool(m.host) else "", room.status_of(m)]
 		if room.hosting and not bool(m.host) and not room.local:
 			var b := UiKit.button(text, _ask_kick.bind(String(m.token), String(m.names[0])),
 				"Show them the door")

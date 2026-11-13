@@ -247,7 +247,7 @@ func test_a_wider_hip_scales_the_scoped_aim_down_further() -> void:
 
 ## [b]A version 1 file is the same player with the new rows at how they ship.[/b] Nothing is
 ## lost on the way up, and the next save writes version 2 with the menus' memory beside it.
-func test_a_version_1_file_migrates_to_version_2() -> void:
+func test_a_version_1_file_migrates_to_the_current_version() -> void:
 	_write('{"version": 1, "settings": {"mouse_sensitivity": 7.5, "stick_sensitivity": 240.0, "master_volume": 0.4, "fov_hip": 103.0}}')
 	var store := _store()
 	assert_int(store.loaded_version).is_equal(1)
@@ -258,9 +258,31 @@ func test_a_version_1_file_migrates_to_version_2() -> void:
 	store.touch()
 	assert_int(store.flush()).is_equal(OK)
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_path))
-	assert_int(int(saved["version"])).is_equal(GameSettings.VERSION)
 	assert_int(int(saved["version"])).is_equal(LocalSettingsStore.VERSION)
 	assert_bool(saved.has("menu")).is_true()
+	assert_bool(saved.has("bindings")).is_true()
+
+
+func test_a_version_2_file_loads_with_every_control_as_it_shipped() -> void:
+	# Version 3 (M16) added the bindings; a file without them is every control as it shipped.
+	_write('{"version": 2, "settings": {"invert_y": true}, "menu": {"host_port": 47999}}')
+	var store := _store()
+	assert_int(store.loaded_version).is_equal(2)
+	assert_bool(store.settings.invert_y).is_true()
+	assert_int(store.menu.host_port).is_equal(47999)
+	assert_bool(store.bindings.is_default()).is_true()
+
+
+func test_bindings_survive_a_restart() -> void:
+	var store := _store()
+	var up := InputEventKey.new()
+	up.physical_keycode = KEY_UP
+	store.bindings.bind(&"ride_sprint", up)
+	store.touch()
+	assert_int(store.flush()).is_equal(OK)
+	var again := _store()
+	assert_int((again.bindings.event_of(&"ride_sprint", Bindings.Column.KEYS) as InputEventKey).physical_keycode) \
+		.is_equal(KEY_UP)
 
 
 func test_every_new_field_round_trips() -> void:

@@ -22,6 +22,8 @@ static var render_override := -1.0
 static var quality := GameSettings.Quality.HIGH
 ## The last settings applied, so a view built later can ask for its render scale.
 static var current: GameSettings = null
+## The bindings in force (M16), for a prompt that names a key: "ENTER — READY".
+static var bindings := Bindings.new()
 
 
 ## Apply everything that belongs to the machine.
@@ -65,6 +67,20 @@ static func _window(mode: int) -> void:
 		return
 	if now != want:
 		DisplayServer.window_set_mode(want)
+
+
+## Put a player's remapped controls into the action map (M16). Boot and the arena call it when
+## they open the settings file, and the Bindings page on every change.
+static func apply_bindings(b: Bindings) -> void:
+	if b == null:
+		return
+	bindings = b
+	b.apply()
+
+
+## The key to name in a prompt for `action`: the keyboard's, or the pad's for a pad player.
+static func prompt(action: StringName, pad := false) -> String:
+	return bindings.prompt(action, pad, Glyphs.last_family if Glyphs.last_family != "keyboard" else "xbox")
 
 
 ## 3D resolution per viewport: the command line's, else the setting's.

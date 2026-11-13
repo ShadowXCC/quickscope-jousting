@@ -43,7 +43,10 @@ const COUNTDOWN_SEC := 3.0
 ## Seconds after the match-end phase lands before the results go out: the final kill's killcam has
 ## started by then, and the results wait for it on each screen (see TournamentGrounds).
 const RESULTS_AFTER_SEC := 1.5
-const NAME_MAX := 24
+## A profile's 24 characters and an honorific (M16: "Dame " is five more).
+const NAME_MAX := 30
+## A knight's title, as lines.json writes them (M16).
+const TITLE_MAX := 32
 const CHAT_MAX := 120
 ## Lines of chat each peer keeps.
 const CHAT_KEEP := 40
@@ -107,7 +110,7 @@ func begin(p_sim: MatchSim, as_room: bool, p_local := false, p_lan := false) -> 
 		_lan = p_lan and not p_local and not NetClock.is_closed()
 		_activate()
 		phase = Phase.OPEN
-		_admit(NetClock.player_token, _own_id(), local_names(), true)
+		_admit(NetClock.player_token, _own_id(), local_names(), true, local_titles())
 		if _lan:
 			beacon = LanBeacon.new()
 			beacon.describe = beacon_info
@@ -115,7 +118,7 @@ func begin(p_sim: MatchSim, as_room: bool, p_local := false, p_lan := false) -> 
 		print("[room] open%s%s" % [" (local)" if local else "", ", on the LAN" if _lan else ""])
 		_publish()
 	elif not NetClock.is_server:
-		_rpc_hello.rpc_id(1, NetClock.player_token, local_names())
+		_rpc_hello.rpc_id(1, NetClock.player_token, local_names(), local_titles())
 
 
 func _exit_tree() -> void:
@@ -142,16 +145,33 @@ func local_names() -> Array:
 	return out
 
 
+## What this machine's players wear as titles, in slot order (M16): "Noscope Paladin", or empty
+## for a player named on the command line.
+func local_titles() -> Array:
+	var out: Array = []
+	for slot in range(maxi(1, sim.local_players if sim != null else 1)):
+		var title := String(NetClock.requested_titles[slot]) if slot < NetClock.requested_titles.size() else ""
+		out.append(clean_title(title))
+	return out
+
+
+## "Sir Aldric, Noscope Paladin": a name with its title, for the roster (M16).
+static func styled(name: String, title: String) -> String:
+	return "%s, %s" % [name, title] if title != "" else name
+
+
 # --- Members ---
 
-func _admit(token: String, peer: int, names: Array, is_host: bool) -> void:
+func _admit(token: String, peer: int, names: Array, is_host: bool, titles: Array = []) -> void:
 	var found := member_by_token(token)
 	if found.is_empty():
-		members.append({"token": token, "peer": peer, "names": names, "host": is_host, "reading": false})
+		members.append({"token": token, "peer": peer, "names": names, "titles": titles, "host": is_host,
+			"reading": false})
 		print("[room] %s %s" % [", ".join(names), "opens the room" if is_host else "comes in"])
 		return
 	found["peer"] = peer
 	found["names"] = names
+	found["titles"] = titles
 	found["host"] = is_host
 
 
@@ -215,6 +235,20 @@ func name_of(target: int) -> String:
 	if not m.is_empty() and slot < (m.names as Array).size():
 		return String(m.names[slot])
 	return "Rider"
+
+
+## The title of whoever sits in [param target] (M16), or empty: a bot, an empty chair and a player
+## named on the command line have none.
+func title_of(target: int) -> String:
+	if sim == null:
+		return ""
+	var peer := sim.seats.peer_of(target)
+	if peer == MatchSim.BOT_PEER_ID or peer == SeatTable.NOBODY:
+		return ""
+	var m := member_by_peer(peer)
+	var slot := sim.seats.slot_of(target)
+	var titles: Array = m.get("titles", [])
+	return String(titles[slot]) if slot < titles.size() else ""
 
 
 static func bot_label(key: String) -> String:
@@ -398,7 +432,7 @@ static func quick_line(index: int) -> String:
 # --- The wire: client to host ---
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_hello(token: Variant, names: Variant) -> void:
+func _rpc_hello(token: Variant, names: Variant, titles: Variant) -> void:
 	if not hosting:
 		return
 	var peer := multiplayer.get_remote_sender_id()
@@ -416,7 +450,7 @@ func _rpc_hello(token: Variant, names: Variant) -> void:
 			cleaned.append(clean_name(str(entry)))
 	if cleaned.is_empty():
 		cleaned.append("Rider")
-	_admit(token as String, peer, cleaned, false)
+	_admit(token as String, peer, cleaned, false, _titles_off(titles, cleaned.size()))
 	_publish()
 	# What was said before they came in, so a room's chat reads the same to everybody in it.
 	if not chat.is_empty():
@@ -486,7 +520,8 @@ func _publish() -> void:
 func to_state() -> Dictionary:
 	var wire: Array = []
 	for m: Dictionary in members:
-		wire.append({"token": m.token, "peer": m.peer, "names": m.names, "host": m.host, "reading": m.reading})
+		wire.append({"token": m.token, "peer": m.peer, "names": m.names, "titles": m.get("titles", []),
+			"host": m.host, "reading": m.reading})
 	return {"phase": int(phase), "countdown": countdown_tick, "local": local, "members": wire,
 		"banned": banned.duplicate()}
 
@@ -522,6 +557,7 @@ func _apply_state(state: Dictionary) -> void:
 				if names.is_empty():
 					names.append("Rider")
 				read.append({"token": d.token, "peer": int(d.get("peer", 0)), "names": names,
+					"titles": _titles_off(d.get("titles", []), names.size()),
 					"host": bool(d.get("host", false)), "reading": bool(d.get("reading", false))})
 		members = read
 		var bans: Array[String] = []
@@ -667,7 +703,7 @@ func build_results(winner_lane: int, wins: Dictionary) -> Dictionary:
 			continue
 		seated.append(target)
 		riders.append({"target": target, "lane": Hitboxes.lane_of_target(target),
-			"seat": Hitboxes.seat_of_target(target), "name": name_of(target),
+			"seat": Hitboxes.seat_of_target(target), "name": name_of(target), "title": title_of(target),
 			"bot": sim.seats.peer_of(target) == MatchSim.BOT_PEER_ID,
 			"stats": rows.get(target, {})})
 	return {"match": matches, "winner": winner_lane,
@@ -710,7 +746,7 @@ func _on_migration_finished(as_host: bool) -> void:
 		_publish()
 	else:
 		hosting = false
-		_rpc_hello.rpc_id(1, NetClock.player_token, local_names())
+		_rpc_hello.rpc_id(1, NetClock.player_token, local_names(), local_titles())
 
 
 func _on_reform_ended(_at_tick: int) -> void:
@@ -765,6 +801,20 @@ func lobby_line() -> String:
 
 
 # --- Words off the wire ---
+
+## Titles off the wire, one per name, each cleaned; anything that is not an array of strings is
+## no titles at all.
+static func _titles_off(value: Variant, count: int) -> Array:
+	var out: Array = []
+	for i in count:
+		var entry: Variant = (value as Array)[i] if value is Array and i < (value as Array).size() else ""
+		out.append(clean_title(entry as String) if entry is String else "")
+	return out
+
+
+static func clean_title(text: String) -> String:
+	return " ".join(_printable(text).split(" ", false)).strip_edges().left(TITLE_MAX)
+
 
 static func clean_name(text: String) -> String:
 	var out := " ".join(_printable(text).split(" ", false)).strip_edges().left(NAME_MAX)

@@ -22,9 +22,12 @@ var splash: Label
 var emblem: TextureRect
 var wordmark: TextureRect
 var badge: Label
+var badge_title: Label
 var prompt_bar: PromptBar
 ## The profile name shown on the badge.
 var profile_name := ""
+## Seat 1's title, under the name on the badge (M16).
+var profile_title := ""
 
 var _column: VBoxContainer
 var _splash_box: Control
@@ -142,8 +145,20 @@ func _ready() -> void:
 	badge_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(badge_panel)
+	var badge_lines := VBoxContainer.new()
+	badge_lines.name = "Lines"
+	badge_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_lines.add_theme_constant_override(&"separation", 0)
+	badge_panel.add_child(badge_lines)
 	badge = UiKit.label(profile_name, &"InkStrong")
-	badge_panel.add_child(badge)
+	badge.name = "Name"
+	badge_lines.add_child(badge)
+	# The title under the name (M16): "Prestige Squire".
+	badge_title = UiKit.label(profile_title, &"Ink")
+	badge_title.name = "Title"
+	badge_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	badge_title.visible = profile_title != ""
+	badge_lines.add_child(badge_title)
 
 	var list: Array = []
 	for id: String in BUTTONS:
@@ -186,17 +201,21 @@ func _fit() -> void:
 	_splash_box.custom_minimum_size = Vector2(0, UiKit.gamer_size() * 1.6)
 	splash.position = Vector2(UiKit.px(60), UiKit.px(4))
 	splash.pivot_offset = splash.get_combined_minimum_size() / 2.0
-	var badge_panel := badge.get_parent() as Control
+	var badge_panel := badge.get_parent().get_parent() as Control
 	badge_panel.offset_top = m
 	badge_panel.offset_right = -m
 	if badge.text == "":
 		badge.text = profile_name
 
 
-func set_profile(name_text: String) -> void:
+func set_profile(name_text: String, title_text := "") -> void:
 	profile_name = name_text
+	profile_title = title_text
 	if badge != null:
 		badge.text = name_text
+	if badge_title != null:
+		badge_title.text = title_text
+		badge_title.visible = title_text != ""
 
 
 func _press(b: Button) -> void:

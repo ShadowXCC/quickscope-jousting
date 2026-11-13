@@ -140,6 +140,12 @@ var requested_lan := true
 ## What this machine's players are called in the room and on the results page, in slot order:
 ## their profile names, or [code]--name[/code]. Empty entries fall back to the profile.
 var requested_names: Array = []
+## The titles they wear (M16), in slot order: "Noscope Paladin", or empty for a name the command
+## line gave.
+var requested_titles: Array = []
+## The profile each local seat rides as (M16), by id, so the arena's store credits the same
+## records the menus picked. Empty: whatever the save file's seats say.
+var requested_profiles: Array = []
 
 ## Whether a lost host closes the session instead of being handed over (M15).
 ##

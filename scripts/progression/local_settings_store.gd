@@ -27,13 +27,19 @@ const FILE := "user://settings.json"
 ## A version 1 file has only the settings block, and loads as those four numbers with every new
 ## field at its default - which is the whole migration; it is written back as version 2 the next
 ## time anything is saved.
-const VERSION := 2
+##
+## 3 from M16: the key and pad bindings joined them (docs/UI_FLOW.md §4.6: "Bindings live in the
+## same file"), as a block of overrides ([Bindings]). A version 1 or 2 file has none, which is
+## every control as it shipped - that is the whole of that migration.
+const VERSION := 3
 
 var path := FILE
 ## The live settings. Handed to the views and to the menu, and the same object
 ## throughout: a screen that changed a copy would be changing nothing.
 var settings := GameSettings.new()
 var menu := MenuPrefs.new()
+## The controls a player has remapped (M16). Applied to the InputMap by whoever opens the file.
+var bindings := Bindings.new()
 ## The version the file on disk said it was, or 0 for no file. 1 means it was migrated on load.
 var loaded_version := 0
 
@@ -70,6 +76,9 @@ func open() -> Error:
 	var prefs: Variant = data.get("menu", {})
 	if prefs is Dictionary:
 		menu = MenuPrefs.from_dict(prefs as Dictionary)
+	var bound: Variant = data.get("bindings", {})
+	if bound is Dictionary:
+		bindings = Bindings.from_dict(bound as Dictionary)
 	if version < VERSION:
 		print("[settings] migrated %s from version %d to %d" % [path, version, VERSION])
 	return OK
@@ -128,7 +137,8 @@ func flush() -> Error:
 
 
 func to_dict() -> Dictionary:
-	return {"version": VERSION, "settings": settings.to_dict(), "menu": menu.to_dict()}
+	return {"version": VERSION, "settings": settings.to_dict(), "menu": menu.to_dict(),
+		"bindings": bindings.to_dict()}
 
 
 func describe() -> String:
@@ -171,4 +181,5 @@ func _set_aside() -> void:
 	push_error("[settings] %s would not parse; moved aside as %s.corrupt" % [path, path])
 	settings = GameSettings.new()
 	menu = MenuPrefs.new()
+	bindings = Bindings.new()
 	_dirty = false

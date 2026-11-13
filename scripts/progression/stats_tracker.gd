@@ -36,6 +36,9 @@ var _store: ProgressionStore
 var _counted := {}
 var _saw_bot := false
 var _split := StatSheet.DUEL
+## Each local slot's record as this match started (M16): a copy, so what the match earned can be
+## told once it is over without loading anything while it starts. See [method newly_earned].
+var _before: Array[StatSheet] = []
 
 
 ## [param sim] is watched, [param store] is written. Both are required: a
@@ -44,6 +47,7 @@ func configure(sim: MatchSim, store: ProgressionStore) -> void:
 	_sim = sim
 	_store = store
 	_reset_ledgers()
+	_snapshot()
 
 	sim.shot_resolved.connect(_on_shot_resolved)
 	sim.round_started.connect(_on_round_started)
@@ -244,7 +248,22 @@ func _on_match_ended(winner_lane: int, _wins: Dictionary) -> void:
 func _on_match_reset() -> void:
 	_counted.clear()
 	_reset_ledgers()
+	_snapshot()
 	_note_bots()
+
+
+func _snapshot() -> void:
+	_before.clear()
+	for slot in range(ProgressionStore.SLOTS):
+		_before.append(StatSheet.from_dict(_store.stats(slot).to_dict()) if _store != null else StatSheet.new())
+
+
+## The camos and titles local slot `slot` earned this match (M16), for the results page. Asked
+## once the match is over and its ledger is in the save.
+func newly_earned(slot: int) -> Array[StringName]:
+	if _store == null or slot < 0 or slot >= _before.size():
+		return []
+	return _store.earned_since(slot, _before[slot])
 
 
 ## Fold the ledger into the save and write it.

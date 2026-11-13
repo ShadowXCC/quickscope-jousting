@@ -102,6 +102,8 @@ func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: fl
 	_hud = HUD_SCENE.instantiate()
 	_viewport.add_child(_hud)
 	_hud.setup(_sim, slot)
+	# Prompts name this player's own controls: the pad's for a pad player (M16).
+	_hud.pad = device != null and not device.is_keyboard()
 
 
 ## Swap the camera for `rig` (M14): the attract joust's cinematic one, which has no player
@@ -232,6 +234,11 @@ func leave_replay() -> void:
 ## on a 1280 px window lands on the seam between the two halves, with half of
 ## each word in a different player's view. It is the same text in both, because
 ## it is the same kill.
+## A key a prompt can name for this view's player (M16): "SPACE", or "B" for a pad.
+func key_for(action: StringName) -> String:
+	return Hud.key_name(action, device != null and not device.is_keyboard())
+
+
 func show_replay_caption(text: String) -> void:
 	if _caption == null:
 		_caption = Label.new()

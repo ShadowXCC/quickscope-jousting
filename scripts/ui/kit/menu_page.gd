@@ -350,8 +350,15 @@ func row_named(text: String) -> Control:
 	return null
 
 
+## The rows, in focus order. A row that offers several controls of its own (a [DeviceRoster]'s
+## profile pickers, M16) answers [code]focus_rows()[/code], and those take its place.
 func _focus_list() -> Array:
-	var list: Array = _rows.duplicate()
+	var list: Array = []
+	for c: Control in _rows:
+		if c.has_method(&"focus_rows"):
+			list.append_array(c.call(&"focus_rows"))
+		else:
+			list.append(c)
 	list.append_array(_action_list)
 	if back_button:
 		list.append(back_button)

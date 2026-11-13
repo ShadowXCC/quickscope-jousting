@@ -54,12 +54,13 @@ enum Slot {HORSE, RIFLE}
 ## Which stat has to reach [member unlock_at] before this is owned, or empty for
 ## something everybody starts with.
 ##
-## Authored now and enforced by nobody: [member UnlockRules.all_unlocked] is on,
-## per the direction in docs/DESIGN.md. The criteria are written down anyway so
-## that turning unlocks on later is a flag and a backend rather than a design
-## session.
+## Written at M8 and enforced from M16, when [member UnlockRules.all_unlocked] went
+## off (decided at Start M16).
 @export var unlock_stat: StringName = &""
 @export var unlock_at: int = 0
+## Which column of the record the stat is counted in: [code]people[/code] (every camo
+## shipped at M16) or [code]practice[/code], for camos added later (settled at Start M16).
+@export var unlock_bucket: StringName = &"people"
 
 
 ## How many palette entries the shader should band through, clamped to what it
@@ -102,6 +103,11 @@ func validate() -> PackedStringArray:
 		faults.append("%s: %d palette colours, wanted 2 to 4" % [id, palette.size()])
 	if pattern_scale <= 0.0:
 		faults.append("%s: pattern scale %.2f is not positive" % [id, pattern_scale])
+	if not is_starter():
+		if not StatSheet.KEYS.has(unlock_stat):
+			faults.append("%s: unlocks on %s, which is not a counter" % [id, unlock_stat])
+		if not StatSheet.BUCKETS.has(unlock_bucket):
+			faults.append("%s: counts in %s, which is not a column" % [id, unlock_bucket])
 	if palette.size() >= 2:
 		var lo := 2.0
 		var hi := -1.0

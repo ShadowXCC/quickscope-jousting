@@ -52,6 +52,11 @@ func _build_tab(name: String) -> void:
 			_check("Invert Y", "invert_y", "Pitch the other way, mouse and stick")
 			_spin("Scope", "scope_toggle", [[false, "Hold"], [true, "Toggle"]],
 				"Hold to scope, or press to scope and press again to come down")
+			# Rebinding (M16): a page of its own, so it is there from the pause menu too.
+			var labels := Lines.label("bindings")
+			var bind := UiKit.button(labels[0], _open_bindings, labels[1])
+			bind.name = "Bindings"
+			add_row(bind)
 		"Audio":
 			for row: Array in [["Master", "master_volume", "The whole mix"],
 					["Music", "music_volume", "The menus' loop"],
@@ -134,6 +139,16 @@ func _reset(name: String) -> void:
 		store.touch()
 	flush()
 	changed.emit()
+
+
+func _open_bindings() -> void:
+	var page := BindingsPage.new()
+	page.store = store
+	page.key = &"bindings"
+	page.title = Lines.title("bindings")
+	page.discord = Lines.discord("bindings")
+	page.crumbs = crumbs + PackedStringArray(["Controls", "Bindings"])
+	open_over(page)
 
 
 ## Write the file if anything moved.

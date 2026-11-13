@@ -1,16 +1,11 @@
 extends GdUnitTestSuite
-## The unlock criteria (M8), which are authored and enforced by nobody.
+## The unlock criteria: written at M8, enforced from M16.
 ##
-## docs/DESIGN.md: "everything is unlocked from the start for now, behind a
-## single [code]unlock_rules.all_unlocked[/code] flag - so flipping unlocks on
-## later (and restricting them to matchmade games) is a one-line change plus a
-## backend, not a redesign".
-##
-## [b]So the thing worth testing is the off position.[/b] The flag is on and
-## every test of the shipped behaviour is "everything is owned", which proves
-## nothing about the day it is turned off. These tests drive it off and check the
-## criteria actually work - including the part that will matter most and is
-## easiest to get wrong, which is that practice does not earn unlocks.
+## M8 shipped "everything is unlocked from the start for now, behind a single
+## [code]unlock_rules.all_unlocked[/code] flag" (docs/DESIGN.md), and tested the off position
+## because the shipped one proved nothing. M16 turned it off (settled at Start M16), so the off
+## position is now what ships - and each criterion names the column of the record it counts in:
+## people for every camo shipped at M16, practice for camos added later.
 
 var _rules: UnlockRules
 
@@ -19,16 +14,20 @@ func before_test() -> void:
 	_rules = UnlockRules.new()
 
 
-func _camo(stat: StringName, at: int) -> CamoDefinition:
+func _camo(stat: StringName, at: int, bucket := StatSheet.PEOPLE) -> CamoDefinition:
 	var camo := CamoDefinition.new()
 	camo.id = &"test_camo"
 	camo.unlock_stat = stat
 	camo.unlock_at = at
+	camo.unlock_bucket = bucket
 	return camo
 
 
-func test_the_flag_is_on_as_shipped() -> void:
-	assert_bool(UnlockRules.new().all_unlocked).is_true()
+func test_unlocks_are_on_as_shipped() -> void:
+	assert_bool(UnlockRules.new().all_unlocked).is_false()
+	assert_bool(_rules.owns(_camo(&"kills", 1000), StatSheet.new())).is_false()
+	# The flag still works, for a harness that wants everything.
+	_rules.all_unlocked = true
 	assert_bool(_rules.owns(_camo(&"kills", 1000), StatSheet.new())).is_true()
 
 
@@ -61,17 +60,45 @@ func test_a_criterion_adds_the_splits_together() -> void:
 	assert_bool(_rules.owns(camo, sheet)).is_true()
 
 
-func test_practice_does_not_earn_unlocks() -> void:
+func test_practice_does_not_earn_a_camo_that_counts_against_people() -> void:
 	_rules.all_unlocked = false
 	var camo := _camo(StatSheet.HEADSHOTS, 10)
 	var sheet := StatSheet.new()
 	sheet.add(StatSheet.PRACTICE, StatSheet.DUEL, StatSheet.HEADSHOTS, 500)
-	# docs/DESIGN.md is explicit that unlock progress has to come from validated
-	# matches. A camo earned off a standing dummy is a camo earned off nothing -
-	# and a dummy can be shot all afternoon.
+	# A camo earned off a bot is a camo earned off something a player can farm all afternoon,
+	# so the people column is the default and every camo shipped at M16 uses it.
 	assert_bool(_rules.owns(camo, sheet)).is_false()
 	sheet.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.HEADSHOTS, 10)
 	assert_bool(_rules.owns(camo, sheet)).is_true()
+
+
+func test_a_practice_camo_counts_practice_and_not_people() -> void:
+	# Settled at Start M16: the practice column is there for camos added later.
+	var camo := _camo(StatSheet.KILLS, 20, StatSheet.PRACTICE)
+	var sheet := StatSheet.new()
+	sheet.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.KILLS, 500)
+	assert_bool(_rules.owns(camo, sheet)).is_false()
+	sheet.add(StatSheet.PRACTICE, StatSheet.TEAM, StatSheet.KILLS, 20)
+	assert_bool(_rules.owns(camo, sheet)).is_true()
+
+
+func test_a_criterion_naming_a_column_that_does_not_exist_is_owned() -> void:
+	assert_bool(_rules.owns(_camo(StatSheet.KILLS, 5, &"ranked"), StatSheet.new())).is_true()
+
+
+func test_every_camo_shipped_at_m16_counts_against_people_at_its_m8_threshold() -> void:
+	# Settled at Start M16: "all of the current ones be for people at the current planned
+	# requirements".
+	var wanted := {&"horse_woodland": [&"headshots", 25], &"horse_ash": [&"rounds_won", 50],
+		&"horse_oxide": [&"horse_hits", 100], &"rifle_walnut": [&"kills", 50],
+		&"rifle_tundra": [&"noscopes", 10], &"rifle_brass": [&"matches_won", 25]}
+	for camo in CamoLibrary.all():
+		if camo.is_starter():
+			continue
+		assert_bool(wanted.has(camo.id)).override_failure_message("%s is new" % camo.id).is_true()
+		assert_str(String(camo.unlock_bucket)).is_equal(String(StatSheet.PEOPLE))
+		assert_str(String(camo.unlock_stat)).is_equal(String(wanted[camo.id][0]))
+		assert_int(camo.unlock_at).is_equal(int(wanted[camo.id][1]))
 
 
 func test_a_criterion_naming_a_counter_that_does_not_exist_is_owned() -> void:
@@ -86,8 +113,10 @@ func test_a_locked_camo_can_say_what_it_wants() -> void:
 	var sheet := StatSheet.new()
 	sheet.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.KILLS, 7)
 	var text := _rules.requirement_of(_camo(StatSheet.KILLS, 50), sheet)
-	assert_str(text).contains("7")
-	assert_str(text).contains("50")
+	# docs/UI_FLOW.md §4.5's form: "Woodland · 12/25 headshots".
+	assert_str(text).is_equal("7/50 kills vs people")
+	assert_str(_rules.requirement_of(_camo(StatSheet.DEATHS, 3, StatSheet.PRACTICE), StatSheet.new())) \
+		.is_equal("0/3 deaths in practice")
 	# And an owned one asks for nothing, which is what the armory tests for.
 	assert_str(_rules.requirement_of(_camo(StatSheet.KILLS, 1), sheet)).is_empty()
 

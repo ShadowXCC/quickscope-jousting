@@ -280,10 +280,11 @@ func _show_caption(shot: Dictionary) -> void:
 		if seated != null and int(shot.get("lane", -1)) == seated.lane:
 			mine = true
 			break
-	var text := "%s — %s at %.0f m\nSPACE — SKIP" % [
+	var text := "%s — %s at %.0f m\n%%s — SKIP" % [
 		"YOUR KILL" if mine else "KILLED BY",
 		Hitboxes.ZONE_NAMES.get(int(shot.get("zone", 0)), "a round").to_upper(),
 		float(shot.get("range", 0.0)),
 	]
+	# Each view names its own player's skip (M16): a key, or a pad's button.
 	for view: PlayerView in views:
-		view.show_replay_caption(text)
+		view.show_replay_caption(text % view.key_for(&"killcam_skip"))

@@ -134,6 +134,7 @@ func _ready() -> void:
 	# Every bus at its setting, then the Master at the run's own level, which the command line
 	# may hold (SettingsApply.volume_override).
 	SettingsApply.apply(_settings.settings)
+	SettingsApply.apply_bindings(_settings.bindings)
 	AudioMixer.set_level(NetClock.requested_volume)
 	_audio = ArenaAudio.new()
 	_audio.name = "ArenaAudio"
@@ -235,6 +236,7 @@ func _ready() -> void:
 	_screen = RoomScreen.new()
 	add_child(_screen)
 	_screen.setup(_sim, _room, _split, _killcam, _mixer)
+	_screen.spoils = _spoils
 	_screen.covering_changed.connect(_on_covering_changed)
 	_screen.leave.connect(_on_screen_leave)
 	_screen.ride_again.connect(_on_ride_again)
@@ -765,6 +767,24 @@ func _open_settings() -> void:
 	_volume_dialled = _settings.settings.master_volume
 
 
+## What this machine's players earned in the match just ended (M16), as the results page says it:
+## "Sir Aldric earned Woodland", "Sir Aldric earned the title Noscope Paladin".
+func _spoils() -> Array:
+	var out: Array = []
+	if _stats == null or _store == null:
+		return out
+	for slot in range(mini(_sim.local_players, ProgressionStore.SLOTS)):
+		var who := _store.display_name(slot)
+		for id: StringName in _stats.newly_earned(slot):
+			if TitleBook.has(id):
+				out.append(Lines.line("results", "earned_title", "%s earned the title %s") % [who, TitleBook.text(id)])
+			else:
+				var camo := CamoLibrary.by_id(id)
+				out.append(Lines.line("results", "earned_camo", "%s earned %s") % [who,
+					camo.display_name if camo != null else String(id)])
+	return out
+
+
 ## Open the progression save and take this machine's paint out of it.
 ##
 ## [b]A store per screen rather than one on an autoload, deliberately.[/b] The
@@ -788,6 +808,9 @@ func _open_store() -> void:
 	# change - so the two agree and there is nothing to reconcile. What cannot be
 	# in the file is a camo named on the command line, because Boot deliberately
 	# does not write those: see Boot._session_loadouts.
+	# The profile each seat rides as, as the menus picked it (M16): the tracker credits these.
+	for slot in range(mini(NetClock.requested_profiles.size(), ProgressionStore.SLOTS)):
+		_store.set_seat(slot, String(NetClock.requested_profiles[slot]))
 	var chosen: Array = NetClock.requested_loadouts
 	var worn: Array = []
 	for slot in range(_sim.local_players):

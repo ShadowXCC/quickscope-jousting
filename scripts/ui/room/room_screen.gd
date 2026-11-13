@@ -36,6 +36,9 @@ var feed: ChatFeed
 var music: MenuMusic
 var page: RoomPage
 var results_page: ResultsPage
+## What this machine's players earned this match, as lines for the results page (M16). The arena
+## sets it; it is asked when the page is built, after the match's record is in the save.
+var spoils := Callable()
 ## Whether this machine is watching rather than riding.
 var spectating := false
 ## The chair being ridden along with, or -1 for the cinematic camera.
@@ -171,6 +174,10 @@ func _show_results() -> void:
 	results_page.results = data
 	results_page.room = room
 	results_page.in_room = room.active
+	if spoils.is_valid():
+		results_page.spoils = PackedStringArray(spoils.call())
+		for line in results_page.spoils:
+			print("[results] spoils: %s" % line)
 	results_page.may_rematch = NetClock.is_server
 	results_page.crumbs = PackedStringArray(_crumbs() + PackedStringArray(["Results"])) if room.active \
 		else PackedStringArray(["Results"])
