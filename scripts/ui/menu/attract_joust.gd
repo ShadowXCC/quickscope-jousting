@@ -11,7 +11,7 @@ class_name AttractJoust
 ## peers ([method ENetTransport.shut]). The risk the plan named is the teardown: it has to be
 ## gone before a real session starts. [method shutdown] closes the session and frees the scene,
 ## which is the same stop-and-start Leave the Lists → Host has always done; tools/menu_check.sh
-## rides out of a running attract six times in one process to keep it honest.
+## rides out of a running attract nine times in one process to keep it honest.
 ##
 ## [b]Never a match to anyone else[/b]: no stats are kept (there is no StatsTracker), the heralds'
 ## horn does not play, and Discord reads the menus - it only looks for a MatchSim at the top of

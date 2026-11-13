@@ -13,12 +13,15 @@ This file used to be a table of three CC0 packs. M13 deleted them.
 | The ground — trees, rocks, fencing, the lists, the towers, the pennants, the banner, the pavilions | `resources/art/generated/dressing/` | `tools/gen_art.gd`, from the placement numbers in `scripts/arena/arena_dressing.gd` and the sizes in `scripts/client/dressing_spec.gd` |
 | The rifle and the second's plate | built at run time | `scripts/client/kit_art.gd`, from `SHIELD_HALF` and the muzzle a tracer leaves |
 | The camo patterns | `resources/camos/*.tres` | procedural `NoiseTexture2D`, generated at load |
-| All 23 sounds | `resources/audio/` | `tools/gen_audio.py`, Python standard library only |
+| All 31 sounds, the menu music's two layers among them (M14) | `resources/audio/` | `tools/gen_audio.py`, Python standard library only |
+| The menus' two pixel faces (M14) | `resources/ui/fonts/` | `tools/gen_font.gd`, from the glyph tables in `tools/fonts/` |
+| The menus' frames, surfaces, hitmarkers and sparkles, the button glyphs and the wordmark (M14) | `resources/ui/art/` | `tools/gen_ui_art.gd`, drawn on the CPU from the house palette; the glyphs are generic shapes and letters, no platform's logo |
 | The logo — the Discord picture, the window icon and the `.exe` icon | `resources/branding/logo.png` | `tools/gen_logo.gd`, drawn on the CPU from the lane colours in `scripts/client/mount_view.gd` and the stone and timber in `scripts/client/dressing_spec.gd` |
 
-Three of those regenerate byte for byte from their generator and are checked to:
-`tools/forge_check.sh` for the models and the logo, and `tools/pageant_check.sh`
-for the sounds. A generated asset that cannot be regenerated is a binary blob with a
+They regenerate byte for byte from their generators and are checked to:
+`tools/forge_check.sh` for the models and the logo, `tools/pageant_check.sh`
+for the sounds, and `tools/menu_check.sh` for the fonts, the menu art and the menu
+sounds (M14). A generated asset that cannot be regenerated is a binary blob with a
 story attached.
 
 ## What was removed, and where it went

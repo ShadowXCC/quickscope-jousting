@@ -339,10 +339,11 @@ func _on_rules_published(_rules: MatchRules) -> void:
 ## that chair, so it costs nothing to send and needs no state here.
 func _on_ready_declared(slot: int) -> void:
 	# The roster is a selection screen without being a menu (v0.13.3), so it
-	# gets the menus' two sounds: declaring ready is a choice made, and cycling
-	# to the next chair is the selection moving. Wired here rather than in
-	# SplitscreenManager, which reads hands and has no business holding a mixer.
-	_ui_sound.confirm()
+	# gets the menus' sounds: cycling to the next chair is the selection moving,
+	# and declaring ready is one of the big confirms that get the airhorn (M14,
+	# docs/UI_FLOW.md §2.3). Wired here rather than in SplitscreenManager, which
+	# reads hands and has no business holding a mixer.
+	_ui_sound.big()
 	_sim.set_local_ready(true, slot)
 
 

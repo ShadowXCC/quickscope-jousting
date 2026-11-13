@@ -31,6 +31,13 @@
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=1 --greybox
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=2 --players=2
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=2 --players=2 --greybox
+#   ./QuickscopeJousting.x86_64 -- --profile-menu=20
+#   ./QuickscopeJousting.x86_64 -- --profile-menu=20 --greybox
+#
+# The last two are M14's: the main menu with the attract joust riding behind it (two bots, the
+# real sim, one full-screen view, the menus drawn and blurred over it). If it misses 60 Hz on
+# the Deck, Settings › Display › Menu background: Still is the fallback, and the number says
+# whether it should be the Deck's default.
 #
 # Four runs, not two, from M12: the --greybox arm is half the measurement and
 # not an optional extra. "Generated art is cheaper than downloaded art" and
@@ -67,15 +74,16 @@ mkdir -p "$OUT"
 echo "== frame budget at $RES, ${SECONDS_EACH}s a run, render scale $SCALE"
 echo "   logs in $OUT"
 
-run() { # name, players, team, [extra flag]
+run() { # name, players, team, [extra flag]; players 0 measures the menu (M14)
 	local name="$1" players="$2" team="$3" extra="${4:-}"
 	echo
 	echo "-- $name --"
+	local what=("--profile=$SECONDS_EACH" "--players=$players" "--team=$team")
+	[[ "$players" == "0" ]] && what=("--profile-menu=$SECONDS_EACH")
 	# --no-discord: this is the real game with a window, so without it every arm would put a
 	# practice match on the profile of whoever has Discord open here (v0.13.6).
 	timeout $((SECONDS_EACH + 90)) "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
-		-- "--profile=$SECONDS_EACH" "--players=$players" "--team=$team" \
-		"--render-scale=$SCALE" --mute --no-discord $extra >"$OUT/$name.log" 2>&1
+		-- "${what[@]}" "--render-scale=$SCALE" --mute --no-discord $extra >"$OUT/$name.log" 2>&1
 	if ! grep -q "^PERF done" "$OUT/$name.log"; then
 		echo "   FAILED to produce a report; see $OUT/$name.log"
 		grep -E "SCRIPT ERROR|Parse Error" "$OUT/$name.log" | head -3
@@ -88,9 +96,11 @@ run() { # name, players, team, [extra flag]
 problems=0
 run "one-view" 1 1 || problems=$((problems + 1))
 run "two-views" 2 2 || problems=$((problems + 1))
+run "menu" 0 1 || problems=$((problems + 1))
 if [[ "$AB" != "0" ]]; then
 	run "one-view-greybox" 1 1 --greybox || problems=$((problems + 1))
 	run "two-views-greybox" 2 2 --greybox || problems=$((problems + 1))
+	run "menu-greybox" 0 1 --greybox || problems=$((problems + 1))
 fi
 
 echo
@@ -101,7 +111,7 @@ made() { grep -m1 "^PERF under_60hz_pct=" "$OUT/$1.log" | cut -d= -f2; }
 
 calls() { grep -m1 "^PERF draw_calls=" "$OUT/$1.log" | sed 's/.*draw_calls=\([0-9]*\).*/\1/'; }
 
-for name in one-view two-views one-view-greybox two-views-greybox; do
+for name in one-view two-views menu one-view-greybox two-views-greybox menu-greybox; do
 	[[ -f "$OUT/$name.log" ]] || continue
 	printf '   %-18s mean %s ms · p99 %s ms · %s%% inside 16.67 ms · %s draw calls\n' \
 		"$name" "$(mean "$name")" "$(p99 "$name")" "$(made "$name")" "$(calls "$name")"
@@ -109,7 +119,7 @@ done
 
 echo
 echo "   The 60 Hz budget is 16.67 ms. These numbers are this machine's, and"
-echo "   docs/DESIGN.md's target is a Deck's - see the header for the two"
+echo "   docs/DESIGN.md's target is a Deck's - see the header for the"
 echo "   commands to run there."
 
 [[ $problems -eq 0 ]] || exit 1

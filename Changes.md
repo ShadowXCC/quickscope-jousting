@@ -1,5 +1,95 @@
 # Changes
 
+## 0.14.0 - M14: the main menu, generated, over a live joust (2026-11-13)
+
+The old lobby panel is gone. The game now opens on an intro (the emblem slams in,
+an airhorn, the wordmark in a rainbow outline), then a main menu over two bots
+jousting live in the real arena. Everything the game could do at 0.13.6 is
+reachable from the menus alone, on a pad.
+
+**The look**
+- Two pixel fonts: a chunky "gamer" face for buttons and text, and a
+  blackletter for page titles. Both are generated from glyph tables in
+  `tools/fonts/`.
+- Plaques of wood and brass, stone panels, parchment fields, chain-mail locked
+  tiles, rope sliders with shield grabbers, hitmarkers where the focus lands,
+  button glyphs for keyboard and both pad styles. All drawn by
+  `tools/gen_ui_art.gd`.
+- Menu music: a fanfare-and-lute loop that drops into wobble bass on the bar
+  when the attract joust lands a kill. Plus an airhorn, a hitmarker tick, a
+  "denied" buzz, the intro slam and a sparkle. All from `tools/gen_audio.py`.
+- Every word the menus say is in `resources/ui/lines.json`, including 42
+  splash lines and the locked-tile jokes. They are drafts: prune or reword
+  them there, no code needed.
+
+**The pages**
+- RIDE ALONE: Duel against a squire, knight or champion. Story and Tourney
+  show locked.
+- THE LISTS: Same Couch (claim chairs, then rules), Open Field (Host with the
+  full rules, a port and this machine's LAN address; Join with an address,
+  a port, starred hosts and recent ones). Ranked shows locked.
+- TRAINING YARD: The Pell, Moving Targets, Sparring (a bot that shoots back,
+  free ammo, no end) and Custom (every rule, remembered).
+- THE ARMORY: today's Armory on a page, drivable by pad.
+- THE TINKERER: Controls, Audio, Display, Gameplay & accessibility. New:
+  invert Y, toggle scope, six volume sliders, window mode, render scale,
+  vsync, frame cap, quality, menu background, text size, plain font,
+  colour-blind lanes, reduced flashing, intro on/off. Shared with the pause
+  menu, which is restyled.
+- RAGE QUIT asks first. Back on the main menu opens it, never quits.
+- A pad types through an on-screen keyboard.
+
+**How it behaves**
+- Leaving a match lands on the page you launched it from, last pick focused.
+- A join that fails returns to Join with the reason. It used to strand you
+  in an empty arena.
+- Duel, Practice and Same Couch are closed sessions: loopback only, no port
+  on the LAN, nobody can join. `--solo` is closed too; `--host` and Host
+  still listen.
+- Discord says which page you're on.
+- Command-line flags (`--host`, `--join`, `--solo`, `--profile`) still skip the
+  menus, once per run. The boot report moved behind F3.
+
+**Easter eggs**: four, not listed here.
+
+**Verified**
+- `tools/menu_check.sh`, M14's done-when, in three parts:
+  - 33 generated files (fonts, menu art, menu sounds) regenerate byte for byte.
+  - A pad-only walk, 108 checks. Nine rides out of a running attract joust:
+    Duel, The Pell, Moving Targets, Sparring, Custom, Same Couch, Host, Join,
+    and a join to a dead port typed on the on-screen keyboard. Each one lands
+    with the rules its page promised. The closed sessions hold only a loopback
+    socket; Host listens on the LAN; the failed join comes back to Join saying
+    "connection refused".
+  - Two windowed runs, 78 checks. 21 settings changed by pad; all 22 found
+    after a restart, on their bus, the window, the frame cap, the views, and
+    the player's own aim and scope.
+- `tools/run_tests.sh` end to end, every section green: 168 scripts, 555
+  gdUnit4 cases (19 new), the menu check, and every multi-process check
+  including migration, bots and the ride and shot sweeps from 0 to 600 ms.
+  The net harnesses are unchanged, and pass with M14's changes to NetClock
+  (closed sessions, an offline peer after closing) and to seating (a host
+  with nobody at it takes no chair).
+- Linux and Windows builds export. The Linux build boots to the menus with
+  the attract riding; the Windows build does too, under Wine.
+- `tools/menu_shots.sh` photographs 29 pages at 1280×800, and they were
+  looked at. That found and fixed an overprinted main menu, a tile drawn as
+  tall as the screen, a missing glyph on the keyboard, and two buttons that
+  looked focused at once.
+
+**Owed**
+- The Deck number, now owed a seventh time, with a new arm: the main menu
+  with the attract joust behind it. On a Deck, from an exported build:
+  `./QuickscopeJousting.x86_64 -- --profile-menu=20` and the same with
+  `--greybox`. If it misses 60 Hz, Settings › Display › Menu background:
+  Still is the fallback.
+- Only a human can judge the music and the mix.
+- The blackletter reads as medieval but not yet as hard textura. It's one
+  text table to sharpen.
+- Sometimes a run ends with "N resources still in use at exit": a sound still
+  playing as the process quits. It predates M14 (the commit before shows it in
+  1 of 3 arena runs); the menu music makes it likelier. Cosmetic.
+
 ## 0.13.7 - M14-M16 planned: a real main menu (2026-11-13)
 
 A design session, not a build. No code changed. What changed is the plan for

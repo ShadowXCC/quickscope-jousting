@@ -103,6 +103,18 @@ static func frame_scale() -> int:
 	return maxi(1, _frame if _frame > 0 else 2)
 
 
+## Drop every cached theme, font and texture. Called as the process exits (MenuMemory), so
+## nothing held in a static is reported as a leak; the next use rebuilds them.
+static func forget() -> void:
+	_theme = null
+	_fonts.clear()
+	_images.clear()
+	_textures.clear()
+	_listeners.clear()
+	_body = 0
+	_frame = 0
+
+
 ## `authored` pixels (at 1280x800) on this screen, for gaps and margins that need no crispness.
 static func px(authored: float) -> int:
 	return roundi(authored * _unit)

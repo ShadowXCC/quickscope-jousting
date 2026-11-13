@@ -137,6 +137,12 @@ func _begin() -> void:
 			var sub := view.get_node_or_null("Viewport") as Viewport
 			if sub != null:
 				_viewports.append(sub)
+	# The menu's attract joust draws through a view of its own (M14), which is most of that frame.
+	var attract := get_tree().current_scene.get_node_or_null("Attract") as AttractJoust
+	if attract != null and attract.view != null:
+		var sub := attract.view.get_node_or_null("Viewport") as Viewport
+		if sub != null:
+			_viewports.append(sub)
 	for viewport: Viewport in _viewports:
 		RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), true)
 		_gpu.append(PackedFloat32Array())

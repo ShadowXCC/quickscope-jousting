@@ -6,8 +6,10 @@ what the game can already do), **M15** (the lobby room and the results page) and
 (the Armory rework and rebinding). The milestone rows and their done-when checks are in
 [DESIGN.md](DESIGN.md#milestones). Section numbers here are what code comments cite.
 
-Nothing here is built yet. Each milestone opens with its own short question round
-(`Start M14`), which settles the drafts marked **draft** below.
+**M14 is built (v0.14.0).** Its question round settled the drafts it owned; each is recorded
+where it was decided, marked **settled at Start M14**. M15 and M16 are not built, and their
+drafts still wait for their own rounds. The labels and the joke lines went in as drafted, for
+review in `resources/ui/lines.json`.
 
 ## 1. Everywhere
 
@@ -57,6 +59,11 @@ compares the bytes, as `tools/forge_check.sh` §6 already does for the logo.
 | **Music**: the menu loop (§2.3) | `tools/gen_audio.py` | WAV, with loop points |
 | **New SFX**: airhorn, hitmarker tick, "denied" buzz, intro slam, sparkle | `tools/gen_audio.py` | WAV |
 
+- **The faces** (settled at Start M14): the gamer face is chunky, about 7×9 with 2 px vertical
+  strokes and real lowercase; the blackletter is a pixel textura, 10 rows to the cap line, set in
+  **title case** on page titles ("Ride Alone"), because blackletter capitals in a row are a puzzle.
+  The tables are `tools/fonts/gamer.txt` and `tools/fonts/blackletter.txt`; anything the
+  blackletter lacks falls back to the gamer face.
 - **Font coverage** must include the punctuation the game already prints: `· — – › ° × …`.
   Characters outside the tables, such as M15's typed chat, fall back to Godot's default
   font.
@@ -122,13 +129,15 @@ Accessible descriptions come along with the port.
   kill. Herald banners show without the horn.
 - **It never writes stats,** and Discord never describes it as a match.
 - **Deck fallback:** Settings › Display › "Menu background: live joust / still" (§4.6).
-- **Risk:**
-  - The attract session has to be torn down cleanly before a real one starts.
-    v0.13.1's pause showed how netfox's clocks punish anything that stops and restarts
-    ticking (DESIGN.md, *Pausing a match*; `tools/pause_check.sh`). Whether the attract sim runs on netfox ticks or on its own loop is
-    settled at Start M14.
-  - `Discord._describe` reports any scene with a `MatchSim` child as a match, so the
-    attract mode must not trip it.
+- **A real closed session on netfox** (settled at Start M14), not a recorded reel or a
+  puppet loop of its own: the same `MatchSim` the arena runs, nobody seated
+  (`local_players = 0`), bots in both chairs, on a loopback session that takes no peers (§5).
+  `AttractJoust.shutdown()` closes it before any real session starts, which is the same stop and
+  start Leave → Host always did; `tools/menu_check.sh` rides out of a running attract nine times
+  in one process.
+- **Risk, as built:** `Discord._describe` reads Boot first, and the attract's `MatchSim` sits
+  under Boot rather than at the top of the scene, so it never reads as a match. No stats are kept
+  (there is no `StatsTracker` in it), and the heralds' horn does not play.
 
 ## 4. Pages
 
@@ -154,10 +163,8 @@ honorifics arrive in M16), and a small version string in another.
 
 - **Focus** starts on the button last used this session, else RIDE ALONE. Down walks the
   column and wraps.
-- **Easter eggs** (draft, the list settled at Start M14):
-  - the emblem does a 360 on a secret input
-  - a trick shot hidden in the attract joust
-  - a few more, kept out of this document on purpose
+- **Easter eggs** (settled at Start M14): four, kept out of this document on purpose. They
+  live in the code and in `lines.json`.
 
 ### 4.2 Ride Alone (Single player)
 
@@ -177,6 +184,8 @@ honorifics arrive in M16), and a small version string in another.
   pass), no range dummies, no free ammo.
 - **Duel session:** closed (§5). Its stats go to the **practice** bucket, as anything with a
   bot in a chair does today.
+- **Leaving any match** (settled at Start M14) lands back on the page it was launched from,
+  with the stack rebuilt and the last pick focused (`MenuMemory`), so "one more" is one press.
 - **After the match:** today's "R — RIDE AGAIN" until M15. From M15 it is the results page
   (§4.8), then Ride again / Change tier / Main menu.
 
@@ -189,8 +198,9 @@ honorifics arrive in M16), and a small version string in another.
 | **RANKED JOUST** (draft) | Online comp | Locked: needs matchmaking, Steam (M10) and server-validated stats (`ServerProgressionStore`) |
 
 **Same Couch:**
-- **M14:** a *Squire up* page claims devices: the keyboard holds slot 0, a pad press joins,
-  P frees the keyboard (today's lobby logic). Then a rules page: 1v1 couch duel, or 2v2
+- **M14:** a *Squire up* page claims devices: whoever is driving the menus holds slot 0 (the
+  old lobby always seated the keyboard, which left a pad-only player beside an empty keyboard
+  chair), a pad press joins, P frees the keyboard. Then a rules page: 1v1 couch duel, or 2v2
   with the pair on one horse, first-to-N, ammo, and a bot tier for empty chairs. Then the
   arena, as a closed session (§5).
 - **M15:** this becomes a *local* lobby room (§4.9) with the same claims, seats and ready,
@@ -210,8 +220,11 @@ honorifics arrive in M16), and a small version string in another.
   - the same *On this machine* roster
   - **M15** adds **LAN discovery** (§4.9)
   - **Connecting:** a "Connecting…" page. A failed join returns to Join with the reason.
-    Today a join that fails inside the arena strands the player there
-    (`tournament_grounds.gd:174-177`), and M14 fixes that.
+    Until M14 a join that failed inside the arena stranded the player there.
+  - **Typing on a pad** (settled at Start M14): a full on-screen keyboard (`KeyboardPage`), one
+    generated page of keys walked by the d-pad, opened by A on any text field - the address,
+    the port, a favourite's name, a profile's name. X deletes, Y shifts, Done or Start hands the
+    text back. A real keyboard types into it too.
 
 ### 4.4 Training Yard (Practice)
 
@@ -221,7 +234,7 @@ Presets (draft, the list settled at Start M14), each one press to ride:
 |---|---|---|
 | **THE PELL** | Standing targets, free ammo | dummy in the chair, range dummies on, free ammo |
 | **MOVING TARGETS** | A rider that never shoots | `mobile` bot, free ammo |
-| **SPARRING** | A bot that shoots back | tier pick (squire / knight / champion), standard ammo |
+| **SPARRING** | A bot that shoots back | tier pick (squire / knight / champion), free ammo, first to 99 - drill under fire (settled at Start M14: as drafted it was the Duel again) |
 | **CUSTOM** | Every rule | today's full rule set on a page; the last custom set is remembered |
 
 - Every preset is a closed session (§5), and the stats go to the practice bucket, as today.
@@ -330,20 +343,23 @@ unchanged: it keys off `NetClock.is_solo()`, which is about peers rather than th
 
 ## 6. Discord
 
-Each screen gets its own status, for example "In the main menu", "Picking a duel", "In the
+Built at M14. Each screen gets its own status, for example "In the main menu", "Picking a duel", "In the
 Armory", "Tinkering" and "In the lobby (3/4)". The match lines are unchanged. Per
 DESIGN.md's Discord row, a status never shows an address or a peer's name.
-`discord.gd:131` keys off `scene is Boot` and `Boot.armory().visible`, and moves to the
-`MenuStack`'s top page. The attract mode is not a match (§3).
+`Discord._describe` asks Boot for `menu_line()`, the line of the
+`MenuStack`'s top page (`MenuPage.discord`, from `lines.json`). The attract mode is not a match (§3).
 
 ## 7. What changes for the checks
 
-| Depends on the old menu | What happens |
+As built at M14:
+
+| Depends on the old menu | What happened |
 |---|---|
-| `tools/run_tests.sh` boot smoke test | Unchanged: `Boot` still prints the report |
-| `tools/perf_check.sh` (`--profile`) | Unchanged: CLI auto-host. M14 adds a way to profile the attract mode; the Deck numbers are the user's to run |
-| `tools/screenshot.gd` `LOBBY=1` / `ARMORY=1`, pause shots | Rewritten against the new pages, plus a `tools/menu_shots.sh` that shoots every page at 1280×800. **Look at the shots**: every check can pass on art that looks wrong (M12/M13) |
-| `tests/client/armory_test.gd`, `pause_menu_test.gd` | The node paths change, so they are rewritten |
-| `tests/client/discord_test.gd` | New screen strings |
-| `tests/client/input_edge_test.gd` | Every new input action must be read somewhere in `scripts/` |
-| `tests/net/*_check` | Untouched in M14. They are M15's regression net |
+| `tools/run_tests.sh` boot smoke test | Unchanged: `Boot` still prints the report, and builds the menus headless without an attract joust |
+| `tools/perf_check.sh` (`--profile`) | Unchanged, plus a `menu` arm: `--profile-menu=SEC` measures the main menu with the attract joust riding. The Deck numbers are the user's to run |
+| `tools/screenshot.gd` `LOBBY=1` / `ARMORY=1`, pause shots | Kept, against the new pages: the lobby is the main menu, the Armory a page on it. `tools/menu_shots.sh` shoots every page at 1280×800 (29 pictures, `STOP=` for one) |
+| `tests/client/armory_test.gd`, `pause_menu_test.gd` | Rewritten against `ArmoryPage` and the page-kit pause menu, with the same claims |
+| `tests/client/discord_test.gd` | Unchanged; every page's status is pinned in `tests/client/menu_kit_test.gd` instead |
+| `tests/client/input_edge_test.gd` | Every new action is read in `scripts/`; `ui_accept`, restated to add the pad's A, is the engine's to read |
+| `tests/net/*_check` | Untouched. They are M15's regression net |
+| **New:** `tools/menu_check.sh` | M14's done-when: the assets regenerate byte for byte, a pad-only walk lands every ride as promised, and every setting survives a restart and reaches where it acts |

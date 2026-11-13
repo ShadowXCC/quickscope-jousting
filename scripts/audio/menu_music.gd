@@ -67,6 +67,15 @@ func start() -> void:
 	_player.play()
 
 
+## Stopped and let go on the way out, or the playing stream outlives the process and is reported
+## as a leak at exit.
+func _exit_tree() -> void:
+	stop()
+	if _player != null:
+		_player.stream = null
+	_sync = null
+
+
 func stop() -> void:
 	if _player != null:
 		_player.stop()

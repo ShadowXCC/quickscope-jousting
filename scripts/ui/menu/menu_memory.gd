@@ -37,6 +37,20 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
+## The menus' caches live in statics (the theme, the fonts, the scaled art); let them go with
+## the process, or Godot reports each as still in use at exit.
+func _exit_tree() -> void:
+	UiKit.forget()
+	Glyphs.forget()
+	Lines.forget()
+	SoundBank.forget()
+	MenuPages.launch = Callable()
+	MenuPages.settings = null
+	MenuPages.store = null
+	SettingsApply.current = null
+	UiKit.settings = null
+
+
 func _input(event: InputEvent) -> void:
 	# Whoever is driving the menus is who rides a Duel: a player who picked it on a pad should
 	# not arrive steering with the keyboard (docs/UI_FLOW.md §1, "pad, keyboard and mouse").

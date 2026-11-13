@@ -45,10 +45,10 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Camos | **Shader + pattern mask + palette** — a new camo is a data entry, not new art |
 | Assets | **Generated from numbers in this repo, not downloaded** (decided at M12) — `tools/gen_art.gd` bakes every model, committed as `.tres` and verified to regenerate byte for byte (text, not the binary this originally said - see the M12 decisions). The rifle and the plate were always built this way; M12 extended it to the horse and the rider, M13 to the ground. The rifle is a **CheyTac M200 Intervention** as of v0.13.4 - the reference this document names in its first paragraph, which the model had never actually been - built by `KitArt` from the same constants rather than baked, because its geometry is what the shot path reads. The greybox stays in the scenes as what the fit is measured against |
 | Pause | **Freeze offline, overlay online** (decided at v0.13.1). Escape or the pad's Start opens a menu over the pass; a session with no peers in it stops dead by pausing the tree, and one with real peers keeps riding behind the menu and says so. Either player of a splitscreen pair opens the one shared menu, and both players' hands come off the controls either way |
-| Settings | **Four numbers in `user://settings.json`**: mouse aim, stick aim, volume, hip field of view. All client-side; the field of view is an argument to `RifleTuning`, never a write to it, and `fov_scoped` stays locked because the zoom is the mechanic. No key rebinding and no per-player split yet. **Planned** (v0.13.7): one Settings page shared by the main menu and the pause menu, with audio, display and accessibility tabs at M14 and rebinding at M16 ([UI_FLOW.md](UI_FLOW.md) §4.6); still no per-player split |
+| Settings | **Four numbers in `user://settings.json`**: mouse aim, stick aim, volume, hip field of view. All client-side; the field of view is an argument to `RifleTuning`, never a write to it, and `fov_scoped` stays locked because the zoom is the mechanic. No key rebinding and no per-player split yet. **Built at M14** (v0.14.0): one Settings page, the Tinkerer, shared by the main menu and the pause menu, in four tabs - Controls, Audio, Display, Gameplay & accessibility - and `settings.json` at version 2 with a migration from 1; rebinding at M16 ([UI_FLOW.md](UI_FLOW.md) §4.6); still no per-player split |
 | Discord | **Rich Presence, always on, presence only** (decided at v0.13.6). Ported from nOSS's D186: the Discord Social SDK is loaded at runtime by `qsj_native` and `Connect()` is never called, so there is no login and no token - the Discord app already running on the machine publishes what it is handed. A missing extension or a missing library means presence is off and nothing else changes. Shows the screen, or in a match the mode, team size, round, score (this player's side first), party size and match time; **never** an address, a peer's name or a camo. No in-game switch, by choice; off when headless, in harness scenes, and with `--no-discord` |
 | Arena | **One arena, data-driven** lane length / tilt height / gaps / obstacles |
-| Menus | **Full-screen pages over a live joust** (decided at v0.13.7, built M14-M16). nOSS's page framework ported across; flavour names with plain subtitles (RIDE ALONE / THE LISTS / TRAINING YARD / THE ARMORY / THE TINKERER / RAGE QUIT); two bots jousting behind every page; a skippable intro sting; pixel fonts, surface textures, button glyphs and a menu music loop all **generated from numbers in this repo**, extending M12's decision to the UI. Single player: Duel live, Story and Tourney locked. Online Comp locked until matchmaking. A lobby room for online and couch play at M15. The flow is [UI_FLOW.md](UI_FLOW.md) |
+| Menus | **Full-screen pages over a live joust** (decided at v0.13.7, built M14-M16; M14 built at v0.14.0). nOSS's page framework ported across; flavour names with plain subtitles (RIDE ALONE / THE LISTS / TRAINING YARD / THE ARMORY / THE TINKERER / RAGE QUIT); two bots jousting behind every page; a skippable intro sting; pixel fonts, surface textures, button glyphs and a menu music loop all **generated from numbers in this repo**, extending M12's decision to the UI. Single player: Duel live, Story and Tourney locked. Online Comp locked until matchmaking. A lobby room for online and couch play at M15. The flow is [UI_FLOW.md](UI_FLOW.md) |
 | Offline sessions | **Closed** (decided at v0.13.7, built M14). Duel, Practice, couch play and the attract mode bind to loopback and take no peers: no port on the LAN, no firewall prompt. Only an online host listens. Pausing still keys off peers (`NetClock.is_solo()`), not the port |
 
 ---
@@ -1319,13 +1319,26 @@ scripts/
                                 #   so tools/armory_check.sh exercises the same
                                 #   rule the game does (M8)
   ui/
-    lobby.gd                    # M4: who to play and under what rules
-    armory.gd                   # M8: the paint and the record
+    kit/                        # M14: nOSS's page framework, ported and
+                                #   restyled - UiKit (the palette, the one
+                                #   theme refitted to whole pixel scales, the
+                                #   rows), MenuStack, MenuPage, TabRow,
+                                #   TabbedPage, ConfirmPage, PromptBar, Glyphs,
+                                #   UiFx (the hitmarkers), Lines (every word,
+                                #   from resources/ui/lines.json) and the
+                                #   on-screen KeyboardPage
+    menu/                       # M14: the main menu and every page behind it,
+                                #   built by key (MenuPages) so a route can be
+                                #   rebuilt after a match (MenuMemory, an
+                                #   autoload); the AttractJoust and its
+                                #   cinematic rig; the intro sting. The old
+                                #   lobby.gd and armory.gd were deleted - the
+                                #   lobby is the main menu, the Armory a page
     pause_menu.gd               # v0.13.1: the menu over a pass. Decides
                                 #   nothing - it collects a choice and emits
-                                #   it, like the lobby. PROCESS_MODE_ALWAYS,
-                                #   because offline the tree under it is
-                                #   genuinely stopped
+                                #   it. PROCESS_MODE_ALWAYS, because offline the
+                                #   tree under it is genuinely stopped. On the
+                                #   page kit from M14, its settings the Tinkerer
   progression/
     progression_store.gd        # interface
     local_progression_store.gd  # user:// JSON, written through a temporary and
@@ -1347,9 +1360,13 @@ scripts/
                                 #   and the whole of what the cosmetic layer
                                 #   sends (M8)
     unlock_rules.gd
-    game_settings.gd            # v0.13.1: the four numbers a player dials in,
+    game_settings.gd            # v0.13.1: the numbers a player dials in,
                                 #   clamped on assignment so the file, the
-                                #   sliders and a hand edit are one case
+                                #   sliders and a hand edit are one case. Every
+                                #   Tinkerer tab from M14, grouped for reset
+    menu_prefs.gd               # M14: Join's recent and starred hosts, the last
+                                #   Custom rules and tiers - beside the settings
+                                #   in the same file, not a setting
     local_settings_store.gd     # v0.13.1: user://settings.json, written the
                                 #   way the record is - temporary, parsed back,
                                 #   backup kept, corrupt file set aside
@@ -1363,10 +1380,9 @@ scenes/
                                 #   (M5). rider.tscn was M1's single scene with
                                 #   both in it, and was deleted at v0.13.2 once
                                 #   nothing loaded it
-  ui/{hud,lobby,killcam,armory,pause_menu}.tscn
-                                # armory.tscn (M8): a Camo tab with horse and
-                                #   rifle pickers over two live previews, and a
-                                #   Record tab showing both buckets
+  ui/{hud,killcam,pause_menu}.tscn
+  menu/attract.tscn             # M14: the arena and a MatchSim, for the joust
+                                #   behind the menus
 resources/
   tuning/{rider,rifle,arena_layout}.tres
   camos/*.tres
@@ -1378,10 +1394,18 @@ resources/
   branding/logo.png             # v0.13.6: the Discord picture, the window icon and
                                 #   the .exe icon, drawn by tools/gen_logo.gd
   audio/*.wav                   # M11: generated by tools/gen_audio.py, which is
-                                #   committed beside them
+                                #   committed beside them; the menu music's two
+                                #   layers and its five sounds from M14
+  ui/                           # M14: fonts/ (two pixel faces, PNG + BMFont,
+                                #   from tools/gen_font.gd and the glyph tables
+                                #   in tools/fonts/), art/ (frames, surfaces,
+                                #   MLG overlays, the glyph atlas and the
+                                #   wordmark, from tools/gen_ui_art.gd), and
+                                #   lines.json - every word the menus say
 shaders/
   camo.gdshader
   scope_overlay.gdshader
+  ui_backdrop.gdshader          # M14: the joust behind a page, blurred and dimmed
 tests/
   sim/                          # gdUnit4, no window: lane geometry, riding, match state;
                                 #   later ammo economy, damage, ray math, unlock rules
@@ -1431,7 +1455,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M11** | ✅ **Done** (v0.11.0) — Art pass (CC0, fitted to the hit volumes), audio generated from numbers, the herald, and the Deck perf instrument | The arena is dressed, heard and announced — verified: `tools/pageant_check.sh`, five sections. Every drawn vertex of both figures is **skinned on the CPU into the pose the game puts it in** and measured against the capsules the rewind resolves shots against: the skull lands on the head volume **exactly**, the hands 3.1 cm off the arm capsules, the drawn plate is the slab that stops a round to the millimetre, the barrel ends where a tracer leaves, and nothing on either figure stands more than **8.4 cm** outside something solid — against 25.7 cm before the horse's neck was tucked down its own capsule. A scripted quickscope against a **champion** has both rifles go off: this machine's at its own muzzle with **0 ms** of delay, the bot's at 491 m and 496 m arriving **1432 ms and 1447 ms** later, each within 2 ms of distance over the speed of sound and each in the far recording; the herald calls them `QUICKSCOPE · 483 m · FIRST BLOOD`. Against a **squire**, which cannot reach past 185 m, a report at **70 m** arrives in 205 ms in the near recording. A pass with **nobody shooting** is ridden through the crossing, which is the only place in a round anything is beside you rather than in front, and is the only run where the stereo field moves off centre. All 23 sounds are on disk and **regenerate byte for byte** from `tools/gen_audio.py`. **The Deck number is still owed**: the frame budget is measurable from the shipped build and is now an A/B against `--greybox`, but 60 fps at 1280×800 on Deck-class hardware has not been measured on Deck-class hardware |
 | **M12** | ✅ **Done** (v0.12.0) — Generated combatants: `tools/gen_art.gd`, a faceted horse and rider built from the hit volumes, a gait driven by speed, no skeletons, and the rifle's rail and bipod | No downloaded figure in the build — verified: `tools/forge_check.sh`, five sections. All **7** committed models **regenerate byte for byte**; nothing on either figure stands more than **8.4 cm** outside something solid, against M11's 8.4 cm under the same instrument and the same 10 cm threshold; the skull lands on `HEAD_CENTRE` at **0.0 cm** and both hands on their arm capsules at **0.0 cm**, against 3.1 cm at M11, because the arm is built along `Hitboxes.ARMS` rather than solved onto it; `scale_horse=1.0000` and `scale_knight=1.0000`, which is the proof that no fitting happens any more; every part the build names loads; surface 0 takes the camo and nothing above it does, read back off a real mount through `MountView.paint`; and a dressed mount draws **2,678** triangles against about 10,400 at M11 — of which **6,912** turned out to be a greybox capsule M11 was drawing inside every occupied chair. The second is now a different figure rather than the same one lower down, and is measured as one. **The Deck number is still owed** |
 | **M13** | ✅ **Done** (v0.13.0) — Generated ground: trees, rocks, fence, lists, towers, banners and pennants, pavilions behind the start lines, the armory preview instancing real models, and the last of the downloaded art removed | `ATTRIBUTION.md` says nothing in this build is downloaded — verified: `tools/ground_check.sh`, six sections. All **12** props load, each inside the box its placement expects and filling at least 80% of it, with its colours on the mesh; the dressing draws **1,400** fence panels, **502** lists panels, **20** tower courses, **16** pennants, **4** pavilions and **324** trees and rocks, every count recomputed from the layout rather than remembered, and **every one of them instanced at 1.0** — the ground's equivalent of M12's `scale_horse=1.0000`, and the proof that the authored sizes and the placement numbers are now one set of numbers. The barrier still withdraws to **0** panels and re-lays at **140** and **500**; a rider flies the generated cloth at the foot M11 fitted, in its lane's colour, with the greybox plate not drawn and no LOD on the one silhouette this document names by range. Every colour in the build is measured: the ground, the stone, the rails, the posts and all 20 prop colours sit under **0.35** of saturation and the sky under 0.45, while both lane colours clear **0.60** — a stated margin, not two limits that happen to pass. `resources/art/` holds **19 generated models, 208 KB and nothing else**, no script or scene names a pack, and the dressing is **85,632** triangles in **49** draw calls over the whole 700 m arena. **The Deck number is still owed** |
-| **M14** | Main menu: the look and every page ([UI_FLOW.md](UI_FLOW.md) §1-§4.7, §4.10, §5-§7) - generated pixel fonts, surface textures, glyphs, menu music and SFX; nOSS's page framework ported; intro sting; the attract-mode joust; Ride Alone (Duel live), The Lists (Same Couch, Open Field host/join with recent, favourites and port; Comp locked), Training Yard presets + Custom, the Armory moved onto a page, The Tinkerer with Controls, Audio, Display and Accessibility tabs shared with a restyled pause menu, Rage Quit; offline sessions closed | The game is as playable as at v0.13.6 from the new menus alone, on a pad - `tools/menu_check.sh` walks every page with pad input only and lands Duel, every Practice preset, Same Couch, Host and Join in the arena with the rules each page promised; a Duel opens no port on the LAN; a failed join returns to Join with the reason; every setting survives a restart and reaches its bus or viewport; every generated UI asset regenerates byte for byte; `tools/menu_shots.sh` shoots every page at 1280×800 **and the shots are looked at**. Deck numbers for the attract mode are handed over, not claimed |
+| **M14** | ✅ **Done** (v0.14.0) — Main menu: the look and every page ([UI_FLOW.md](UI_FLOW.md) §1-§4.7, §4.10, §5-§7) - generated pixel fonts, surface textures, glyphs, menu music and SFX; nOSS's page framework ported; intro sting; the attract-mode joust; Ride Alone (Duel live), The Lists (Same Couch, Open Field host/join with recent, favourites and port; Comp locked), Training Yard presets + Custom, the Armory moved onto a page, The Tinkerer with Controls, Audio, Display and Accessibility tabs shared with a restyled pause menu, Rage Quit; offline sessions closed | The game is as playable as at v0.13.6 from the new menus alone, on a pad - `tools/menu_check.sh` walks every page with pad input only and lands Duel, every Practice preset, Same Couch, Host and Join in the arena with the rules each page promised; a Duel opens no port on the LAN; a failed join returns to Join with the reason; every setting survives a restart and reaches its bus or viewport; every generated UI asset regenerates byte for byte; `tools/menu_shots.sh` shoots every page at 1280×800 **and the shots are looked at**. Deck numbers for the attract mode are handed over, not claimed — verified: `tools/menu_check.sh`, three sections. **33** generated files (two pixel faces, the frames, overlays, glyphs and wordmark, the menu music and its sounds) regenerate byte for byte. A walk driven by **pad input alone** — 108 checks, the driver steering the d-pad towards what it wants and never grabbing the focus — rides out of a running attract joust **nine** times: Duel, The Pell, Moving Targets, Sparring, a Custom with one rule stepped, Same Couch, Host, Join, and a join to a dead port typed on the on-screen keyboard; each lands with exactly the rules its page promised, the closed ones holding a single loopback socket and Host listening on `*:48420`, and the dead join comes back to Join saying `connection refused`. Two windowed runs change **21** settings by pad and find all **22** after a restart, on their buses, the frame cap, vsync, the window's and the view's render scale and multisampling, the menus' text scale, the lane colours, and the player's aim, invert and scope mode. 29 pages were photographed and looked at, which found four layout faults no check could. **The Deck number is still owed**, now with a menu arm (`--profile-menu`) |
 | **M15** | The lobby room and results ([UI_FLOW.md](UI_FLOW.md) §4.8-§4.9) - roster, seats, ready, live rules, quick-chat, text chat, kick, per-chair bots, LAN discovery, late joiners spectate, results then back to the room; a session that starts in the menu and lives across scenes | Three processes at 80 ms / 5% meet in a room found by LAN discovery, seat, chat, ready, ride a match, read the same results and land back in the room for a rematch; a late joiner spectates; a kicked peer is gone; every `tests/net` check still passes, A/B against the commit before M15 |
 | **M16** | The Armory rework and rebinding ([UI_FLOW.md](UI_FLOW.md) §4.5-§4.6) - rider showcase, unlocks on with progress, knighthood honorifics and titles, profiles beyond two; key and pad rebinding | A rebound action drives the rider and survives a restart; a camo locks and unlocks on its stat; a profile is created, renamed and deleted with the save migrated; the showcase is shot and looked at |
 

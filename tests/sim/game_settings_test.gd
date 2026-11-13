@@ -241,3 +241,133 @@ func test_a_wider_hip_scales_the_scoped_aim_down_further() -> void:
 	# And both still slow the aim down rather than speeding it up.
 	assert_float(wide).is_less(1.0)
 	assert_float(narrow).is_less(1.0)
+
+
+# --- Version 2 (M14) ---
+
+## [b]A version 1 file is the same player with the new rows at how they ship.[/b] Nothing is
+## lost on the way up, and the next save writes version 2 with the menus' memory beside it.
+func test_a_version_1_file_migrates_to_version_2() -> void:
+	_write('{"version": 1, "settings": {"mouse_sensitivity": 7.5, "stick_sensitivity": 240.0, "master_volume": 0.4, "fov_hip": 103.0}}')
+	var store := _store()
+	assert_int(store.loaded_version).is_equal(1)
+	assert_float(store.settings.mouse_sensitivity).is_equal(7.5)
+	assert_float(store.settings.fov_hip).is_equal(103.0)
+	assert_float(store.settings.music_volume).is_equal(GameSettings.MUSIC_DEFAULT)
+	assert_bool(store.settings.intro_sting).is_true()
+	store.touch()
+	assert_int(store.flush()).is_equal(OK)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_path))
+	assert_int(int(saved["version"])).is_equal(GameSettings.VERSION)
+	assert_int(int(saved["version"])).is_equal(LocalSettingsStore.VERSION)
+	assert_bool(saved.has("menu")).is_true()
+
+
+func test_every_new_field_round_trips() -> void:
+	var store := _store()
+	var s := store.settings
+	s.invert_y = true
+	s.scope_toggle = true
+	s.music_volume = 0.2
+	s.window_mode = GameSettings.WindowMode.BORDERLESS
+	s.render_scale = 0.75
+	s.vsync = false
+	s.fps_cap = 90
+	s.quality = GameSettings.Quality.LOW
+	s.menu_background = GameSettings.MenuBackground.STILL
+	s.text_size = 2
+	s.plain_font = true
+	s.colour_blind = true
+	s.reduced_flashing = true
+	s.intro_sting = false
+	store.touch()
+	assert_int(store.flush()).is_equal(OK)
+	var reopened := LocalSettingsStore.new(_path)
+	assert_int(reopened.open()).is_equal(OK)
+	assert_bool(reopened.settings.equals(s)).is_true()
+	assert_int(reopened.settings.fps_cap).is_equal(90)
+	assert_float(reopened.settings.render_scale).is_equal(0.75)
+
+
+func test_the_new_fields_refuse_nonsense_too() -> void:
+	var s := GameSettings.new()
+	s.fps_cap = 75
+	assert_int(s.fps_cap).override_failure_message("a cap not on offer is no cap").is_equal(0)
+	s.window_mode = 9
+	assert_int(s.window_mode).is_equal(GameSettings.WindowMode.FULLSCREEN)
+	s.text_size = -3
+	assert_int(s.text_size).is_equal(0)
+	s.render_scale = 4.0
+	assert_float(s.render_scale).is_equal(GameSettings.RENDER_SCALE_MAX)
+	var loaded := GameSettings.from_dict({"vsync": "yes", "quality": "high", "plain_font": 1})
+	assert_bool(loaded.vsync).override_failure_message("a string keeps the default").is_true()
+	assert_int(loaded.quality).is_equal(GameSettings.Quality.HIGH)
+	assert_bool(loaded.plain_font).is_false()
+
+
+## Reset to defaults resets one tab, not the whole file: a player putting the audio back has not
+## asked to lose their aim.
+func test_reset_resets_only_its_tab() -> void:
+	var s := GameSettings.new()
+	s.mouse_sensitivity = 30.0
+	s.music_volume = 0.1
+	s.colour_blind = true
+	s.reset("Audio")
+	assert_float(s.music_volume).is_equal(GameSettings.MUSIC_DEFAULT)
+	assert_float(s.mouse_sensitivity).is_equal(30.0)
+	assert_bool(s.colour_blind).is_true()
+	s.reset()
+	assert_float(s.mouse_sensitivity).is_equal(GameSettings.MOUSE_DEFAULT)
+	assert_bool(s.colour_blind).is_false()
+
+
+## Every field is on exactly one tab, so every field has a reset and a row.
+func test_every_field_is_on_one_tab() -> void:
+	var seen := {}
+	for group: String in GameSettings.GROUPS:
+		for field: String in GameSettings.GROUPS[group]:
+			assert_bool(seen.has(field)).override_failure_message("%s is on two tabs" % field).is_false()
+			seen[field] = true
+			assert_bool(field in GameSettings.new()).override_failure_message("%s is not a field" % field).is_true()
+
+
+# --- The menus' memory (M14) ---
+
+func test_recent_hosts_are_newest_first_without_repeats_and_capped() -> void:
+	var prefs := MenuPrefs.new()
+	for i in 12:
+		prefs.remember("10.0.0.%d" % i, 47910)
+	prefs.remember("10.0.0.5", 47910)
+	assert_int(prefs.recent.size()).is_equal(MenuPrefs.RECENT_MAX)
+	assert_str(String(prefs.recent[0].address)).is_equal("10.0.0.5")
+	var addresses := prefs.recent.map(func(r: Dictionary) -> String: return r.address)
+	assert_int(addresses.count("10.0.0.5")).is_equal(1)
+
+
+func test_a_favourite_is_starred_named_renamed_and_unstarred() -> void:
+	var prefs := MenuPrefs.new()
+	prefs.star("Castle", "192.168.1.20", 47910)
+	prefs.star("", "192.168.1.21", 47911)
+	assert_int(prefs.favourites.size()).is_equal(2)
+	assert_str(String(prefs.favourites[1].name)).is_equal("192.168.1.21")
+	prefs.star("Keep", "192.168.1.20", 47910)
+	assert_int(prefs.favourites.size()).is_equal(2)
+	assert_str(String(prefs.favourites[0].name)).is_equal("Keep")
+	prefs.unstar("192.168.1.20", 47910)
+	assert_int(prefs.favourite_index("192.168.1.20", 47910)).is_equal(-1)
+
+
+func test_the_menus_memory_survives_the_file_and_drops_what_is_malformed() -> void:
+	_write('{"version": 2, "settings": {}, "menu": {"recent": [{"address": "1.2.3.4", "port": 99999}, {"port": 5}, "junk"], "favourites": [{"name": "Home", "address": "5.6.7.8", "port": 47910}], "duel_tier": "emperor", "custom_rules": {"wins": 5}}}')
+	var store := _store()
+	assert_int(store.menu.recent.size()).is_equal(1)
+	assert_int(int(store.menu.recent[0].port)).is_equal(65535)
+	assert_str(String(store.menu.favourites[0].name)).is_equal("Home")
+	assert_str(store.menu.duel_tier).is_equal("knight")
+	assert_int(store.menu.custom().rounds_to_win).is_equal(5)
+	store.menu.remember("9.9.9.9", 47910)
+	store.touch()
+	assert_int(store.flush()).is_equal(OK)
+	var reopened := LocalSettingsStore.new(_path)
+	assert_int(reopened.open()).is_equal(OK)
+	assert_str(String(reopened.menu.recent[0].address)).is_equal("9.9.9.9")

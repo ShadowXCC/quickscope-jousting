@@ -74,6 +74,25 @@ func test_lane_colour_is_the_saturated_thing() -> void:
 			.is_greater_equal(DressingSpec.LANE_FLOOR)
 
 
+## The colour-blind pair (M14) is held to the same floor: orange against blue is still the only
+## saturated thing on screen, or the setting would trade one read for another.
+func test_the_colour_blind_lanes_clear_the_same_floor() -> void:
+	for lane: int in [RailsPath.LANE_A, RailsPath.LANE_B]:
+		var colour: Color = MountView.COLOUR_BLIND_LANES[lane]
+		assert_float(colour.s).override_failure_message(
+			"colour-blind lane %s carries only %.2f of saturation" % [RailsPath.lane_name(lane), colour.s]) \
+			.is_greater_equal(DressingSpec.LANE_FLOOR)
+	# And the switch is the one every lane colour goes through.
+	MountView.colour_blind = true
+	assert_object(MountView.colour_of(RailsPath.LANE_A)).is_equal(MountView.COLOUR_BLIND_LANES[RailsPath.LANE_A])
+	MountView.colour_blind = false
+	assert_object(MountView.colour_of(RailsPath.LANE_A)).is_equal(MountView.LANE_COLOURS[RailsPath.LANE_A])
+	# Two hues a colour-blind eye tells apart: a quarter turn of the wheel at least.
+	var a: Color = MountView.COLOUR_BLIND_LANES[RailsPath.LANE_A]
+	var b: Color = MountView.COLOUR_BLIND_LANES[RailsPath.LANE_B]
+	assert_float(absf(a.h - b.h)).is_greater(0.25)
+
+
 func test_the_gap_between_the_two_is_a_stated_margin() -> void:
 	# [b]Both ceilings being met separately is not the claim.[/b] Two tables that
 	# each pass their own number could still sit 0.01 apart, at which point

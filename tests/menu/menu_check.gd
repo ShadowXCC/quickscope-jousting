@@ -233,6 +233,8 @@ class Driver extends Node:
 			"settings-read":
 				await settings_read()
 			"probe":
+				# A dev aid, not a check: PROBE_PAGE=custom prints a page's focus chain and where
+				# each row is, which is the first thing to look at when a walk goes astray.
 				var page := boot().open_page(String(OS.get_environment("PROBE_PAGE")))
 				await _frames(5)
 				for c: Control in page._focus_list():
@@ -439,8 +441,6 @@ class Driver extends Node:
 			if t > 0:
 				await press(JOY_BUTTON_RIGHT_SHOULDER)
 			await _frames(4)
-			for name: String in page.tabs:
-				pass
 			for c: Control in _settings_rows(page):
 				if c.name == "Window":
 					# Not here: a check that takes the user's screen fullscreen is a check nobody

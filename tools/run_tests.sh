@@ -66,6 +66,11 @@ QUICK="$QUICK" tools/pause_check.sh 2>&1 | tail -6 | grep -E "pause check: (PASS
 	|| failed+=("pause check")
 sleep 3
 
+step "M14 menu check: every page by pad, every ride as promised, settings that stick"
+tools/menu_check.sh 2>&1 | tail -4 | grep -E "menu check: (PASS|FAIL)" \
+	|| failed+=("menu check")
+sleep 3
+
 step "M13 ground check: the ground is generated, placed, desaturated and bare"
 # M13's done-when, for the half a harness can answer. The other half is a
 # picture: tools/ground_shots.sh. It runs before the forge check because what it

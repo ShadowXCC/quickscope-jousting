@@ -112,3 +112,9 @@ static func icon(family: String, id: String) -> Control:
 	var chip := UiKit.label(name_of(id), &"Strong")
 	chip.name = "Chip"
 	return chip
+
+
+static func forget() -> void:
+	_cache.clear()
+	_index.clear()
+	_atlas = null
