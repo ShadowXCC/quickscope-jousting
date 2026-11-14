@@ -22,10 +22,11 @@
 # of the same build on the same machine in the same minute - not a number from
 # a milestone ago taken on whatever the GPU was doing that day.
 #
-# ON A DECK, from an exported build (tools/export.sh), run these two and paste
-# the PERF lines back. The bare -- is required and is not a typo: an exported
-# binary hands the engine everything before it, so without the separator these
-# flags never reach the game and it boots to the menu and sits there.
+# ON A DECK, run tools/deck_check.sh (v0.18.1): it exports, copies the build over SSH, rides
+# every arm below and more in Game Mode, and pulls the numbers back. By hand, from an exported
+# build, the commands are these. The bare -- is required and is not a typo: an exported binary
+# hands the engine everything before it, so without the separator these flags never reach the
+# game and it boots to the menu and sits there.
 #
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=1
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=1 --greybox
@@ -40,6 +41,11 @@
 # world's from one run to the next rather than whatever the roll gave, and two more ride a storm at
 # night: the rain around every view, the torches and their shadow pool, the lightning - the
 # heaviest weather this game draws. The greybox arm draws none of it either way.
+#
+# From v0.18.1 the world is pinned too, and to the heaviest one: Forest on Hills. A sweep at two
+# views put Forest at 450k primitives against 176k-327k for the other three landscapes, the
+# terrains within 0.2% of each other, and storm the heaviest weather at night (460k). So a
+# number here is a floor and not an average, and it is the same world tools/deck_check.sh rides.
 #
 # The last two are M14's: the main menu with the attract joust riding behind it (two bots, the
 # real sim, one full-screen view, the menus drawn and blurred over it). If it misses 60 Hz on
@@ -89,8 +95,8 @@ run() { # name, players, team, [extra flag]; players 0 measures the menu (M14)
 	[[ "$players" == "0" ]] && what=("--profile-menu=$SECONDS_EACH")
 	# --no-discord: this is the real game with a window, so without it every arm would put a
 	# practice match on the profile of whoever has Discord open here (v0.13.6).
-	local sky=(--weather=clear --time=noon)
-	[[ "$name" == *storm* ]] && sky=(--weather=storm --time=night)
+	local sky=(--landscape=forest --terrain=hills --weather=clear --time=noon)
+	[[ "$name" == *storm* ]] && sky=(--landscape=forest --terrain=hills --weather=storm --time=night)
 	timeout $((SECONDS_EACH + 90)) "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
 		-- "${what[@]}" "--render-scale=$SCALE" "${sky[@]}" --world-seed=1818 --mute --no-discord $extra \
 		>"$OUT/$name.log" 2>&1
@@ -132,7 +138,6 @@ done
 
 echo
 echo "   The 60 Hz budget is 16.67 ms. These numbers are this machine's, and"
-echo "   docs/DESIGN.md's target is a Deck's - see the header for the"
-echo "   commands to run there."
+echo "   docs/DESIGN.md's target is a Deck's: tools/deck_check.sh measures one."
 
 [[ $problems -eq 0 ]] || exit 1

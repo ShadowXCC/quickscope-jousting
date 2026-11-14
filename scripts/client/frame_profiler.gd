@@ -36,6 +36,23 @@ class_name FrameProfiler
 ##
 ## Measuring is not free - [method RenderingServer.viewport_set_measure_render_time]
 ## costs a GPU timestamp a frame - so it is on only while this node exists.
+##
+## [b]Three faults fixed at v0.18.1, found planning the first run on a real Deck.[/b]
+## [br]- From M14 the arena's own [method SettingsApply.apply] turned vsync back on under the
+##   profiler, so every match measured since read the monitor's refresh and not the frame. The
+##   GPU numbers were honest; the frame times were not. [member SettingsApply.pacing_hold] now
+##   holds it off.
+## [br]- The warmup counted from boot, and from M17 the first world is computed on a worker
+##   behind a black veil after the arena is up. On a slow machine the sample could start in the
+##   dark. It now starts [member warmup] seconds after the veil lifts, and the time to get there
+##   is reported as [code]load_ms[/code].
+## [br]- Frame times came from [code]delta[/code], which Godot smooths while vsync is on - and
+##   [member shipped] runs with vsync on. They come from the wall clock now.
+
+## Leave vsync and the frame cap as the settings have them (--profile-shipped): the frame a
+## player gets, rather than the headroom behind it. Under a 60 Hz cap the frame time can only
+## read 16.67 ms, so what this mode is for is [code]dropped_pct[/code].
+@export var shipped := false
 
 ## Seconds of measurement before the report. The first few are discarded; see
 ## [member warmup].
@@ -58,9 +75,19 @@ class_name FrameProfiler
 const SCOPE_PERIOD := 150
 const SCOPE_HOLD := 90
 
+## A frame this much over the 60 Hz budget is one a player sees twice: a dropped frame.
+const DROPPED_MS := 1000.0 / 60.0 * 1.5
+## A frame this long is a hitch anyone notices.
+const HITCH_MS := 50.0
+
 var _sim: MatchSim
 var _viewports: Array[Viewport] = []
-var _started_msec := 0
+## When this node started, and when the world was up and the sample's clock began.
+var _boot_usec := 0
+var _ready_usec := 0
+var _load_ms := 0.0
+## The wall clock at the last sample, for the frame interval.
+var _last_usec := 0
 var _sampling := false
 var _frames: PackedFloat32Array = []
 ## Viewport index -> samples, in milliseconds.
@@ -76,33 +103,79 @@ var _reported := false
 func _ready() -> void:
 	# Last, so a frame's delta covers everything else that ran in it.
 	process_priority = 500
-	_started_msec = Time.get_ticks_msec()
-	# [b]Vsync off, or this measures the monitor.[/b] With it on, every frame
-	# that fits in the refresh interval reports as exactly one refresh interval:
-	# a first desktop run read 6.06 ms mean and 6.06 ms median, which is a 165 Hz
-	# panel and not a frame cost. On a Deck it would read a flat 16.67 ms and
-	# answer the one question being asked - is there headroom - with the number
-	# that means "cannot tell".
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	Engine.max_fps = 0
-	print("[perf] measuring for %.0fs after a %.0fs warmup (vsync off)" % [seconds, warmup])
+	_boot_usec = Time.get_ticks_usec()
+	if not shipped:
+		# [b]Vsync off, or this measures the monitor.[/b] With it on, every frame
+		# that fits in the refresh interval reports as exactly one refresh interval:
+		# a first desktop run read 6.06 ms mean and 6.06 ms median, which is a 165 Hz
+		# panel and not a frame cost. On a Deck it would read a flat 16.67 ms and
+		# answer the one question being asked - is there headroom - with the number
+		# that means "cannot tell". Held, because the arena applies the settings again.
+		SettingsApply.pacing_hold = true
+		SettingsApply.held_vsync = DisplayServer.VSYNC_DISABLED
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		Engine.max_fps = 0
+	print("[perf] measuring for %.0fs after a %.0fs warmup (%s)" % [seconds, warmup,
+		"as shipped" if shipped else "vsync off"])
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if _reported:
 		return
 	if _sim == null:
 		_find_arena()
 		return
+	if _ready_usec == 0:
+		if not _world_up():
+			return
+		_ready_usec = Time.get_ticks_usec()
+		_load_ms = (_ready_usec - _boot_usec) / 1000.0
+		print("[perf] the world is up after %.0f ms" % _load_ms)
 
-	var elapsed := (Time.get_ticks_msec() - _started_msec) / 1000.0
+	var elapsed := (Time.get_ticks_usec() - _ready_usec) / 1000000.0
 	if not _sampling:
+		_unpace()
 		if elapsed < warmup:
 			return
+		# The first interval is the next frame's: this one is half over.
 		_begin()
-	_sample(delta)
+		return
+	_sample()
 	if elapsed >= warmup + seconds:
 		_report()
+
+
+## [b]No vsync where there is none to be had.[/b] A Deck in Game Mode offers no immediate present
+## mode while tearing is off - gamescope's WSI layer leaves it out, and Godot falls back to vsync
+## on with a warning, which the first Deck run read as a flat 16.67 ms over 1.9 ms of GPU work.
+## Mailbox is what that machine's "frame limit off" really is: frames as fast as they come, the
+## newest shown at each refresh. The fallback only shows once the swapchain is rebuilt, a frame
+## after asking, so this looks during the warmup, and the hold carries the answer through the
+## arena's own apply.
+func _unpace() -> void:
+	if shipped or SettingsApply.held_vsync != DisplayServer.VSYNC_DISABLED:
+		return
+	if DisplayServer.window_get_vsync_mode() == DisplayServer.VSYNC_ENABLED:
+		print("[perf] no vsync-off present mode here; asking for mailbox")
+		SettingsApply.held_vsync = DisplayServer.VSYNC_MAILBOX
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_MAILBOX)
+
+
+## The world changer of the scene being measured: the arena's, or the menu's attract joust's.
+func _swap() -> WorldSwap:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return null
+	var attract := scene.get_node_or_null("Attract")
+	var holder: Node = attract if attract != null else scene
+	return holder.call("worlds") as WorldSwap if holder.has_method("worlds") else null
+
+
+## Whether the first world is in and its veil has lifted. A scene with no world changer (or a
+## run with nothing to draw) is up as soon as it is found.
+func _world_up() -> bool:
+	var swap := _swap()
+	return swap == null or (swap.shown != null and not swap.busy())
 
 
 ## The arena, once it is up. Found rather than injected, because this node is
@@ -147,13 +220,17 @@ func _begin() -> void:
 		RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), true)
 		_gpu.append(PackedFloat32Array())
 		_cpu.append(PackedFloat32Array())
+	_last_usec = Time.get_ticks_usec()
 	print("[perf] sampling %d viewport(s) at %dx%d" % [
 		_viewports.size(), get_viewport().get_visible_rect().size.x,
 		get_viewport().get_visible_rect().size.y])
 
 
-func _sample(delta: float) -> void:
-	_frames.append(delta * 1000.0)
+func _sample() -> void:
+	# The wall clock between two of these calls, which is the frame: delta is smoothed under vsync.
+	var now := Time.get_ticks_usec()
+	_frames.append((now - _last_usec) / 1000.0)
+	_last_usec = now
 	_calls.append(RenderingServer.get_rendering_info(
 		RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 	_prims.append(RenderingServer.get_rendering_info(
@@ -196,6 +273,23 @@ func _report() -> void:
 	print("PERF gpu_name=%s" % RenderingServer.get_video_adapter_name())
 	print("PERF art=%s" % ("greybox" if ArtLibrary.greybox else "models"))
 	print("PERF renderer=%s" % RenderingServer.get_current_rendering_method())
+	print("PERF version=%s" % ProjectSettings.get_setting("application/config/version", "?"))
+	# Read back rather than assumed: what the frame was actually paced by while it was measured.
+	print("PERF pacing=%s vsync=%s fps_cap=%d" % ["shipped" if shipped else "uncapped",
+		{DisplayServer.VSYNC_DISABLED: "off", DisplayServer.VSYNC_MAILBOX: "mailbox",
+			DisplayServer.VSYNC_ADAPTIVE: "adaptive"}.get(DisplayServer.window_get_vsync_mode(), "on"),
+		Engine.max_fps])
+	print("PERF quality=%s weather_fx=%s torch_shadows=%s" % [
+		String(GameSettings.Quality.find_key(SettingsApply.quality)).to_lower(),
+		String(GameSettings.WeatherEffects.find_key(SettingsApply.weather_effects)).to_lower(),
+		"on" if SettingsApply.torch_shadows else "off"])
+	var swap := _swap()
+	var pick: WorldPick = _sim.world_pick if _sim != null and _sim.world_pick != null \
+		else (swap.shown if swap != null else null)
+	if pick != null:
+		print("PERF world=%s/%s/%s/%s" % [pick.landscape, pick.terrain, pick.weather, pick.time_key()])
+	print("PERF load_ms=%.0f world_compute_ms=%.0f world_adopt_ms=%.0f" % [_load_ms,
+		swap.compute_ms if swap != null else 0.0, swap.adopt_ms if swap != null else 0.0])
 	print("PERF frames=%d" % _frames.size())
 	if _frames.is_empty():
 		print("PERF FAIL no frames were sampled")
@@ -213,6 +307,10 @@ func _report() -> void:
 	# The share of frames that made a 60 Hz budget. The honest headline: a mean
 	# can sit under 16.6 ms while a quarter of the frames miss.
 	print("PERF under_60hz_pct=%.1f" % (100.0 * _share_under(sorted, 1000.0 / 60.0)))
+	# Under a 60 Hz cap a frame that only just misses still lands on the next refresh, so the
+	# share above is noise there: these are the frames a player sees held, and the ones they feel.
+	print("PERF dropped_pct=%.1f hitches=%d" % [100.0 * (1.0 - _share_under(sorted, DROPPED_MS)),
+		sorted.size() - roundi(_share_under(sorted, HITCH_MS) * sorted.size())])
 
 	var calls := _calls.duplicate()
 	var prims := _prims.duplicate()

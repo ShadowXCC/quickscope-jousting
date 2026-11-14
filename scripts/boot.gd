@@ -66,6 +66,14 @@ class_name Boot
 ##                           keys MenuPages knows (tools/menu_shots.sh) (M14)
 ##   --profile-menu[=SEC]    measure the main menu with its attract joust instead
 ##                           of a match - the Deck number M14 owes (M14)
+##   --profile-shipped       with either of the two above: keep vsync and the frame
+##                           cap as the settings have them, rather than lifting them
+##                           to see the headroom - the frame a player gets (v0.18.1)
+##   --quality=KEY           low, medium, high for the run, not saved; low picks
+##                           what choosing it does: Reduced weather, no torch
+##                           shadows (v0.18.1)
+##   --weather-fx=KEY        full, reduced, off for the run, not saved (v0.18.1)
+##   --torch-shadows=on|off  for the run, not saved (v0.18.1)
 ##   --room                  open a --host session in a lobby room, as Open Field
 ##                           does; a --join is shown the host's room if it has one
 ##                           (M15)
@@ -152,6 +160,8 @@ var _no_intro := false
 var _open_route := PackedStringArray()
 ## --profile-menu: measure the menu rather than a match.
 var _profile_menu := false
+## --profile-shipped: measure with vsync and the frame cap as the settings have them.
+var _profile_shipped := false
 ## --room and --lan, or what the menus launched (M15).
 var _in_room := false
 var _lan := true
@@ -590,6 +600,11 @@ func _parse_args() -> String:
 			_world_flag(arg)
 		elif arg.begins_with("--world-seed="):
 			NetClock.requested_world_seed = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--quality=") or arg.begins_with("--weather-fx=") \
+				or arg.begins_with("--torch-shadows="):
+			_preset_flag(arg)
+		elif arg == "--profile-shipped":
+			_profile_shipped = true
 		elif arg == "--world-log":
 			NetClock.requested_world_log = true
 		elif arg == "--range" or arg.begins_with("--range="):
@@ -687,6 +702,33 @@ func _world_flag(arg: String) -> void:
 			_rules.time_of_day = String(key)
 
 
+## [code]--quality=low[/code], [code]--weather-fx=reduced[/code] and
+## [code]--torch-shadows=off[/code] (v0.18.1): a preset for the run, held over the settings by
+## [SettingsApply] and never saved - so a Deck arm measures the preset it names and not the one
+## somebody last chose. An unknown key is named and ignored.
+func _preset_flag(arg: String) -> void:
+	var parts := arg.trim_prefix("--").split("=", true, 1)
+	var key := parts[1].strip_edges().to_lower()
+	var table: Dictionary = {
+		"quality": {"low": GameSettings.Quality.LOW, "medium": GameSettings.Quality.MEDIUM,
+			"high": GameSettings.Quality.HIGH},
+		"weather-fx": {"full": GameSettings.WeatherEffects.FULL,
+			"reduced": GameSettings.WeatherEffects.REDUCED, "off": GameSettings.WeatherEffects.OFF},
+		"torch-shadows": {"on": 1, "off": 0},
+	}[parts[0]]
+	if not table.has(key):
+		push_error("[boot] unknown --%s=%s; expected one of %s" % [parts[0], key,
+			", ".join(PackedStringArray(table.keys()))])
+		return
+	match parts[0]:
+		"quality":
+			SettingsApply.quality_override = table[key]
+		"weather-fx":
+			SettingsApply.weather_override = table[key]
+		"torch-shadows":
+			SettingsApply.torch_override = table[key]
+
+
 ## Put the profiler somewhere that survives the change to the arena.
 ##
 ## On the tree root rather than in this scene: [method Node.add_child] on the
@@ -697,6 +739,7 @@ func _start_profiler() -> void:
 	var profiler := FrameProfiler.new()
 	profiler.name = "FrameProfiler"
 	profiler.seconds = _profile_sec
+	profiler.shipped = _profile_shipped
 	get_tree().root.add_child.call_deferred(profiler)
 
 

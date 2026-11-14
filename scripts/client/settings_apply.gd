@@ -6,8 +6,9 @@ class_name SettingsApply
 ## the file - so "changes apply and save at once" is one function, not one per screen.
 ##
 ## [b]The command line still wins, and is not saved[/b]: --volume and --mute hold the Master
-## bus, and --render-scale holds the 3D resolution, for the run ([member volume_override],
-## [member render_override]). That is what keeps every check in tools/ independent of how the
+## bus, --render-scale holds the 3D resolution, and --quality, --weather-fx and --torch-shadows
+## hold the presets, for the run ([member volume_override], [member render_override],
+## [member quality_override]). That is what keeps every check in tools/ independent of how the
 ## developer last left the sliders.
 ##
 ## The per-view numbers - sensitivity, invert, scope mode, field of view - are not here: each
@@ -18,6 +19,22 @@ class_name SettingsApply
 static var volume_override := -1.0
 ## The render scale the command line asked for, or a negative number for none.
 static var render_override := -1.0
+## The quality preset the command line asked for (--quality), or a negative number for none.
+## Low picks what choosing it in the Tinkerer picks: Reduced weather and no torch shadows. The two
+## overrides below win over that, so an arm can measure one of them on its own.
+static var quality_override := -1
+## The weather effects the command line asked for (--weather-fx), or a negative number for none.
+static var weather_override := -1
+## Torch shadows from the command line (--torch-shadows): 1 on, 0 off, negative for none.
+static var torch_override := -1
+## [b]Vsync off and no frame cap, whatever the settings say[/b] - the profiler's uncapped arms.
+## Without it the arena's own [method apply] put vsync back on under the profiler, and from M14
+## to v0.18.0 every match it measured read the monitor's refresh rather than the frame.
+static var pacing_hold := false
+## The present mode the hold asks for: no vsync, or - where there is none to be had, as under a
+## Deck's Game Mode with tearing off - mailbox, which renders as fast as it can and shows the
+## newest frame at each refresh. Either way the frame is no longer paced by the screen.
+static var held_vsync := DisplayServer.VSYNC_DISABLED
 ## The quality preset in force, for the things built after this was applied (the sun, a view).
 static var quality := GameSettings.Quality.HIGH
 ## The last settings applied, so a view built later can ask for its render scale.
@@ -52,9 +69,7 @@ static func apply(settings: GameSettings) -> void:
 	AudioMixer.apply_levels(settings, volume_override < 0.0)
 	if volume_override >= 0.0:
 		AudioMixer.set_level(volume_override)
-	quality = settings.quality as GameSettings.Quality
-	weather_effects = settings.weather_effects as GameSettings.WeatherEffects
-	torch_shadows = settings.torch_shadows
+	take_presets(settings)
 	calm = settings.reduced_flashing
 	MountView.colour_blind = settings.colour_blind
 	UiKit.settings = settings
@@ -62,15 +77,42 @@ static func apply(settings: GameSettings) -> void:
 		# A headless run is a harness, and its timing is what the net checks rest on: a frame
 		# cap somebody saved for their monitor has no business slowing one down.
 		return
-	Engine.max_fps = settings.fps_cap
+	Engine.max_fps = frame_cap(settings)
 	_window(settings.window_mode)
-	DisplayServer.window_set_vsync_mode(
-		DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
+	DisplayServer.window_set_vsync_mode(vsync_mode(settings))
 	var root := Engine.get_main_loop() as SceneTree
 	if root != null and root.root != null:
 		root.root.msaa_3d = msaa()
 		root.root.scaling_3d_scale = render_scale()
 		UiKit.refit(root.root.get_visible_rect().size)
+
+
+## The quality, weather and torches in force: the settings', then the command line's over them.
+static func take_presets(settings: GameSettings) -> void:
+	quality = settings.quality as GameSettings.Quality
+	weather_effects = settings.weather_effects as GameSettings.WeatherEffects
+	torch_shadows = settings.torch_shadows
+	if quality_override >= 0:
+		quality = quality_override as GameSettings.Quality
+		if quality == GameSettings.Quality.LOW:
+			weather_effects = GameSettings.WeatherEffects.REDUCED
+			torch_shadows = false
+	if weather_override >= 0:
+		weather_effects = weather_override as GameSettings.WeatherEffects
+	if torch_override >= 0:
+		torch_shadows = torch_override == 1
+
+
+## The frame cap in force: none while the profiler holds the pacing.
+static func frame_cap(settings: GameSettings) -> int:
+	return 0 if pacing_hold else settings.fps_cap
+
+
+## Vsync as the settings have it - unpaced while the profiler holds the pacing, whatever they say.
+static func vsync_mode(settings: GameSettings) -> DisplayServer.VSyncMode:
+	if pacing_hold:
+		return held_vsync
+	return DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED
 
 
 static func _window(mode: int) -> void:
