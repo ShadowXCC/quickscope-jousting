@@ -32,7 +32,9 @@ var _note: Label
 func _ready() -> void:
 	name = "Roster"
 	for slot in Hitboxes.SEATS_PER_MOUNT:
-		var row := HBoxContainer.new()
+		# The picker under its device rather than beside it: side by side, both the device and the
+		# knight's name were cut short in a shot.
+		var row := VBoxContainer.new()
 		row.name = "Seat%d" % (slot + 1)
 		add_child(row)
 		var line := UiKit.label("", &"Strong")
@@ -149,12 +151,9 @@ func _picker(slot: int) -> Button:
 	var items := []
 	for p: Profile in store.profiles():
 		items.append([p.id, p.display_name()])
-	var b := UiKit.spinner("As", items, store.seat_id(slot), func(id: String) -> void:
+	var b := UiKit.spinner("Rides as", items, store.seat_id(slot), func(id: String) -> void:
 		_choose(slot, id), "Which profile this seat rides as: its paint, name and record")
 	b.name = "Profile%d" % (slot + 1)
-	# Wider than the device's line: a knight's name is the longer of the two (seen in a shot).
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.size_flags_stretch_ratio = 1.3
 	return b
 
 
@@ -208,6 +207,11 @@ func _rechain() -> void:
 		page = page.get_parent()
 	if page != null and page.is_inside_tree():
 		(page as MenuPage).chain(false)
+		# A freed seat's picker hides, and a hidden control drops the focus with nowhere to go - an
+		# unplugged pad on Squire Up would leave nothing focused at all (found by menu_check's
+		# headless walk, where a pad is never "connected").
+		if page.is_visible_in_tree() and page.get_viewport().gui_get_focus_owner() == null:
+			(page as MenuPage).focus_first()
 
 
 ## The devices seated, in slot order, as specs the arena rebuilds. Never empty.

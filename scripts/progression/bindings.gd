@@ -229,7 +229,10 @@ static func name_of(event: InputEvent, family := "xbox") -> String:
 		return ""
 	if event is InputEventKey:
 		var physical := _physical(event as InputEventKey)
-		var shown := DisplayServer.keyboard_get_keycode_from_physical(physical)
+		# The key this layout puts there, where the display server can say (a headless one cannot).
+		var shown := KEY_NONE
+		if DisplayServer.get_name() != "headless":
+			shown = DisplayServer.keyboard_get_keycode_from_physical(physical)
 		var text := OS.get_keycode_string(shown if shown != KEY_NONE else physical)
 		return text if text != "" else "Key %d" % physical
 	if event is InputEventMouseButton:

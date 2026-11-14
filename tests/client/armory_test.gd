@@ -94,6 +94,8 @@ func test_the_camera_has_the_rider_on_screen_and_the_rifle_in_close_up() -> void
 	var show := _page.showcase
 	show.frame_on(ArmoryShowcase.Frame.WHOLE)
 	show.settle()
+	var rifle_part := show.rifle_meshes()[0]
+	var from_whole := show.camera.global_position.distance_to(rifle_part.global_position)
 	var whole := _off_axis(show.camera, show.stand.global_position + Vector3(0.0, 1.4, 0.0))
 	assert_float(whole).override_failure_message("the whole frame is aimed %.1f degrees off the rider" % whole) \
 		.is_less(show.camera.fov * 0.5)
@@ -103,8 +105,9 @@ func test_the_camera_has_the_rider_on_screen_and_the_rifle_in_close_up() -> void
 	var off := _off_axis(show.camera, rifle.global_position)
 	assert_float(off).override_failure_message("the close-up is aimed %.1f degrees off the rifle" % off) \
 		.is_less(show.camera.fov * 0.5)
-	# And close: the rifle is the subject, not a line across a horse.
-	assert_float(show.camera.global_position.distance_to(rifle.global_position)).is_less(2.5)
+	# And close: the rifle is the subject, not a line across a horse - well under half as far as
+	# the whole frame stands from it.
+	assert_float(show.camera.global_position.distance_to(rifle.global_position)).is_less(from_whole * 0.5)
 
 
 func test_focusing_the_rifle_picker_closes_in_and_the_horse_picker_backs_out() -> void:

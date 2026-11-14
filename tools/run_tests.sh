@@ -28,8 +28,11 @@ $GODOT --headless --import >/dev/null 2>&1 || failed+=("import")
 step "Godot: scripts compile"
 # Matched by pattern rather than by position: Godot prints teardown noise after
 # the result line, so "the last line" is not the answer.
-$GODOT --headless -s res://tools/check_scripts.gd 2>&1 | grep -E "^[0-9]+ scripts, [0-9]+ failed$" \
-	| tee /dev/stderr | grep -q ", 0 failed$" || failed+=("scripts")
+# Captured, then echoed: `tee /dev/stderr` reopens stderr's path, which truncates the log when the
+# whole run is redirected to a file - it wiped this log above every such step until v0.16.0.
+compiled="$($GODOT --headless -s res://tools/check_scripts.gd 2>&1 | grep -E "^[0-9]+ scripts, [0-9]+ failed$")"
+echo "$compiled"
+[[ "$compiled" == *", 0 failed" ]] || failed+=("scripts")
 
 step "Discord check: the native half of Rich Presence loads, binds and tears down"
 # v0.13.6. Seconds long, and the only check that touches native code, so it goes
@@ -67,15 +70,27 @@ QUICK="$QUICK" tools/pause_check.sh 2>&1 | tail -6 | grep -E "pause check: (PASS
 sleep 3
 
 step "M14 menu check: every page by pad, every ride as promised, settings that stick"
-tools/menu_check.sh 2>&1 | tail -4 | grep -E "menu check: (PASS|FAIL)" \
-	|| failed+=("menu check")
+# Printed either way, failed only on PASS's absence: until v0.16.0 the grep took FAIL as a match too.
+verdict="$(tools/menu_check.sh 2>&1 | tail -4 | grep -E "menu check: (PASS|FAIL)")"
+echo "$verdict"
+[[ "$verdict" == *"check: PASS"* ]] || failed+=("menu check")
 sleep 3
 
 step "M15 room check: three riders meet on the LAN, ride, read the same results, go again"
 # M15's done-when: a lobby room at 80 ms / 5% found by LAN discovery, a late joiner who spectates
 # and is then shown the door, and a host who closes the room. Four processes, a few minutes.
-tools/room_check.sh 2>&1 | tail -2 | grep -E "room check: (PASS|FAIL)" \
-	|| failed+=("room check")
+verdict="$(tools/room_check.sh 2>&1 | tail -2 | grep -E "room check: (PASS|FAIL)")"
+echo "$verdict"
+[[ "$verdict" == *"check: PASS"* ]] || failed+=("room check")
+sleep 3
+
+step "M16 knight check: profiles migrated and edited by pad, bindings that ride, unlocks, spoils"
+# M16's done-when: a version 1 save migrated, profiles made, renamed and struck out by pad; keys and
+# pad buttons rebound by pad that drive the rider after a restart; Walnut earned in a match of people
+# and refused one kill short; a practice title announced on the Reckoning. A few minutes.
+verdict="$(tools/knight_check.sh 2>&1 | tail -4 | grep -E "checks in|knight check: (PASS|FAIL)")"
+echo "$verdict"
+[[ "$verdict" == *"check: PASS"* ]] || failed+=("knight check")
 sleep 3
 
 step "M13 ground check: the ground is generated, placed, desaturated and bare"

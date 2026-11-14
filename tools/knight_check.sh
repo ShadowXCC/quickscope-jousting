@@ -31,6 +31,7 @@ OUT="$(mktemp -d)"
 SKIP="${SKIP:-}"
 PORT="${PORT:-47960}"
 problems=0
+checks=0
 fail() { echo "   FAIL: $1"; problems=$((problems + 1)); }
 note() { echo "   $1"; }
 skipped() { [[ " $SKIP " == *" $1 "* ]]; }
@@ -42,6 +43,7 @@ run() {
 		--no-discord --mute --attract=off --no-intro "$@" >"$OUT/$name.log" 2>&1
 	local rc=$?
 	grep -E "^MENU (ok|FAIL)" "$OUT/$name.log" | sed 's/^MENU /   /'
+	checks=$((checks + $(grep -cE "^MENU (ok|FAIL)" "$OUT/$name.log")))
 	if [[ $rc -ne 0 ]] || ! grep -qE "^MENU [A-Z-]+ PASS" "$OUT/$name.log"; then
 		fail "$name (exit $rc)"
 		grep -E "SCRIPT ERROR|^ERROR" "$OUT/$name.log" | head -6 | sed 's/^/      /'
@@ -184,6 +186,7 @@ PY
 fi
 
 echo
+echo "   $checks checks in the game's own runs"
 if [[ $problems -eq 0 ]]; then
 	echo "knight check: PASS"
 	echo "   What this does not answer: whether the showcase looks right. Run tools/menu_shots.sh and look."

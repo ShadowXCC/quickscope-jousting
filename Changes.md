@@ -1,5 +1,100 @@
 # Changes
 
+## 0.16.0 - M16: the Armory rework and rebinding (2026-11-13)
+
+The Armory becomes a knight's own page, camos are earned now, and every
+riding and match control can be remapped.
+
+**The Armory**
+- One big rider on the horse, rifle and plate, turning on a stand, in place
+  of the two small previews. Focus the Rifle picker and the camera closes in
+  on the rifle in the rider's hands.
+- Three tabs: Paint, Knight, Record, with a Profile picker on each.
+- Up to 8 profiles. NEW KNIGHT, STRIKE OUT (asks first, never the last one)
+  and RIDE AS THIS (makes it seat 1's) are on the Knight tab.
+- Squire Up, and the "On this machine" roster on Host and Join, have a
+  profile picker per seat, remembered per seat. Two seats never share one.
+
+**Unlocks are on**
+- All six earnable camos count matches against people, at the thresholds
+  written at M8: Woodland 25 headshots, Ash 50 rounds won, Oxide 100 horse
+  hits, Walnut 50 kills, Tundra 10 no-scopes, Brass 25 matches won.
+- A camo can now count practice instead, for camos added later.
+- Locked camos stay in the picker with their progress ("Woodland · 12/25
+  headshots"). Stepping onto one tries it on and buzzes; nothing changes.
+- Whatever you were wearing at the update stays on until you take it off.
+- Something earned is marked "new" until you look at it, and announced on
+  the results page under **Spoils**, with the airhorn.
+
+**Knighthood**
+- An honorific: Sir, Dame, Ser, or none (the default).
+- A title, picked from the ones your record has earned: 14 of them, most
+  against people, a few in practice. Everyone starts a Prestige Squire.
+- Shown as "Sir Aldric, Noscope Paladin" in the Armory, the lobby room, the
+  results and the main menu's badge.
+
+**The Reins (rebinding)**
+- The Tinkerer › Controls › BINDINGS: one key or mouse button and one pad
+  input for each riding and match action. The menus' own controls stay put.
+- Press the new key, button, stick or trigger. A clash swaps the two and
+  says so. Esc cancels; Backspace or a pad's X puts one back; RESET ALL.
+- Works from the pause menu mid-match. The prompts follow: "K — READY",
+  "B — SKIP" for a pad player.
+
+**Saves**
+- `progression.json` is version 2, migrated on first boot; the version 1
+  file is kept beside it as `progression.json.v1`.
+- `settings.json` is version 3: the bindings, saved as changes only.
+
+**Fixed along the way**
+- A Duel's or a practice's results said "Rider" for the player.
+- `tools/run_tests.sh` passed the menu and room checks even when they printed
+  FAIL.
+
+**Verified**
+- `tools/knight_check.sh`, M16's done-when: 98 checks. A version 1 save migrates
+  on boot and is kept; by pad, a profile is renamed on the on-screen keyboard,
+  another made, made a Ser and seat 1's, a third struck out, and a fresh
+  process finds all of it. Bindings rebound by pad survive a restart: the Up
+  arrow rides a keyboard player's horse and W doesn't; the pad's Y rides a pad
+  player's and RB doesn't. A real match of two people at 80 ms / 5% loss
+  takes one rider to 50 kills: their Armory has Walnut earned, new and
+  wearable; the other's says 49/50 and refuses it. A Duel tips a save over a
+  practice title and the results announce it with the airhorn.
+- `tools/run_tests.sh` passes in every section on 0.16.0: 190 scripts, 641
+  gdUnit4 cases (56 new), the menu, room and knight checks, and every
+  multi-process check. The 250 ms shot check that fell under its hit floor
+  inside the suite at 0.15.0 passed this time. M8's armory check and M15's
+  room check (titles now cross the wire with names) were also run on their own.
+- `tools/menu_shots.sh` shoots 44 pictures now, the showcase whole, in
+  close-up and with a locked camo tried on among them, and they were looked
+  at. That found and fixed the horse clipped out of its own showcase (four
+  action buttons squeezed the pane), a close-up too close to show the rifle,
+  a tried-on camo staying on after leaving the tab, trimmed names in the
+  pickers, and the Bindings columns out of line.
+- The pad walks found two bugs no unit test could: stepping the Profile
+  picker rebuilt the page under the d-pad press and moved the focus away,
+  and a pad leaving Squire Up left nothing focused.
+- Linux and Windows builds export. The Linux build hosts a room, a second
+  copy joins it under its profile's name, and that copy's version 1 save
+  migrates with its camo kept. The Windows build boots under Wine.
+- `tools/run_tests.sh` truncated its own log when redirected to a file
+  (`tee /dev/stderr` reopens the file); it now captures each verdict instead.
+
+**Noticed**
+- M8's armory check can't run with both riders on the starter camos: it
+  waits for a camo other than the starters before it reads the paint, so it
+  never does. The game is fine; the harness needs real camos (v0.15.0 too).
+
+**Heads-up**
+- The first run of 0.16.0 migrates your save. The test suite's boot did that
+  to the real one; the old file is beside it as `progression.json.v1`.
+
+**Owed**
+- The Deck number, now owed a ninth time, with the showcase as a new thing
+  to draw.
+- Only a human can judge the titles and lines in `lines.json`.
+
 ## 0.15.0 - M15: the lobby room and the results (2026-11-13)
 
 Open Field and Same Couch now meet in a lobby room, **the Pavilion**, before

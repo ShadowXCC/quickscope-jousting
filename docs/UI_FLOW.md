@@ -6,10 +6,10 @@ what the game can already do), **M15** (the lobby room and the results page) and
 (the Armory rework and rebinding). The milestone rows and their done-when checks are in
 [DESIGN.md](DESIGN.md#milestones). Section numbers here are what code comments cite.
 
-**M14 is built (v0.14.0), and M15 (v0.15.0).** Each question round settled the drafts it owned;
-each answer is recorded where it was decided, marked **settled at Start M14** or **settled at
-Start M15**. M16 is not built, and its drafts still wait for their own round. The labels and the
-joke lines went in as drafted, for review in `resources/ui/lines.json`.
+**All three are built: M14 (v0.14.0), M15 (v0.15.0) and M16 (v0.16.0).** Each question round
+settled the drafts it owned; each answer is recorded where it was decided, marked **settled at Start
+M14**, **Start M15** or **Start M16**. The labels and the joke lines went in as drafted, for review
+in `resources/ui/lines.json` - M16's knights' titles among them.
 
 ## 1. Everywhere
 
@@ -149,8 +149,8 @@ in the planning round. Every other label is a **draft** for the user to review.
 The emblem and wordmark sit top-left, with the **splash text** under them: a tilted yellow
 line that changes each visit, drawn from about 40 in `lines.json` ("Now with 360°
 chivalry", "No scope, no hope"). The buttons are a column on the left, with the joust
-behind them on the right. A profile badge sits in a corner ("Sir xX_Name_Xx"; titles and
-honorifics arrive in M16), and a small version string in another.
+behind them on the right. A profile badge sits in a corner - seat 1's knight, "Sir xX_Name_Xx" over
+their title (M16) - and a small version string in another.
 
 | Button | Subtitle | Opens |
 |---|---|---|
@@ -207,6 +207,10 @@ honorifics arrive in M16), and a small version string in another.
   lobby room (§4.9): the chairs, the rules, the bots and readiness, over the arena, still
   closed. The separate rules page went - the rules are the room's. The last couch rules are
   remembered.
+- **M16 (built):** each claimed seat has a profile picker under it - here and in the *On this
+  machine* roster on Host and Join (settled at Start M16) - remembered per seat in the save. Two
+  seats never share a profile: picking the other seat's swaps them. A second seat on a machine with
+  one profile gets one made when somebody sits in it.
 
 **Open Field:** two tiles.
 - **HOST A JOUST:** the rules (everything today's lobby offers), the port (default 47910;
@@ -250,22 +254,43 @@ Presets (draft, the list settled at Start M14), each one press to ride:
 - **M14:** today's Armory, moved onto a page and restyled. It keeps the camo pick per slot
   with previews, the profile pick and name, and the Record tab, and it can now be driven
   by a pad.
-- **M16:**
-  - **Rider showcase:** one big 3D preview of the rider on the horse with the rifle, on a
-    stand that turns, through `MountArt`, `KitArt` and `MountView.paint`. It replaces the
-    two small spinning previews.
-  - **Unlocks on:** `UnlockRules.all_unlocked` goes false. A locked camo shows its
-    condition and progress ("Woodland · 12/25 headshots"). What happens to a camo that is
-    equipped but locked is settled at Start M16.
-  - **Knighthood:**
-    - Each profile chooses an honorific: Sir, Dame, Ser or none.
-    - The gamertag is shown as "Sir xX_Name_Xx", with a joke title earned from the record
-      ("Prestige Squire", "Noscope Paladin"; the table is in `lines.json`).
-    - It appears in the Armory, the lobby room, the results page and the main-menu badge.
-  - **Profiles:**
-    - create, rename and delete beyond today's fixed two (`ProgressionStore.SLOTS`)
-    - splitscreen P2 picks one
-    - `progression.json` gets a new version with a migration
+- **M16 (built at v0.16.0)** - three tabs, **Paint**, **Knight** and **Record**, with a **Profile**
+  picker at the top of each:
+  - **Rider showcase:** one big 3D preview of the rider on the horse with the rifle and the plate,
+    on a stand that turns, through `MountArt`, `RiderArt`, `KitArt` and `CamoPaint`
+    (`ArmoryShowcase`). It replaces the two small spinning previews. The rifle and plate sit where
+    `seat.tscn` puts them, read off the packed scene rather than copied. **The camera follows the
+    picker** (settled at Start M16): focusing Rifle eases in on the rifle in the rider's hands, and
+    the stand sways instead of turning; anything else eases back out. The camera fits each subject
+    to the pane's shape, so neither frame clips at any window size.
+  - **Unlocks on:** `UnlockRules.all_unlocked` is false. Settled at Start M16:
+    - **Each camo names its column**, `unlock_bucket`: people or practice. **All six shipped camos
+      count against people, at their M8 thresholds** (Woodland 25 headshots, Ash 50 rounds won,
+      Oxide 100 horse hits, Walnut 50 kills, Tundra 10 no-scopes, Brass 25 matches won). The
+      practice column - the whole of it, Training Yard drills included - is for camos added later.
+    - **Locked camos stay in the picker** with their progress, "Woodland · 12/25 headshots".
+      Stepping onto one tries it on the showcase, buzzes and says "Not earned yet: 12/25
+      headshots vs people."; what is worn does not change.
+    - **Equipped but locked is grandfathered:** a camo worn when unlocks came in stays on until it
+      is taken off, then it is locked like the rest until earned. Nobody loses paint in the update.
+    - **Earning one is announced** on the results page (§4.8) with the airhorn and a sparkle, and
+      marked "new" in its picker until it is looked at.
+  - **Knighthood** (the Knight tab):
+    - **An honorific:** Sir, Dame, Ser or none - **none until chosen** (settled at Start M16).
+    - **A title, picked from the earned ones** (settled at Start M16), never put on automatically.
+      Each title names its column like a camo: most count against people, a few joke ones in
+      practice. **Everybody owns "Prestige Squire"** from the start. The criteria are in
+      `TitleBook`; the words are in `lines.json` (`knight_titles`).
+    - Shown as "Sir xX_Name_Xx, Noscope Paladin" in the Armory, the lobby room, the results page
+      and the main-menu badge.
+  - **Profiles** (the Knight tab's rows): up to **eight** (settled at Start M16). NEW KNIGHT makes
+    one and opens its name; STRIKE OUT deletes one after a confirm with "Keep it" focused, and
+    never the last; RIDE AS THIS makes it seat 1's. A second player picks theirs on Squire Up
+    (§4.3). They are rows rather than an action bar because four buttons there squeezed the
+    showcase until the horse did not fit (seen in a shot).
+  - **`progression.json` is version 2**, migrated from 1 on the first boot: profiles get ids,
+    which are never reused, the seats are remembered, and the version 1 file is kept beside it as
+    `progression.json.v1`.
 
 ### 4.6 The Tinkerer (Settings)
 
@@ -275,7 +300,7 @@ four-slider panel. Changes apply and save at once. CLI flags (`--volume`, `--mut
 
 | Tab | Rows |
 |---|---|
-| **Controls** | Mouse aim, stick aim (today's), invert Y, scope: hold / toggle. **M16:** *Bindings*, a sub-page that remaps every action for keyboard+mouse and for pad, with reset |
+| **Controls** | Mouse aim, stick aim (today's), invert Y, scope: hold / toggle. **M16:** *Bindings*, a sub-page (**The Reins**) that remaps the riding and match actions for keyboard+mouse and for pad, with reset |
 | **Audio** | Master, Music, Effects (`Sfx`), Herald, Ambience, Menu sounds |
 | **Display** | Window mode, render scale (today it is the `--render-scale` flag only), vsync, FPS cap, quality preset, hip field of view (today's), menu background: live joust / still |
 | **Gameplay & accessibility** | Menu text size, plain font, colour-blind lane colours, reduced flashing and shake (tames the MLG effects and the intro), intro sting on/off |
@@ -283,7 +308,24 @@ four-slider panel. Changes apply and save at once. CLI flags (`--volume`, `--mut
 - **Storage:**
   - `GameSettings` grows. `user://settings.json` moves to version 2, with a migration from 1.
   - `LocalSettingsStore` keeps its atomic writes.
-  - Bindings live in the same file (M16).
+  - Bindings live in the same file (M16): `settings.json` version 3, with only what differs from
+    `project.godot` saved.
+- **The Reins (M16, built at v0.16.0)**, settled at Start M16:
+  - **Riding and match actions only:** speed up, slow down, steer, lean, aim (the pad's stick; the
+    mouse aims and is not an action), fire, scope, ready, skip the killcam, ride again, pause, next
+    chair. **The menus' own controls stay fixed**, so nobody can lock themselves out and the prompt
+    bar's glyphs stay true.
+  - **One key or mouse button and one pad input each**, as the defaults are.
+  - **A clash swaps:** the action that had the input takes the one given up, and the page says
+    "Fire and Slow down swapped."
+  - A cell is captured by the next press of its kind: a key or a mouse button (not the wheel), or a
+    pad button or a stick or trigger pushed past 0.6. Esc cancels; a pad capture gives up after 5 s,
+    because every pad button is one a player may want. Backspace or a pad's X puts one cell back to
+    how it shipped; RESET ALL asks first.
+  - Applied at once from the menus or the pause menu: the action map is edited in place and every
+    `InputDevice` re-reads it. Both splitscreen players share the bindings, as they share every
+    setting; a pad binding is every pad's.
+  - The in-match prompts name what is bound: "K — READY", "B — SKIP" for a pad player.
 - **Still shared:** both splitscreen players share one set of settings. There is no
   per-player split yet (DESIGN.md).
 - **Colour-blind lane colours** must still clear `ground_check`'s 0.60 saturation floor.
@@ -306,6 +348,10 @@ callouts ("Most no-scopes", "Horse's least favourite", from `lines.json`). It re
   Start M15): the room shows who is still "reading the scroll", and the host cannot START while
   anybody seated is.
 - **Duel and Practice** offer Ride again / Change setup / Main menu.
+- **Knights and spoils (M16):** each rider's title sits under their name, and **Spoils** lists what
+  this machine's players earned that match - "Sir Aldric earned Woodland", "Sir Aldric earned the
+  title Helm Splitter" - with the airhorn and a sparkle. Every peer announces its own. A Duel or a
+  practice names its own player rather than "Rider", which it did until M16.
 - **Everybody reads the same page.** Every peer counts the match (`MatchTally`, with the same
   credits as the save file); a room's host publishes its count, so the page is one dictionary sent
   once. A Duel, a practice and a command-line session read their own.
@@ -324,8 +370,9 @@ Pavilion**.
   by construction, and the `tests/net` harnesses - which build a `MatchSim` of their own - never
   meet it. The architecture risk this section named went with the scene change.
 - **The baseline:**
-  - a roster of names (profile names; `--name` on the command line) and where each one is: ready,
-    not ready, reading the scroll, on the bench, watching
+  - a roster of names (profile names with their honorific and title from M16, "Sir Aldric,
+    Noscope Paladin"; `--name` on the command line, which has no title) and where each one is:
+    ready, not ready, reading the scroll, on the bench, watching
   - **Your riders:** the chair each player at this machine is in, stepped left and right through
     the free chairs and the bots'
   - **The chairs:** who is in each, ready marked with a tick
@@ -411,4 +458,5 @@ As built at M14, and changed at M15 where it says:
 | `tests/client/input_edge_test.gd` | Every new action is read in `scripts/`; `ui_accept`, restated to add the pad's A, is the engine's to read |
 | `tests/net/*_check` | Untouched by M15 - they build their own `MatchSim`, and every room switch on it is off by default. Run A/B against v0.14.0 |
 | **New:** `tools/menu_check.sh` | M14's done-when: the assets regenerate byte for byte, a pad-only walk lands every ride as promised, and every setting survives a restart and reaches where it acts. From M15 Host, Join and Same Couch land in the room, and B on the Pavilion asks first |
+| **New at M16:** `tools/knight_check.sh` | M16's done-when: a version 1 save migrated on boot and kept as `.v1`; by pad, a profile renamed on the on-screen keyboard, another made, given an honorific and made seat 1's, a third struck out after a confirm, and all of it found by a fresh process; bindings rebound by pad (a clash swapping) that ride a keyboard player's and a pad player's horse after a restart while the old inputs do nothing; Walnut earned in a real match of people over 80 ms / 5% and refused one kill short; a practice title announced on the Reckoning with the airhorn. `tools/menu_shots.sh` shoots the showcase whole, in close-up and with a locked camo tried on (44 pictures) |
 | **New at M15:** `tools/room_check.sh` | M15's done-when: four processes at 80 ms / 5% - a room found by LAN discovery, chat, a live rule change, a ridden match, the same results everywhere, a rematch, a spectating late joiner who is kicked and barred, and "The host fled" |
