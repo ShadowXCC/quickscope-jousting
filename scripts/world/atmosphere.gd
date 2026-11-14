@@ -279,6 +279,12 @@ func _clock() -> void:
 	torches = lerpf(a.torches, b.torches, t)
 	sun_disc = 1.0 - moon
 	moon_disc = moon
+	# The clouds are lit by the hour: white at noon, tinted by a low sun's horizon, and grey-blue
+	# by the moon. Exactly M17's at a clear noon, where the light is at its fullest.
+	var bright := smoothstep(0.08, 1.1, energy)
+	var tint := 0.5 * (1.0 - smoothstep(0.75, 1.1, energy))
+	cloud_colour = _times(Color(0.93, 0.93, 0.92).lerp(horizon, tint), lerpf(0.24, 1.0, bright))
+	cloud_shade = _times(Color(0.64, 0.67, 0.71).lerp(top, tint), lerpf(0.22, 1.0, bright))
 
 
 ## Lay the weather over the clear sky: cloud, a duller and cooler light, a thicker fog, wind, and
@@ -340,8 +346,8 @@ func _overcast() -> void:
 	sun_disc *= 1.0 - gloom
 	moon_disc *= 1.0 - 0.9 * gloom
 	stars *= 1.0 - gloom
-	cloud_colour = Color(0.93, 0.93, 0.92).lerp(horizon.lightened(0.08), gloom * 0.7)
-	cloud_shade = Color(0.64, 0.67, 0.71).lerp(horizon.darkened(0.25), gloom * 0.8)
+	cloud_colour = cloud_colour.lerp(horizon.lightened(0.08), gloom * 0.7)
+	cloud_shade = cloud_shade.lerp(horizon.darkened(0.25), gloom * 0.8)
 
 
 ## [param c] scaled by [param k], its alpha left alone ([code]Color * float[/code] scales that too).

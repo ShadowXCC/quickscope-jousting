@@ -53,7 +53,7 @@ const TORCH_ENERGY := 2.2
 ## Light, not scenery: the palette's ceilings are for what is lit, and this is what lights it.
 ## Its effect on the read is measured by tools/weather_check.sh instead.
 const TORCH_LIGHT := Color(1.0, 0.78, 0.54)
-const FLAME := Color(1.0, 0.82, 0.58)
+const FLAME := Color(1.0, 0.62, 0.30)
 const FLAME_SHADER := preload("res://shaders/flame.gdshader")
 const PUDDLE_SHADER := preload("res://shaders/puddle.gdshader")
 
@@ -76,6 +76,8 @@ var tick_source := Callable()
 ## and not the sound: the clap has already been heard once.
 var live_source := Callable()
 var rate := 60
+## The tick the lightning was last drawn at, for the checks.
+var drawn_tick := -1
 
 var _views: Array[Dictionary] = []
 var _torches: Array[Dictionary] = []
@@ -406,6 +408,7 @@ func _lightning() -> void:
 			daylight.flash(0.0)
 		return
 	var now := tick()
+	drawn_tick = now
 	var soft := SettingsApply.calm
 	var s := Lightning.latest(pick.seed, now, rate)
 	var amount := Lightning.flash_at(pick.seed, now, rate, soft)
@@ -867,3 +870,28 @@ static func _puddle_mesh() -> ArrayMesh:
 ## How many fires are burning or smouldering, for the checks.
 func fires() -> int:
 	return _fires.size()
+
+
+## Whether the fire left by strike [param index] is still alight (rather than smouldering), or
+## null-ish -1 when there is none.
+func fire_state(index: int) -> int:
+	var fire: Node3D = _fires.get(index)
+	if fire == null:
+		return -1
+	return 1 if (fire.get_node("Flames") as GPUParticles3D).emitting else 0
+
+
+## Stop every particle where it is (the checks): two renders a frame apart then differ only in what
+## they were asked to differ in.
+func hold(on: bool) -> void:
+	for view: Dictionary in _views:
+		(view.rain as GPUParticles3D).speed_scale = 0.0 if on else 1.0
+		(view.snow as GPUParticles3D).speed_scale = 0.0 if on else 1.0
+	# And the wind, whose sway and flutter run on the shaders' own clock.
+	RenderingServer.global_shader_parameter_set(&"qsj_wind",
+		0.0 if on or atmosphere == null else atmosphere.wind * SettingsApply.weather_scale())
+
+
+## Whether the torches are lit, for the checks.
+func torches_lit() -> bool:
+	return _torch_root.visible

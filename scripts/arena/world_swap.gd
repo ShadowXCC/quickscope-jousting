@@ -67,6 +67,12 @@ func want(pick: WorldPick) -> void:
 		var plan := WorldPlan.of(pick, arena.layout if arena != null else null)
 		print("[world] plan %s · %d placements · hash %s" % [pick.describe(), plan.placements.size(),
 			plan.digest()])
+		# The weather's own fingerprint (M18): two peers that print the same one see every bolt of
+		# the storm at the same tick (tools/weather_check.sh).
+		print("[weather] %s" % Atmosphere.of(pick).describe())
+		if Atmosphere.of(pick).lightning:
+			print("[weather] lightning %s" % Lightning.digest(pick.seed, 40,
+				int(ProjectSettings.get_setting("netfox/time/tickrate", 60))))
 	if not Vista.available():
 		# Nothing to draw, but the sound still follows the world (M18): a headless peer's cue log is
 		# how the weather's beds are checked.

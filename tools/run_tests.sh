@@ -101,6 +101,13 @@ verdict="$(tools/world_check.sh 2>&1 | tail -2 | grep -E "world check: (PASS|FAI
 echo "$verdict"
 [[ "$verdict" == *"check: PASS"* ]] || failed+=("world check")
 
+step "M18 weather check: the hour and the weather, and a rider that reads at 500 m in all of it"
+# v0.18.0. Windowed for two of its five sections - the 500 m read renders all sixteen hours and
+# weathers twice over, and the killcam rides a storm at night to a kill.
+verdict="$(tools/weather_check.sh 2>&1 | tail -2 | grep -E "weather check: (PASS|FAIL)")"
+echo "$verdict"
+[[ "$verdict" == *PASS* ]] || failed+=("weather check")
+
 step "M13 ground check: the ground is generated, placed, desaturated and bare"
 # M13's done-when, for the half a harness can answer. The other half is a
 # picture: tools/ground_shots.sh. It runs before the forge check because what it

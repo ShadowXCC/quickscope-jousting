@@ -70,6 +70,7 @@ func _build() -> void:
 	_towers()
 	_pavilions()
 	_pennants()
+	_torches()
 	# The wood beside the rails went to the world at M17 - it is the landscape's now, pines in the
 	# Valley and rocks on the Moor - so it is placed by [WorldPlan] and drawn by [Vista]. What is
 	# left here is the tournament, which is the same in every world.
@@ -234,6 +235,19 @@ func _pennants() -> void:
 		var chunk := _chunk("Pennants%s" % RailsPath.lane_name(lane), mesh, poses)
 		if chunk != null:
 			chunk.material_override = MountView.cloth(MountView.colour_of(lane))
+
+
+## The torches down both rails (M18): the posts and their baskets, every 50 m, halfway between the
+## pennants. They stand in every world and at every hour; [Weather] lights them at dawn, dusk,
+## night and in storms, with a flame, a flickering light and embers of its own.
+func _torches() -> void:
+	var mesh := ArtLibrary.prop(DressingSpec.TORCH)
+	if mesh == null:
+		return
+	var poses: Array[Transform3D] = []
+	for at: Vector3 in DressingSpec.torches(_layout.lane_length * 0.5, _layout.lane_width):
+		poses.append(Transform3D(Basis.IDENTITY, at))
+	_chunk("Torches", mesh, poses)
 
 
 ## One [MultiMeshInstance3D] holding [param poses].

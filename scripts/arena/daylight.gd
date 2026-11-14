@@ -156,6 +156,11 @@ func flash(amount: float, toward := Vector3(0.3, 0.8, 0.5)) -> void:
 	_lit()
 
 
+## How bright the lightning is lighting the field now, 0 to 1.
+func flash_amount() -> float:
+	return _flash
+
+
 ## The ambient light, which a flash adds to.
 func _lit() -> void:
 	if atmosphere == null:

@@ -31,7 +31,9 @@ void fragment() {
 			ripples += ring(at, t) * step(0.45, seed);
 		}
 	}
-	ALBEDO = vec3(0.08, 0.08, 0.085);
+	// Dark water: a low sheen of sky, strongest at a grazing angle but never a white sheet - the
+	// first build read as paper lying on the field from the saddle.
+	ALBEDO = vec3(0.05, 0.05, 0.055);
 	ROUGHNESS = 1.0;
-	EMISSION = sky * (0.12 + 0.75 * fresnel) * wet + vec3(ripples * 0.18 * raining);
+	EMISSION = sky * (0.05 + 0.32 * fresnel) * wet + vec3(ripples * 0.12 * raining);
 }

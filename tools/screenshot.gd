@@ -50,6 +50,11 @@ var _armory_only := false
 var _pause_shot := false
 ## The paint to ride in, or empty for whatever the save file holds (M8).
 var _camo := ""
+## Watch the weather through the killcam (M18, tools/weather_check.sh): every replay frame must
+## read the replay's tick, draw that tick's flash, and play no thunder.
+var _weather_probe := false
+var _probe := {"live": 0, "replay": 0, "replay_tick_wrong": 0, "flash_wrong": 0, "live_tick_wrong": 0,
+	"thunder_in_replay": 0, "flashes_seen": 0}
 
 var _arena: Node3D
 var _sim: MatchSim
@@ -140,6 +145,12 @@ func _ready() -> void:
 	add_child(_arena)
 	_killcam = _arena.get_node("Killcam") as Killcam
 	_assist = AimAssist.with_tuning(_sim.rails, RIFLE)
+	if _weather_probe:
+		var weather := (_arena.get_node("Arena") as ArenaBuilder).weather()
+		if weather != null:
+			weather.struck.connect(func(_s: Lightning.Strike, _at: Vector3) -> void:
+				if _killcam.is_playing():
+					_probe.thunder_in_replay += 1)
 	NetworkTime.before_tick_loop.connect(_on_before_tick_loop)
 	# And in case the lane was claimed between the instantiate and here.
 	if _sim.local_rider != null:
@@ -174,6 +185,17 @@ func _parse_args() -> void:
 			_pause_shot = true
 		elif arg.begins_with("--camo="):
 			_camo = value
+		# The world (M18), as the real command line takes it: pinned rows and the seed.
+		elif arg.begins_with("--weather="):
+			_rules.weather = value
+		elif arg.begins_with("--time="):
+			_rules.time_of_day = value
+		elif arg.begins_with("--landscape="):
+			_rules.landscape = value
+		elif arg.begins_with("--world-seed="):
+			NetClock.requested_world_seed = int(value)
+		elif arg == "--weather-probe":
+			_weather_probe = true
 
 
 ## [code]--camo=horse_woodland,rifle_walnut[/code]. Named rather than defaulted
@@ -381,14 +403,44 @@ func _capture(name: String) -> void:
 
 
 func _process(_delta: float) -> void:
+	if _weather_probe and not _done:
+		_probe_weather()
 	if not _done and Time.get_ticks_msec() > _deadline_msec:
 		print("[shot] timed out with %d of them taken" % _taken.size())
 		_finish()
 
 
+## One frame of the weather, against what it should be reading (M18).
+func _probe_weather() -> void:
+	var arena := _arena.get_node_or_null("Arena") as ArenaBuilder
+	var weather := arena.weather() if arena != null else null
+	if weather == null or weather.pick == null or weather.atmosphere == null \
+			or not weather.atmosphere.lightning:
+		return
+	var replaying := _killcam != null and _killcam.is_playing()
+	var reading := weather.tick()
+	if replaying:
+		_probe.replay += 1
+		if reading != _killcam.replay_tick():
+			_probe.replay_tick_wrong += 1
+	else:
+		_probe.live += 1
+		if absi(reading - NetworkTime.tick) > 1:
+			_probe.live_tick_wrong += 1
+	# The flash on screen is the one for the tick the weather last drew at, whichever that was.
+	var want := Lightning.flash_at(weather.pick.seed, weather.drawn_tick, weather.rate, SettingsApply.calm)
+	var drawn := arena.daylight().flash_amount()
+	if weather.drawn_tick >= 0 and absf(want - drawn) > 0.001:
+		_probe.flash_wrong += 1
+	if drawn > 0.01:
+		_probe.flashes_seen += 1
+
+
 func _finish() -> void:
 	if _done:
 		return
+	if _weather_probe:
+		print("WEATHER probe %s" % JSON.stringify(_probe))
 	_done = true
 	print("[shot] done: %s" % ", ".join(PackedStringArray(_taken.keys())))
 	if NetClock.is_up:

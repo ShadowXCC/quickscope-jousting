@@ -5,8 +5,9 @@ shader_type spatial;
 // the same idea.
 render_mode unshaded, blend_add, cull_disabled, shadows_disabled, depth_draw_never;
 
-uniform vec3 colour : source_color = vec3(1.0, 0.82, 0.58);
-uniform float strength = 2.2;
+uniform vec3 colour : source_color = vec3(1.0, 0.62, 0.30);
+// Added, not painted: much past 1 and the flame burns out to white.
+uniform float strength = 1.25;
 instance uniform float phase = 0.0;
 
 varying float height;
@@ -22,6 +23,6 @@ void vertex() {
 
 void fragment() {
 	// Hotter, whiter at the root; thinning to nothing at the tip.
-	vec3 c = mix(vec3(1.0, 0.95, 0.85), colour, height);
+	vec3 c = mix(vec3(1.0, 0.86, 0.55), colour, smoothstep(0.0, 0.5, height));
 	ALBEDO = c * strength * (1.0 - height * 0.7);
 }

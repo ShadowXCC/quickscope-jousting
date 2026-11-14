@@ -33,6 +33,13 @@
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=2 --players=2 --greybox
 #   ./QuickscopeJousting.x86_64 -- --profile-menu=20
 #   ./QuickscopeJousting.x86_64 -- --profile-menu=20 --greybox
+#   ./QuickscopeJousting.x86_64 -- --profile=20 --team=1 --weather=storm --time=night
+#   ./QuickscopeJousting.x86_64 -- --profile=20 --team=2 --players=2 --weather=storm --time=night
+#
+# From M18 the arms ride in a clear noon (--weather=clear --time=noon), so a number is the same
+# world's from one run to the next rather than whatever the roll gave, and two more ride a storm at
+# night: the rain around every view, the torches and their shadow pool, the lightning - the
+# heaviest weather this game draws. The greybox arm draws none of it either way.
 #
 # The last two are M14's: the main menu with the attract joust riding behind it (two bots, the
 # real sim, one full-screen view, the menus drawn and blurred over it). If it misses 60 Hz on
@@ -82,8 +89,11 @@ run() { # name, players, team, [extra flag]; players 0 measures the menu (M14)
 	[[ "$players" == "0" ]] && what=("--profile-menu=$SECONDS_EACH")
 	# --no-discord: this is the real game with a window, so without it every arm would put a
 	# practice match on the profile of whoever has Discord open here (v0.13.6).
+	local sky=(--weather=clear --time=noon)
+	[[ "$name" == *storm* ]] && sky=(--weather=storm --time=night)
 	timeout $((SECONDS_EACH + 90)) "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
-		-- "${what[@]}" "--render-scale=$SCALE" --mute --no-discord $extra >"$OUT/$name.log" 2>&1
+		-- "${what[@]}" "--render-scale=$SCALE" "${sky[@]}" --world-seed=1818 --mute --no-discord $extra \
+		>"$OUT/$name.log" 2>&1
 	if ! grep -q "^PERF done" "$OUT/$name.log"; then
 		echo "   FAILED to produce a report; see $OUT/$name.log"
 		grep -E "SCRIPT ERROR|Parse Error" "$OUT/$name.log" | head -3
@@ -97,6 +107,8 @@ problems=0
 run "one-view" 1 1 || problems=$((problems + 1))
 run "two-views" 2 2 || problems=$((problems + 1))
 run "menu" 0 1 || problems=$((problems + 1))
+run "one-view-storm" 1 1 || problems=$((problems + 1))
+run "two-views-storm" 2 2 || problems=$((problems + 1))
 if [[ "$AB" != "0" ]]; then
 	run "one-view-greybox" 1 1 --greybox || problems=$((problems + 1))
 	run "two-views-greybox" 2 2 --greybox || problems=$((problems + 1))
@@ -111,7 +123,8 @@ made() { grep -m1 "^PERF under_60hz_pct=" "$OUT/$1.log" | cut -d= -f2; }
 
 calls() { grep -m1 "^PERF draw_calls=" "$OUT/$1.log" | sed 's/.*draw_calls=\([0-9]*\).*/\1/'; }
 
-for name in one-view two-views menu one-view-greybox two-views-greybox menu-greybox; do
+for name in one-view two-views menu one-view-storm two-views-storm one-view-greybox two-views-greybox \
+		menu-greybox; do
 	[[ -f "$OUT/$name.log" ]] || continue
 	printf '   %-18s mean %s ms · p99 %s ms · %s%% inside 16.67 ms · %s draw calls\n' \
 		"$name" "$(mean "$name")" "$(p99 "$name")" "$(made "$name")" "$(calls "$name")"

@@ -68,7 +68,7 @@ vec2 beads(vec2 p, float cells, float t, float snow) {
     vec2 cell = floor(grid);
     vec2 in_cell = fract(grid) - 0.5;
     float seed = bead_hash(cell);
-    if (seed > 0.55) {
+    if (seed > 0.38) {
         return vec2(0.0);
     }
     vec2 offset = vec2(bead_hash(cell + 7.1), bead_hash(cell + 3.7)) - 0.5;
@@ -172,11 +172,11 @@ void fragment() {
 
     // The weather on the glass: only on the glass, only scoped, and never on the reticle.
     if (drops > 0.001 && blend > 0.01) {
-        vec2 b = beads(p, 9.0, TIME, flakes) + beads(p + 0.37, 15.0, TIME * 1.3, flakes) * 0.7;
+        vec2 b = beads(p, 9.0, TIME, flakes) + beads(p + 0.37, 15.0, TIME * 1.3, flakes) * 0.5;
         float clear_zone = smoothstep(0.05, 0.11, ra);
         float on = on_glass * clear_zone * (1.0 - marks) * blend * drops;
         vec3 bead_rgb = flakes > 0.5 ? vec3(0.93, 0.94, 0.97) : vec3(0.80, 0.84, 0.90);
-        float bead_alpha = (flakes > 0.5 ? b.x * 0.30 : b.x * 0.06 + b.y * 0.22) * on;
+        float bead_alpha = (flakes > 0.5 ? b.x * 0.22 : b.x * 0.04 + b.y * 0.12) * on;
         rgb = mix(rgb, bead_rgb, bead_alpha / max(alpha + bead_alpha, 0.0001));
         alpha = max(alpha, bead_alpha);
     }

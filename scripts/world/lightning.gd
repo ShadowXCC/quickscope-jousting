@@ -56,6 +56,8 @@ class Strike extends RefCounted:
 	var strength := 1.0
 
 	func describe() -> String:
+		if kind == Kind.NEAR:
+			return "#%d t%d near target %.3f" % [index, tick, target]
 		return "#%d t%d %s %.0f° %.0fm" % [index, tick, ["sheet", "far", "near"][kind],
 			rad_to_deg(bearing), distance]
 
