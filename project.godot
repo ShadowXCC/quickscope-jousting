@@ -219,6 +219,29 @@ renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 anti_aliasing/quality/msaa_3d=1
 
+[shader_globals]
+
+qsj_snow={
+"type": "float",
+"value": 0.0
+}
+qsj_wet={
+"type": "float",
+"value": 0.0
+}
+qsj_wind={
+"type": "float",
+"value": 0.0
+}
+qsj_glow={
+"type": "float",
+"value": 0.0
+}
+qsj_snow_colour={
+"type": "color",
+"value": Color(0.88, 0.89, 0.91, 1)
+}
+
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/gdUnit4/plugin.cfg", "res://addons/netfox.internals/plugin.cfg", "res://addons/netfox/plugin.cfg")

@@ -39,6 +39,9 @@ var _dressing: ArenaDressing
 ## headless peer and [code]--greybox[/code]. See [Vista] and [Daylight].
 var _vista: Vista
 var _daylight: Daylight
+## What the weather and the hour do beyond the light (M18): the rain, the lightning, the torches.
+## Null where no world is drawn, as the other two are.
+var _weather: Weather
 
 
 func build(p_layout: ArenaLayout) -> void:
@@ -49,12 +52,14 @@ func build(p_layout: ArenaLayout) -> void:
 	_dummies = null
 	_vista = null
 	_daylight = null
+	_weather = null
 	_build_solids()
 	_build_range_markers()
 	# The light: the generated sky and its air where a world is drawn (M17), and the old
 	# procedural sky for --greybox, which has to stay what it was to be an A/B arm at all.
 	if Vista.available():
 		_daylight = Daylight.raise(self)
+		_weather = Weather.raise(self, _daylight, layout)
 		# The flat field is drawn by the world now, in tiles; the grey box keeps its collision,
 		# as the rails' and the tilt's do.
 		_hide_mesh(String(StaticWorld.ID_GROUND))
@@ -84,8 +89,12 @@ func adopt_world(built: Vista.Built) -> void:
 		add_child(_vista)
 	_vista.thin = SettingsApply.quality == GameSettings.Quality.LOW
 	_vista.adopt(built)
-	if _daylight != null:
+	if _weather != null:
+		_weather.vista = _vista
+		_weather.apply(built.plan.pick, built.plan)
+	elif _daylight != null:
 		_daylight.apply(built.plan.pick)
+	if _daylight != null:
 		_vista.set_haze(_daylight.haze())
 
 
@@ -103,6 +112,10 @@ func vista() -> Vista:
 
 func daylight() -> Daylight:
 	return _daylight
+
+
+func weather() -> Weather:
+	return _weather
 
 
 ## Raise a body for every dummy on [param practice], or clear them with null

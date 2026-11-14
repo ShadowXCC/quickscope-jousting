@@ -70,6 +70,8 @@ const KNIGHT_SCALE := 1.0
 ## Let the models load with no window. Only [code]tools/pageant_report.gd[/code] sets
 ## this: it is the one thing that wants the meshes in a headless process,
 ## because measuring them is its whole job.
+const SCENERY_SHADER := preload("res://shaders/scenery.gdshader")
+
 static var allow_headless := false
 
 ## Draw the greybox instead of the models (--greybox).
@@ -133,9 +135,30 @@ static func prop(name: StringName) -> Mesh:
 		var palette := DressingSpec.palette_of(name)
 		for surface in found.get_surface_count():
 			found.surface_set_material(surface,
-				MountView.flat(palette[mini(surface, 1)] as Color))
+				scenery(palette[mini(surface, 1)] as Color, DressingSpec.sway_of(name)))
 	_props[name] = found
 	return found
+
+
+## A prop's colour under the weather (M18): snow on its tops, wet, and - for the trees and the
+## hedges - the wind. See shaders/scenery.gdshader. It draws exactly what [method MountView.flat]
+## did in fair weather at no wind, which is every match before M18.
+static func scenery(colour: Color, sway := 0.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SCENERY_SHADER
+	m.set_shader_parameter(&"albedo", colour)
+	m.set_shader_parameter(&"sway", sway)
+	return m
+
+
+## The colour a [method scenery] material was made in, for the checks that read a prop's paint.
+static func colour_of_material(material: Material) -> Color:
+	if material is ShaderMaterial:
+		var c: Variant = (material as ShaderMaterial).get_shader_parameter(&"albedo")
+		return c as Color if c is Color else Color(-1, -1, -1)
+	if material is StandardMaterial3D:
+		return (material as StandardMaterial3D).albedo_color
+	return Color(-1, -1, -1)
 
 
 ## One baked part of a generated figure, by its name in [FigureSpec].

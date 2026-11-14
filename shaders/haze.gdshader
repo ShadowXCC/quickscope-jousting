@@ -14,19 +14,27 @@ uniform float haze_density = 0.00012;
 // Metres of the mountain's own height, from its foot, that the haze takes to clear.
 uniform float foot_fade = 420.0;
 
+// In a winter scene (M18) the snow comes down the rock: every face that looks up goes white, as
+// it does on the props (shaders/scenery.gdshader).
+global uniform float qsj_snow;
+global uniform vec4 qsj_snow_colour;
+
 varying float foot;
+varying float up;
 
 void vertex() {
 	// Object space: a mountain is authored standing on y = 0.
 	foot = 1.0 - smoothstep(0.0, foot_fade, VERTEX.y);
+	up = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz).y;
 }
 
 void fragment() {
 	float haze = 1.0 - exp(-length(VERTEX) * haze_density);
 	haze = clamp(max(haze, foot), 0.0, 1.0);
+	vec3 rock = mix(albedo, qsj_snow_colour.rgb, qsj_snow * smoothstep(0.25, 0.6, up));
 	// Lit rock fading to an unlit haze: the haze is light scattered toward the eye, not a surface,
 	// so it is emitted rather than shaded.
-	ALBEDO = albedo * (1.0 - haze);
+	ALBEDO = rock * (1.0 - haze);
 	EMISSION = haze_colour * haze;
 	ROUGHNESS = 1.0;
 }

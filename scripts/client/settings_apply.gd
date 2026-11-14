@@ -22,6 +22,24 @@ static var render_override := -1.0
 static var quality := GameSettings.Quality.HIGH
 ## The last settings applied, so a view built later can ask for its render scale.
 static var current: GameSettings = null
+## The weather settings in force (M18), read by [Weather] as it draws.
+static var weather_effects := GameSettings.WeatherEffects.FULL
+static var torch_shadows := true
+## Reduced flashing, which from M18 also turns lightning into a soft glow (decided at planning:
+## one switch covers every flash in the game).
+static var calm := false
+
+
+## How much of the weather's particles, drops and sway to draw: 1, a half, or none.
+static func weather_scale() -> float:
+	match weather_effects:
+		GameSettings.WeatherEffects.REDUCED:
+			return 0.5
+		GameSettings.WeatherEffects.OFF:
+			return 0.0
+	return 1.0
+
+
 ## The bindings in force (M16), for a prompt that names a key: "ENTER — READY".
 static var bindings := Bindings.new()
 
@@ -35,6 +53,9 @@ static func apply(settings: GameSettings) -> void:
 	if volume_override >= 0.0:
 		AudioMixer.set_level(volume_override)
 	quality = settings.quality as GameSettings.Quality
+	weather_effects = settings.weather_effects as GameSettings.WeatherEffects
+	torch_shadows = settings.torch_shadows
+	calm = settings.reduced_flashing
 	MountView.colour_blind = settings.colour_blind
 	UiKit.settings = settings
 	if DisplayServer.get_name() == "headless":

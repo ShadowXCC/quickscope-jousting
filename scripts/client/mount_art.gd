@@ -184,6 +184,25 @@ func drive(speed: float, distance: float, riding: bool, delta: float) -> void:
 	_neck.rotation.x = 0.06 * sin(TAU * stride - 0.9) * _amount
 
 
+## A node at the tip of the horse's muzzle, which nods with the head (M18: its breath, in the
+## cold). Made on first asking, from the neck mesh's own bounds, so it follows the model.
+func muzzle() -> Node3D:
+	if _neck == null:
+		return null
+	var found := _neck.get_node_or_null("Muzzle") as Node3D
+	if found != null:
+		return found
+	var mesh := _neck.get_node_or_null("Neck") as MeshInstance3D
+	var box := mesh.mesh.get_aabb() if mesh != null and mesh.mesh != null else AABB()
+	var tip := Node3D.new()
+	tip.name = "Muzzle"
+	# The front of the neck-and-head part, a little above its lowest point: the nostrils.
+	tip.position = Vector3(0.0, box.position.y + box.size.y * 0.18, box.position.z + 0.06) \
+		- FigureSpec.HORSE_NECK_PIVOT
+	_neck.add_child(tip)
+	return tip
+
+
 ## Every mesh drawn by this model, for the fit report and for the layer rules.
 func meshes() -> Array[MeshInstance3D]:
 	return ArtLibrary.meshes_under(self)

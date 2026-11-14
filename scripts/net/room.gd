@@ -716,6 +716,8 @@ func build_results(winner_lane: int, wins: Dictionary) -> Dictionary:
 	return {"match": matches, "winner": winner_lane,
 		"score": [int(wins.get(RailsPath.LANE_A, 0)), int(wins.get(RailsPath.LANE_B, 0))],
 		"rules": sim.rules.describe(), "riders": riders,
+		# The conditions it was ridden in (M18): "Valley · Hills · Storm · Night".
+		"world": sim.world_pick.describe() if sim.world_pick != null else "",
 		"callouts": MatchTally.callouts(rows, seated)}
 
 

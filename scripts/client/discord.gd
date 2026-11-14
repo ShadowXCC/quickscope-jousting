@@ -158,7 +158,8 @@ func _describe() -> Dictionary:
 	var kind := "practice" if NetClock.requested_practice else \
 		"online" if online or sim.local_players < 2 else "splitscreen"
 	var bots := "" if sim.bot_seats().is_empty() else String(BOT_NAMES.get(sim.rules.bot_key, "Bots"))
-	activity["details"] = _mode_line(kind, sim.rules.team_size, bots)
+	activity["details"] = _mode_line(kind, sim.rules.team_size, bots,
+		sim.world_pick.conditions() if sim.world_pick != null else "")
 	var lane := RailsPath.LANE_A
 	var seated := is_instance_valid(sim.local_rider)
 	if seated:
@@ -174,11 +175,14 @@ func _describe() -> Dictionary:
 	return activity
 
 
-## "Online 2v2", "Splitscreen 1v1", "Practice 1v1 · Knight bots". [param kind] is practice,
-## online or splitscreen; [param bots] names what fills the empty chairs, or is empty for none.
-static func _mode_line(kind: String, team_size: int, bots: String) -> String:
+## "Online 2v2", "Splitscreen 1v1", "Practice 1v1 · Knight bots · Storm, night". [param kind] is
+## practice, online or splitscreen; [param bots] names what fills the empty chairs, or is empty for
+## none; [param conditions] is the weather and the time (M18), or empty before the world is known.
+static func _mode_line(kind: String, team_size: int, bots: String, conditions := "") -> String:
 	var line := "%s %dv%d" % [kind.capitalize(), team_size, team_size]
-	return "%s · %s" % [line, bots] if bots else line
+	if bots:
+		line = "%s · %s" % [line, bots]
+	return "%s · %s" % [line, conditions] if conditions else line
 
 
 ## The second line: "Forming up", "Round 3 · 2–1", "Won 3–1". The score is always this player's

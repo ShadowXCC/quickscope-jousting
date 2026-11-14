@@ -42,6 +42,12 @@ const NAMES := {
 	&"random": "Random",
 }
 
+## How hard rain or snow falls (decided at Start M18: rolled per match, light to heavy). A number
+## rather than a name, so the endless mode can ease one into another; these are the three a match
+## rolls, with equal odds. Clear weather carries one too and ignores it.
+const INTENSITIES: Array[float] = [0.35, 0.65, 1.0]
+const INTENSITY_DEFAULT := 0.65
+
 ## What every peer's arena is built in before the host has said anything: the world a client
 ## looks at while it waits, and the one a session with no host roll keeps.
 const DEFAULT_SEED := 0x5EED17
@@ -52,6 +58,8 @@ var terrain: StringName = &"hills"
 var weather: StringName = &"clear"
 ## An hour from 0 to 24. See [constant HOURS].
 var hour := 12.0
+## How hard it falls, 0 to 1. See [constant INTENSITIES].
+var intensity := INTENSITY_DEFAULT
 
 
 static func default_pick() -> WorldPick:
@@ -70,6 +78,8 @@ static func resolve(p_landscape: StringName, p_terrain: StringName, p_weather: S
 	pick.weather = _one_of(p_weather, WEATHERS, WEATHER_ODDS, rng)
 	pick.hour = float(HOURS[_one_of(p_time, TIMES, TIME_ODDS, rng)])
 	pick.seed = seed_value if seed_value != 0 else (rng.randi() & 0x7FFFFFFF) | 1
+	# Rolled last (M18), so every roll before it lands where it did at M17.
+	pick.intensity = INTENSITIES[rng.randi_range(0, INTENSITIES.size() - 1)]
 	return pick
 
 
@@ -143,13 +153,18 @@ func describe() -> String:
 	return " · ".join([name_of(landscape), name_of(terrain), name_of(weather), name_of(time_key())])
 
 
+## The weather and the time, for the end of a Discord line: "Storm, night" (docs/UI_FLOW.md §6).
+func conditions() -> String:
+	return "%s, %s" % [name_of(weather), name_of(time_key()).to_lower()]
+
+
 static func name_of(key: StringName) -> String:
 	return String(NAMES.get(key, String(key).capitalize()))
 
 
 func to_dict() -> Dictionary:
 	return {"seed": seed, "landscape": String(landscape), "terrain": String(terrain),
-		"weather": String(weather), "hour": hour}
+		"weather": String(weather), "hour": hour, "intensity": intensity}
 
 
 ## Every value checked, as [method MatchRules.from_dict] checks its own: a key this build does not
@@ -168,4 +183,6 @@ static func from_dict(d: Dictionary) -> WorldPick:
 		pick.weather = w
 	var h := float(d.get("hour", 12.0))
 	pick.hour = fposmod(h, 24.0) if is_finite(h) else 12.0
+	var i := float(d.get("intensity", INTENSITY_DEFAULT))
+	pick.intensity = clampf(i, 0.0, 1.0) if is_finite(i) else INTENSITY_DEFAULT
 	return pick

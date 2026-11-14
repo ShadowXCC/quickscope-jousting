@@ -87,12 +87,17 @@ func _build_tab(name: String) -> void:
 				"How wide the world is at the hip. The scope's zoom is fixed")
 			_spin("Menu background", "menu_background", [[GameSettings.MenuBackground.LIVE, "Live joust"],
 				[GameSettings.MenuBackground.STILL, "Still"]], "Two bots jousting behind the menus, or a still")
+			# The weather (M18). Low picks Reduced and no torch shadows; either can be changed after.
+			_spin("Weather effects", "weather_effects", [[GameSettings.WeatherEffects.FULL, "Full"],
+				[GameSettings.WeatherEffects.REDUCED, "Reduced"], [GameSettings.WeatherEffects.OFF, "Off"]],
+				"Rain, snow, drops on the scope and sway. Low picks Reduced")
+			_check("Torch shadows", "torch_shadows", "The nearest torches throw shadows. Off on Low")
 		"Gameplay & accessibility":
 			_spin("Menu text", "text_size", [[0, "Small"], [1, "Medium"], [2, "Large"]],
 				"The menus' text, a whole step either way")
 			_check("Plain font", "plain_font", "A plain face for everything but the titles")
 			_check("Colour-blind lanes", "colour_blind", "Orange against blue. From the next match")
-			_check("Reduced flashing", "reduced_flashing", "No flashes, shakes or sparkles in the menus")
+			_check("Reduced flashing", "reduced_flashing", "No flashes, shakes or sparkles. Lightning glows softly")
 			_check("Intro sting", "intro_sting", "The emblem and the airhorn when the game starts")
 	if s == null:
 		return
@@ -124,6 +129,13 @@ func _spin(label: String, field: String, items: Array, help_text: String) -> voi
 func _change(field: String, value: Variant) -> void:
 	var s := _settings()
 	s.set(field, value)
+	# The Low preset picks the weather's cheaper settings too (decided at planning), as a preset
+	# picks rather than locks: either can be turned back up afterwards. The rows are rebuilt to
+	# show it - deferred, because this is a spinner's own callback (see show_tab).
+	if field == "quality" and int(value) == GameSettings.Quality.LOW:
+		s.weather_effects = GameSettings.WeatherEffects.REDUCED
+		s.torch_shadows = false
+		show_tab.call_deferred(tab, "Quality")
 	SettingsApply.apply(s)
 	if store != null:
 		store.touch()

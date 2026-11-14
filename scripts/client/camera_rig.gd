@@ -100,6 +100,11 @@ var clock_tick := -1
 ## Every render layer, which is what a camera draws unless it is told otherwise.
 const ALL_LAYERS := 0xFFFFF
 
+## Which view's rain this camera draws (M18): one of [constant Weather.VIEW_LAYERS]' bits, set by
+## the [PlayerView] that owns the rig. Each view's rain falls on its own layer, so a splitscreen
+## pair never sees the other's. A rig with no view draws the first view's.
+var weather_bit := 1 << Weather.VIEW_BIT
+
 var _camera: Camera3D
 var _yaw := 0.0
 var _pitch := 0.0
@@ -314,7 +319,7 @@ func _track_shot_line(sight: Vector3, direction: Vector3, mount: Mount,
 func _apply_cull_mask(hide_own: bool) -> void:
 	if _camera == null:
 		return
-	var mask := ALL_LAYERS
+	var mask := (ALL_LAYERS & ~Weather.VIEW_LAYERS) | weather_bit
 	if hide_own and rider != null and rider.mount != null:
 		mask &= ~MountView.body_layer(rider.target_id())
 		mask &= ~MountView.banner_layer(rider.mount.lane)

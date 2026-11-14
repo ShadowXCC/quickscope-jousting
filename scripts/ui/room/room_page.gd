@@ -219,6 +219,11 @@ func _rule_rows() -> void:
 		func(rules: MatchRules, v: String) -> void: rules.landscape = v))
 	add_row(_rule("Terrain", RulesPage.world_items(WorldPick.TERRAINS), r.terrain,
 		func(rules: MatchRules, v: String) -> void: rules.terrain = v))
+	# The weather and the hour (M18), on the same terms.
+	add_row(_rule("Weather", RulesPage.world_items(WorldPick.WEATHERS), r.weather,
+		func(rules: MatchRules, v: String) -> void: rules.weather = v))
+	add_row(_rule("Time", RulesPage.world_items(WorldPick.TIMES), r.time_of_day,
+		func(rules: MatchRules, v: String) -> void: rules.time_of_day = v))
 
 
 func _rule(text: String, items: Array, value: Variant, apply: Callable) -> Button:

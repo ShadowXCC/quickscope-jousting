@@ -61,6 +61,8 @@ const RENDER_SCALE_DEFAULT := 1.0
 enum WindowMode { WINDOWED, BORDERLESS, FULLSCREEN }
 enum Quality { LOW, MEDIUM, HIGH }
 enum MenuBackground { LIVE, STILL }
+## How much weather is drawn (M18): the rain and snow, the drops on the scope and the sway.
+enum WeatherEffects { FULL, REDUCED, OFF }
 ## Frame caps offered, 0 for none.
 const FPS_CAPS := [0, 30, 60, 90, 120, 144]
 ## Text size steps: small, medium, large (UiKit.TEXT_STEPS).
@@ -72,7 +74,7 @@ const GROUPS := {
 	"Audio": ["master_volume", "music_volume", "sfx_volume", "herald_volume", "ambience_volume",
 		"menu_volume"],
 	"Display": ["window_mode", "render_scale", "vsync", "fps_cap", "quality", "fov_hip",
-		"menu_background"],
+		"menu_background", "weather_effects", "torch_shadows"],
 	"Gameplay & accessibility": ["text_size", "plain_font", "colour_blind", "reduced_flashing",
 		"intro_sting"],
 }
@@ -150,6 +152,16 @@ var fov_hip: float = FOV_DEFAULT:
 var menu_background: int = MenuBackground.LIVE:
 	set(value):
 		menu_background = clampi(value, 0, MenuBackground.size() - 1)
+
+## The rain and snow, the drops on the scope, and the wind in the trees and the cloth (M18).
+## Reduced halves the particles; the Low preset picks it. Off draws none of them. The weather's
+## light - its sky, its fog, the lightning, the torches - is the world, and is always drawn.
+var weather_effects: int = WeatherEffects.FULL:
+	set(value):
+		weather_effects = clampi(value, 0, WeatherEffects.size() - 1)
+
+## Whether the torches nearest the cameras throw shadows (M18). Off on the Low preset.
+var torch_shadows := true
 
 # --- Gameplay & accessibility ---
 

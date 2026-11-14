@@ -156,6 +156,18 @@ func _ready() -> void:
 	_audio.name = "ArenaAudio"
 	add_child(_audio)
 	_audio.attach(_sim, _mixer, _split.views())
+	_worlds.swapped.connect(_audio.set_world)
+	# The weather (M18): rain on every window, lightning on the match's tick - or the killcam's,
+	# so a replay shows the flash its tick had - and thunder from where the bolt landed.
+	var weather := _arena.weather()
+	if weather != null:
+		for view: PlayerView in _split.views():
+			view.watch_weather(weather)
+		weather.tick_source = func() -> int:
+			return _killcam.replay_tick() if _killcam != null and _killcam.is_playing() \
+				else NetworkTime.tick
+		weather.live_source = func() -> bool: return _killcam == null or not _killcam.is_playing()
+		weather.struck.connect(_audio.thunder)
 	for view: PlayerView in _split.views():
 		var herald := Herald.new()
 		herald.name = "Herald%d" % (view.slot + 1)
@@ -578,6 +590,7 @@ func _open_pause() -> void:
 	var solo := NetClock.is_solo()
 	if solo:
 		NetClock.freeze()
+	_pause.conditions = _sim.world_pick.describe() if _sim != null and _sim.world_pick != null else ""
 	_pause.open(solo)
 	print("[pause] %s" % ("the match is stopped" if solo else "the pass rides on"))
 

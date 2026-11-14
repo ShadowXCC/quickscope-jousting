@@ -88,6 +88,7 @@ func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: fl
 	# the arena rather than a grey void.
 	_rig = CameraRig.new()
 	_rig.name = "CameraRig"
+	_rig.weather_bit = weather_bit()
 	_viewport.add_child(_rig)
 	_rig.setup(_sim.rider_for_lane(RailsPath.LANE_A))
 
@@ -113,6 +114,7 @@ func use_rig(rig: CameraRig) -> void:
 	if _rig != null:
 		_rig.queue_free()
 	_rig = rig
+	_rig.weather_bit = weather_bit()
 	_viewport.add_child(rig)
 	_rig.make_current()
 	if _scope != null:
@@ -122,6 +124,30 @@ func use_rig(rig: CameraRig) -> void:
 ## The killcam's rig while one is playing, else null. The attract joust turns it for a trick shot.
 func replay_rig() -> CameraRig:
 	return _replay_rig
+
+
+## The camera this window is drawn from this frame: the player's, or a killcam's (M18, for the
+## rain that follows it).
+func camera() -> Camera3D:
+	return _viewport.get_camera_3d() if _viewport != null else null
+
+
+## How far the scope is up in this window, 0 to 1.
+func scoped() -> float:
+	var rig := _replay_rig if _replay_rig != null and _replay_rig.camera() != null \
+		and _replay_rig.camera().current else _rig
+	return rig.scope_blend() if rig != null else 0.0
+
+
+## This window's rain layer (M18). See [constant Weather.VIEW_BIT].
+func weather_bit() -> int:
+	return 1 << (Weather.VIEW_BIT + clampi(slot, 0, Weather.VIEWS - 1))
+
+
+## Have [param weather] rain on this window.
+func watch_weather(weather: Weather) -> void:
+	if weather != null:
+		weather.watch(slot, camera, scoped)
 
 
 ## The 3D resolution, again (M14: it became a setting).
@@ -209,6 +235,7 @@ func enter_replay(ghost: Rider) -> CameraRig:
 	if _replay_rig == null:
 		_replay_rig = CameraRig.new()
 		_replay_rig.name = "ReplayRig"
+		_replay_rig.weather_bit = weather_bit()
 		_viewport.add_child(_replay_rig)
 		_apply_settings()
 	_replay_rig.setup(ghost)

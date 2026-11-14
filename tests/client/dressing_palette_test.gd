@@ -186,3 +186,31 @@ func test_the_wood_is_kept_out_of_the_pavilions() -> void:
 		var beyond := tent + Vector3(DressingSpec.PAVILION_CLEAR + 1.0, 0.0, 0.0)
 		assert_bool(DressingSpec.clear_of_pavilions(beyond, half, layout.lane_width)) \
 			.is_true()
+
+
+## Every hour in every weather (M18): its sky and air under the sky's ceiling - except the sky
+## itself at dawn and dusk, which may glow past it (decided at planning). The ground, the props and
+## the winter palette are the landscapes' and are held above; the lanes keep their floor whatever
+## the hour, because they are the same colours.
+func test_every_hour_and_weather_stays_under_the_sky_ceiling() -> void:
+	for time: StringName in WorldPick.TIMES:
+		for weather: StringName in WorldPick.WEATHERS:
+			for intensity: float in WorldPick.INTENSITIES:
+				var atm := Atmosphere.at(WorldPick.HOURS[time], weather, intensity)
+				var colours := atm.colours()
+				for name: String in colours:
+					var low_sun := (time == &"dawn" or time == &"dusk") \
+						and (name == "top" or name == "horizon" or name == "haze")
+					if low_sun:
+						continue
+					var colour := colours[name] as Color
+					assert_float(colour.s).override_failure_message(
+						"%s at %s (%.2f): %s carries %.2f of saturation"
+						% [weather, time, intensity, name, colour.s]) \
+						.is_less_equal(DressingSpec.SKY_CEILING)
+
+
+## The lane under snow and the torch's iron are scenery like the rest.
+func test_the_winter_track_and_the_torch_are_desaturated() -> void:
+	assert_float(Vista.TRODDEN.s).is_less_equal(DressingSpec.SCENERY_CEILING)
+	assert_float(DressingSpec.IRON.s).is_less_equal(DressingSpec.SCENERY_CEILING)

@@ -45,6 +45,10 @@ func _build() -> void:
 	var score: Array = results.get("score", [0, 0])
 	var big := add_text("Lane A  %d — %d  Lane B" % [int(score[0]), int(score[1])], &"Title")
 	big.name = "Score"
+	# One small line naming the conditions (M18, docs/UI_FLOW.md §4.8).
+	var world := String(results.get("world", ""))
+	if world != "":
+		add_text(world, &"Crumb").name = "Conditions"
 	add_text(String(results.get("rules", "")), &"Crumb")
 	body.add_child(_table())
 	if not spoils.is_empty():

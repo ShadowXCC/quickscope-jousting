@@ -128,7 +128,18 @@ func _ready() -> void:
 		_audio.name = "ArenaAudio"
 		add_child(_audio)
 		_audio.attach(_sim, mixer, views)
+		_worlds.swapped.connect(_audio.set_world)
 		AudioMixer.duck(true)
+	# The weather and the hour roll with every rematch (M18), so idling in the menus shows them off.
+	var weather := _arena.weather()
+	if weather != null:
+		view.watch_weather(weather)
+		weather.tick_source = func() -> int:
+			return _killcam.replay_tick() if _killcam != null and _killcam.is_playing() \
+				else NetworkTime.tick
+		weather.live_source = func() -> bool: return _killcam == null or not _killcam.is_playing()
+		if _audio != null:
+			weather.struck.connect(_audio.thunder)
 	_herald = Herald.new()
 	_herald.name = "Herald"
 	add_child(_herald)
@@ -175,6 +186,8 @@ func _build_still() -> void:
 	_still_camera.global_position = STILL_AT
 	_still_camera.look_at(STILL_LOOK, Vector3.UP)
 	_still_camera.current = true
+	if _arena.weather() != null:
+		_arena.weather().watch(0, func() -> Camera3D: return _still_camera)
 
 
 ## A chair the bots took needs something driving it, as the arena does (TournamentGrounds).

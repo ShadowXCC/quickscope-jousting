@@ -68,7 +68,11 @@ func want(pick: WorldPick) -> void:
 		print("[world] plan %s · %d placements · hash %s" % [pick.describe(), plan.placements.size(),
 			plan.digest()])
 	if not Vista.available():
-		shown = pick
+		# Nothing to draw, but the sound still follows the world (M18): a headless peer's cue log is
+		# how the weather's beds are checked.
+		if shown == null or not shown.equals(pick):
+			shown = pick
+			swapped.emit(pick)
 		return
 	if (shown != null and shown.equals(pick)) or (_want != null and _want.equals(pick)):
 		return

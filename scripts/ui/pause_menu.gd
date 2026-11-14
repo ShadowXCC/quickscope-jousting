@@ -32,6 +32,9 @@ var _store: LocalSettingsStore
 ## The lobby room, when the match has one (M15): a room's online player can say something from
 ## here, never with the rifle up (decided at Start M15).
 var room: Room
+## The match's conditions, one small line under the note (M18): "Valley · Hills · Storm · Night".
+var conditions := ""
+var _conditions: Label
 var _order: Array = []
 
 
@@ -72,6 +75,10 @@ func _ready() -> void:
 	_note.name = "Note"
 	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_note)
+	_conditions = UiKit.label("", &"Crumb")
+	_conditions.name = "Conditions"
+	_conditions.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_conditions)
 	var list: Array = []
 	for spec: Array in [["resume", "Resume", _on_resume], ["chat", "Chat", _on_chat],
 			["tinkerer", "Settings", _on_settings],
@@ -110,6 +117,8 @@ func sound(mixer: AudioMixer) -> void:
 ## needs told.
 func open(frozen: bool) -> void:
 	_note.text = Lines.line("pause", "frozen" if frozen else "online")
+	_conditions.text = conditions
+	_conditions.visible = conditions != ""
 	stack.clear()
 	var chat := _buttons["chat"] as Button
 	chat.visible = room != null and room.active and not room.local

@@ -58,6 +58,18 @@ const INTRO_SLAM := &"intro_slam"
 const SPARKLE := &"sparkle"
 const MUSIC_MEDIEVAL := &"music_medieval"
 const MUSIC_WOBBLE := &"music_wobble"
+## --- the weather and the hour (M18) ---
+## Beds: rain, a storm, crickets at night, the torches' crackle, birdsong by day, and the snow's
+## hush, which stands in for the wind. Thunder and the owl are placed in the world.
+const RAIN := &"rain"
+const STORM := &"storm"
+const CRICKETS := &"crickets"
+const TORCH := &"torch"
+const BIRDS := &"birds"
+const HUSH := &"hush"
+const THUNDER_CLAP := &"thunder_clap"
+const THUNDER_ROLL := &"thunder_roll"
+const OWL := &"owl"
 
 ## [b]The four that nothing played are wired, and one sound was added to do it
 ## (v0.13.3).[/b] v0.13.2 recorded the gap here rather than closing it, on the
@@ -91,10 +103,12 @@ const CARRY := {
 	RIFLE_NEAR: 12.0, RIFLE_FAR: 12.0, BOLT: 0.8, CHAMBER: 0.6, DRY: 0.5,
 	HIT_BODY: 2.5, HIT_HORSE: 3.0, HIT_PLATE: 5.0, HIT_GROUND: 2.0,
 	HIT_WOOD: 2.5, HIT_STONE: 2.8, HOOF: 1.2, SNORT: 1.0,
+	# Thunder carries kilometres (M18): a roll five kilometres off is still most of the sky.
+	THUNDER_CLAP: 60.0, THUNDER_ROLL: 110.0, OWL: 9.0,
 }
 
-## The two that loop until they are stopped.
-const LOOPING := [WIND, CROWD, MUSIC_MEDIEVAL, MUSIC_WOBBLE]
+## The ones that loop until they are stopped.
+const LOOPING := [WIND, CROWD, MUSIC_MEDIEVAL, MUSIC_WOBBLE, RAIN, STORM, CRICKETS, TORCH, BIRDS, HUSH]
 
 ## id -> AudioStream, filled on first use.
 static var _loaded := {}
@@ -185,7 +199,8 @@ static func every() -> Array[StringName]:
 		HORN_SHORT,
 		HORN_DOUBLE, HORN_LOW, FANFARE, STING_KILL, STING_DOWN, WIND, CROWD,
 		UI_MOVE, UI_CONFIRM, UI_TICK, AIRHORN, DENIED, INTRO_SLAM, SPARKLE,
-		MUSIC_MEDIEVAL, MUSIC_WOBBLE]
+		MUSIC_MEDIEVAL, MUSIC_WOBBLE,
+		RAIN, STORM, CRICKETS, TORCH, BIRDS, HUSH, THUNDER_CLAP, THUNDER_ROLL, OWL]
 
 
 static func forget() -> void:

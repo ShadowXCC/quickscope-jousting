@@ -38,6 +38,8 @@ const LANE_COLOURS := {
 const OWN_BODY_BIT := 2
 const OWN_BANNER_BIT := 6
 
+const CLOTH_SHADER := preload("res://shaders/cloth.gdshader")
+
 ## What the animal is when it is wearing no camo: the grey it had before M8, so
 ## [constant Loadout.BARE] is exactly the old look rather than an approximation.
 const HIDE_COLOUR := Color(0.34, 0.33, 0.31)
@@ -57,6 +59,10 @@ var _dressed := false
 var _art: MountArt = null
 ## The cloth on the pole (M11): Kenney's banner in place of the grey box.
 var _cloth: MeshInstance3D = null
+## The weather on the horse (M18): breath in the cold, spray or powder off the hooves.
+var _breath: GPUParticles3D = null
+var _spray: GPUParticles3D = null
+var _weather_seen := -1
 
 
 func _ready() -> void:
@@ -145,6 +151,112 @@ func _process(delta: float) -> void:
 		# is going would already be wrong about the match. See [MountArt].
 		var riding := _mount.flow == null or _mount.flow.rides_at(NetworkTime.tick)
 		_art.drive(_mount.speed, _mount.distance, riding, delta)
+		_weather_on_the_horse()
+
+
+## The heraldry's material (M18): a lane's colour that flutters in the wind and glows at night.
+## See shaders/cloth.gdshader. The banner and the pennants wear it; the greybox plate does not.
+static func cloth(colour: Color) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = CLOTH_SHADER
+	m.set_shader_parameter(&"albedo", colour)
+	return m
+
+
+## The horse in the weather (decided at Start M18): its breath steams in the snow and at dawn, and
+## its hooves throw spray in the rain and powder in the snow while it gallops. Particles, so the
+## Weather effects setting scales them and Off takes them away.
+func _weather_on_the_horse() -> void:
+	if Weather.version != _weather_seen:
+		_weather_seen = Weather.version
+		_dress_for_weather()
+	if _spray != null:
+		var on := absf(_mount.speed) > 3.0
+		if _spray.emitting != on:
+			_spray.emitting = on
+	if _breath != null:
+		# In puffs, on the stride: a horse breathes with its gallop.
+		var beat := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) / 1000.0 * TAU * 0.8 + float(_mount.lane))
+		_breath.amount_ratio = _breath_level * beat
+
+
+var _breath_level := 0.0
+
+
+func _dress_for_weather() -> void:
+	for fx: GPUParticles3D in [_breath, _spray]:
+		if fx != null:
+			fx.queue_free()
+	_breath = null
+	_spray = null
+	var atm := Weather.current
+	var scale := SettingsApply.weather_scale()
+	if atm == null or scale <= 0.0 or _art == null:
+		return
+	var cold := atm.snow > 0.5 or atm.time_key() == &"dawn"
+	if cold:
+		var muzzle := _art.muzzle()
+		if muzzle != null:
+			_breath = _puff(16, 1.5, Color(0.92, 0.93, 0.95, 0.30), 0.22, Vector3(0.0, 0.2, -1.0), 0.6)
+			_breath.name = "Breath"
+			muzzle.add_child(_breath)
+			_breath_level = scale
+	if atm.wet > 0.5 or atm.snow > 0.5:
+		var powder := atm.snow > 0.5
+		_spray = _puff(roundi(48 * scale), 0.7 if not powder else 1.1,
+			Color(0.62, 0.62, 0.62, 0.45) if not powder else Color(0.95, 0.96, 0.98, 0.7),
+			0.07 if not powder else 0.16, Vector3(0.0, 1.0, 0.6), 3.2 if not powder else 2.0)
+		_spray.name = "Spray"
+		var m := _spray.process_material as ParticleProcessMaterial
+		m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		m.emission_box_extents = Vector3(0.35, 0.05, 0.9)
+		m.gravity = Vector3(0.0, -9.8 if not powder else -3.0, 0.0)
+		m.spread = 35.0
+		_spray.position = Vector3(0.0, 0.08, 0.0)
+		add_child(_spray)
+
+
+## A small soft-particle emitter: breath, spray, powder.
+static func _puff(count: int, life: float, colour: Color, size: float, toward: Vector3,
+		speed: float) -> GPUParticles3D:
+	var node := GPUParticles3D.new()
+	node.amount = maxi(1, count)
+	node.lifetime = life
+	node.visibility_aabb = AABB(Vector3(-6.0, -2.0, -6.0), Vector3(12.0, 8.0, 12.0))
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ParticleProcessMaterial.new()
+	m.direction = toward.normalized()
+	m.spread = 14.0
+	m.initial_velocity_min = speed * 0.6
+	m.initial_velocity_max = speed
+	m.gravity = Vector3(0.0, 0.3, 0.0)
+	m.damping_min = 1.0
+	m.damping_max = 2.0
+	var grow := Curve.new()
+	grow.add_point(Vector2(0.0, 0.5))
+	grow.add_point(Vector2(1.0, 1.8))
+	var grow_tex := CurveTexture.new()
+	grow_tex.curve = grow
+	m.scale_curve = grow_tex
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
+	fade.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	var fade_tex := GradientTexture1D.new()
+	fade_tex.gradient = fade
+	m.color_ramp = fade_tex
+	node.process_material = m
+	var quad := QuadMesh.new()
+	quad.size = Vector2(size, size)
+	var look := StandardMaterial3D.new()
+	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	look.vertex_color_use_as_albedo = true
+	look.albedo_color = colour
+	look.albedo_texture = Weather._soft_dot()
+	look.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	look.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	quad.material = look
+	node.draw_pass_1 = quad
+	return node
 
 
 static func flat(colour: Color) -> StandardMaterial3D:
@@ -255,7 +367,7 @@ func _raise_cloth() -> void:
 	_cloth.name = "Cloth"
 	_cloth.mesh = mesh
 	_cloth.position = DressingSpec.BANNER_FOOT
-	_cloth.material_override = flat(
+	_cloth.material_override = cloth(
 		colour_of(_mount.lane if _mount != null else RailsPath.LANE_A))
 	# Never simplified: this is the shape a rider is found by at 500 m with no
 	# scope up, which is the one silhouette docs/DESIGN.md names.

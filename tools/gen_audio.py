@@ -382,6 +382,182 @@ def crowd(rng):
     return normalise(seamless(shaped, 0.7), peak=0.22)
 
 
+# --- the weather and the hour (M18) ---------------------------------------------
+#
+# docs/DESIGN.md, "Time and weather": rain and storm beds with thunder claps and
+# rolls; at night crickets, an owl and the torches' crackle; birdsong at dawn and
+# by day; and a snow hush, which is the wind with the top taken off it. Every bed
+# loops without a seam, as the wind and the crowd do.
+
+def drops(seconds, rng, per_second, bright, length=0.004):
+    """Raindrops: short ticks of filtered noise scattered at random."""
+    track = [0.0] * int(seconds * RATE)
+    count = int(seconds * per_second)
+    for _ in range(count):
+        at = rng.randrange(0, len(track))
+        n = int(length * RATE * rng.uniform(0.6, 1.6))
+        level = rng.uniform(0.2, 1.0)
+        tick = envelope(noise(n / RATE, rng), 0.0005, length * 0.5, curve=5.0)
+        tick = highpass(tick, bright)
+        for i, v in enumerate(tick):
+            if at + i < len(track):
+                track[at + i] += v * level
+    return track
+
+
+def rain(rng):
+    """Steady rain: a hiss with drops in it, loud enough to be weather."""
+    hiss = highpass(lowpass(noise(6.0, rng), 5200.0, poles=2), 500.0)
+    patter = drops(6.0, rng, 260, 1800.0)
+    body = lowpass(noise(6.0, rng), 900.0, poles=2)
+    shaped = mix(gain(hiss, 0.6), gain(patter, 0.35), gain(body, 0.35))
+    return normalise(seamless(shaped, 0.8), peak=0.34)
+
+
+def storm(rng):
+    """A storm: heavy rain, gusts, and a low rumble that never quite stops."""
+    hiss = highpass(lowpass(noise(7.0, rng), 4200.0, poles=2), 300.0)
+    patter = drops(7.0, rng, 520, 1200.0, 0.006)
+    gusts = lowpass(noise(7.0, rng), 320.0, poles=3)
+    swell = [0.55 + 0.45 * math.sin(2.0 * math.pi * 0.14 * i / RATE)
+             * math.sin(2.0 * math.pi * 0.31 * i / RATE + 0.7) for i in range(len(gusts))]
+    gusts = [g * w for g, w in zip(gusts, swell)]
+    rumble = lowpass(noise(7.0, rng), 70.0, poles=3)
+    roll = [0.6 + 0.4 * math.sin(2.0 * math.pi * 0.07 * i / RATE + 1.9) for i in range(len(rumble))]
+    rumble = [r * w for r, w in zip(rumble, roll)]
+    shaped = mix(gain(normalise(hiss), 0.55), gain(normalise(patter), 0.30),
+                 gain(normalise(gusts), 0.50), gain(normalise(rumble), 0.45))
+    return normalise(seamless(shaped, 0.9), peak=0.42)
+
+
+def thunder_clap(rng):
+    """Lightning close by: the crack, the rip across the sky, and the boom under it."""
+    crack = highpass(envelope(noise(0.06, rng), 0.0005, 0.018, curve=4.0), 900.0)
+    rip = noise(0.7, rng)
+    gate = []
+    level = 0.0
+    for i in range(len(rip)):
+        if rng.random() < 0.004:
+            level = rng.uniform(0.4, 1.0)
+        level *= 0.9993
+        gate.append(level)
+    rip = highpass([r * g for r, g in zip(rip, gate)], 400.0)
+    rip = envelope(rip, 0.01, 0.5, curve=2.5)
+    boom = lowpass(noise(4.4, rng), 140.0, poles=3)
+    boom = envelope(boom, 0.03, 2.2, curve=2.2)
+    tail = lowpass(noise(4.4, rng), 60.0, poles=3)
+    tail = envelope(tail, 0.4, 3.0, curve=1.6)
+    return normalise(mix(gain(crack, 0.9), after(0.02, gain(normalise(rip), 0.55)),
+                         after(0.05, gain(normalise(boom), 1.0)),
+                         after(0.2, gain(normalise(tail), 0.7))), peak=0.89)
+
+
+def thunder_roll(rng):
+    """Lightning far off: no crack, only the roll, swelling and falling away."""
+    body = lowpass(noise(6.0, rng), 110.0, poles=3)
+    swells = [0.0] * len(body)
+    for k in range(4):
+        centre = rng.uniform(0.4, 3.2)
+        width = rng.uniform(0.4, 1.1)
+        height = rng.uniform(0.5, 1.0)
+        for i in range(len(body)):
+            t = i / RATE
+            swells[i] += height * math.exp(-((t - centre) / width) ** 2)
+    rolled = [b * w for b, w in zip(body, swells)]
+    rolled = envelope(rolled, 0.3, 4.5, curve=1.2)
+    return normalise(rolled, peak=0.80)
+
+
+def crickets(rng):
+    """A summer night: a few crickets at different pitches and rates."""
+    seconds = 6.0
+    track = [0.0] * int(seconds * RATE)
+    for k in range(5):
+        pitch = rng.uniform(3900.0, 4900.0)
+        period = rng.uniform(0.45, 0.9)
+        level = rng.uniform(0.35, 1.0)
+        start = rng.uniform(0.0, period)
+        t = start
+        while t < seconds - 0.2:
+            for pulse in range(rng.choice([2, 3, 3, 4])):
+                at = int((t + pulse * 0.033) * RATE)
+                n = int(0.016 * RATE)
+                for i in range(n):
+                    if at + i < len(track):
+                        a = math.sin(math.pi * i / n)
+                        track[at + i] += level * a * math.sin(2.0 * math.pi * pitch * (at + i) / RATE)
+            t += period * rng.uniform(0.9, 1.1)
+    bed = lowpass(noise(seconds, rng), 2000.0)
+    return normalise(seamless(mix(track, gain(bed, 0.04)), 0.4), peak=0.22)
+
+
+def owl(_rng):
+    """A tawny owl, far off in the wood: hoo... hoo-hoo-hoo."""
+    def hoot(seconds, freq, glide):
+        n = int(seconds * RATE)
+        out = []
+        phase = 0.0
+        for i in range(n):
+            t = i / n
+            f = freq * (1.0 + glide * t) * (1.0 + 0.006 * math.sin(2.0 * math.pi * 6.0 * i / RATE))
+            phase += 2.0 * math.pi * f / RATE
+            a = math.sin(math.pi * min(1.0, t * 1.4)) ** 1.5
+            out.append(a * (math.sin(phase) + 0.25 * math.sin(2.0 * phase)))
+        return out
+    call = mix(hoot(0.55, 390.0, -0.04),
+               after(1.05, hoot(0.18, 410.0, 0.02)),
+               after(1.30, hoot(0.20, 400.0, 0.0)),
+               after(1.55, hoot(0.42, 385.0, -0.05)))
+    return normalise(lowpass(call, 1600.0), peak=0.50)
+
+
+def torch(rng):
+    """Torches burning: a low roar and the pop and tick of the pitch."""
+    roar = lowpass(noise(5.0, rng), 500.0, poles=2)
+    roar = highpass(roar, 60.0)
+    waver = [0.7 + 0.3 * math.sin(2.0 * math.pi * 0.6 * i / RATE)
+             * math.sin(2.0 * math.pi * 1.7 * i / RATE + 0.4) for i in range(len(roar))]
+    roar = [r * w for r, w in zip(roar, waver)]
+    pops = drops(5.0, rng, 14, 2500.0, 0.005)
+    ticks = drops(5.0, rng, 40, 4000.0, 0.002)
+    shaped = mix(gain(normalise(roar), 0.55), gain(normalise(pops), 0.60), gain(normalise(ticks), 0.25))
+    return normalise(seamless(shaped, 0.5), peak=0.26)
+
+
+def birds(rng):
+    """Birdsong at dawn and by day: a few birds, phrases of quick chirps."""
+    seconds = 7.0
+    track = [0.0] * int(seconds * RATE)
+    for bird in range(4):
+        base = rng.uniform(2400.0, 4600.0)
+        level = rng.uniform(0.4, 1.0)
+        t = rng.uniform(0.0, 1.5)
+        while t < seconds - 0.8:
+            notes = rng.randint(2, 6)
+            for k in range(notes):
+                length = rng.uniform(0.04, 0.11)
+                start = base * rng.uniform(0.85, 1.25)
+                end = start * rng.uniform(0.7, 1.4)
+                chirp = envelope(sweep(length, start, end), 0.004, length * 0.6, curve=3.0)
+                at = int(t * RATE)
+                for i, v in enumerate(chirp):
+                    if at + i < len(track):
+                        track[at + i] += v * level
+                t += length + rng.uniform(0.02, 0.08)
+            t += rng.uniform(0.8, 2.2)
+    return normalise(seamless(lowpass(track, 7000.0), 0.4), peak=0.24)
+
+
+def hush(rng):
+    """Snow: the wind with the top taken off it, slow and close."""
+    base = lowpass(noise(5.4, rng), 220.0, poles=3)
+    gust = [0.8 + 0.35 * math.sin(2.0 * math.pi * 0.07 * i / RATE)
+            + 0.15 * math.sin(2.0 * math.pi * 0.19 * i / RATE + 0.8)
+            for i in range(len(base))]
+    shaped = [b * g for b, g in zip(base, gust)]
+    return normalise(seamless(shaped, 0.8), peak=0.26)
+
+
 # --- the menus ----------------------------------------------------------------
 
 def ui_move(_rng):
@@ -601,6 +777,8 @@ SOUNDS = {
     "horn_short": horn_short, "horn_double": horn_double, "horn_low": horn_low,
     "fanfare": fanfare, "sting_kill": sting_kill, "sting_down": sting_down,
     "wind": wind, "crowd": crowd,
+    "rain": rain, "storm": storm, "thunder_clap": thunder_clap, "thunder_roll": thunder_roll,
+    "crickets": crickets, "owl": owl, "torch": torch, "birds": birds, "hush": hush,
     "ui_move": ui_move, "ui_confirm": ui_confirm,
     "music_medieval": music_medieval, "music_wobble": music_wobble,
     "airhorn": airhorn, "ui_tick": ui_tick, "denied": denied,

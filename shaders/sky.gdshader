@@ -17,6 +17,11 @@ uniform vec3 below_colour : source_color = vec3(0.66, 0.68, 0.66);
 uniform float horizon_reach = 0.42;
 
 uniform vec3 sun_colour : source_color = vec3(1.0, 0.96, 0.88);
+// How much of the sun shows (M18): 0 at night, when the one light is the moon and must not draw a
+// sun disc where it stands, and under heavy cloud.
+uniform float sun_strength = 1.0;
+// A lightning flash, 0 to 1 (M18): the whole sky whitens, the clouds most of all.
+uniform float flash = 0.0;
 // The sun's angular radius in degrees, and how far its glow spreads.
 uniform float sun_size = 0.8;
 uniform float sun_glow = 0.22;
@@ -83,10 +88,10 @@ void sky() {
 		col += moon_colour * exp(-m * 9.0) * 0.12 * moon_strength;
 	}
 
-	if (LIGHT0_ENABLED) {
+	if (LIGHT0_ENABLED && sun_strength > 0.001) {
 		float s = acos(clamp(dot(d, LIGHT0_DIRECTION), -1.0, 1.0));
 		float disc = 1.0 - smoothstep(radians(sun_size) * 0.85, radians(sun_size), s);
-		col += sun_colour * (disc * 3.0 + exp(-s * 5.0) * sun_glow);
+		col += sun_colour * (disc * 3.0 + exp(-s * 5.0) * sun_glow) * sun_strength;
 	}
 
 	if (h > 0.0 && cloud_cover > 0.001) {
@@ -97,7 +102,9 @@ void sky() {
 		cover *= smoothstep(0.0, 0.10, h);
 		vec3 cloud = mix(cloud_shade, cloud_colour, smoothstep(0.35, 0.85, n));
 		col = mix(col, cloud, cover * 0.92);
+		col += vec3(0.80, 0.84, 0.95) * flash * cover * 0.9;
 	}
+	col = mix(col, vec3(0.78, 0.82, 0.92), flash * 0.35 * smoothstep(-0.05, 0.15, h));
 
 	COLOR = col;
 }

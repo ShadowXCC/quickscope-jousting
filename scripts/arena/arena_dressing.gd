@@ -233,7 +233,7 @@ func _pennants() -> void:
 			z += PENNANT_SPACING
 		var chunk := _chunk("Pennants%s" % RailsPath.lane_name(lane), mesh, poses)
 		if chunk != null:
-			chunk.material_override = MountView.flat(MountView.colour_of(lane))
+			chunk.material_override = MountView.cloth(MountView.colour_of(lane))
 
 
 ## One [MultiMeshInstance3D] holding [param poses].

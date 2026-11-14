@@ -59,6 +59,9 @@ const PENNANT := &"pennant"
 const BANNER := &"banner"
 ## A pavilion behind each start line (M13).
 const PAVILION := &"pavilion"
+## A torch on a post, every 50 m down both rails (M18): lit at dawn, dusk, night and in storms.
+## The post and its iron basket are the prop; the flame and the light are [Weather]'s.
+const TORCH := &"torch"
 
 ## --- The wider world (M17) ---
 ##
@@ -92,7 +95,7 @@ const DRESSING_PARTS: Array[StringName] = [
 	TREE_LARGE, TREE_SMALL, ROCK_LARGE, ROCK_SMALL, FENCE, LISTS,
 	TOWER_BASE, TOWER_MID, TOWER_ROOF, PENNANT, BANNER, PAVILION,
 	TREE_PINE, HEDGE, COTTAGE, CHAPEL, BARN, WINDMILL, WATCHTOWER, CASTLE,
-	MOUNTAIN_A, MOUNTAIN_B, MOUNTAIN_C, MOUNTAIN_D,
+	MOUNTAIN_A, MOUNTAIN_B, MOUNTAIN_C, MOUNTAIN_D, TORCH,
 ]
 
 ## --- The sizes the placement numbers expect ---
@@ -121,6 +124,7 @@ const EXTENTS := {
 	PENNANT: Vector3(1.15, 0.48, 0.16),
 	BANNER: Vector3(0.74, 2.60, 0.74),
 	PAVILION: Vector3(3.40, 3.15, 3.40),
+	TORCH: Vector3(0.36, 2.60, 0.36),
 	# The wider world (M17). A landmark's box is its own footprint rather than a spacing - nothing
 	# is laid end to end out there except the hedge - so these are what the generator was asked
 	# to build, held to it the same way.
@@ -154,7 +158,7 @@ const GROUNDED: Array[StringName] = [
 	TREE_LARGE, TREE_SMALL, ROCK_LARGE, ROCK_SMALL, FENCE, LISTS,
 	TOWER_BASE, PAVILION,
 	TREE_PINE, HEDGE, COTTAGE, CHAPEL, BARN, WINDMILL, WATCHTOWER, CASTLE,
-	MOUNTAIN_A, MOUNTAIN_B, MOUNTAIN_C, MOUNTAIN_D,
+	MOUNTAIN_A, MOUNTAIN_B, MOUNTAIN_C, MOUNTAIN_D, TORCH,
 ]
 
 ## --- The numbers the props are built from ---
@@ -208,6 +212,15 @@ const MOUNTAIN_SHAPES := {
 }
 ## Where the snow starts, as a fraction of a mountain's height.
 const SNOW_LINE := 0.68
+## The torch (M18): a post with an iron basket on top, the flame standing in the basket. Every
+## [constant TORCH_SPACING] metres down both rails, halfway between the pennants, a metre outside
+## the rail so a rider's knee never brushes one (decided at Start M18: along both rails).
+const TORCH_HEIGHT := 2.60
+const TORCH_POST := 2.30
+const TORCH_BASKET := 0.18
+const TORCH_FLAME_Y := 2.62
+const TORCH_SPACING := 50.0
+const TORCH_OUT := 1.0
 
 ## --- Colour ---
 ##
@@ -243,6 +256,8 @@ const HEDGE_LEAF := Color(0.27, 0.32, 0.22)
 const HEDGE_DARK := Color(0.21, 0.25, 0.18)
 const PLASTER := Color(0.66, 0.63, 0.57)
 const THATCH := Color(0.43, 0.38, 0.30)
+## The torch's iron basket (M18).
+const IRON := Color(0.25, 0.24, 0.23)
 ## A mountain's rock and its snow, before a landscape tints them (see [LandscapeParams]).
 const MOUNTAIN_ROCK := Color(0.45, 0.46, 0.48)
 const MOUNTAIN_SNOW := Color(0.90, 0.91, 0.93)
@@ -296,7 +311,35 @@ const PALETTE := {
 	MOUNTAIN_B: [MOUNTAIN_ROCK, MOUNTAIN_SNOW],
 	MOUNTAIN_C: [MOUNTAIN_ROCK, MOUNTAIN_SNOW],
 	MOUNTAIN_D: [MOUNTAIN_ROCK, MOUNTAIN_SNOW],
+	TORCH: [TIMBER_DARK, IRON],
 }
+
+## How far each prop bends in the wind (M18), per shaders/scenery.gdshader's [code]sway[/code]:
+## trees and hedges, and nothing built. One number for both surfaces, so a trunk and the canopy on
+## it bend as one - the bend is a function of height, and they share it.
+const SWAY := {
+	TREE_LARGE: 1.0,
+	TREE_SMALL: 1.2,
+	TREE_PINE: 0.7,
+	HEDGE: 0.6,
+}
+
+
+static func sway_of(part: StringName) -> float:
+	return float(SWAY.get(part, 0.0))
+
+
+## Where every torch stands (M18): both rails, every [constant TORCH_SPACING] metres, halfway
+## between the pennants, which fly every 100 m from the end line. From the layout, as the
+## pavilions are, so the torches follow the lane if it is lengthened.
+static func torches(half: float, width: float) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for side in [-1.0, 1.0]:
+		var z := -half + TORCH_SPACING * 0.5
+		while z < half:
+			out.append(Vector3(side * (width + TORCH_OUT), 0.0, z))
+			z += TORCH_SPACING
+	return out
 
 ## --- The pavilions (M13) ---
 ##

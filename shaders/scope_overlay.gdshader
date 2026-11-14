@@ -44,9 +44,45 @@ uniform vec4 surround_colour : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float cone_radius = 0.0;
 uniform vec4 cone_colour : source_color = vec4(0.95, 0.93, 0.85, 0.5);
 
+// Weather on the glass (M18): drops in the rain, flakes in the snow. 0 is none, 1 the heaviest
+// fall. Light enough never to block the reticle (decided at planning): faint, and kept off a
+// clear disc round the aim point and off the reticle's own lines. Drawn as soft beads - a bright
+// rim over a faint shade - so the overlay still never reads the screen.
+uniform float drops : hint_range(0.0, 1.0) = 0.0;
+uniform float flakes = 0.0;
+
 // Hit marker: four ticks around the centre, faded out by whoever sets it.
 uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 hit_colour : source_color = vec4(1.0, 0.95, 0.6, 1.0);
+
+float bead_hash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+// One layer of beads on a grid of [cells] across the glass: each cell may hold one, which lands,
+// sits and fades on its own clock. Returns (shade, rim).
+vec2 beads(vec2 p, float cells, float t, float snow) {
+    vec2 grid = p * cells;
+    vec2 cell = floor(grid);
+    vec2 in_cell = fract(grid) - 0.5;
+    float seed = bead_hash(cell);
+    if (seed > 0.55) {
+        return vec2(0.0);
+    }
+    vec2 offset = vec2(bead_hash(cell + 7.1), bead_hash(cell + 3.7)) - 0.5;
+    float life = fract(t * (0.12 + seed * 0.2) + seed * 9.0);
+    float size = mix(0.10, 0.30, bead_hash(cell + 1.3)) * (snow > 0.5 ? 0.8 : 1.0);
+    vec2 d = in_cell - offset * 0.5;
+    // A drop runs a little as it ages; a flake does not.
+    d.y -= (snow > 0.5 ? 0.0 : life * 0.12);
+    float r = length(d) / size;
+    float fade = smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.7, 1.0, life));
+    float body = (1.0 - smoothstep(0.75, 1.0, r)) * fade;
+    float rim = smoothstep(0.55, 0.85, r) * (1.0 - smoothstep(0.85, 1.0, r)) * fade;
+    return vec2(body, rim);
+}
 
 void fragment() {
     // Centred coordinates, corrected so a circle is a circle. The glass is a
@@ -133,6 +169,17 @@ void fragment() {
     alpha = max(alpha, aid * cone_colour.a);
     rgb = mix(rgb, hit_colour.rgb, hit * hit_flash);
     alpha = max(alpha, hit * hit_flash);
+
+    // The weather on the glass: only on the glass, only scoped, and never on the reticle.
+    if (drops > 0.001 && blend > 0.01) {
+        vec2 b = beads(p, 9.0, TIME, flakes) + beads(p + 0.37, 15.0, TIME * 1.3, flakes) * 0.7;
+        float clear_zone = smoothstep(0.05, 0.11, ra);
+        float on = on_glass * clear_zone * (1.0 - marks) * blend * drops;
+        vec3 bead_rgb = flakes > 0.5 ? vec3(0.93, 0.94, 0.97) : vec3(0.80, 0.84, 0.90);
+        float bead_alpha = (flakes > 0.5 ? b.x * 0.30 : b.x * 0.06 + b.y * 0.22) * on;
+        rgb = mix(rgb, bead_rgb, bead_alpha / max(alpha + bead_alpha, 0.0001));
+        alpha = max(alpha, bead_alpha);
+    }
 
     COLOR = vec4(rgb, alpha);
 }

@@ -263,21 +263,19 @@ func _report_banner() -> void:
 		return
 	var generated := cloth.mesh == ArtLibrary.prop(DressingSpec.BANNER)
 	var plate := mount.get_node_or_null("Visual/Banner") as MeshInstance3D
-	var worn := cloth.material_override as StandardMaterial3D
+	# The cloth shader since M18 (it glows at night and flutters), so the colour is read off it.
+	var worn := ArtLibrary.colour_of_material(cloth.material_override)
 	var lane := MountView.colour_of(RailsPath.LANE_B)
 	print("GROUND banner generated=%s foot=(%.2f,%.2f,%.2f) lod=%.1f greybox_drawn=%s colour=(%.2f,%.2f,%.2f)" % [
 		generated, cloth.position.x, cloth.position.y, cloth.position.z,
-		cloth.lod_bias, plate != null and plate.visible,
-		worn.albedo_color.r if worn != null else -1.0,
-		worn.albedo_color.g if worn != null else -1.0,
-		worn.albedo_color.b if worn != null else -1.0])
+		cloth.lod_bias, plate != null and plate.visible, worn.r, worn.g, worn.b])
 	if not generated:
 		print("GROUND FAIL the banner is not the generated cloth")
 		_problems += 1
 	if plate != null and plate.visible:
 		print("GROUND FAIL the greybox banner is drawn inside the cloth")
 		_problems += 1
-	if worn == null or not worn.albedo_color.is_equal_approx(lane):
+	if not worn.is_equal_approx(lane):
 		print("GROUND FAIL the banner is not in its lane's colour")
 		_problems += 1
 	# Never simplified: this is the shape a rider is found by at 500 m.

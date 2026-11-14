@@ -49,6 +49,9 @@ var local_lanes: Array[int] = []
 
 var _tracers: Array[MeshInstance3D] = []
 var _impacts: Array[MeshInstance3D] = []
+## What a round kicks up off the ground (M18): dust, a splash in the rain, powder in the snow.
+var _bursts: Array[CPUParticles3D] = []
+var _burst_at := 0
 # node -> Vector2(seconds of life left, seconds it started with). The total is
 # kept so a tracer and an impact can fade over their own lifetimes rather than
 # over a shared one.
@@ -59,6 +62,10 @@ func _ready() -> void:
 	for i in pool_size:
 		_tracers.append(_make_tracer())
 		_impacts.append(_make_impact())
+	# Only where something is drawn: a headless peer kicks up nothing.
+	if ArtLibrary.available():
+		for i in 6:
+			_bursts.append(_make_burst())
 
 
 func attach(sim: MatchSim) -> void:
@@ -177,6 +184,70 @@ func _impact(shot: Dictionary) -> void:
 	node.global_position = shot.get("point", Vector3.ZERO)
 	node.visible = true
 	_alive[node] = Vector2(impact_time, impact_time)
+	if not on_rider:
+		_kick(shot.get("point", Vector3.ZERO), StringName(shot.get("surface", &"")))
+
+
+## A round into the ground kicks something up, and the weather says what (decided at planning:
+## splashes in the rain, powder in the snow). Dust in fair weather. Turf only: the lists and the
+## rails are stone and timber.
+func _kick(point: Vector3, surface: StringName) -> void:
+	if _bursts.is_empty() or (surface != &"" and surface != StaticWorld.ID_GROUND):
+		return
+	var scale := SettingsApply.weather_scale()
+	if scale <= 0.0:
+		return
+	var burst := _bursts[_burst_at % _bursts.size()]
+	_burst_at += 1
+	var atm := Weather.current
+	var colour := Color(0.52, 0.46, 0.38, 0.8)
+	var speed := 3.5
+	var fall := -9.8
+	var size := 0.12
+	if atm != null and atm.snow > 0.5:
+		colour = Color(0.95, 0.96, 0.98, 0.85)
+		speed = 2.6
+		fall = -3.0
+		size = 0.2
+	elif atm != null and atm.wet > 0.5:
+		colour = Color(0.70, 0.72, 0.76, 0.7)
+		speed = 5.0
+		size = 0.07
+	burst.color = colour
+	burst.initial_velocity_min = speed * 0.5
+	burst.initial_velocity_max = speed
+	burst.gravity = Vector3(0.0, fall, 0.0)
+	burst.scale_amount_min = size * 0.6
+	burst.scale_amount_max = size
+	burst.amount = maxi(4, roundi(28.0 * scale))
+	burst.global_position = point + Vector3(0.0, 0.05, 0.0)
+	burst.restart()
+	burst.emitting = true
+
+
+func _make_burst() -> CPUParticles3D:
+	var burst := CPUParticles3D.new()
+	burst.one_shot = true
+	burst.emitting = false
+	burst.explosiveness = 0.95
+	burst.lifetime = 0.9
+	burst.amount = 28
+	burst.direction = Vector3.UP
+	burst.spread = 40.0
+	burst.damping_min = 0.5
+	burst.damping_max = 1.5
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var look := StandardMaterial3D.new()
+	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	look.vertex_color_use_as_albedo = true
+	look.albedo_texture = Weather._soft_dot()
+	look.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	look.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	quad.material = look
+	burst.mesh = quad
+	add_child(burst)
+	return burst
 
 
 ## Oldest in use is reclaimed when the pool is dry, so a burst of shots degrades

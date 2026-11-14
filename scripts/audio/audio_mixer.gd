@@ -149,6 +149,9 @@ func loop(id: StringName, gain_db: float = -6.0) -> AudioStreamPlayer:
 	if dry or not available():
 		_remember({"id": id, "delay": 0.0, "gain": gain_db, "pan": SoundField.PAN_CENTRE,
 			"distance": -1.0, "bus": AMBIENCE, "loop": true})
+		# Said, as every other cue is (M18): the weather's beds are checked off this line.
+		if dry:
+			print("CUE %s loop %+.1fdB bus=%s" % [id, gain_db, AMBIENCE])
 		return null
 	var stream := SoundBank.stream(id)
 	if stream == null:

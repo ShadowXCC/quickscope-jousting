@@ -54,6 +54,11 @@ const SNORT_GAP_TICKS := 90
 ## that two horses on the line do not breathe in unison.
 const IDLE_SNORT_TICKS := 480
 const IDLE_SNORT_STAGGER := 240
+## How often the owl calls on a clear night, in ticks, and how far off in the wood it sits.
+const OWL_TICKS := 2220
+const OWL_M := 150.0
+## A roll from nearer than this is heard as a clap: the crack has not been eaten by the air yet.
+const CLAP_M := 1500.0
 
 var mixer: AudioMixer
 ## Lanes one of this machine's players is riding. Rebuilt by the arena, exactly
@@ -75,6 +80,9 @@ var _galloping := {}
 var _idle_snort := {}
 var _snorted := {}
 var _ambience: Array[AudioStreamPlayer] = []
+## The world the beds are for (M18), and the owl's last window.
+var _pick: WorldPick = null
+var _owl := -1
 
 
 func attach(sim: MatchSim, p_mixer: AudioMixer, views: Array[PlayerView]) -> void:
@@ -86,21 +94,103 @@ func attach(sim: MatchSim, p_mixer: AudioMixer, views: Array[PlayerView]) -> voi
 	sim.rounds_chambered.connect(_on_rounds_chambered)
 	sim.trigger_refused.connect(_on_trigger_refused)
 	sim.round_started.connect(_on_round_started)
+	_pick = sim.world_pick
 	_raise_ambience()
 
 
-## The wind and the gallery, started once and left running.
+## The beds: the wind and the gallery, and from M18 the weather and the hour.
 ##
 ## [b]Started here rather than at boot.[/b] They belong to the arena: the lobby
 ## and the armory are indoors as far as this game is concerned, and an ambience
 ## bed under a menu is the sound of a developer who found a loop and liked it.
+##
+## [b]Changed when the world does[/b] ([method set_world]), not when it is published: a rematch's
+## world is published while the final killcam plays and goes up behind a fade afterwards, and the
+## rain should start when it can be seen.
 func _raise_ambience() -> void:
 	if mixer == null:
 		return
-	for pair in [[SoundBank.WIND, WIND_DB], [SoundBank.CROWD, CROWD_DB]]:
+	for voice in _ambience:
+		voice.stop()
+		voice.queue_free()
+	_ambience.clear()
+	for pair: Array in beds_for(_pick):
 		var voice := mixer.loop(pair[0] as StringName, pair[1] as float)
 		if voice != null:
 			_ambience.append(voice)
+
+
+## The world now drawn (M18): its weather and hour choose the beds.
+func set_world(pick: WorldPick) -> void:
+	if pick != null and _pick != null and pick.weather == _pick.weather \
+			and pick.time_key() == _pick.time_key() and is_equal_approx(pick.intensity, _pick.intensity):
+		_pick = pick
+		return
+	_pick = pick
+	_raise_ambience()
+
+
+## What plays under a match in [param pick]'s weather and hour, as [code][id, dB][/code] pairs
+## (docs/DESIGN.md, "Time and weather"). A pure function, so the cue log and a unit test can both
+## ask it. With no world, the wind and the gallery, which is every match before M18.
+static func beds_for(pick: WorldPick) -> Array:
+	if pick == null:
+		return [[SoundBank.WIND, WIND_DB], [SoundBank.CROWD, CROWD_DB]]
+	var out: Array = []
+	var time := pick.time_key()
+	match pick.weather:
+		&"snow":
+			# The hush: muffled wind instead of the wind, and a quieter gallery.
+			out.append([SoundBank.HUSH, WIND_DB + 1.0])
+			out.append([SoundBank.CROWD, CROWD_DB - 6.0])
+		&"storm":
+			out.append([SoundBank.WIND, WIND_DB + 5.0])
+			out.append([SoundBank.STORM, -11.0])
+			out.append([SoundBank.CROWD, CROWD_DB - 2.0])
+		&"rain":
+			out.append([SoundBank.WIND, WIND_DB])
+			out.append([SoundBank.RAIN, -19.0 + 6.0 * pick.intensity])
+			out.append([SoundBank.CROWD, CROWD_DB])
+		_:
+			out.append([SoundBank.WIND, WIND_DB])
+			out.append([SoundBank.CROWD, CROWD_DB])
+	if pick.weather == &"clear" and (time == &"dawn" or time == &"noon"):
+		out.append([SoundBank.BIRDS, -19.0 if time == &"dawn" else -23.0])
+	if (time == &"night" or time == &"dusk") \
+			and (pick.weather == &"clear" or (pick.weather == &"rain" and pick.intensity < 0.5)):
+		out.append([SoundBank.CRICKETS, -21.0 if time == &"night" else -25.0])
+	if time != &"noon" or pick.weather == &"storm":
+		out.append([SoundBank.TORCH, -27.0])
+	return out
+
+
+## Lightning landed (M18, from [signal Weather.struck]): thunder from where it struck, delayed by
+## the distance as a rifle is. Close by, the clap; far off, the roll.
+func thunder(strike: Lightning.Strike, at: Vector3) -> void:
+	if mixer == null:
+		return
+	var here := ears()
+	if here.is_empty():
+		return
+	var ear := SoundField.nearest(at, here)
+	var near := strike.kind == Lightning.Kind.NEAR or at.distance_to(ear.origin) < CLAP_M
+	var id := SoundBank.THUNDER_CLAP if near else SoundBank.THUNDER_ROLL
+	mixer.play(id, SoundField.hear(at, ear, SoundBank.carry(id)))
+
+
+## The owl on a clear night, on a cadence of ticks every peer shares, from somewhere in the wood.
+func _hear_the_owl(here: Array[Transform3D]) -> void:
+	if _pick == null or _pick.weather != &"clear" or _pick.time_key() != &"night":
+		return
+	var window := floori(float(NetworkTime.tick) / float(OWL_TICKS))
+	var last := _owl
+	_owl = window
+	if last < 0 or window == last:
+		return
+	var bearing := float(posmod(window * 7919, 360)) * PI / 180.0
+	var where := Vector3(sin(bearing), 0.4, cos(bearing)) * OWL_M + Vector3(0.0, 8.0, 0.0)
+	mixer.play(SoundBank.OWL, SoundField.hear(where, SoundField.nearest(where, here),
+		SoundBank.carry(SoundBank.OWL)))
 
 
 ## Where this machine's ears are. One per player, in world space.
@@ -200,6 +290,7 @@ func _process(_delta: float) -> void:
 	var here := ears()
 	if here.is_empty():
 		return
+	_hear_the_owl(here)
 	for lane: int in _sim.mounts:
 		var mount: Mount = _sim.mounts[lane]
 		if mount == null:

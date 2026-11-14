@@ -833,6 +833,21 @@ func _dressing() -> void:
 	_towers()
 	_heraldry()
 	_pavilion()
+	_torch()
+
+
+## A torch on a post (M18): a timber post and an iron basket flaring open at the top, which the
+## flame stands in. The flame is not here - it is light, drawn by [Weather] only when the torches
+## are lit - so this is what a torch is at noon: a post with a basket on it.
+func _torch() -> void:
+	var torch := Forge.new()
+	torch.tube(along(Vector3.ZERO, Vector3(0.0, DressingSpec.TORCH_POST, 0.0),
+		[[0.0, 0.075, 0.075], [1.0, 0.06, 0.06]], SIDES), PAINT)
+	torch.tube(along(Vector3(0.0, DressingSpec.TORCH_POST - 0.06, 0.0),
+		Vector3(0.0, DressingSpec.TORCH_HEIGHT, 0.0), [
+			[0.0, 0.07, 0.07], [0.35, 0.10, 0.10],
+			[1.0, DressingSpec.TORCH_BASKET, DressingSpec.TORCH_BASKET]], SIDES), FIXED, true, true)
+	_save_prop(torch, DressingSpec.TORCH)
 
 
 ## The wood beyond the rails: a trunk and a faceted canopy over it.

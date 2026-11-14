@@ -9,7 +9,7 @@ class_name RulesPage
 ## devices, and the port) through [member on_go] and starts nothing itself.
 
 ## Row ids, in order: "team", "wins", "ammo", "rounds", "bots", "fill", "range", "free_ammo",
-## "landscape", "terrain" (M17), "port", "announce", "roster", "lan".
+## "landscape", "terrain" (M17), "weather", "time" (M18), "port", "announce", "roster", "lan".
 var rows := PackedStringArray()
 var rules := MatchRules.new()
 ## The main action's label id in lines.json ("ride", "host_go").
@@ -101,6 +101,16 @@ func _build() -> void:
 					func(v: String) -> void:
 						rules.terrain = v
 						_tick(), "The land around the field: rolled each match, or pinned"))
+			"weather":
+				add_row(UiKit.spinner("Weather", world_items(WorldPick.WEATHERS), rules.weather,
+					func(v: String) -> void:
+						rules.weather = v
+						_tick(), "Rolled each match, or pinned. Looks and sounds only"))
+			"time":
+				add_row(UiKit.spinner("Time", world_items(WorldPick.TIMES), rules.time_of_day,
+					func(v: String) -> void:
+						rules.time_of_day = v
+						_tick(), "Rolled each match, or pinned. Night is moonlit"))
 			"port":
 				var row := UiKit.text_field("Port", str(port), func(t: String) -> void:
 					if t.is_valid_int():

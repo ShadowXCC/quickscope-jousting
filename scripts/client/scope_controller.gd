@@ -65,6 +65,12 @@ func _process(delta: float) -> void:
 
 	var size := _rect.size
 	_material.set_shader_parameter(&"aspect", size.x / maxf(1.0, size.y))
+	# The weather on the glass (M18): drops in the rain, flakes in the snow, scaled by the
+	# Weather effects setting and gone with it Off.
+	var atm := Weather.current
+	var fall := atm.precipitation * SettingsApply.weather_scale() if atm != null else 0.0
+	_material.set_shader_parameter(&"drops", clampf(fall, 0.0, 1.0))
+	_material.set_shader_parameter(&"flakes", 1.0 if atm != null and atm.snowing else 0.0)
 
 	if rider == null or not is_instance_valid(rider) or rig == null:
 		_material.set_shader_parameter(&"blend", 0.0)

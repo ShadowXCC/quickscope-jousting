@@ -95,7 +95,7 @@ static func make(key: String) -> MenuPage:
 		"custom":
 			var cp := RulesPage.new()
 			cp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots", "range", "free_ammo",
-				"landscape", "terrain"])
+				"landscape", "terrain", "weather", "time"])
 			cp.rules = prefs().custom() if prefs() else MatchRules.new()
 			cp.on_go = func(p: RulesPage) -> void:
 				if prefs() != null:

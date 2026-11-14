@@ -55,6 +55,10 @@ const WOOD_FADE_M := 70.0
 
 ## The road's colour: trodden earth, under the scenery's ceiling like everything else.
 const ROAD := Color(0.42, 0.38, 0.31)
+## The lane and the road under snow (M18): a trodden track of churned snow and mud, so the lists
+## still read as a place horses ride (decided at planning).
+const TRODDEN := Color(0.60, 0.58, 0.56)
+const LAND_SHADER := preload("res://shaders/land.gdshader")
 
 ## Mountains carry their own haze rather than the gameplay fog, which would erase anything past
 ## 2 km (docs/DESIGN.md, "The world"): this is how thick it is, and how far up a mountain's foot
@@ -147,7 +151,7 @@ func adopt(built: Built) -> void:
 	var material := _land_material()
 	for pair: Array in built.land:
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, pair[1] as Array)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, pair[1] as Array, [], {}, LAND_FORMAT)
 		mesh.surface_set_material(0, material)
 		var node := MeshInstance3D.new()
 		node.name = pair[0] as String
@@ -158,8 +162,8 @@ func adopt(built: Built) -> void:
 		land.add_child(node)
 	if not built.road.is_empty():
 		var road := ArrayMesh.new()
-		road.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, built.road)
-		road.surface_set_material(0, _flat_vertex_material())
+		road.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, built.road, [], {}, LAND_FORMAT)
+		road.surface_set_material(0, material)
 		var node := MeshInstance3D.new()
 		node.name = "Road"
 		node.mesh = road
@@ -217,9 +221,11 @@ static func _patch(p: WorldPlan, x0: float, z0: float, x1: float, z1: float, cel
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var colours := PackedColorArray()
+	var winter := PackedByteArray()
 	verts.resize(tris * 3)
 	norms.resize(tris * 3)
 	colours.resize(tris * 3)
+	winter.resize(tris * 3 * 4)
 	var at := [0]
 	var salt := int(absf(x0) * 7.0 + absf(z0) * 13.0)
 	for j in nz:
@@ -232,29 +238,38 @@ static func _patch(p: WorldPlan, x0: float, z0: float, x1: float, z1: float, cel
 			var jitter := 0.975 + 0.05 * float(WorldPlan._hash2(i + salt, j, 7) % 1000) / 999.0
 			# Alternating diagonals, so the facets do not all lean one way.
 			if (i + j) % 2 == 0:
+				_winter(winter, at, _winter_colour(p, a, b, c, jitter))
 				_tri(verts, norms, colours, at, a, b, c, _land_colour(p, a, b, c, jitter))
+				_winter(winter, at, _winter_colour(p, a, c, d, jitter * 0.985))
 				_tri(verts, norms, colours, at, a, c, d, _land_colour(p, a, c, d, jitter * 0.985))
 			else:
+				_winter(winter, at, _winter_colour(p, a, b, d, jitter))
 				_tri(verts, norms, colours, at, a, b, d, _land_colour(p, a, b, d, jitter))
+				_winter(winter, at, _winter_colour(p, b, c, d, jitter * 0.985))
 				_tri(verts, norms, colours, at, b, c, d, _land_colour(p, b, c, d, jitter * 0.985))
 	if skirts:
 		var drop := cell * 0.75 + SKIRT_DEPTH
 		var shade := p.params.earth.darkened(0.25)
+		var shade_winter := p.params.winter_earth.darkened(0.25)
 		# -z edge, +z edge, -x edge, +x edge: each quad wound to face out of the patch, in the order
 		# a Forge box winds the same face.
 		for i in nx:
 			var q0 := Vector3(x0 + dx * i, heights[i], z0)
 			var q1 := Vector3(x0 + dx * (i + 1), heights[i + 1], z0)
+			_winter_quad(winter, at, shade_winter)
 			_quad(verts, norms, colours, at, q0 - Vector3(0, drop, 0), q1 - Vector3(0, drop, 0), q1, q0, shade)
 			var r0 := Vector3(x0 + dx * (i + 1), heights[nz * (nx + 1) + i + 1], z1)
 			var r1 := Vector3(x0 + dx * i, heights[nz * (nx + 1) + i], z1)
+			_winter_quad(winter, at, shade_winter)
 			_quad(verts, norms, colours, at, r0 - Vector3(0, drop, 0), r1 - Vector3(0, drop, 0), r1, r0, shade)
 		for j in nz:
 			var s0 := Vector3(x0, heights[(j + 1) * (nx + 1)], z0 + dz * (j + 1))
 			var s1 := Vector3(x0, heights[j * (nx + 1)], z0 + dz * j)
+			_winter_quad(winter, at, shade_winter)
 			_quad(verts, norms, colours, at, s0 - Vector3(0, drop, 0), s1 - Vector3(0, drop, 0), s1, s0, shade)
 			var t0 := Vector3(x1, heights[j * (nx + 1) + nx], z0 + dz * j)
 			var t1 := Vector3(x1, heights[(j + 1) * (nx + 1) + nx], z0 + dz * (j + 1))
+			_winter_quad(winter, at, shade_winter)
 			_quad(verts, norms, colours, at, t0 - Vector3(0, drop, 0), t1 - Vector3(0, drop, 0), t1, t0, shade)
 	built.triangles += tris
 	var arrays := []
@@ -262,7 +277,48 @@ static func _patch(p: WorldPlan, x0: float, z0: float, x1: float, z1: float, cel
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_COLOR] = colours
+	arrays[Mesh.ARRAY_CUSTOM0] = winter
 	return arrays
+
+
+## The format flag for a land surface: its winter colour rides in CUSTOM0 as four bytes a vertex.
+const LAND_FORMAT := Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+
+
+## Write [param colour] as the winter colour of the triangle about to be written at [param at].
+## Called before [method _tri], which moves [param at] on.
+static func _winter(winter: PackedByteArray, at: Array, colour: Color) -> void:
+	var k: int = at[0] * 4
+	var r := clampi(roundi(colour.r * 255.0), 0, 255)
+	var g := clampi(roundi(colour.g * 255.0), 0, 255)
+	var b := clampi(roundi(colour.b * 255.0), 0, 255)
+	for m in 3:
+		winter[k + m * 4] = r
+		winter[k + m * 4 + 1] = g
+		winter[k + m * 4 + 2] = b
+		winter[k + m * 4 + 3] = 255
+
+
+## The same for both triangles of a quad.
+static func _winter_quad(winter: PackedByteArray, at: Array, colour: Color) -> void:
+	_winter(winter, at, colour)
+	_winter(winter, [int(at[0]) + 3], colour)
+
+
+## What one facet of land is under snow (M18): the landscape's winter turf, lifting toward its far
+## colour with distance as the summer one does, rock showing on the steep faces, and the lane a
+## trodden track down the lists. The same jitter as [method _land_colour], so snow is faceted too.
+static func _winter_colour(p: WorldPlan, a: Vector3, b: Vector3, c: Vector3, jitter: float) -> Color:
+	var centre := (a + b + c) / 3.0
+	var out := p.outside_field(centre.x, centre.z)
+	var params := p.params
+	var colour := params.winter_turf.lerp(params.winter_far, smoothstep(150.0, 1500.0, out))
+	var n := (c - a).cross(b - a).normalized()
+	colour = colour.lerp(params.winter_earth, smoothstep(0.18, 0.40, 1.0 - n.y))
+	if p.layout != null and absf(centre.x) <= p.layout.lane_width \
+			and absf(centre.z) <= p.layout.lane_length * 0.5 + 30.0:
+		colour = TRODDEN
+	return Color(colour.r * jitter, colour.g * jitter, colour.b * jitter)
 
 
 static func _tri(verts: PackedVector3Array, norms: PackedVector3Array, colours: PackedColorArray,
@@ -306,15 +362,18 @@ static func _road_arrays(points: PackedVector3Array) -> Array:
 	var norms := PackedVector3Array()
 	var colours := PackedColorArray()
 	var segments := points.size() - 1
+	var winter := PackedByteArray()
 	verts.resize(segments * 6)
 	norms.resize(segments * 6)
 	colours.resize(segments * 6)
+	winter.resize(segments * 6 * 4)
 	var at := [0]
 	var w := WorldPlan.ROAD_HALF_WIDTH
 	for i in segments:
 		var p0 := points[i] + Vector3(0.0, 0.06, 0.0)
 		var p1 := points[i + 1] + Vector3(0.0, 0.06, 0.0)
 		# The road runs toward +z, so x - w is its left edge: (x0,z0), (x1,z0), (x1,z1), (x0,z1).
+		_winter_quad(winter, at, TRODDEN)
 		_quad(verts, norms, colours, at, p0 - Vector3(w, 0, 0), p0 + Vector3(w, 0, 0),
 			p1 + Vector3(w, 0, 0), p1 - Vector3(w, 0, 0), ROAD)
 	var arrays := []
@@ -322,22 +381,16 @@ static func _road_arrays(points: PackedVector3Array) -> Array:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_COLOR] = colours
+	arrays[Mesh.ARRAY_CUSTOM0] = winter
 	return arrays
 
 
-static func _land_material() -> StandardMaterial3D:
-	var m := _flat_vertex_material()
-	return m
-
-
-static func _flat_vertex_material() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	# The colours are written in sRGB, like every other colour in this project. Godot reads a vertex
-	# colour as linear unless told, which drew the first land half again as bright as its palette.
-	m.vertex_color_is_srgb = true
-	m.roughness = 1.0
-	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+## The land's material (M18): its colour and its winter colour per facet, under the world's snow
+## and wet. See shaders/land.gdshader, which also brings the sRGB vertex colours to linear - Godot
+## reads a vertex colour as linear unless told, which drew the first land half again too bright.
+static func _land_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = LAND_SHADER
 	return m
 
 

@@ -488,7 +488,18 @@ class Driver extends Node:
 			if t > 0:
 				await press(JOY_BUTTON_RIGHT_SHOULDER)
 			await _frames(4)
-			for c: Control in _settings_rows(page):
+			# By name, found afresh each time (M18): Quality at Low picks the weather's rows too and
+			# rebuilds the tab, which frees every row a list taken up front would still be holding.
+			var names: Array[String] = []
+			for row: Control in _settings_rows(page):
+				names.append(String(row.name))
+			for row_name: String in names:
+				var c: Control = null
+				for row: Control in _settings_rows(page):
+					if String(row.name) == row_name:
+						c = row
+				if not check(c != null, "the %s row is still there" % row_name):
+					continue
 				if c.name == "Window":
 					# Not here: a check that takes the user's screen fullscreen is a check nobody
 					# runs twice. Its round trip is the file's, which the unit suite covers.
@@ -551,6 +562,11 @@ class Driver extends Node:
 			"the menus' text is at %dx" % UiKit.body_scale())
 		check((UiKit.gamer() == ThemeDB.fallback_font) == got.plain_font, "plain font is %s" % got.plain_font)
 		check(MountView.colour_blind == got.colour_blind, "the lane colours follow colour-blind")
+		# The weather's two (M18): what the rain, the scope's drops and the torch pool read.
+		check(SettingsApply.weather_effects == got.weather_effects,
+			"the weather effects are %d" % SettingsApply.weather_effects)
+		check(SettingsApply.torch_shadows == got.torch_shadows, "torch shadows are %s" % got.torch_shadows)
+		check(SettingsApply.calm == got.reduced_flashing, "the lightning follows reduced flashing")
 		var still := got.menu_background == GameSettings.MenuBackground.STILL
 		check(boot().attract() != null and (boot().attract().sim() == null) == still,
 			"the menu background is %s" % ("a still" if still else "the live joust"))
