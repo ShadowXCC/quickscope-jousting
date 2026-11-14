@@ -488,32 +488,32 @@ class Driver extends Node:
 			if t > 0:
 				await press(JOY_BUTTON_RIGHT_SHOULDER)
 			await _frames(4)
-			# By name, found afresh each time (M18): Quality at Low picks the weather's rows too and
+			# By place, found afresh each time (M18): Quality at Low picks the weather's rows too and
 			# rebuilds the tab, which frees every row a list taken up front would still be holding.
-			var names: Array[String] = []
-			for row: Control in _settings_rows(page):
-				names.append(String(row.name))
-			for row_name: String in names:
-				var c: Control = null
-				for row: Control in _settings_rows(page):
-					if String(row.name) == row_name:
-						c = row
-				if not check(c != null, "the %s row is still there" % row_name):
-					continue
+			# Not by name - every slider row is called Slider.
+			var count := _settings_rows(page).size()
+			for i in count:
+				var rows := _settings_rows(page)
+				if not check(rows.size() == count, "the tab still has its %d rows" % count):
+					break
+				var c: Control = rows[i]
+				var label := String(c.accessibility_name) if String(c.accessibility_name) != "" \
+					else String(c.name)
 				if c.name == "Window":
 					# Not here: a check that takes the user's screen fullscreen is a check nobody
 					# runs twice. Its round trip is the file's, which the unit suite covers.
 					continue
 				var before := JSON.stringify(store.settings.to_dict())
 				await walk_to(c)
-				if c is CheckButton:
+				var is_check := c is CheckButton
+				if is_check:
 					await press(JOY_BUTTON_A)
 				else:
 					await press(JOY_BUTTON_DPAD_RIGHT)
 					if JSON.stringify(store.settings.to_dict()) == before:
 						await press(JOY_BUTTON_DPAD_LEFT)
 						await press(JOY_BUTTON_DPAD_LEFT)
-				check(JSON.stringify(store.settings.to_dict()) != before, "the pad changed %s" % c.name)
+				check(JSON.stringify(store.settings.to_dict()) != before, "the pad changed %s" % label)
 		await press(JOY_BUTTON_B)
 		await await_main()
 		var file := FileAccess.open(expect_path, FileAccess.WRITE)

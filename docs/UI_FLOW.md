@@ -153,6 +153,8 @@ Accessible descriptions come along with the port.
   **Built at M17 (v0.17.0):** the landscape and terrain are new every rematch (the weather and time
   roll too and are drawn from M18); the menu still rolls its own world each time the menus come
   up. tools/world_check.sh holds all four attract set-ups and the still to no edge in every world.
+  **Drawn from M18 (v0.18.0):** the weather and the hour roll with every rematch, the joust's
+  thunder and beds play under the menus (ducked with the rest), and the still has its rain too.
 
 ## 4. Pages
 
@@ -275,7 +277,7 @@ Presets (draft, the list settled at Start M14), each one press to ride:
   on purpose. **Built at M17 (v0.17.0):** Custom shows **Landscape and Terrain** (decided at Start
   M17); Weather and Time get their rows at M18, when they change something. The presets and
   Custom already carry Clear / Noon in their rules, and a Custom page saved before M17 is read as
-  Clear / Noon too.
+  Clear / Noon too. **Built at M18 (v0.18.0):** Custom shows all four rows.
 
 ### 4.5 The Armory
 
@@ -330,7 +332,7 @@ four-slider panel. Changes apply and save at once. CLI flags (`--volume`, `--mut
 |---|---|
 | **Controls** | Mouse aim, stick aim (today's), invert Y, scope: hold / toggle. **M16:** *Bindings*, a sub-page (**The Reins**) that remaps the riding and match actions for keyboard+mouse and for pad, with reset |
 | **Audio** | Master, Music, Effects (`Sfx`), Herald, Ambience, Menu sounds |
-| **Display** | Window mode, render scale (today it is the `--render-scale` flag only), vsync, FPS cap, quality preset, hip field of view (today's), menu background: live joust / still. **M18:** weather effects: full / reduced / off (particles, scope drops, sway; Low picks reduced), torch shadows on / off (off on Low) |
+| **Display** | Window mode, render scale (today it is the `--render-scale` flag only), vsync, FPS cap, quality preset, hip field of view (today's), menu background: live joust / still. **M18 (built, v0.18.0):** weather effects: full / reduced / off (particles, scope drops, sway; choosing Low sets reduced, and it can be turned back up), torch shadows on / off (choosing Low turns it off) |
 | **Gameplay & accessibility** | Menu text size, plain font, colour-blind lane colours, reduced flashing and shake (tames the MLG effects and the intro; **from M18 the lightning too**, as a soft glow rather than a flash), intro sting on/off |
 
 - **Storage:**
@@ -385,8 +387,8 @@ callouts ("Most no-scopes", "Horse's least favourite", from `lines.json`). It re
   once. A Duel, a practice and a command-line session read their own.
 - **The final killcam plays first.** Results that arrive while it runs wait for it, and so does the
   room page, which would cover it just the same.
-- **The conditions** (planned, M18): one small line under the score, for example
-  "Valley · Hills · Storm · Night".
+- **The conditions** (built at M18, v0.18.0): one small line under the score, for example
+  "Valley · Hills · Storm · Night". The host sends it in the results.
 
 ### 4.9 The lobby room (M15, built)
 
@@ -414,7 +416,7 @@ Pavilion**.
   chairs and tops a couch pair back up. **From M17** (planned at v0.16.3) the rules gain
   **Landscape, Terrain, Weather and Time**, each Random by default. The host resolves Random when
   the match begins, and everybody rides the same roll. **Built at M17 (v0.17.0):** the room shows
-  the **Landscape and Terrain** rows (Weather and Time from M18). A pinned row takes effect at once,
+  the **Landscape and Terrain** rows (Weather and Time from M18 - built at v0.18.0). A pinned row takes effect at once,
   so the arena behind the room changes to what will be ridden, behind a fade; the summary names
   what is pinned ("1v1 · first to 3 · … · Valley · Hills").
 - **Chat:**
@@ -460,7 +462,7 @@ Pavilion**.
 "REINED IN" stays. It is restyled into the theme and keeps its behaviour (freeze offline,
 overlay online). Its buttons are **RIDE ON**, **THE TINKERER** (the shared Settings, §4.6),
 **LEAVE THE LISTS** and **RAGE QUIT** (draft). From M15 a room's online match adds **SAY
-SOMETHING**, the chat page (§4.9). **From M18** (planned) a small line names the match's
+SOMETHING**, the chat page (§4.9). **From M18** (built, v0.18.0) a small line names the match's
 conditions, as on the results page (§4.8).
 
 ## 5. Closed sessions
@@ -479,7 +481,7 @@ is over the arena (`TournamentGrounds.menu_line`). The match lines are unchanged
 DESIGN.md's Discord row, a status never shows an address or a peer's name.
 `Discord._describe` asks Boot for `menu_line()`, the line of the
 `MenuStack`'s top page (`MenuPage.discord`, from `lines.json`). The attract mode is not a match (§3).
-**From M18** (planned) the match's mode line ends with its weather and time, for example
+**From M18** (built, v0.18.0) the match's mode line ends with its weather and time, for example
 "Practice 1v1 · Knight bots · Storm, night".
 
 ## 7. What changes for the checks
@@ -499,4 +501,4 @@ As built at M14, and changed at M15 where it says:
 | **New at M16:** `tools/knight_check.sh` | M16's done-when: a version 1 save migrated on boot and kept as `.v1`; by pad, a profile renamed on the on-screen keyboard, another made, given an honorific and made seat 1's, a third struck out after a confirm, and all of it found by a fresh process; bindings rebound by pad (a clash swapping) that ride a keyboard player's and a pad player's horse after a restart while the old inputs do nothing; Walnut earned in a real match of people over 80 ms / 5% and refused one kill short; a practice title announced on the Reckoning with the airhorn. `tools/menu_shots.sh` shoots the showcase whole, in close-up and with a locked camo tried on (44 pictures) |
 | **New at M15:** `tools/room_check.sh` | M15's done-when: four processes at 80 ms / 5% - a room found by LAN discovery, chat, a live rule change, a ridden match, the same results everywhere, a rematch, a spectating late joiner who is kicked and barred, and "The host fled" |
 | **Planned for M17:** `tools/world_check.sh`, `tools/world_shots.sh` | No edge on screen from any rider, scope, attract or spectator camera in all 12 worlds; the same seed builds the same world on two peers; a rematch rebuilds within budget. `menu_check`'s rule comparison keeps working because the four new rows stay "random" until the host resolves them |
-| **Planned for M18:** `tools/weather_check.sh`, `tools/weather_shots.sh` | A rider reads at 500 m in all 16 weather and time combinations; lightning matches on two peers and in a killcam; the new settings survive a restart |
+| **M18 (v0.18.0):** `tools/weather_check.sh`, `tools/weather_shots.sh` | A rider reads at 500 m in all 16 weather and time combinations (at least 70% of its clear-noon contrast); lightning matches on two peers and in a killcam; the beds are in the cue log; the new settings survive a restart (`menu_check`) |

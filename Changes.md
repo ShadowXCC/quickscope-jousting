@@ -1,5 +1,81 @@
 # Changes
 
+## 0.18.0 - M18: time and weather (2026-11-14)
+
+Every match now has an hour and a weather, rolled with the world: dawn,
+noon, dusk or night, in clear skies, rain, a storm or snow. It changes how
+the world looks and sounds, never a shot.
+
+**The hour**
+- Dawn and dusk put a low sun across the lane, so nobody rides into it and
+  long shadows fall over the lists. The skies glow gold and red.
+- Night is bright and moonlit: stars, silver-blue moonlight, and the
+  banners and pennants glow in their lane colours.
+- Torches stand every 50 m down both rails. They burn at dawn, dusk, night
+  and in storms, flicker, throw embers, and the nearest throw shadows.
+
+**The weather**
+- Rain and snow fall around you, light, steady or heavy, rolled per match.
+  The air thickens a little, never enough to hide a rider.
+- Rain darkens the ground and leaves puddles. Rounds splash into it.
+- Snow turns the land, the trees, the roofs and the mountains white, lies
+  on top of the lists and the rails, and leaves the lane a trodden track.
+  Rounds puff powder.
+- Storms bring lightning about once a pass: flashes that light the field,
+  bolts over the horizon, and now and then a strike on a tree or tower
+  near the field. A struck tree burns, then smoulders. Thunder arrives
+  late, from where the bolt landed. Every player and every killcam sees
+  the same bolt.
+- Drops and flakes land on the scope glass, never on the reticle.
+- Trees, pennants and banners sway in the wind, harder in a storm.
+- Horses' breath steams in the cold, and their hooves throw spray in the
+  rain and powder in the snow.
+
+**The sound**
+- New beds: rain, a storm, birdsong by day, crickets and an owl at night,
+  the torches' crackle, and a snow hush in place of the wind.
+- Thunder claps close by and rolls far off.
+
+**Choosing it**
+- Weather and Time are rules now, beside Landscape and Terrain: Random by
+  default, pinnable on Custom and in the lobby room. The odds: Clear 40,
+  Rain 25, Snow 20, Storm 15; Noon 40, Dawn, Dusk and Night 20 each.
+- The pause menu and the results page name the conditions:
+  "Valley · Hills · Storm · Night". Discord ends the mode line with them:
+  "Practice 1v1 · Knight bots · Storm, night".
+
+**Settings**
+- Display › Weather effects: Full, Reduced or Off (the rain and snow, the
+  drops on the scope, the sway). Choosing the Low preset picks Reduced.
+- Display › Torch shadows: on or off. Choosing Low turns it off.
+- Reduced flashing now also softens lightning to a slow glow, without the
+  bolt.
+
+**For the endless mode, built and tested but not used by matches**
+- The hour runs on a continuous clock, and the weather and hour can ease
+  into new ones over any number of seconds (a storm rolling in).
+
+**Verified**
+- `tools/weather_check.sh`, M18's done-when. Every hour, weather and
+  intensity builds (48). Two real processes see the same storm, bolt for
+  bolt. Five matches' sound logs carry the right beds. In all 16
+  combinations at the heaviest fall, the far rider at the 500 m opening
+  pass keeps at least 70% of the contrast it has at a clear noon: worst
+  74% (a dawn storm, through the scope) and 82% (noon rain, at the hip).
+  At night the glowing banner reads 1.7 to 5.7 times better than at noon.
+  A storm at night ridden to a kill: 402 killcam frames, every one showing
+  the flash its tick had, and no thunder repeated.
+- `tools/weather_shots.sh` shot all 16 from seven views, and the pictures
+  were looked at. They found four things no check could: white clouds on a
+  black night, puddles like sheets of paper, flames burning white, and
+  torch views that framed no torch.
+- `tools/world_check.sh` still passes: no edge in 876 frames. A world now
+  takes up to 194 ms to compute off the frame (budget 400) and 16 ms to put
+  up (budget 40).
+- `perf_check` gains storm-at-night arms and rides the rest in a clear noon.
+  On an RTX 3080 a storm at night costs 0.10 ms of GPU at one view and
+  0.18 ms at two. The Deck number is still owed.
+
 ## 0.17.0 - M17: the wider world (2026-11-14)
 
 The lists no longer float in a grey void. Every match is ridden in a world
