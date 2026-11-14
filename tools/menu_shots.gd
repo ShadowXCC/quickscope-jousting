@@ -56,6 +56,16 @@ class Driver extends Node:
 			print("[shot] done: %d (stopped at %s)" % [_count, name])
 			get_tree().quit()
 
+	## A real move of the mouse to the middle of `c`, as the window would deliver it. The cursor
+	## itself is not warped: the shot is of the menu, and the desk's own mouse is left alone.
+	func _hover(c: Control) -> void:
+		var m := InputEventMouseMotion.new()
+		m.position = c.get_global_rect().get_center()
+		m.global_position = m.position
+		m.relative = Vector2(6, 0)
+		get_viewport().push_input(m)
+		await _wait(0.3)
+
 	func _open(route: Array) -> MenuPage:
 		var boot := _boot()
 		boot.stack().clear()
@@ -74,9 +84,17 @@ class Driver extends Node:
 			await _shot("intro-slam")
 			await _wait(0.85)
 			await _shot("intro-wordmark")
-			(intro as IntroSting).finish()
+			# On the way out (v0.16.1): the backdrop part lifted and the emblem already gone, so
+			# nothing of the logo hangs over the main menu.
+			await _wait(IntroSting.LENGTH - IntroSting.FADE + 0.1 - 1.18)
+			await _shot("intro-exit")
+			if is_instance_valid(intro):
+				(intro as IntroSting).finish()
 		await _wait(2.0)
 		await _shot("main-menu")
+		# The mouse moves the focus (v0.16.1): a cursor over THE LISTS lights it, as the d-pad would.
+		await _hover(boot.main_menu().buttons["lists"])
+		await _shot("main-menu-hover")
 		# A knight worth photographing (M16): an honorific, a title, a camo earned and one half way.
 		_knight()
 		# Back from the Armory, the way the badge learns about a change.
@@ -92,6 +110,12 @@ class Driver extends Node:
 			_open(route)
 			await _wait(0.5)
 			await _shot(String(route[-1]))
+		# A tile page under the mouse: Same Couch lit by the cursor, the page having opened on
+		# Open Field (v0.16.1).
+		var lists := _open(["lists"]) as TilePage
+		await _wait(0.5)
+		await _hover(lists.tile("couch"))
+		await _shot("lists-hover")
 		# A locked tile, pressed: the buzz, the shake and a joke.
 		var ride := _open(["ride_alone"]) as TilePage
 		await _wait(0.4)

@@ -154,7 +154,7 @@ func _show_room() -> void:
 func _crumbs() -> PackedStringArray:
 	if room.local:
 		return PackedStringArray(["Multiplayer", "Local", "Pavilion"])
-	return PackedStringArray(["Multiplayer", "Online casual", "Pavilion"])
+	return PackedStringArray(["Multiplayer", "Private", "Pavilion"])
 
 
 # --- The results ---

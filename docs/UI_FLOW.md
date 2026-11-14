@@ -18,7 +18,7 @@ in `resources/ui/lines.json` - M16's knights' titles among them.
 - **The joust never stops.** The attract-mode joust (§3) runs behind every page, dimmed and
   blurred. The main menu shows it least dimmed.
 - **Breadcrumb** at the top of each page, using the plain names joined by " › ":
-  "Multiplayer › Online casual › Host".
+  "Multiplayer › Private › Host".
 - **Prompt bar** at the bottom of each page: what the buttons do, as glyphs for the
   last-used device (§2.4).
 - **Back:** cancel (Esc, pad B) goes back one page from anywhere. Each page also keeps a Back
@@ -27,6 +27,11 @@ in `resources/ui/lines.json` - M16's knights' titles among them.
   the page above it closes (nOSS `MenuStack`).
 - **Pad, keyboard and mouse everywhere.** Every page has wrapping focus, and nothing needs a
   mouse. Today only the pause menu can be driven by a pad.
+- **The mouse moves the focus** (v0.16.1): pointing at a control focuses it, with the move tick
+  and the hitmarker a d-pad step gives, in every menu - the main menu, every page, the lobby room,
+  the results and the pause menu. There is only ever one highlight, the neon focus. Only a real
+  move does it (not a page rebuilt under a resting cursor), and not with a button held, the mouse
+  captured, a field being typed in, or The Reins waiting for a key.
 - **Short text** (CLAUDE.md). All joke copy lives in one data file, `resources/ui/lines.json`,
   so it can be pruned without touching code. Claude drafts it and the user reviews it.
 - **The reference screen is the Deck's 1280×800.** Pages scale with the window's width, the
@@ -117,9 +122,13 @@ Accessible descriptions come along with the port.
 
 ## 3. Launch, and the attract mode
 
+0. **No engine splash** (v0.16.1): `boot_splash/show_image` is off, so the window is the
+   house near-black until the first frame.
 1. **Intro sting, about 3 s:** the emblem slams in, the airhorn sounds, sparkles, and the
    wordmark appears in pixel blackletter with a rainbow outline. Any input skips it. It
-   does not play when returning from a match, and Settings can turn it off (§4.6).
+   does not play when returning from a match, and Settings can turn it off (§4.6). **On the way
+   out the emblem and the wordmark go first** (v0.16.1), and only then does the backdrop lift, so
+   the logo never hangs over the main menu.
 2. **Main menu,** with the attract joust already riding behind it.
 
 **The attract mode:**
@@ -193,9 +202,14 @@ their title (M16) - and a small version string in another.
 
 | Tile | Subtitle | State |
 |---|---|---|
+| **CASUAL JOUST** | Online casual · matchmaking | Locked (v0.16.1): the casual form of Ranked; needs matchmaking and Steam (M10), but no server-validated stats, being unranked |
+| **RANKED JOUST** (draft) | Online comp · matchmaking | Locked: needs matchmaking, Steam (M10) and server-validated stats (`ServerProgressionStore`) |
+| **OPEN FIELD** (draft) | Online · host or join | Live. Its breadcrumb is **Private** from v0.16.1 ("Multiplayer › Private › Host"), since "Online casual" is Casual Joust's now |
 | **SAME COUCH** (draft) | Local · two players, one screen | Live |
-| **OPEN FIELD** (draft) | Online casual · host or join | Live |
-| **RANKED JOUST** (draft) | Online comp | Locked: needs matchmaking, Steam (M10) and server-validated stats (`ServerProgressionStore`) |
+
+- **The order** (settled at v0.16.1): matchmaking first, as shooters lead with it, though both
+  are locked. **The page opens on OPEN FIELD**, the first tile that goes somewhere; coming back
+  from a match still focuses the last pick (`MenuMemory`).
 
 **Same Couch:**
 - **M14:** a *Squire up* page claims devices: whoever is driving the menus holds slot 0 (the

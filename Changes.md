@@ -1,5 +1,48 @@
 # Changes
 
+## 0.16.1 - the mouse lights the menus, and no Godot splash (2026-11-13)
+
+A polish batch: hover feedback, a cleaner launch, and a locked Casual Joust.
+
+**The mouse moves the focus**
+- Pointing at a button, tile, row, slider or field focuses it, with the
+  same tick and hitmarker as a d-pad step. One highlight, the neon focus.
+- Everywhere: the main menu, every page, the lobby room, the results and
+  the pause menu. One hook in `MenuStack`, which all of them sit on.
+- Only a real mouse move does it. A row rebuilt under a resting cursor
+  never takes a pad player's focus. Nor does a held button (a slider
+  drag), a captured mouse (aiming), a field being typed in, or The Reins
+  waiting for a key.
+
+**A cleaner launch**
+- No Godot boot splash: the window stays the house near-black until the
+  first frame.
+- The intro's emblem and wordmark leave first; the backdrop lifts after.
+  The logo no longer hangs over the main menu.
+
+**The Lists**
+- New, locked: **CASUAL JOUST**, "Online casual · matchmaking", the casual
+  form of Ranked. Three jokes drafted in `lines.json` for review.
+- Order: Casual, Ranked, Open Field, Same Couch. The page opens on Open
+  Field, the first tile that goes anywhere.
+- RANKED JOUST reads "Online comp · matchmaking". OPEN FIELD reads
+  "Online · host or join", and its breadcrumb is now **Private**
+  ("Multiplayer › Private › Host").
+
+**Checks**
+- `tools/run_tests.sh`: 190 scripts, 653 gdUnit4 cases (12 new: hover,
+  The Lists' order and focus, the intro's exit, the splash off). Every
+  other section passes, the menu, room and knight walks among them.
+- One miss: the 250 ms shot check fell under its hit floor (8 of 12) inside
+  the suite, as it did on v0.14.0 and at M15. Alone it passed 3 of 3
+  (11/12, 10/11, 9/12). Its harness is a bare node with no menus in it.
+- The held-button, typed-field and Reins guards were each broken on
+  purpose, one at a time, and each failed its own test. The real-move
+  guard is a backstop: a still motion never reached the hover without
+  it either. The captured-mouse guard has no headless test.
+- `tools/menu_shots.sh`: 47 pictures, looked at. New: the intro on its
+  way out (no logo), the main menu and The Lists under the mouse.
+
 ## 0.16.0 - M16: the Armory rework and rebinding (2026-11-13)
 
 The Armory becomes a knight's own page, camos are earned now, and every

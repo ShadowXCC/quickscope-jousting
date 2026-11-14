@@ -686,7 +686,7 @@ func _show_connecting() -> void:
 	stack.sound.use(_mixer)
 	var page := MenuPage.new()
 	page.title = Lines.title("connecting")
-	page.crumbs = PackedStringArray(["Multiplayer", "Online casual", "Join", "Connecting"])
+	page.crumbs = PackedStringArray(["Multiplayer", "Private", "Join", "Connecting"])
 	page.back_text = "Turn back"
 	page.discord = "Joining a joust"
 	page.dim = 0.85

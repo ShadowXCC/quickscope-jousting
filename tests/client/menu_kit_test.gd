@@ -6,6 +6,8 @@ extends GdUnitTestSuite
 ## to ask without a window or a session.
 
 var _stack: MenuStack
+## The root's size before a hover test widened it, to put back after.
+var _root_was := Vector2i.ZERO
 
 
 func before_test() -> void:
@@ -15,6 +17,9 @@ func before_test() -> void:
 
 func after_test() -> void:
 	Lines.forget()
+	if _root_was != Vector2i.ZERO:
+		get_tree().root.size = _root_was
+		_root_was = Vector2i.ZERO
 
 
 # --- The stack ---
@@ -79,12 +84,12 @@ func test_every_key_builds_a_page_with_a_title_a_breadcrumb_and_a_status() -> vo
 
 
 func test_the_breadcrumb_uses_the_plain_names() -> void:
-	assert_str(" › ".join(MenuPages.crumbs_for("host"))).is_equal("Multiplayer › Online casual › Host")
+	assert_str(" › ".join(MenuPages.crumbs_for("host"))).is_equal("Multiplayer › Private › Host")
 
 
 func test_every_tile_has_words_in_lines_json() -> void:
 	for id: String in ["ride_alone", "lists", "yard", "armory", "tinkerer", "rage_quit", "duel",
-			"long_ride", "tourney", "couch", "open_field", "ranked", "host", "join", "pell",
+			"long_ride", "tourney", "couch", "open_field", "casual", "ranked", "host", "join", "pell",
 			"moving", "spar", "custom", "squire", "knight", "champion", "ride", "host_go",
 			"join_go", "couch_next", "resume", "leave", "ready", "unready", "start", "leave_room",
 			"close_room", "fill_bots", "kick", "chat", "to_room", "ride_again", "change_setup",
@@ -95,8 +100,25 @@ func test_every_tile_has_words_in_lines_json() -> void:
 		assert_str(words[1]).override_failure_message("%s has no line in lines.json" % id).is_not_empty()
 
 
+## The Lists (v0.16.1): matchmaking first, both locked, and the page opens on the first tile that
+## goes somewhere.
+func test_the_lists_lead_with_matchmaking_and_open_on_open_field() -> void:
+	_wide_root()
+	var page := MenuPages.make("lists") as TilePage
+	_stack.push(page)
+	await _frames(3)
+	var ids: Array = []
+	for c in page.body.get_children():
+		if c is Button:
+			ids.append(String(c.get_meta(&"id")))
+	assert_array(ids).is_equal(["casual", "ranked", "open_field", "couch"])
+	assert_bool(bool(page.tile("casual").get_meta(&"locked"))).is_true()
+	assert_bool(bool(page.tile("ranked").get_meta(&"locked"))).is_true()
+	assert_object(get_viewport().gui_get_focus_owner()).is_same(page.tile("open_field"))
+
+
 func test_every_locked_tile_has_a_joke() -> void:
-	for id: String in ["long_ride", "tourney", "ranked"]:
+	for id: String in ["long_ride", "tourney", "casual", "ranked"]:
 		assert_int(Lines.list("locked.%s" % id).size()).is_greater(0)
 
 
@@ -198,3 +220,189 @@ func test_the_drop_lands_on_the_next_bar_and_holds() -> void:
 	var count := music.events.size()
 	music.drop()
 	assert_int(music.events.size()).is_equal(count)
+
+
+# --- The mouse moves the focus (v0.16.1) ---
+
+## Held the focus whatever the mouse does: the Reins waiting for a key, in miniature.
+class HeldPage extends MenuPage:
+	func holds_focus() -> bool:
+		return true
+
+
+## A headless root is 64x64 (see tests/menu/menu_check.gd); nothing lays out in that.
+func _wide_root() -> void:
+	if _root_was == Vector2i.ZERO:
+		_root_was = get_tree().root.size
+	get_tree().root.size = Vector2i(1280, 800)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await await_idle_frame()
+
+
+## Two buttons as the stack's base, the first focused: the main menu's column, in miniature.
+func _column() -> Array[Button]:
+	_wide_root()
+	var box := auto_free(VBoxContainer.new()) as VBoxContainer
+	box.position = Vector2(100, 100)
+	add_child(box)
+	var out: Array[Button] = []
+	for text: String in ["One", "Two"]:
+		var b := Button.new()
+		b.text = text
+		b.custom_minimum_size = Vector2(240, 48)
+		box.add_child(b)
+		out.append(b)
+	_stack.base = [box]
+	await _frames(2)
+	out[0].grab_focus()
+	return out
+
+
+func _move_to(at: Vector2, mask := 0) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = at
+	m.global_position = at
+	m.relative = Vector2(4, 0)
+	m.button_mask = mask
+	get_viewport().push_input(m)
+	await _frames(2)
+
+
+func _middle(c: Control) -> Vector2:
+	return c.get_global_rect().get_center()
+
+
+func _focus() -> Control:
+	return get_viewport().gui_get_focus_owner()
+
+
+func test_the_mouse_moves_the_focus_to_what_it_is_over() -> void:
+	var col := await _column()
+	await _move_to(_middle(col[1]))
+	assert_object(_focus()).is_same(col[1])
+	await _move_to(_middle(col[0]))
+	assert_object(_focus()).is_same(col[0])
+
+
+## Empty space leaves the focus where it was.
+func test_the_mouse_over_nothing_leaves_the_focus_alone() -> void:
+	var col := await _column()
+	await _move_to(Vector2(900, 600))
+	assert_object(_focus()).is_same(col[0])
+
+
+## The lobby room rebuilds its rows under a resting cursor; only a move may take the focus.
+func test_a_button_built_under_a_resting_cursor_does_not_take_the_focus() -> void:
+	var col := await _column()
+	await _move_to(Vector2(700, 300))
+	var late := auto_free(Button.new()) as Button
+	late.text = "Late"
+	late.position = Vector2(650, 280)
+	late.size = Vector2(120, 48)
+	add_child(late)
+	_stack.base.append(late)
+	await _frames(3)
+	# And a motion that goes nowhere, as the engine sends on a warp or a change of mouse mode.
+	var still := InputEventMouseMotion.new()
+	still.position = Vector2(700, 300)
+	still.global_position = still.position
+	get_viewport().push_input(still)
+	await _frames(2)
+	assert_object(_focus()).is_same(col[0])
+
+
+## A slider being dragged keeps the focus however far the cursor wanders.
+func test_a_held_button_keeps_the_focus() -> void:
+	var col := await _column()
+	await _move_to(_middle(col[1]), MOUSE_BUTTON_MASK_LEFT)
+	assert_object(_focus()).is_same(col[0])
+
+
+func test_a_field_being_typed_in_keeps_the_focus() -> void:
+	var col := await _column()
+	var field := LineEdit.new()
+	field.custom_minimum_size = Vector2(240, 40)
+	col[0].get_parent().add_child(field)
+	await _frames(2)
+	field.grab_focus()
+	field.edit()
+	assert_bool(field.is_editing()).is_true()
+	await _move_to(_middle(col[1]))
+	assert_object(_focus()).is_same(field)
+
+
+func test_a_page_that_holds_the_focus_keeps_it() -> void:
+	_wide_root()
+	var page := HeldPage.new()
+	page.title = "Held"
+	_stack.push(page)
+	var a := page.add_row(UiKit.button("A", func() -> void: pass)) as Button
+	var b := page.add_row(UiKit.button("B", func() -> void: pass)) as Button
+	page.chain(false)
+	await _frames(3)
+	a.grab_focus()
+	await _move_to(_middle(b))
+	assert_object(_focus()).is_same(a)
+
+
+## The Reins hold it exactly while they wait for a key.
+func test_the_reins_hold_the_focus_while_capturing() -> void:
+	var reins := BindingsPage.new()
+	assert_bool(reins.holds_focus()).is_false()
+	reins._capture = {"action": &"fire"}
+	assert_bool(reins.holds_focus()).is_true()
+	reins.free()
+
+
+func test_the_mouse_moves_the_focus_on_a_page_of_tiles() -> void:
+	_wide_root()
+	var page := MenuPages.make("lists") as TilePage
+	_stack.push(page)
+	await _frames(3)
+	assert_object(_focus()).is_same(page.tile("open_field"))
+	await _move_to(_middle(page.tile("couch")))
+	assert_object(_focus()).is_same(page.tile("couch"))
+	# A locked tile is focusable so it can be read, by mouse as by pad.
+	await _move_to(_middle(page.tile("casual")))
+	assert_object(_focus()).is_same(page.tile("casual"))
+
+
+## The labels on a plaque pass the mouse to the plaque; only the current tab is a target.
+func test_what_the_mouse_would_focus() -> void:
+	_wide_root()
+	var plaque := auto_free(UiKit.plaque("RIDE", "Single player", Callable())) as Button
+	add_child(plaque)
+	var tabs := auto_free(TabRow.new(PackedStringArray(["One", "Two"]))) as TabRow
+	add_child(tabs)
+	await _frames(2)
+	assert_object(MenuStack.hover_target(plaque.get_node(^"Text/Name") as Control)).is_same(plaque)
+	assert_object(MenuStack.hover_target(tabs.button(0))).is_same(tabs.button(0))
+	assert_object(MenuStack.hover_target(tabs.button(1))).is_null()
+	assert_object(MenuStack.hover_target(null)).is_null()
+
+
+# --- The way in (v0.16.1) ---
+
+## No engine logo before the game's own: the window is the house near-black until the first frame.
+func test_the_godot_splash_is_off() -> void:
+	assert_bool(bool(ProjectSettings.get_setting("application/boot_splash/show_image", true))).is_false()
+
+
+## The intro's emblem and wordmark are gone before the backdrop starts to lift, so the logo never
+## hangs half-seen over the main menu.
+func test_the_intro_art_leaves_before_the_backdrop() -> void:
+	var intro := auto_free(IntroSting.new()) as IntroSting
+	add_child(intro)
+	intro.set_process(false)
+	intro._process(IntroSting.LENGTH - IntroSting.FADE - IntroSting.ART_OUT - 0.05)
+	assert_float(intro._emblem.modulate.a).is_equal_approx(1.0, 0.001)
+	assert_float(intro._word.modulate.a).is_equal_approx(1.0, 0.001)
+	assert_float(intro.modulate.a).is_equal_approx(1.0, 0.001)
+	# Just past where the backdrop starts to go: the art is already out.
+	intro._process(IntroSting.ART_OUT + 0.06)
+	assert_float(intro._emblem.modulate.a).is_equal(0.0)
+	assert_float(intro._word.modulate.a).is_equal(0.0)
+	assert_float(intro.modulate.a).is_greater(0.9)

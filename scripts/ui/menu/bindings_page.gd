@@ -139,6 +139,11 @@ func capturing() -> bool:
 	return not _capture.is_empty()
 
 
+## The mouse does not move the focus off the cell waiting for a key (v0.16.1).
+func holds_focus() -> bool:
+	return capturing()
+
+
 func _prompt() -> void:
 	var name := Lines.line("actions", String(_capture.action))
 	if int(_capture.column) == Bindings.Column.KEYS:

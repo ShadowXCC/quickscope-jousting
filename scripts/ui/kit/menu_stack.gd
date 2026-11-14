@@ -8,7 +8,9 @@ class_name MenuStack
 ##   changes size (UiKit.refit);
 ## - [b]the voice[/b] ([member sound]): a move on every focus change, a tick on every press;
 ## - [b]the MLG layer[/b] ([UiFx]): a hitmarker where the focus lands and a flash on a press;
-## - [b]which glyphs to show[/b]: every input passing through notes its device (Glyphs.note).
+## - [b]which glyphs to show[/b]: every input passing through notes its device (Glyphs.note);
+## - [b]the mouse moves the focus[/b] (v0.16.1): pointing at a control focuses it, so there is only
+##   ever one highlight, and it ticks and hitmarks the way a d-pad move does ([method _hover]).
 ##
 ## The base - the main menu's own column, or the pause menu's - is shown while no page is up.
 
@@ -50,6 +52,11 @@ func _ready() -> void:
 
 func _input(event: InputEvent) -> void:
 	Glyphs.note(event)
+	var motion := event as InputEventMouseMotion
+	if motion != null and motion.relative != Vector2.ZERO and motion.button_mask == 0:
+		# Deferred: this runs before the GUI has seen the motion, so what is under the cursor is
+		# still what was under it last time.
+		_hover.call_deferred()
 	# [b]A key or a pad puts a tooltip away before the GUI sees the press (M15).[/b] A tooltip is
 	# a popup, and a popup closes on ui_cancel and swallows it - so a pad player's first Back did
 	# nothing whenever one was up. And one is up more often than a cursor moves: a page lays itself
@@ -181,12 +188,62 @@ func _restore(id: int, page: Control) -> void:
 		refocus_base.call()
 
 
+## [b]The mouse moves the focus (v0.16.1).[/b] Hover used to change nothing a player could see:
+## the theme kept the neon for the focus alone, so a resting mouse would not read as a second one.
+## Now the control under a moving cursor takes the focus, and the one highlight follows whichever
+## of the mouse, the keys and the pad moved last; the tick and the hitmarker come from
+## [method _on_focus_changed], as they do for a d-pad move.
+##
+## Only on a real move, called from [method _input]: the lobby room rebuilds its rows under a
+## resting cursor on every chat line, and a pad player's focus must not jump to whatever lands
+## there. And not with a button held (a slider being dragged keeps it), not while the mouse is
+## captured (it is aiming), not away from a field being typed in, and not while the page on top
+## holds the focus ([method MenuPage.holds_focus]: the Reins waiting for a key).
+func _hover() -> void:
+	if not is_inside_tree() or not is_visible_in_tree() or Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		return
+	var page := top() as MenuPage
+	if page != null and page.holds_focus():
+		return
+	var target := hover_target(get_viewport().gui_get_hovered_control())
+	if target == null or target.has_focus() or not _owns(target):
+		return
+	var focus := UiKit.focus_owner(self)
+	if focus is LineEdit and (focus as LineEdit).is_editing():
+		return
+	target.grab_focus()
+
+
+## What the mouse over `c` would focus: the nearest control at or above it that the d-pad could
+## reach. A tab other than the current one is left to its own hover tint - the bumpers and a click
+## change tabs, and only the current tab is in a page's focus chain.
+static func hover_target(c: Control) -> Control:
+	while c != null:
+		if c is ScrollBar:
+			return null
+		if c.focus_mode != Control.FOCUS_NONE and (c is BaseButton or c is Range or c is LineEdit) \
+				and c.is_visible_in_tree():
+			if c is BaseButton and (c as BaseButton).disabled:
+				return null
+			var tabs := c.get_parent().get_parent() as TabRow if c.get_parent() != null else null
+			if tabs != null and tabs.button() != c:
+				return null
+			return c
+		c = c.get_parent() as Control
+	return null
+
+
+## Whether `c` is on one of this stack's pages or its base.
+func _owns(c: Control) -> bool:
+	return is_ancestor_of(c) or base.any(func(b: CanvasItem) -> bool:
+		return is_instance_valid(b) and b.is_ancestor_of(c))
+
+
 func _on_focus_changed(c: Control) -> void:
 	if c == null or not c.is_visible_in_tree():
 		return
 	# Its pages, or its base (the main menu's buttons, the pause menu's panel).
-	if not is_ancestor_of(c) and not base.any(func(b: CanvasItem) -> bool:
-			return is_instance_valid(b) and b.is_ancestor_of(c)):
+	if not _owns(c):
 		return
 	sound.move()
 	if fx:

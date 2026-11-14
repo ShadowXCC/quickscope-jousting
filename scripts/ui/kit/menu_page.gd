@@ -22,7 +22,7 @@ const PANE_MIN_WIDTH := 1000.0
 const REVEAL_MARGIN := 12
 
 var title := ""
-## Every name on the way, this page's last: "Multiplayer", "Online casual", "Host".
+## Every name on the way, this page's last: "Multiplayer", "Private", "Host".
 var crumbs: PackedStringArray = []
 ## What MenuMemory calls this page, to come back to it after a match. Empty: not a stop on a
 ## route (a confirm, the keyboard).
@@ -389,6 +389,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		get_viewport().set_input_as_handled()
 		back()
+
+
+## Whether the mouse may move the focus on this page just now (MenuStack._hover, v0.16.1). The
+## Reins say no while they wait for a key.
+func holds_focus() -> bool:
+	return false
 
 
 ## Cancel on this page. Pages that ask first override it.

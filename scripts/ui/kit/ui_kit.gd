@@ -236,8 +236,9 @@ static func _build(t: Theme) -> void:
 	# Buttons: a brass-rimmed wooden plaque; focused, a neon rim and a sparkle in the corners.
 	var normal := frame("button", 8, 5)
 	t.set_stylebox(&"normal", &"Button", normal)
-	# Hover keeps the brass and brightens the text: the neon is the focus's alone, or a mouse
-	# resting on one button would read as a second focus.
+	# Hover keeps the brass and brightens the text: the neon is the focus's alone. Since v0.16.1
+	# the mouse moves the focus (MenuStack._hover), so what is under a moving cursor shows the neon
+	# anyway, and there is still only ever one highlight.
 	t.set_stylebox(&"hover", &"Button", frame("button", 8, 5))
 	t.set_stylebox(&"pressed", &"Button", frame("button_pressed", 8, 5))
 	t.set_stylebox(&"hover_pressed", &"Button", frame("button_pressed", 8, 5))

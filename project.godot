@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Quickscope Jousting"
 config/description="Quickscope the joust. Two riders, two scopes, one pass."
-config/version="0.16.0"
+config/version="0.16.1"
 run/main_scene="res://scenes/boot.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="QuickscopeJousting"
@@ -20,6 +20,7 @@ config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://resources/branding/logo.png"
 run/flush_stdout_on_print=true
 boot_splash/bg_color=Color(0.06, 0.06, 0.08, 1)
+boot_splash/show_image=false
 
 [autoload]
 

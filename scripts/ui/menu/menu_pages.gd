@@ -44,8 +44,12 @@ static func make(key: String) -> MenuPage:
 					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, tier)}),
 				prefs().duel_tier if prefs() else "knight")
 		"lists":
-			page = _tiles([{"id": "couch", "go": _open.bind("couch")},
-				{"id": "open_field", "go": _open.bind("open_field")}, {"id": "ranked", "locked": true}])
+			# Matchmaking first, as shooters lead with it, though both are locked until there is a
+			# matchmaker (v0.16.1) - so the page opens on the first tile that goes somewhere.
+			page = _tiles([{"id": "casual", "locked": true}, {"id": "ranked", "locked": true},
+				{"id": "open_field", "go": _open.bind("open_field")},
+				{"id": "couch", "go": _open.bind("couch")}])
+			page.set_meta(&"focus", "open_field")
 		"couch":
 			page = SquireUpPage.new()
 		"open_field":
@@ -122,7 +126,8 @@ static func make(key: String) -> MenuPage:
 	return page
 
 
-## The plain names on the way to `key` (docs/UI_FLOW.md §1: "Multiplayer › Online casual › Host").
+## The plain names on the way to `key` (docs/UI_FLOW.md §1: "Multiplayer › Private › Host").
+## Open Field is "Private" since v0.16.1: "Online casual" is Casual Joust's, the matchmade one.
 static func crumbs_for(key: String) -> PackedStringArray:
 	match key:
 		"ride_alone":
@@ -134,11 +139,11 @@ static func crumbs_for(key: String) -> PackedStringArray:
 		"couch":
 			return PackedStringArray(["Multiplayer", "Local"])
 		"open_field":
-			return PackedStringArray(["Multiplayer", "Online casual"])
+			return PackedStringArray(["Multiplayer", "Private"])
 		"host":
-			return PackedStringArray(["Multiplayer", "Online casual", "Host"])
+			return PackedStringArray(["Multiplayer", "Private", "Host"])
 		"join":
-			return PackedStringArray(["Multiplayer", "Online casual", "Join"])
+			return PackedStringArray(["Multiplayer", "Private", "Join"])
 		"yard":
 			return PackedStringArray(["Practice"])
 		"spar":

@@ -4,6 +4,10 @@ class_name IntroSting
 ## goes, sparkles, and the wordmark arrives in its rainbow outline. Any input skips it. It plays
 ## once per launch, never on the way back from a match, and Settings can turn it off; Reduced
 ## flashing keeps it but takes out the shake and the flash.
+##
+## [b]The art leaves before the backdrop does (v0.16.1).[/b] It used to fade with it, so for the
+## last third of a second the big emblem hung half-seen over the main menu. Now the emblem and the
+## wordmark are gone by the time the backdrop starts to lift, and only the menu shows through.
 
 signal finished
 
@@ -12,6 +16,8 @@ const SLAM_AT := 0.28
 const HORN_AT := 0.4
 const WORD_AT := 0.95
 const FADE := 0.35
+## The emblem and the wordmark fade over this, ending where [constant FADE] begins.
+const ART_OUT := 0.2
 
 var sound: UiSound
 
@@ -84,7 +90,8 @@ func _process(delta: float) -> void:
 		var k := (SLAM_AT + 0.3 - _t) / 0.3 * UiKit.px(14)
 		shake = Vector2(sin(_t * 97.0), cos(_t * 71.0)) * k
 	_emblem.position = (view - _emblem.size) / 2.0 - Vector2(0, side * 0.18) + shake
-	_emblem.modulate.a = land
+	var art := 1.0 - clampf((_t - (LENGTH - FADE - ART_OUT)) / ART_OUT, 0.0, 1.0)
+	_emblem.modulate.a = land * art
 	if not _slammed and _t >= SLAM_AT:
 		_slammed = true
 		if sound != null:
@@ -102,7 +109,7 @@ func _process(delta: float) -> void:
 		if sound != null:
 			sound.sparkle()
 	var w := clampf((_t - WORD_AT) / 0.2, 0.0, 1.0)
-	_word.modulate.a = w
+	_word.modulate.a = w * art
 	var wsize := _word.texture.get_size() if _word.texture else Vector2.ZERO
 	_word.size = wsize
 	_word.pivot_offset = wsize / 2.0
@@ -111,10 +118,10 @@ func _process(delta: float) -> void:
 	for i in _sparks.size():
 		var s := _sparks[i]
 		var phase := _t - WORD_AT - 0.08 * i
-		s.modulate.a = 0.0 if calm or phase < 0.0 else maxf(0.0, 1.0 - phase / 0.6)
+		s.modulate.a = 0.0 if calm or phase < 0.0 else maxf(0.0, 1.0 - phase / 0.6) * art
 		var angle := TAU * i / _sparks.size() + _t
 		s.position = view / 2.0 + Vector2(cos(angle), sin(angle)) * side * (0.55 + phase * 0.4) - s.size / 2.0
-	# Out.
+	# Out: the backdrop lifts once the art has gone.
 	var out := clampf((_t - (LENGTH - FADE)) / FADE, 0.0, 1.0)
 	modulate.a = 1.0 - out
 	if _t >= LENGTH:

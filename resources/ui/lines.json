@@ -14,8 +14,9 @@
 		"tourney": ["THE TOURNEY", "Tourney mode"],
 
 		"couch": ["SAME COUCH", "Local · two players, one screen"],
-		"open_field": ["OPEN FIELD", "Online casual · host or join"],
-		"ranked": ["RANKED JOUST", "Online comp"],
+		"open_field": ["OPEN FIELD", "Online · host or join"],
+		"casual": ["CASUAL JOUST", "Online casual · matchmaking"],
+		"ranked": ["RANKED JOUST", "Online comp · matchmaking"],
 
 		"host": ["HOST A JOUST", "Others join you"],
 		"join": ["JOIN A JOUST", "Ride on someone else's field"],
@@ -164,6 +165,11 @@
 			"The lords haven't sent the invites yet.",
 			"The tourney grounds are still being mown.",
 			"No bracket. No glory. Not yet."
+		],
+		"casual": [
+			"The matchmaker is also at the wedding.",
+			"The tavern queue opens when the servers do.",
+			"Searching for worthy foes… since 1347."
 		],
 		"ranked": [
 			"Ranked needs a matchmaker. The matchmaker is at a wedding.",
