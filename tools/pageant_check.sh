@@ -18,7 +18,8 @@
 #                   game puts it in, against the capsules the rewind resolves
 #                   shots against. The skull has to land on the head volume, the
 #                   hands on the arm capsules, the plate inside the slab that
-#                   stops a round, and the barrel where a tracer leaves
+#                   stops a round, and the barrel where a tracer leaves.
+#                   And an empty chair draws nothing at all (v0.16.2)
 #   2. champion   - a match against M7's hardest tier, with the harness riding
 #                   a scripted quickscope. Both rifles must go off: this
 #                   machine's at its own muzzle with no delay, the bot's across
@@ -76,7 +77,7 @@ echo
 echo "-- fit: the drawn art against the volumes a shot is resolved against --"
 timeout 120 "$GODOT" --headless tools/pageant_report.tscn >"$OUT/fit.log" 2>&1
 fit_exit=$?
-grep -E "^ART (scale_|horse_|rider_|skull|hand|muzzle|plate_|mount_|gallop)" "$OUT/fit.log" \
+grep -E "^ART (scale_|horse_|rider_|skull|hand|muzzle|plate_|mount_|gallop|empty_)" "$OUT/fit.log" \
 	| sed 's/^ART /   /'
 if [[ $fit_exit -ne 0 ]]; then
 	fail "the art does not fit its hit volumes; see $OUT/fit.log"

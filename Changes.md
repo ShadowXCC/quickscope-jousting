@@ -1,5 +1,28 @@
 # Changes
 
+## 0.16.2 - no knight on an empty seat (2026-11-13)
+
+**The fix**
+- A 1v1 horse carries one knight. Since the art pass, every 1v1 also drew
+  a hunched second on the front seat: no plate, no hitboxes, so shots went
+  through it. The empty chair hid the old capsule but not the model.
+- Everywhere a horse is drawn: Duel, the Training Yard, couch and online
+  1v1, a 2v2 short a player, the joust behind the menus, and killcams.
+- Killcam replays now re-read who is in which chair at every replay, not
+  just the session's first. The lobby room changes chairs between matches,
+  and a replay would otherwise have hidden a rider who sat down later.
+- A 1v1 horse draws one knight fewer, so it costs fewer triangles.
+
+**Checks**
+- `tools/pageant_check.sh` gains an empty-chair line: it empties the
+  front seat and fails if anything there is still drawn. Without the fix
+  it failed (the knight's body and helm); with it, 0. Every other fit line
+  is unchanged.
+- `tools/run_tests.sh` passes in every section: 190 scripts, 653 gdUnit4
+  cases, and the shot sweep, 250 ms included.
+- Looked at: a horse side-on with the front seat empty (one knight) and
+  filled (the hunched second, its plate, the raised rifle).
+
 ## 0.16.1 - the mouse lights the menus, and no Godot splash (2026-11-13)
 
 A polish batch: hover feedback, a cleaner launch, and a locked Casual Joust.

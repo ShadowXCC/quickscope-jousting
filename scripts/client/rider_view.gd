@@ -146,6 +146,13 @@ func _process(delta: float) -> void:
 	# exactly the condition the greybox is for: [code]--greybox[/code] and a
 	# machine with no window both leave it null, and both want the primitive.
 	_body.visible = occupied and _art == null
+	# [b]The knight obeys the same empty-chair rule as the capsule (v0.16.2).[/b]
+	# The line above only ever hid the primitive, so from M11 on every 1v1 drew a
+	# hunched second on the front seat of both horses - a body with no hitboxes,
+	# so shots went through it. Nothing caught it because every harness that
+	# checks occupancy runs headless, where there is no art to hide.
+	if _art != null:
+		_art.visible = occupied
 	_rifle_mount.visible = has_rifle
 	_shield_mount.visible = has_plate
 

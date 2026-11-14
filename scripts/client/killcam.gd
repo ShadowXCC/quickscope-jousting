@@ -236,27 +236,34 @@ func _advance_ghosts() -> void:
 
 
 func _spawn_ghosts() -> void:
-	if not _ghosts.is_empty():
-		return
-	for lane: int in MatchSim.LANES:
-		var ghost: Mount = MatchSim.MOUNT_SCENE.instantiate()
-		ghost.name = "Ghost%s" % RailsPath.lane_name(lane)
-		# Configured exactly as a simulated mount is, so the pose function, the
-		# seat offsets, the rifle mount and the banner are the real ones. Never
-		# added to MatchSim, so netfox never sees it: no synchronizer, no
-		# interpolator, no state.
-		ghost.configure(lane, sim.rails, sim.tuning, sim.rifle_tuning, sim.round_tuning, sim.flow)
-		ghost.visible = false
-		add_child(ghost)
-		# A ghost has to know which chairs were filled, or it draws nobody: the
-		# views key off Rider.is_occupied, which is identity rather than state
-		# and so is copied across rather than replayed.
+	if _ghosts.is_empty():
+		for lane: int in MatchSim.LANES:
+			var ghost: Mount = MatchSim.MOUNT_SCENE.instantiate()
+			ghost.name = "Ghost%s" % RailsPath.lane_name(lane)
+			# Configured exactly as a simulated mount is, so the pose function,
+			# the seat offsets, the rifle mount and the banner are the real ones.
+			# Never added to MatchSim, so netfox never sees it: no synchronizer,
+			# no interpolator, no state.
+			ghost.configure(lane, sim.rails, sim.tuning, sim.rifle_tuning, sim.round_tuning, sim.flow)
+			ghost.visible = false
+			add_child(ghost)
+			_ghosts[lane] = ghost
+	# A ghost has to know which chairs were filled, or it draws nobody: the
+	# views key off Rider.is_occupied, which is identity rather than state and
+	# so is copied across rather than replayed.
+	#
+	# [b]Copied at every killcam, not once at the spawn (v0.16.2).[/b] The
+	# ghosts live as long as the session, and the lobby room changes chairs and
+	# team size between matches with no scene change. Copied once, a ghost kept
+	# the first match's chairs - harmless only while an empty chair still drew
+	# its knight, which is the bug v0.16.2 fixed.
+	for lane: int in _ghosts:
+		var ghost := _ghosts[lane] as Mount
 		for seat: int in Hitboxes.SEATS:
 			var live := sim.rider_for_target(Hitboxes.target_id(lane, seat))
 			var seated := ghost.seat_at(seat)
-			if live != null and seated != null:
-				seated.peer_id = live.peer_id
-		_ghosts[lane] = ghost
+			if seated != null:
+				seated.peer_id = live.peer_id if live != null else 0
 
 
 ## The live mounts are hidden for the replay rather than moved: they are

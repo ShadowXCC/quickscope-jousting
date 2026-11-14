@@ -73,6 +73,7 @@ func _ready() -> void:
 	_report_rider(mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider)
 	_report_second(mount.seat_at(Hitboxes.SEAT_SECOND) as Rider)
 	_report_counts(mount)
+	await _report_empty_chair(mount)
 	print("ART problems=%d" % _problems)
 	print("ART done")
 	get_tree().quit(1 if _problems > 0 else 0)
@@ -338,6 +339,35 @@ func _report_counts(mount: Mount) -> void:
 	print("ART gallop_stride_m=%.2f gallop_strides_per_s_at_base=%.2f" % [
 		FigureSpec.STRIDE_LENGTH,
 		RiderTuning.new().base_speed / FigureSpec.STRIDE_LENGTH])
+
+
+## An unclaimed chair draws nothing (v0.16.2).
+##
+## [b]Last, and on the same mount, because it empties a seat the rest of this
+## tool measured full.[/b] docs/DESIGN.md: an empty chair is "not drawn, no
+## hitboxes". Until v0.16.2 [RiderView] hid only the greybox capsule, so the
+## knight that replaced it stood on the front seat of every 1v1 horse with
+## nothing behind it to stop a round. No harness saw it: the ones that empty a
+## seat run headless, where there is no art to hide - and this is the one tool
+## that loads the art without a window.
+##
+## Visible [i]in the tree[/i], not by each mesh's own flag: the fix hides the
+## figure's root, and the meshes under it keep [code]visible = true[/code].
+func _report_empty_chair(mount: Mount) -> void:
+	var second := mount.seat_at(Hitboxes.SEAT_SECOND) as Rider
+	second.peer_id = 0
+	# Two frames, as above: the view reads occupancy in its own _process.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var drawn := 0
+	for mesh: MeshInstance3D in ArtLibrary.meshes_under(second.get_node("Visual")):
+		if mesh.is_visible_in_tree():
+			drawn += 1
+			print("ART   drawn on the empty chair: %s" % mount.get_path_to(mesh))
+	print("ART empty_chair_drawn=%d" % drawn)
+	if drawn > 0:
+		print("ART FAIL an empty chair draws %d mesh(es)" % drawn)
+		_problems += 1
 
 
 ## Every drawn vertex under [param art], in [param frame]'s local metres, in the
