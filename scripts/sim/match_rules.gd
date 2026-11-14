@@ -150,8 +150,8 @@ var chair_bots := {}
 @export var landscape := "random"
 @export var terrain := "random"
 @export var weather := "random"
-## Named [code]time_of_day[/code] rather than [code]time[/code], which every [Object] already
-## has a meaning for. On the wire it is [code]"time"[/code].
+## Named [code]time_of_day[/code] rather than [code]time[/code]: beside the rounds and the wins a
+## bare "time" reads as a duration. On the wire it is [code]"time"[/code].
 @export var time_of_day := "random"
 
 

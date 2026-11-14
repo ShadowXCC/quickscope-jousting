@@ -1,5 +1,82 @@
 # Changes
 
+## 0.17.0 - M17: the wider world (2026-11-14)
+
+The lists no longer float in a grey void. Every match is ridden in a world
+rolled around them: land to the horizon, mountains, a castle on a hill, and a
+real sky.
+
+**The world**
+- Four landscapes: Valley (pines and peaks all round), Countryside (farmland,
+  hedgerows, a range or two of mountains), Moor (open, rocky, low far hills)
+  and Forest (a treeline walls the field).
+- Three terrains: Hills, Bowl and Plain. Hill height is rolled per match, from
+  gentle to big.
+- One hero landmark in view of the lists, usually a castle on a hill, and two
+  to four more far off in the haze: villages, farms, windmills, watchtowers,
+  forests.
+- Faceted mountains several km out, under their own haze.
+- A generated sky: a gradient, the sun, drifting clouds. Moon and stars are
+  in it for M18's nights.
+- A new world every match: Ride Again, a lobby rematch and every attract
+  rematch roll again. It changes behind a short fade and never during a
+  killcam.
+- No edge is ever on screen, from any rider pose, the scope or the menu
+  cameras.
+
+**Choosing it**
+- Landscape and Terrain are rules, Random by default, on Custom and in the
+  lobby room. The host can pin either one. Weather and Time get their rows in
+  M18.
+- The Training Yard and Custom ride in Clear at Noon (it matters from M18).
+- The room's summary names what is pinned: "... · Valley · Hills".
+
+**The field**
+- The flat ground now reaches 100 m past each rail and each end of the lane,
+  and it is solid: a stray shot anywhere near kicks up dust. It is the same
+  size in every world, so the world can never change a shot.
+
+**Settings**
+- The Low quality preset thins the world: half the far trees and the far
+  landmarks' small buildings.
+
+**For the endless mode, built and tested but not drawn in matches**
+- A road through the ends of the lists, out to both horizons.
+- Landscapes are numbers that blend into each other.
+- A world's time is an hour from 0 to 24 rather than four names. M18 lights
+  it, and adds smooth changes of weather and hour.
+
+**Fixed along the way**
+- Every generated model was lit inside out, since M12. The sun lit the
+  shaded side of the horse, the rider and every prop. All of them now face
+  the light.
+- `tools/screenshot.sh` put a status on the developer's Discord profile. It
+  passes `--no-discord` now.
+
+**Verified**
+- `tools/world_check.sh`, M17's done-when. 73 camera poses in each of the 12
+  worlds (every rider view, the scope, the four attract shots, which the
+  lobby's spectator shares, and the menu's still) render against a magenta
+  sky: 876 frames, 0 pixels of sky below the horizon. Broken on purpose (no
+  rim, land stopping at 2 km), it counts 7,629, so it can fail.
+- The same seed plans the same world twice; two real processes print the same
+  placement hash for a pinned Moor Bowl. A world computes in at most 129 ms
+  off the frame and goes up in at most 16 ms, behind the fade (budgets 400 and
+  40). Low draws less in every world.
+- `tools/run_tests.sh` passes in every section on 0.17.0, as it does on 0.16.3
+  in a worktree: 196 scripts, 673 gdUnit4 cases (32 new), every multi-process
+  check at every latency with the bigger solid field.
+- `tools/world_shots.sh` shot the 12 worlds from eight views, and they were
+  looked at. That found the land drawn too bright, the Valley's hills rising
+  like a wall, hero landmarks too small to read and blocky clouds in the
+  scope. All fixed.
+- `tools/menu_shots.sh` (47 pages) and `tools/screenshot.sh` were looked at too.
+  Both builds export; the Linux one rolls and plans a world headless and puts
+  one up in a window.
+- `tools/perf_check.sh` on this desktop: the world adds 0.05 ms of GPU at one
+  view and 0.14 ms at two, and draw calls go from 66 to 177 (one view) and 113
+  to 335 (two). The Deck number is still owed.
+
 ## 0.16.3 - M17-M18 planned: the wider world (2026-11-14)
 
 A design session, not a build. No code changed. What changed is the plan:
