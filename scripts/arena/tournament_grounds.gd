@@ -79,10 +79,26 @@ var _settings_dirty := false
 ## what it puts over the arena: the Pavilion, the results, the chat feed, a spectator's camera.
 var _room: Room
 var _screen: RoomScreen
+## The world around the lists, rebuilt behind a fade whenever the host rolls a new one (M17).
+var _worlds: WorldSwap
 
 
 func _ready() -> void:
 	_arena.build(LAYOUT)
+	# Before the session, so the first world the host publishes is caught - and behind its veil from
+	# the first frame, so nobody sees the bare field the world is about to stand around.
+	var veil := CanvasLayer.new()
+	veil.name = "WorldVeil"
+	# Over the views and their HUDs (2) and the chat feed (3), under the room's pages (9) and the
+	# pause menu (10), which have to stay readable while a world changes behind them.
+	veil.layer = 8
+	add_child(veil)
+	_worlds = WorldSwap.new()
+	_worlds.name = "WorldSwap"
+	add_child(_worlds)
+	_worlds.setup(_arena, veil)
+	_worlds.hold = func() -> bool: return _killcam != null and _killcam.is_playing()
+	_sim.world_published.connect(_worlds.want)
 
 	# How many people are at this machine is something only the lobby or the
 	# command line can know, so the sim is told before it asks the host for
@@ -654,6 +670,15 @@ func _on_ride_again() -> void:
 ## What Discord says while a page is over the arena (docs/UI_FLOW.md §6), or empty for the match.
 func menu_line() -> String:
 	return _screen.menu_line() if _screen != null else ""
+
+
+## The world changer, for the checks and the shot tools.
+func worlds() -> WorldSwap:
+	return _worlds
+
+
+func arena() -> ArenaBuilder:
+	return _arena
 
 
 ## The room, for the checks and tools/menu_shots.sh.

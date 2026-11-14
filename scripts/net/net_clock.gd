@@ -133,6 +133,16 @@ var requested_mode := ""
 ## reached has none.
 var requested_room := false
 
+## The seed the host rolls its first world from (M17), or 0 for a fresh one each session.
+## Command line only ([code]--world-seed[/code]): the checks and the shot tools need the same
+## world twice, and nobody playing does.
+var requested_world_seed := 0
+
+## Say the world and its placement hash every time it changes (M17, [code]--world-log[/code]),
+## which costs a whole [WorldPlan] - so only when a check is asking. tools/world_check.sh
+## compares two peers' lines.
+var requested_world_log := false
+
 ## Whether an Open Field host announces itself on the LAN (M15; a toggle on the Host page, decided
 ## at Start M15). Closed sessions never do, whatever this says.
 var requested_lan := true

@@ -37,8 +37,15 @@ class_name ArenaLayout
 ## so M1 can start riders at the pass-1 distance.
 @export var pass_separations: PackedFloat32Array = PackedFloat32Array([500.0, 380.0, 280.0, 200.0, 140.0])
 
-## Ground drawn beyond the lanes, in metres. Cosmetic.
-@export var ground_margin := 20.0
+## How far the flat, solid field reaches past each rail and past each end of the lane, in metres
+## (M17, decided at Start M17: about 100 m).
+##
+## [b]Solid, and one size in every world.[/b] [StaticWorld]'s ground box is this big, so a stray
+## round anywhere near the lists stops on it and kicks up dust; past it the land is scenery
+## ([Vista]) and a round flies on. The world rolled for a match never moves it, which is what
+## keeps the simulation from ever reading a cosmetic roll. Until M17 it was 20 m of drawn turf,
+## and a round that missed low past it simply left the world.
+@export var ground_margin := 100.0
 
 
 ## Separation for a pass index, clamping at the last entry. Pass 0 is the first.

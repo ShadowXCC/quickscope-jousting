@@ -40,23 +40,9 @@ func _process(delta: float) -> void:
 	if apart.length() > 6.0:
 		# The lane's axis, from where the riders are, kept while they cross and it means nothing.
 		_axis = _axis.lerp(apart.normalized(), clampf(delta, 0.0, 1.0)).normalized()
-	var side := _axis.cross(Vector3.UP).normalized()
-	var mid := (pa + pb) * 0.5
-	var want_at: Vector3
-	var want_look: Vector3
-	match shot:
-		Shot.TRACKSIDE:
-			want_at = mid + side * 16.0 + Vector3.UP * 2.2
-			want_look = (pa if pa.distance_to(want_at) < pb.distance_to(want_at) else pb) + Vector3.UP * 1.6
-		Shot.CHASE_A:
-			want_at = pa - _axis * 10.0 + side * 3.0 + Vector3.UP * 3.4
-			want_look = pa + _axis * 25.0 + Vector3.UP * 1.2
-		Shot.CHASE_B:
-			want_at = pb + _axis * 10.0 - side * 3.0 + Vector3.UP * 3.4
-			want_look = pb - _axis * 25.0 + Vector3.UP * 1.2
-		_:
-			want_at = mid + side * 34.0 + Vector3.UP * 26.0 - _axis * 20.0
-			want_look = mid
+	var framed := framing(shot, pa, pb, _axis)
+	var want_at := framed[0] as Vector3
+	var want_look := framed[1] as Vector3
 	if not _placed:
 		_camera.global_position = want_at
 		_look = want_look
@@ -67,6 +53,25 @@ func _process(delta: float) -> void:
 		_look = _look.lerp(want_look, k)
 	if _camera.global_position.distance_to(_look) > 0.5:
 		_camera.look_at(_look, Vector3.UP)
+
+
+## Where set-up [param p_shot] stands and what it looks at, for riders at [param pa] and
+## [param pb] closing along [param axis]: [code][at, look][/code]. Static so
+## tools/world_check.sh stands its cameras exactly where these stand (M17) - the menu's HIGH shot
+## and its still were the views that first looked straight at the edge of the world.
+static func framing(p_shot: Shot, pa: Vector3, pb: Vector3, axis: Vector3) -> Array:
+	var side := axis.cross(Vector3.UP).normalized()
+	var mid := (pa + pb) * 0.5
+	match p_shot:
+		Shot.TRACKSIDE:
+			var at := mid + side * 16.0 + Vector3.UP * 2.2
+			return [at, (pa if pa.distance_to(at) < pb.distance_to(at) else pb) + Vector3.UP * 1.6]
+		Shot.CHASE_A:
+			return [pa - axis * 10.0 + side * 3.0 + Vector3.UP * 3.4, pa + axis * 25.0 + Vector3.UP * 1.2]
+		Shot.CHASE_B:
+			return [pb + axis * 10.0 - side * 3.0 + Vector3.UP * 3.4, pb - axis * 25.0 + Vector3.UP * 1.2]
+		_:
+			return [mid + side * 34.0 + Vector3.UP * 26.0 - axis * 20.0, mid]
 
 
 ## The next set-up, snapped rather than swept: a cut, as a broadcast makes one.

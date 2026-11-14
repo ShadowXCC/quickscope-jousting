@@ -234,3 +234,23 @@ project folder and is listed in `INSTALLED_SOFTWARE.md`.
   export preset gains `application/icon`. Both are inside the project.
 
 `config/version` moved from 0.13.5 to 0.13.6.
+
+## M17 (v0.17.0)
+
+No system changes. Nothing was installed and nothing outside the project folder
+was written, apart from these, which are not system changes:
+
+- **A git worktree of v0.16.3** in the session's scratch folder, for the
+  suite's A/B, with `.tools` and `native/bin` symlinked into it from this tree.
+  It is removed with `git worktree remove` once the A/B is done.
+- **New UDP ports, on `127.0.0.1` and only while they run:** `tools/world_check.sh`
+  hosts and joins on 47960 for its two-peer section.
+- **New command line flags** - `--landscape`, `--terrain`, `--weather`, `--time`,
+  `--world-seed` and `--world-log` - read from `OS.get_cmdline_user_args()`, not
+  project settings.
+- **One windowed run put a status on the developer's Discord profile** for
+  about a minute ("Practice 1v1 · Knight bots"): `tools/screenshot.sh`, which
+  never passed `--no-discord`. It does now, as `tools/perf_check.sh`,
+  `tools/menu_shots.sh`, `tools/world_check.sh` and `tools/world_shots.sh` do.
+
+`config/version` moved from 0.16.3 to 0.17.0.

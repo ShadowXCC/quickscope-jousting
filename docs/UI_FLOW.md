@@ -150,6 +150,9 @@ Accessible descriptions come along with the port.
 - **A new world every match** (planned at v0.16.3, M17-M18): each attract rematch rolls a new
   landscape, terrain, weather and time, so idling in the menus shows them all off. The world is
   rebuilt live behind a fade. The menu cameras must never see an edge (DESIGN.md, M17 row).
+  **Built at M17 (v0.17.0):** the landscape and terrain are new every rematch (the weather and time
+  roll too and are drawn from M18); the menu still rolls its own world each time the menus come
+  up. tools/world_check.sh holds all four attract set-ups and the still to no edge in every world.
 
 ## 4. Pages
 
@@ -269,7 +272,10 @@ Presets (draft, the list settled at Start M14), each one press to ride:
 - **Conditions** (planned at v0.16.3, M17-M18): the presets ride in **Clear at Noon**, with
   the landscape and terrain still random. Custom has the four rows - Landscape, Terrain,
   Weather, Time - and starts at Random / Random / Clear / Noon, so night shots can be practised
-  on purpose.
+  on purpose. **Built at M17 (v0.17.0):** Custom shows **Landscape and Terrain** (decided at Start
+  M17); Weather and Time get their rows at M18, when they change something. The presets and
+  Custom already carry Clear / Noon in their rules, and a Custom page saved before M17 is read as
+  Clear / Noon too.
 
 ### 4.5 The Armory
 
@@ -407,7 +413,10 @@ Pavilion**.
   Everyone sees the change and everyone is un-readied. A 2v2 dropped to a duel empties the seconds'
   chairs and tops a couch pair back up. **From M17** (planned at v0.16.3) the rules gain
   **Landscape, Terrain, Weather and Time**, each Random by default. The host resolves Random when
-  the match begins, and everybody rides the same roll.
+  the match begins, and everybody rides the same roll. **Built at M17 (v0.17.0):** the room shows
+  the **Landscape and Terrain** rows (Weather and Time from M18). A pinned row takes effect at once,
+  so the arena behind the room changes to what will be ridden, behind a fade; the summary names
+  what is pinned ("1v1 · first to 3 · … · Valley · Hills").
 - **Chat:**
   - **Quick-chat:** fourteen canned lines from `lines.json`, one press each.
   - **Free text:** keyboard-first (Enter sends). A pad's A opens the M14 on-screen keyboard.

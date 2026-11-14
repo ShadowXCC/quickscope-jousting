@@ -79,10 +79,10 @@ static func make(key: String) -> MenuPage:
 			page = _tiles([
 				{"id": "pell", "big": true, "go": func() -> void:
 					_ride({"mode": "practice", "practice": true, "closed": true,
-						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true)})},
+						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true).in_fair_weather()})},
 				{"id": "moving", "big": true, "go": func() -> void:
 					_ride({"mode": "practice", "practice": true, "closed": true,
-						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true)})},
+						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true).in_fair_weather()})},
 				{"id": "spar", "go": _open.bind("spar")},
 				{"id": "custom", "go": _open.bind("custom")}])
 		"spar":
@@ -90,11 +90,12 @@ static func make(key: String) -> MenuPage:
 				if prefs() != null:
 					prefs().spar_tier = tier
 				_ride({"mode": "practice", "practice": true, "closed": true,
-					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, tier, false, true)}),
+					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, tier, false, true).in_fair_weather()}),
 				prefs().spar_tier if prefs() else "knight")
 		"custom":
 			var cp := RulesPage.new()
-			cp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots", "range", "free_ammo"])
+			cp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots", "range", "free_ammo",
+				"landscape", "terrain"])
 			cp.rules = prefs().custom() if prefs() else MatchRules.new()
 			cp.on_go = func(p: RulesPage) -> void:
 				if prefs() != null:

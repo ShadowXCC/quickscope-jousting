@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="LandscapeParams" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/landscape_params.gd" id="1_land"]
+
+[resource]
+script = ExtResource("1_land")
+key = &"valley"
+turf = Color(0.3, 0.34, 0.25, 1)
+turf_far = Color(0.33, 0.37, 0.3, 1)
+earth = Color(0.37, 0.33, 0.28, 1)
+field_tints = PackedColorArray()
+rock = Color(0.45, 0.46, 0.48, 1)
+snow = Color(0.91, 0.92, 0.94, 1)
+winter_turf = Color(0.87, 0.88, 0.9, 1)
+winter_far = Color(0.84, 0.86, 0.89, 1)
+winter_earth = Color(0.55, 0.53, 0.52, 1)
+wood_density = 1.0
+rock_density = 1.2
+pine_share = 0.75
+scatter_density = 1.2
+treeline = false
+treeline_depth = 70.0
+hedgerows = false
+hill_scale = 1.25
+mountain_cover = 1.0
+mountain_ranges = Vector2i(1, 1)
+mountain_count = 18
+mountain_scale = 1.0
+landmark_weights = {
+"castle": 3.0,
+"watchtower": 2.0,
+"village": 2.0,
+"farm": 1.0,
+"forest": 2.0
+}
+hero_weights = {
+"castle": 4.0,
+"village": 1.0
+}

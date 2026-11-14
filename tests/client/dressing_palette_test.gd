@@ -63,6 +63,31 @@ func test_the_sky_and_the_fog_stay_under_their_own_ceiling() -> void:
 			.is_less_equal(DressingSpec.SKY_CEILING)
 
 
+## The wider world (M17): every landscape's ground, farmland, rock, snow and winter, under the
+## same ceiling as the tournament's own - the world just got a great deal bigger, and every square
+## metre of it competes with the lanes the same way.
+func test_every_landscape_is_desaturated() -> void:
+	for key: StringName in WorldPick.LANDSCAPES:
+		var colours := LandscapeParams.preset(key).colours()
+		for name: String in colours:
+			var colour := colours[name] as Color
+			assert_float(colour.s).override_failure_message(
+				"%s.%s carries %.2f of saturation" % [key, name, colour.s]) \
+				.is_less_equal(DressingSpec.SCENERY_CEILING)
+	assert_float(Vista.ROAD.s).is_less_equal(DressingSpec.SCENERY_CEILING)
+
+
+## The generated sky and its air (M17), under the sky's ceiling. Dawn and dusk may pass it from
+## M18 (decided at v0.16.3); noon may not.
+func test_the_daylight_stays_under_the_sky_ceiling() -> void:
+	var colours := Daylight.colours()
+	for name: String in colours:
+		var colour := colours[name] as Color
+		assert_float(colour.s).override_failure_message(
+			"%s carries %.2f of saturation" % [name, colour.s]) \
+			.is_less_equal(DressingSpec.SKY_CEILING)
+
+
 func test_lane_colour_is_the_saturated_thing() -> void:
 	# The other half of the claim, and the half that would otherwise be satisfied
 	# by painting everything grey including the riders.
@@ -144,7 +169,8 @@ func test_the_pavilions_stand_clear_of_the_lane() -> void:
 		# starts on. A tent in the corridor would be in the one place a rider
 		# looks.
 		assert_float(absf(tent.x)).is_greater(layout.lane_width)
-		assert_float(absf(tent.x)).is_less(layout.lane_width + layout.ground_margin)
+		# Inside the near wood's band, which is where the tents have stood since M13.
+		assert_float(absf(tent.x)).is_less(layout.lane_width + WorldPlan.WOOD_TO)
 		assert_float(absf(tent.z)).is_greater(layout.separation_for_pass(0) * 0.5)
 		assert_float(absf(tent.z)).is_less(half)
 

@@ -31,6 +31,11 @@ const TRICK_ODDS := 20
 const ORBIT_SEC := 2.2
 ## Seconds the final score stands before the bots go again.
 const REMATCH_SEC := 5.0
+## Where the still (Settings › Display › Menu background) stands and looks: high over one end of
+## the lists, which is the view that first showed where the ground stopped.
+const STILL_AT := Vector3(38.0, 24.0, -40.0)
+const STILL_LOOK := Vector3(0.0, 1.0, 20.0)
+const STILL_FOV := 60.0
 
 var mixer: AudioMixer
 var settings: GameSettings
@@ -56,6 +61,8 @@ var _orbit := -1.0
 var _orbit_ghost: Node3D
 var _rematch_at := -1.0
 var _still_camera: Camera3D
+## Every rematch rolls a new world (docs/UI_FLOW.md §3, M17), put up behind a fade.
+var _worlds: WorldSwap
 
 
 ## A joust for the menus. `live` false is the still: the grounds and a camera, no sim.
@@ -101,6 +108,11 @@ func _ready() -> void:
 		if child is CanvasItem:
 			(child as CanvasItem).visible = child.name == "Herald"
 	view.fit_hud.call_deferred()
+	# The veil over the view and under the menus, which live on Boot's own canvas.
+	_worlds = WorldSwap.new()
+	_worlds.name = "WorldSwap"
+	add_child(_worlds)
+	_worlds.setup(_arena, _layer)
 	rig = AttractRig.new()
 	rig.name = "AttractRig"
 	rig.sim = _sim
@@ -134,6 +146,8 @@ func _ready() -> void:
 	_killcam.setup(_sim, _recorder, _shots)
 	_killcam.started.connect(_on_killcam_started)
 	_killcam.finished.connect(func() -> void: _orbit = -1.0)
+	_worlds.hold = func() -> bool: return _killcam != null and _killcam.is_playing()
+	_sim.world_published.connect(_worlds.want)
 
 	_sim.seat_assigned.connect(_on_seat_assigned)
 	_sim.match_ended.connect(func(_w: int, _wins: Dictionary) -> void: _rematch_at = REMATCH_SEC)
@@ -148,13 +162,18 @@ func _ready() -> void:
 
 
 func _build_still() -> void:
+	# A world of its own, rolled each time the menus come up (M17): there is no host to roll one.
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	_arena.raise_world(WorldPick.resolve(WorldPick.RANDOM, WorldPick.RANDOM, WorldPick.RANDOM,
+		WorldPick.RANDOM, rng, NetClock.requested_world_seed))
 	_still_camera = Camera3D.new()
 	_still_camera.name = "Still"
-	_still_camera.fov = 60.0
-	_still_camera.far = 1200.0
+	_still_camera.fov = STILL_FOV
+	_still_camera.far = Vista.FAR_PLANE
 	add_child(_still_camera)
-	_still_camera.global_position = Vector3(38.0, 24.0, -40.0)
-	_still_camera.look_at(Vector3(0.0, 1.0, 20.0), Vector3.UP)
+	_still_camera.global_position = STILL_AT
+	_still_camera.look_at(STILL_LOOK, Vector3.UP)
 	_still_camera.current = true
 
 
@@ -211,6 +230,15 @@ func shutdown() -> void:
 	if _sim != null:
 		NetClock.close()
 	queue_free()
+
+
+## The world changer, for the checks and the shot tools.
+func worlds() -> WorldSwap:
+	return _worlds
+
+
+func arena() -> ArenaBuilder:
+	return _arena
 
 
 ## The sim, for the checks and the profiler.

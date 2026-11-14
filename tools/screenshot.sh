@@ -44,7 +44,7 @@ extra=("--bot=$BOT")
 echo "== screenshots at $RES into $OUT (${TEAM}v${TEAM}, ${PLAYERS} local, bot: ${BOT}$([[ "$RANGE" != "0" ]] && echo ", range")$([[ -n "$CAMO" ]] && echo ", camo: $CAMO")$([[ "$ARMORY" != "0" ]] && echo ", armory")$([[ "$LOBBY" != "0" ]] && echo ", lobby")$([[ "$PAUSE" != "0" ]] && echo ", pause"))"
 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
 	res://tools/screenshot.tscn -- "--out=$OUT" "--wins=$WINS" "--team=$TEAM" \
-	"--players=$PLAYERS" "--timeout=$TIMEOUT" "${extra[@]}" 2>&1 \
+	"--players=$PLAYERS" "--timeout=$TIMEOUT" --no-discord "${extra[@]}" 2>&1 \
 	| grep -E "^\[shot\]|^\[sim\]|^\[arena\]|SCRIPT ERROR|Parse Error" | head -40
 
 echo

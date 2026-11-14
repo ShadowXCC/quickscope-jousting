@@ -9,7 +9,7 @@ class_name RulesPage
 ## devices, and the port) through [member on_go] and starts nothing itself.
 
 ## Row ids, in order: "team", "wins", "ammo", "rounds", "bots", "fill", "range", "free_ammo",
-## "port", "announce", "roster", "lan".
+## "landscape", "terrain" (M17), "port", "announce", "roster", "lan".
 var rows := PackedStringArray()
 var rules := MatchRules.new()
 ## The main action's label id in lines.json ("ride", "host_go").
@@ -91,6 +91,16 @@ func _build() -> void:
 					rules.free_ammunition = on
 					say("The trigger never comes up empty. The supply rule is ignored." if on else ""),
 					"The trigger never comes up empty"))
+			"landscape":
+				add_row(UiKit.spinner("Landscape", world_items(WorldPick.LANDSCAPES), rules.landscape,
+					func(v: String) -> void:
+						rules.landscape = v
+						_tick(), "Where the lists stand: rolled each match, or pinned"))
+			"terrain":
+				add_row(UiKit.spinner("Terrain", world_items(WorldPick.TERRAINS), rules.terrain,
+					func(v: String) -> void:
+						rules.terrain = v
+						_tick(), "The land around the field: rolled each match, or pinned"))
 			"port":
 				var row := UiKit.text_field("Port", str(port), func(t: String) -> void:
 					if t.is_valid_int():
@@ -120,6 +130,14 @@ func _build() -> void:
 	go.name = "Go"
 	go.set_meta(&"big", true)
 	add_action(go)
+
+
+## A world row's choices (M17): Random first, then each key by its short name.
+static func world_items(keys: Array[StringName]) -> Array:
+	var out := [[String(WorldPick.RANDOM), WorldPick.name_of(WorldPick.RANDOM)]]
+	for key: StringName in keys:
+		out.append([String(key), WorldPick.name_of(key)])
+	return out
 
 
 ## This machine's LAN addresses, never an outside lookup (docs/UI_FLOW.md §4.3).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs every check: scripts compile, the Discord check, gdUnit4 unit tests, the
-# pause check, the M14 menu check, the M15 room check, the M11 pageant check,
+# pause check, the M14 menu check, the M15 room check, the M17 world check, the M11 pageant check,
 # the M9 migration check, the M8 armory check,
 # the M7 bot check, the
 # M6 split check, the M5 team check, the M4 match check, the
@@ -92,6 +92,14 @@ verdict="$(tools/knight_check.sh 2>&1 | tail -4 | grep -E "checks in|knight chec
 echo "$verdict"
 [[ "$verdict" == *"check: PASS"* ]] || failed+=("knight check")
 sleep 3
+
+step "M17 world check: a world rolled around the lists, with no edge on screen"
+# v0.17.0. Windowed for two of its four sections - the edge sweep renders every camera in the game
+# against a magenta sky - and about five minutes long. Before the ground and forge checks, because
+# the world stands on the props they check.
+verdict="$(tools/world_check.sh 2>&1 | tail -2 | grep -E "world check: (PASS|FAIL)")"
+echo "$verdict"
+[[ "$verdict" == *"check: PASS"* ]] || failed+=("world check")
 
 step "M13 ground check: the ground is generated, placed, desaturated and bare"
 # M13's done-when, for the half a harness can answer. The other half is a

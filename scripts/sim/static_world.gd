@@ -98,7 +98,9 @@ static func build_boxes(arena: ArenaLayout) -> Array[Box]:
 	var out: Array[Box] = []
 
 	# The ground, given real thickness rather than left a plane so that a shot
-	# into it stops somewhere definite.
+	# into it stops somewhere definite. From M17 it is the whole flat field, a
+	# hundred metres past each rail and each end of the lane, in every world: the
+	# hills beyond it are scenery, and a round that clears the field flies on.
 	var width := (arena.lane_width + arena.ground_margin) * 2.0
 	var length := arena.lane_length + arena.ground_margin * 2.0
 	out.append(Box.of(ID_GROUND, Vector3(0.0, -0.5, 0.0), Vector3(width, 1.0, length)))

@@ -324,8 +324,8 @@ class Driver extends Node:
 		# Training Yard: every preset.
 		await choose(main_button("yard"))
 		await await_page("yard")
-		for preset: Array in [["pell", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true)],
-				["moving", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true)]]:
+		for preset: Array in [["pell", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true).in_fair_weather()],
+				["moving", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true).in_fair_weather()]]:
 			await choose(tile(String(preset[0])))
 			arena = await await_arena()
 			if arena == null:
@@ -341,7 +341,7 @@ class Driver extends Node:
 		arena = await await_arena()
 		if arena == null:
 			return
-		rules_are("Sparring", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, "champion", false, true), true, true)
+		rules_are("Sparring", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, "champion", false, true).in_fair_weather(), true, true)
 		await leave(arena)
 		await await_boot()
 		await await_page("spar")
@@ -356,7 +356,7 @@ class Driver extends Node:
 		arena = await await_arena()
 		if arena == null:
 			return
-		rules_are("Custom", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 5, 1, "knight"), true, true)
+		rules_are("Custom", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 5, 1, "knight").in_fair_weather(), true, true)
 		await leave(arena)
 		await await_boot()
 		await await_page("custom")

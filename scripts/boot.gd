@@ -71,6 +71,12 @@ class_name Boot
 ##                           (M15)
 ##   --lan=on|off            whether a --room host announces itself on the LAN,
 ##                           default on (M15)
+##   --landscape=KEY         pin the world (M17): valley, countryside, moor, forest
+##   --terrain=KEY           hills, bowl, plain
+##   --weather=KEY           clear, rain, storm, snow (drawn from M18)
+##   --time=KEY              dawn, noon, dusk, night (drawn from M18)
+##   --world-seed=N          the seed the host's first world is rolled from
+##   --world-log             print every world and its placement hash
 ##   --name=NAME             what the first local player is called in the room and
 ##                           on the results, instead of the profile's name (M15)
 ##   --name2=NAME            the same for the second
@@ -579,6 +585,13 @@ func _parse_args() -> String:
 					bot_key, ", ".join(BotDifficulty.KEYS.keys())])
 			else:
 				_rules.bot_key = bot_key
+		elif arg.begins_with("--landscape=") or arg.begins_with("--terrain=") \
+				or arg.begins_with("--weather=") or arg.begins_with("--time="):
+			_world_flag(arg)
+		elif arg.begins_with("--world-seed="):
+			NetClock.requested_world_seed = int(arg.split("=", true, 1)[1])
+		elif arg == "--world-log":
+			NetClock.requested_world_log = true
 		elif arg == "--range" or arg.begins_with("--range="):
 			var value := arg.split("=", true, 1)[1].to_lower() if arg.contains("=") else "on"
 			_rules.practice_range = value != "off" and value != "0" and value != "false"
@@ -649,6 +662,29 @@ func _parse_args() -> String:
 			_profile_menu = true
 			_no_intro = true
 	return auto
+
+
+## [code]--landscape=valley[/code] and its three siblings (M17): pin one world row, or name
+## [code]random[/code]. An unknown key is named and ignored, as an unknown --bot is.
+func _world_flag(arg: String) -> void:
+	var parts := arg.trim_prefix("--").split("=", true, 1)
+	var row := parts[0]
+	var key := StringName(parts[1].strip_edges().to_lower())
+	var keys: Array[StringName] = {"landscape": WorldPick.LANDSCAPES, "terrain": WorldPick.TERRAINS,
+		"weather": WorldPick.WEATHERS, "time": WorldPick.TIMES}[row]
+	if key != WorldPick.RANDOM and not keys.has(key):
+		push_error("[boot] unknown --%s=%s; expected random or one of %s" % [row, key,
+			", ".join(PackedStringArray(keys))])
+		return
+	match row:
+		"landscape":
+			_rules.landscape = String(key)
+		"terrain":
+			_rules.terrain = String(key)
+		"weather":
+			_rules.weather = String(key)
+		"time":
+			_rules.time_of_day = String(key)
 
 
 ## Put the profiler somewhere that survives the change to the arena.

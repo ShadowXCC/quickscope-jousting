@@ -1283,6 +1283,28 @@ The camo shader reads a mask channel baked into the models marking paintable sur
 
 What the seam does not promise is streaming, or a world that scrolls. A match's world is built around the lists, and how the endless mode chains places together is its own design.
 
+**Decided at Start M17 (built at v0.17.0):**
+
+- **The field reaches 100 m past each rail and each end of the lane** (`ArenaLayout.ground_margin`, 20 m until now): 224 m by 900 m, solid, in every world. The towers, the pavilions and the near wood stand on it; the land eases up from its edge, more slowly the higher this world's hills are.
+- **The road runs through the ends of the lists** - along the lane's axis to each horizon, beside the lists between them, 26 m outside the lane - **and only the endless mode builds it.** A match's world has no road (`WorldPlan.of(..., with_road = false)`); `tools/world_check.sh` asserts both halves.
+- **A pine joins the trees.** The Valley and the Forest lean on it, the Countryside keeps the broadleaf trees, and the Moor is sparse and mostly stone.
+- **The rules pages show Landscape and Terrain only until M18.** All four rows travel with the rules from M17; Weather and Time get their rows when picking them changes something.
+- **One hero landmark in view, two to four far off.** The hero stands 250-500 m beyond the field on a knoll, built larger than life (the castle 1.6x, anything else 1.9x), and its kind has its own weights per landscape (`LandscapeParams.hero_weights`) because a farm a mile off is scenery while the hero has to read from the saddle. The first pictures showed true-size watchtowers and villages as a few pixels in the haze. In the Forest the hero's knoll stands 28 m higher, to clear the treeline.
+- **Hill height is rolled per match**: 15-80 m, times the landscape's own multiple (the Valley's is 1.25).
+- **The Low preset thins the world**: half the land's trees, and the far landmarks' small buildings. The land, the mountains, the hero and the near wood stay.
+
+**Decided while building it:**
+
+- **A rim, not a bigger map.** A ray just under the horizon from three metres up meets flat ground seventeen kilometres off. So from 4.5 km out the land rises, inside the fog, until it stands 260 m high by 9 km. Every ray below the horizon meets it, and the mountains stand on it. That is what makes "no edge is ever on screen" true rather than likely.
+- **The land is faceted patches with skirts.** The field is flat tiles (a column per lane side and the middle, 150 m long, for M18's torch limit). Then come rings of 15 m cells out to 600 m past the field, 60 m cells out to 3 km, and 400 m cells out to 12 km: about 63,000 triangles in 42 meshes. Rings of different cell size do not meet vertex for vertex, so every patch hangs a skirt from each edge, and a crack shows a skirt, never the sky.
+- **Computed off the frame, adopted behind a veil.** `Vista.compute` is pure arithmetic (the plan and every vertex) and runs on a `WorkerThreadPool` task. `Vista.adopt` makes the nodes. `WorldSwap` fades out, computes, adopts and fades in, and it waits for a killcam to finish, because a match ends on a kill and the rematch's world is published while the final replay plays.
+- **The first world is waited for, not guessed.** The plan had a client build a default world and swap when the pick lands. The pick arrives with the first rules a peer is sent, a frame or two after the session is up, so a default world would be computed only to be thrown away. The arena starts behind the veil instead, and builds the default only if three seconds pass with no pick.
+- **The pick rides in the rules' own message** (`_rpc_rules(rules, world)`), so there is no new path: whenever a peer is told the rules, it is told the world. The host's roll is seeded once per session (`--world-seed` for the checks) and rolls again at every `restart_match`; a pinned row is honoured as soon as the host sets it (`WorldPick.satisfying`), so the room's arena shows what will be ridden.
+- **The sky stops drowning in the fog.** Godot fogs the background sky in full by default (`fog_sky_affect` 1), which is why the old sky was flat grey whatever colour it was given. The generated sky draws its own horizon haze in the fog's colour, and the fog leaves it alone. Ambient light comes from a colour and nothing reflects the sky, so the radiance map is kept at its smallest. The clouds drift only in the background pass.
+- **Mountains carry their own haze**, tied to the horizon colour, and their feet melt into it entirely, because they stand on a rim that is itself inside the fog.
+- **The near wood moved from the tournament's dressing into the world.** It is the landscape's now, and `ArenaDressing` keeps only what is the same in every world: rails, lists, towers, pavilions and pennants.
+- **The Forge's normals were inside out, from M12 to v0.16.3.** `Forge.tri` stored `(b - a).cross(c - a)`, which for a triangle Godot draws points away from whoever sees it. A box under a sun straight overhead drew its top black. Every check reads where vertices are, and they were right, so nothing caught it. A render of a Forge cube beside a `BoxMesh` did, because the new terrain was lit correctly and the props on it were not. Every model was regenerated; the bytes changed and the geometry did not.
+
 ---
 
 ## Project Structure

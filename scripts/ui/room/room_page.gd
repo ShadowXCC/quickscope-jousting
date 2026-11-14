@@ -214,6 +214,11 @@ func _rule_rows() -> void:
 		func(rules: MatchRules, v: bool) -> void: rules.practice_range = v))
 	add_row(_rule("Free ammo", [[false, "Off"], [true, "On"]], r.free_ammunition,
 		func(rules: MatchRules, v: bool) -> void: rules.free_ammunition = v))
+	# The world (M17): Random by default, and the roll is the host's when the match begins.
+	add_row(_rule("Landscape", RulesPage.world_items(WorldPick.LANDSCAPES), r.landscape,
+		func(rules: MatchRules, v: String) -> void: rules.landscape = v))
+	add_row(_rule("Terrain", RulesPage.world_items(WorldPick.TERRAINS), r.terrain,
+		func(rules: MatchRules, v: String) -> void: rules.terrain = v))
 
 
 func _rule(text: String, items: Array, value: Variant, apply: Callable) -> Button:

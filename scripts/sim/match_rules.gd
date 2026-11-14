@@ -138,6 +138,22 @@ const MODE_KEYS := {
 ## tier for every empty chair is what this falls back to.
 var chair_bots := {}
 
+## The world the match is ridden in (M17): a [WorldPick] key each, or [code]"random"[/code].
+##
+## [b]The picks, not the roll[/b] (docs/DESIGN.md, "The architecture"). The host resolves these
+## into a [WorldPick] when a match begins and publishes it beside the rules, so a Random row
+## stays Random here and every rematch rolls again. All four default to Random, which is what
+## lets a page that never mentions the world launch exactly the rules it always did - and they
+## leave [method to_dict] entirely while they are, so a dictionary from before M17 reads the same.
+##
+## [b]Cosmetic.[/b] No bullet, horse or hit reads any of them; see [WorldPick].
+@export var landscape := "random"
+@export var terrain := "random"
+@export var weather := "random"
+## Named [code]time_of_day[/code] rather than [code]time[/code], which every [Object] already
+## has a meaning for. On the wire it is [code]"time"[/code].
+@export var time_of_day := "random"
+
 
 static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3, team: int = 1,
 		bot: String = "mobile", with_range: bool = false,
@@ -203,7 +219,28 @@ func describe() -> String:
 		supply = "ammo: free"
 	var line := "%dv%d  ·  first to %d  ·  %s  ·  %s" % [
 		team_size, team_size, rounds_to_win, supply, bot().describe()]
-	return line + "  ·  range" if practice_range else line
+	if practice_range:
+		line += "  ·  range"
+	# Only what was pinned: a Random row is the default and says nothing worth a line.
+	var pinned := world_pins()
+	return line + "  ·  " + " · ".join(pinned) if not pinned.is_empty() else line
+
+
+## The world rows the host pinned, named short and plain: ["Valley", "Hills"].
+func world_pins() -> PackedStringArray:
+	var out := PackedStringArray()
+	for key: String in [landscape, terrain, weather, time_of_day]:
+		if StringName(key) != WorldPick.RANDOM:
+			out.append(WorldPick.name_of(StringName(key)))
+	return out
+
+
+## These rules, riding in Clear at Noon (the Training Yard's presets, decided at v0.16.3). The
+## landscape and terrain stay as they were.
+func in_fair_weather() -> MatchRules:
+	weather = "clear"
+	time_of_day = "noon"
+	return self
 
 
 # --- The match, as arithmetic ---
@@ -280,6 +317,11 @@ func to_dict() -> Dictionary:
 	# compares one - reads exactly as it did.
 	if not chair_bots.is_empty():
 		d["chairs"] = chair_bots.duplicate()
+	# The world rows, also only when pinned (M17), for the same reason.
+	for pair: Array in [["landscape", landscape], ["terrain", terrain], ["weather", weather],
+			["time", time_of_day]]:
+		if StringName(pair[1] as String) != WorldPick.RANDOM:
+			d[pair[0]] = pair[1]
 	return d
 
 
@@ -312,4 +354,15 @@ static func from_dict(d: Dictionary) -> MatchRules:
 			var bot := str((chairs as Dictionary)[target])
 			if SeatTable.TARGETS.has(chair) and BotDifficulty.KEYS.has(bot):
 				rules.chair_bots[chair] = bot
+	# Each world row checked against its own list; anything else rides Random rather than a key
+	# this build cannot draw.
+	rules.landscape = _world_key(d.get("landscape", "random"), WorldPick.LANDSCAPES)
+	rules.terrain = _world_key(d.get("terrain", "random"), WorldPick.TERRAINS)
+	rules.weather = _world_key(d.get("weather", "random"), WorldPick.WEATHERS)
+	rules.time_of_day = _world_key(d.get("time", "random"), WorldPick.TIMES)
 	return rules
+
+
+static func _world_key(value: Variant, keys: Array[StringName]) -> String:
+	var key := StringName(str(value).strip_edges().to_lower())
+	return String(key) if keys.has(key) else String(WorldPick.RANDOM)

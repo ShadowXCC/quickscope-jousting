@@ -12,4 +12,4 @@ line_tolerance = 1.0
 rider_clearance = 0.9
 start_lateral = 2.0
 pass_separations = PackedFloat32Array(500, 380, 280, 200, 140)
-ground_margin = 20.0
+ground_margin = 100.0

@@ -74,10 +74,17 @@ func unstar(address: String, port: int) -> void:
 		favourites.remove_at(i)
 
 
+## Custom starts in Clear at Noon (decided at v0.16.3), so night shots are practised on purpose:
+## a page saved before M17, with no weather or time in it, rides in fair weather too.
 func custom() -> MatchRules:
 	if custom_rules.is_empty():
-		return MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
-	return MatchRules.from_dict(custom_rules)
+		return MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight").in_fair_weather()
+	var rules := MatchRules.from_dict(custom_rules)
+	if not custom_rules.has("weather"):
+		rules.weather = "clear"
+	if not custom_rules.has("time"):
+		rules.time_of_day = "noon"
+	return rules
 
 
 ## The rules a new room opens on: the last ones it rode, else the standard duel.

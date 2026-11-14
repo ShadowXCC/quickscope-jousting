@@ -35,6 +35,10 @@ var _dummies: Node3D
 ## The models over the top of all of it (M11), or null on a machine with no
 ## window. See [ArenaDressing].
 var _dressing: ArenaDressing
+## The world around the lists (M17) and its light, or null on a machine that draws neither: a
+## headless peer and [code]--greybox[/code]. See [Vista] and [Daylight].
+var _vista: Vista
+var _daylight: Daylight
 
 
 func build(p_layout: ArenaLayout) -> void:
@@ -43,9 +47,19 @@ func build(p_layout: ArenaLayout) -> void:
 		child.queue_free()
 	_tilt = null
 	_dummies = null
+	_vista = null
+	_daylight = null
 	_build_solids()
 	_build_range_markers()
-	_build_lighting()
+	# The light: the generated sky and its air where a world is drawn (M17), and the old
+	# procedural sky for --greybox, which has to stay what it was to be an A/B arm at all.
+	if Vista.available():
+		_daylight = Daylight.raise(self)
+		# The flat field is drawn by the world now, in tiles; the grey box keeps its collision,
+		# as the rails' and the tilt's do.
+		_hide_mesh(String(StaticWorld.ID_GROUND))
+	else:
+		_build_lighting()
 	# [b]The models last, over the boxes rather than instead of them.[/b] What
 	# stops a bullet is still StaticWorld's list and what a rider collides with
 	# is still the shapes raised above - the dressing is a coat, and on a machine
@@ -57,6 +71,38 @@ func build(p_layout: ArenaLayout) -> void:
 		for id: StringName in [StaticWorld.ID_TILT, StaticWorld.ID_RAIL_LEFT,
 				StaticWorld.ID_RAIL_RIGHT]:
 			_hide_mesh(String(id))
+
+
+## Put up the world [param built] describes (M17), replacing any before it. See [WorldSwap],
+## which computes it off the frame and calls this once it is ready.
+func adopt_world(built: Vista.Built) -> void:
+	if not Vista.available() or built == null:
+		return
+	if _vista == null:
+		_vista = Vista.new()
+		_vista.name = "Vista"
+		add_child(_vista)
+	_vista.thin = SettingsApply.quality == GameSettings.Quality.LOW
+	_vista.adopt(built)
+	if _daylight != null:
+		_daylight.apply(built.plan.pick)
+		_vista.set_haze(_daylight.haze())
+
+
+## The world for [param pick], computed and put up at once, for a tool, a check or the menus'
+## still - anything that is not changing worlds under a running match.
+func raise_world(pick: WorldPick, with_road := false) -> void:
+	if not Vista.available():
+		return
+	adopt_world(Vista.compute(pick, layout, LandscapeParams.preset(pick.landscape), with_road))
+
+
+func vista() -> Vista:
+	return _vista
+
+
+func daylight() -> Daylight:
+	return _daylight
 
 
 ## Raise a body for every dummy on [param practice], or clear them with null

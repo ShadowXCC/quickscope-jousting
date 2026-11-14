@@ -81,6 +81,11 @@ signal charge_scheduled(tick: int)
 ## The host has said what rules the match is played under.
 signal rules_published(rules: MatchRules)
 
+## The world this match is ridden in changed (M17): the host rolled one, or a client was told.
+## Cosmetic - nothing in the simulation reads it - and arriving beside the rules, on their
+## cadence. See [member world_pick].
+signal world_published(pick: WorldPick)
+
 ## The round timeline changed: a new phase has been scheduled. Carries the
 ## newest entry, whose tick may still be in the future.
 signal phase_scheduled(entry: RoundFlow.Entry)
@@ -236,6 +241,19 @@ var unlimited_ammo := false
 ## and M2's claim is about where the host said the round went, not about what it
 ## did when it got there.
 var damage_enabled := true
+
+## The world the match is ridden in (M17), or null until the host has rolled one or said which.
+##
+## [b]Rolled by the host when a match begins[/b] - [method begin] and [method restart_match] -
+## from [member rules]' four world rows, and published beside the rules on the same cadence, so a
+## late joiner is told it for free and a migration successor keeps its last copy, as it keeps the
+## rules. [b]Nothing here reads it.[/b] The field a stray round stops on is one size in every
+## world, so a roll can never change who got shot.
+var world_pick: WorldPick = null
+var _world_rng := RandomNumberGenerator.new()
+var _world_rng_ready := false
+## The last world said out loud, so a republication of the same one stays quiet.
+var _world_said := {}
 
 ## lane -> Mount
 var mounts := {}
@@ -750,6 +768,8 @@ func begin(is_server: bool) -> void:
 		_paint_declare_tick = NetworkTime.tick + PAINT_SETTLE_TICKS
 		return
 	_accept_loadouts(_own_peer_id(), _loadout_wire())
+	# The world, rolled before anything is published so the first word every peer hears carries it.
+	_roll_world()
 	# A host with nobody at it - the menus' attract joust (M14) - takes no chair: both are the
 	# bots'. _seat_local_players clamps to one, because that number usually arrives over the wire.
 	if local_players > 0:
@@ -1060,15 +1080,25 @@ func _publish_assignment() -> void:
 		_rpc_timeline.rpc(flow.to_array())
 
 
-## Tell everyone what match this is. Host only.
+## Tell everyone what match this is, and where it is ridden. Host only.
+##
+## [b]The world rides in the same message as the rules (M17)[/b], so it needs no path of its own:
+## whenever a peer is told the rules - a late joiner, a rule change, a migration successor
+## re-publishing - it is told the world too.
 func _publish_rules() -> void:
-	_rpc_rules.rpc(rules.to_dict())
+	var where := world_pick.to_dict() if world_pick != null else {}
+	_rpc_rules.rpc(rules.to_dict(), where)
 	print("[sim] %s" % rules.describe())
 	rules_published.emit(rules)
+	_say_world()
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_rules(data: Dictionary) -> void:
+func _rpc_rules(data: Dictionary, where: Dictionary = {}) -> void:
+	if not where.is_empty():
+		var pick := WorldPick.from_dict(where)
+		if world_pick == null or not world_pick.equals(pick):
+			world_pick = pick
 	rules = MatchRules.from_dict(data)
 	_economy.rules = rules
 	# [b]The dummies are part of what a shot is resolved against, so they have to
@@ -1079,6 +1109,47 @@ func _rpc_rules(data: Dictionary) -> void:
 	_apply_practice_range()
 	print("[sim] %s" % rules.describe())
 	rules_published.emit(rules)
+	_say_world()
+
+
+# --- The world (M17) ---
+
+## Roll a world from the rules' four rows. Host only.
+##
+## [b]Every match gets a new one[/b] (decided at planning, v0.16.3): Ride Again, a lobby rematch
+## and every attract rematch roll again. [code]--world-seed[/code] seeds the sequence rather than
+## fixing one world, so a check that rides a rematch still sees the world change - just the same
+## change every run.
+func _roll_world() -> void:
+	if not NetClock.is_server:
+		return
+	if not _world_rng_ready:
+		if NetClock.requested_world_seed != 0:
+			_world_rng.seed = NetClock.requested_world_seed
+		else:
+			_world_rng.randomize()
+		_world_rng_ready = true
+	world_pick = WorldPick.resolve(StringName(rules.landscape), StringName(rules.terrain),
+		StringName(rules.weather), StringName(rules.time_of_day), _world_rng)
+
+
+## A new world, published. For [method restart_match], which publishes nothing else that carries
+## it.
+func _publish_world() -> void:
+	_roll_world()
+	_publish_rules()
+
+
+## Signal and print the world once per change.
+func _say_world() -> void:
+	if world_pick == null:
+		return
+	var said := world_pick.to_dict()
+	if said == _world_said:
+		return
+	_world_said = said
+	print("[world] %s · seed %d" % [world_pick.describe(), world_pick.seed])
+	world_published.emit(world_pick)
 
 
 # --- Paint (M8) ---
@@ -1736,6 +1807,9 @@ func restart_match() -> void:
 	_publish_timeline()
 	_rpc_match_reset.rpc(round_wins)
 	_apply_match_reset(round_wins)
+	# A new match, a new world (M17). After the reset, so a peer rebuilding behind a fade does it
+	# with the score already back at nothing.
+	_publish_world()
 	_publish_ready()
 	_try_start()
 
@@ -2671,6 +2745,12 @@ func set_rules(new_rules: MatchRules) -> void:
 		rules.chair_bots = kept.duplicate()
 	_economy.rules = rules
 	_apply_practice_range()
+	# A pinned world row is honoured at once, so the room's arena shows what will be ridden; the
+	# rows still Random keep what they rolled (M17).
+	if world_pick == null or not world_pick.fits(rules):
+		if not _world_rng_ready:
+			_roll_world()
+		world_pick = WorldPick.satisfying(rules, world_pick, _world_rng)
 	var short: Array[int] = []
 	for target: int in TARGETS:
 		if _seat_is_offered(target):
@@ -2817,6 +2897,9 @@ func snapshot() -> MatchState:
 	state.pass_index = pass_index()
 	state.round_wins = round_wins.duplicate()
 	state.timeline = flow.to_array()
+	# The world's seed, which is what MatchState kept a field for (M17). A successor keeps its whole
+	# pick anyway, as it keeps the rules; this is for a reader of the snapshot alone.
+	state.rng_seed = world_pick.seed if world_pick != null else 0
 	return state
 
 

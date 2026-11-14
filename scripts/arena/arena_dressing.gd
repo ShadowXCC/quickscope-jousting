@@ -46,13 +46,6 @@ const FADE_M := 70.0
 ## [ArenaBuilder] raises are what they fly from.
 const PENNANT_SPACING := 100.0
 
-## The seed every peer dresses its arena from.
-##
-## Cosmetic and identical everywhere, deliberately. Nothing downstream reads a
-## tree - but two players describing the same pass should be describing the same
-## ground, and a seed is cheaper than an apology.
-const SEED := 0x10B11
-
 var _layout: ArenaLayout
 ## The lists' stone, ordered from the crossing outwards so that showing the
 ## first N panels is a barrier the right length. See [method set_barrier_length].
@@ -76,8 +69,10 @@ func _build() -> void:
 	_barrier()
 	_towers()
 	_pavilions()
-	_scenery()
 	_pennants()
+	# The wood beside the rails went to the world at M17 - it is the landscape's now, pines in the
+	# Valley and rocks on the Moor - so it is placed by [WorldPlan] and drawn by [Vista]. What is
+	# left here is the tournament, which is the same in every world.
 
 
 ## The outer rails: a wooden fence on top of the solid box that tells a rider
@@ -213,53 +208,6 @@ func _pavilions() -> void:
 		# direction anybody looks from.
 		poses.append(Transform3D(Basis.IDENTITY, where))
 	_chunk("Pavilions", mesh, poses)
-
-
-## Trees and rocks outside the rails, on the ground and off the lane.
-##
-## Placed from [constant SEED] and kept between the rails and the edge of the
-## drawn ground: a tree beyond that would be standing on the sky.
-##
-## [b]And kept out of the pavilions, by rejection rather than by a different
-## seed.[/b] The wood is scattered anywhere between the rail and the edge of the
-## drawn ground, which from M13 is exactly where the tents stand - so without
-## this a large tree grows through a tent roof, in the same place on every peer,
-## for ever. Rejecting a placement is still a function of the same seed, so every
-## peer rejects the same ones and the arena stays identical everywhere.
-func _scenery() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = SEED
-	var near := _layout.lane_width + 3.0
-	var far := _layout.lane_width + _layout.ground_margin - 2.0
-	var half := _layout.lane_length * 0.5
-	# The props are authored in the arena's own metres, so the only scale here is
-	# the jitter: a wood of identically sized trees reads as wallpaper.
-	var kinds := [
-		[DressingSpec.TREE_LARGE, 1.0],
-		[DressingSpec.TREE_SMALL, 1.2],
-		[DressingSpec.ROCK_LARGE, 0.7],
-		[DressingSpec.ROCK_SMALL, 1.0],
-	]
-	for kind: Array in kinds:
-		var mesh := ArtLibrary.prop(kind[0] as StringName)
-		if mesh == null:
-			continue
-		var density := kind[1] as float
-		var at := -half
-		while at < half:
-			var poses: Array[Transform3D] = []
-			for _i in range(int(CHUNK_M * density / 8.0)):
-				var side := 1.0 if rng.randf() < 0.5 else -1.0
-				var where := Vector3(side * rng.randf_range(near, far), 0.0,
-					at + rng.randf() * CHUNK_M)
-				var turn := rng.randf() * TAU
-				var size := rng.randf_range(0.8, 1.3)
-				if not DressingSpec.clear_of_pavilions(where, half, _layout.lane_width):
-					continue
-				poses.append(Transform3D(
-					Basis(Vector3.UP, turn).scaled(Vector3.ONE * size), where))
-			_chunk("Scenery", mesh, poses)
-			at += CHUNK_M
 
 
 ## A pennant beside the rail every hundred metres, flown from the range posts.

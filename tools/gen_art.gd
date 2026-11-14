@@ -92,9 +92,18 @@ class Forge extends RefCounted:
 	var verts: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array()]
 	var norms: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array()]
 
-	## One triangle, wound a-b-c, with the flat normal that winding implies.
+	## One triangle, wound a-b-c, with the flat normal of the side that is drawn.
+	##
+	## [b]The normal is the cross product reversed, and until M17 it was not.[/b] Godot draws the
+	## face a triangle presents clockwise, and [code](b - a).cross(c - a)[/code] of a clockwise
+	## triangle points away from whoever is looking at it - into the shape. Every model the Forge
+	## wrote from M12 to v0.16.3 was therefore lit inside out: a box under a sun straight overhead
+	## drew its top black. Nothing measured it, because every check here reads where vertices are,
+	## and the surfaces were the right ones - only their light was wrong. A render with the sun
+	## overhead and a [BoxMesh] beside a Forge cube found it (M17), because the new terrain is lit
+	## correctly and stood next to props that were not.
 	func tri(a: Vector3, b: Vector3, c: Vector3, surface: int) -> void:
-		var normal := (b - a).cross(c - a)
+		var normal := (c - a).cross(b - a)
 		if normal.length_squared() < 1e-12:
 			# Degenerate: a ring that tapered to a point meets itself here. It
 			# would contribute a triangle with no area and an undefined normal,
@@ -368,6 +377,7 @@ func _init() -> void:
 	_horse()
 	_rider()
 	_dressing()
+	_vista()
 
 	# Mesh data, not what a mount costs to draw: a leg mesh is counted once here
 	# and stands at four hips. The drawn total is tools/pageant_report.gd's
@@ -1037,6 +1047,223 @@ func _pavilion() -> void:
 	for face in [flat_x, -flat_x]:
 		face_panel(art, 0, face, Vector2(-0.42, 0.42), Vector2(0.0, 1.05), FIXED)
 	_save_prop(art, DressingSpec.PAVILION)
+
+
+# --- The wider world (M17) ------------------------------------------------------
+#
+# The same Forge and the same rules: faceted, flat-coloured, authored in metres, measured against
+# DressingSpec.EXTENTS and committed as text. A landmark stands kilometres from the lists and is
+# drawn a few dozen pixels high, so the detail is the silhouette - a gable, a spire, a sail - and
+# nothing smaller than what a silhouette at that range can carry.
+
+func _vista() -> void:
+	_pine()
+	_hedge()
+	_cottage()
+	_chapel()
+	_barn()
+	_windmill()
+	_watchtower()
+	_castle()
+	for part: StringName in DressingSpec.MOUNTAINS:
+		_mountain(part)
+
+
+## A pine: a short trunk and three tiers of needles.
+func _pine() -> void:
+	var art := Forge.new()
+	art.tube(along(Vector3.ZERO, Vector3(0.0, 2.2, 0.0),
+		[[0.0, 0.18, 0.18], [1.0, 0.12, 0.12]], SIDES), PAINT)
+	var spread := DressingSpec.TREE_PINE_SPREAD
+	var top := DressingSpec.TREE_PINE_HEIGHT
+	for tier: Array in [[1.2, 4.4, spread], [3.4, 6.4, spread * 0.78], [5.3, top, spread * 0.56]]:
+		art.tube(along(Vector3(0.0, tier[0] as float, 0.0), Vector3(0.0, tier[1] as float, 0.0),
+			[[0.0, tier[2] as float, tier[2] as float], [1.0, 0.06, 0.06]], SIDES), FIXED)
+	_save_prop(art, DressingSpec.TREE_PINE)
+
+
+## Ten metres of hedgerow along z, with a darker foot and a lumpy top.
+func _hedge() -> void:
+	var art := Forge.new()
+	var half := DressingSpec.HEDGE_LENGTH * 0.5
+	var tall := DressingSpec.HEDGE_HEIGHT
+	art.box(Vector3(0.0, tall * 0.5, 0.0), Vector3(0.55, tall * 0.5, half), PAINT)
+	for z in [-3.3, 0.0, 3.3]:
+		art.box(Vector3(0.0, tall, z), Vector3(0.45, 0.25, 1.35), PAINT)
+	# The foot a shade darker, doing a shadow's job as the rocks' skirt does. Kept short of the
+	# ends so two segments laid end to end do not z-fight where they meet.
+	art.box(Vector3(0.0, 0.12, 0.0), Vector3(0.60, 0.12, half - 0.02), FIXED)
+	_save_prop(art, DressingSpec.HEDGE)
+
+
+## A gabled roof over a rectangle: a tube from the eaves to a ridge, closed underneath.
+##
+## The ridge is the eave ring with its corners paired up, so the tube's degenerate halves fall away
+## through [method Forge.tri]'s guard and leave two slopes and two gable ends - the trick the tower
+## roof uses for its pyramid, with a line where the pyramid has a point.
+static func gable(forge: Forge, at: Vector3, half: Vector2, eave: float, ridge: float,
+		along_x: bool, surface: int) -> void:
+	var e := PackedVector3Array([
+		at + Vector3(half.x, eave, half.y), at + Vector3(half.x, eave, -half.y),
+		at + Vector3(-half.x, eave, -half.y), at + Vector3(-half.x, eave, half.y)])
+	var r := PackedVector3Array()
+	if along_x:
+		for x in [half.x, half.x, -half.x, -half.x]:
+			r.append(at + Vector3(x, ridge, 0.0))
+	else:
+		for z in [half.y, -half.y, -half.y, half.y]:
+			r.append(at + Vector3(0.0, ridge, z))
+	forge.tube([e, r], surface, false, false)
+	forge.cap(e, surface, true)
+
+
+## A pyramid roof over a square: a tube from the eaves to a point.
+static func pyramid(forge: Forge, at: Vector3, half: float, eave: float, peak: float,
+		surface: int) -> void:
+	var e := PackedVector3Array([
+		at + Vector3(half, eave, half), at + Vector3(half, eave, -half),
+		at + Vector3(-half, eave, -half), at + Vector3(-half, eave, half)])
+	var apex := PackedVector3Array()
+	for _i in 4:
+		apex.append(at + Vector3(0.0, peak, 0.0))
+	forge.tube([e, apex], surface, false, false)
+	forge.cap(e, surface, true)
+
+
+func _cottage() -> void:
+	var art := Forge.new()
+	art.box(Vector3(0.0, 1.5, 0.0), Vector3(3.0, 1.5, 2.2), PAINT)
+	gable(art, Vector3.ZERO, Vector2(3.3, 2.5), 3.0, 5.4, true, FIXED)
+	art.box(Vector3(1.8, 4.9, 0.8), Vector3(0.3, 0.6, 0.3), PAINT)
+	face_panel(art, 2, 2.2, Vector2(-0.45, 0.45), Vector2(0.0, 1.9), FIXED)
+	for x in [3.0, -3.0]:
+		face_panel(art, 0, x, Vector2(-0.4, 0.4), Vector2(1.4, 2.2), FIXED)
+	_save_prop(art, DressingSpec.COTTAGE)
+
+
+## The village's middle: a nave and a tower with a spire, which is what a village is read by from
+## a mile off.
+func _chapel() -> void:
+	var art := Forge.new()
+	art.box(Vector3(0.0, 3.0, 0.0), Vector3(3.2, 3.0, 6.5), PAINT)
+	gable(art, Vector3.ZERO, Vector2(3.5, 6.8), 6.0, 9.0, false, FIXED)
+	art.box(Vector3(0.0, 7.0, -8.5), Vector3(2.0, 7.0, 2.0), PAINT)
+	pyramid(art, Vector3(0.0, 0.0, -8.5), 2.2, 14.0, 19.0, FIXED)
+	face_panel(art, 2, 6.5, Vector2(-0.7, 0.7), Vector2(0.0, 2.6), FIXED)
+	_save_prop(art, DressingSpec.CHAPEL)
+
+
+func _barn() -> void:
+	var art := Forge.new()
+	art.box(Vector3(0.0, 3.2, 0.0), Vector3(7.0, 3.2, 4.0), PAINT)
+	gable(art, Vector3.ZERO, Vector2(7.3, 4.4), 6.4, 10.0, true, FIXED)
+	face_panel(art, 2, 4.0, Vector2(-1.8, 1.8), Vector2(0.0, 4.2), FIXED)
+	_save_prop(art, DressingSpec.BARN)
+
+
+## A tower mill: a tapering round tower, a cap, and four sails in an X.
+func _windmill() -> void:
+	var art := Forge.new()
+	art.tube(along(Vector3.ZERO, Vector3(0.0, 12.0, 0.0),
+		[[0.0, 3.0, 3.0], [1.0, 1.9, 1.9]], SIDES_BARREL), PAINT)
+	art.tube(along(Vector3(0.0, 12.0, 0.0), Vector3(0.0, 15.0, 0.0),
+		[[0.0, 2.3, 2.3], [0.5, 2.0, 2.0], [1.0, 0.2, 0.2]], SIDES_BARREL), FIXED)
+	var hub := Vector3(0.0, 12.8, 2.35)
+	art.box(hub, Vector3(0.35, 0.35, 0.3), FIXED)
+	for corner in 4:
+		var angle := TAU * (float(corner) + 0.5) / 4.0
+		var dir := Vector3(cos(angle), sin(angle), 0.0)
+		var across := Vector3(-dir.y, dir.x, 0.0)
+		var a := hub + dir * 0.8
+		var b := hub + dir * 8.3
+		# Both windings, as a banner is: a sail is a flat thing seen from both sides.
+		var c0 := a - across * 0.1
+		var c1 := b - across * 0.1
+		var c2 := b + across * 1.3
+		var c3 := a + across * 1.3
+		art.quad(c0, c1, c2, c3, FIXED)
+		art.quad(c0, c3, c2, c1, FIXED)
+	_save_prop(art, DressingSpec.WINDMILL)
+
+
+## A timber watchtower on four splayed legs.
+func _watchtower() -> void:
+	var art := Forge.new()
+	for x in [1.6, -1.6]:
+		for z in [1.6, -1.6]:
+			art.tube(along(Vector3(x, 0.0, z), Vector3(x * 0.75, 10.0, z * 0.75),
+				[[0.0, 0.18, 0.18], [1.0, 0.16, 0.16]], SIDES), PAINT)
+	art.box(Vector3(0.0, 10.15, 0.0), Vector3(2.0, 0.15, 2.0), PAINT)
+	art.box(Vector3(0.0, 11.4, 0.0), Vector3(1.6, 1.1, 1.6), PAINT)
+	pyramid(art, Vector3.ZERO, 2.0, 12.5, 14.2, FIXED)
+	for face: Array in [[0, 1.6], [0, -1.6], [2, 1.6], [2, -1.6]]:
+		face_panel(art, face[0] as int, face[1] as float, Vector2(-0.5, 0.5), Vector2(11.0, 11.8), FIXED)
+	_save_prop(art, DressingSpec.WATCHTOWER)
+
+
+## A castle: a keep inside a square curtain wall with a round tower at each corner and a
+## gatehouse. The hero of most worlds, so it is the most detailed thing out here, and still a
+## few hundred triangles.
+func _castle() -> void:
+	var art := Forge.new()
+	var wall := 26.75
+	art.box(Vector3(0.0, 4.5, -wall), Vector3(28.0, 4.5, 1.25), PAINT)
+	art.box(Vector3(0.0, 4.5, wall), Vector3(28.0, 4.5, 1.25), PAINT)
+	art.box(Vector3(-wall, 4.5, 0.0), Vector3(1.25, 4.5, 25.4), PAINT)
+	art.box(Vector3(wall, 4.5, 0.0), Vector3(1.25, 4.5, 25.4), PAINT)
+	for x in [27.0, -27.0]:
+		for z in [27.0, -27.0]:
+			art.tube(along(Vector3(x, 0.0, z), Vector3(x, 14.0, z),
+				[[0.0, 4.5, 4.5], [1.0, 4.2, 4.2]], SIDES_BARREL), PAINT)
+			art.tube(along(Vector3(x, 14.0, z), Vector3(x, 20.0, z),
+				[[0.0, 5.0, 5.0], [1.0, 0.2, 0.2]], SIDES_BARREL), FIXED)
+	art.box(Vector3(0.0, 11.0, 0.0), Vector3(8.0, 11.0, 8.0), PAINT)
+	pyramid(art, Vector3.ZERO, 8.5, 22.0, 28.0, FIXED)
+	art.box(Vector3(0.0, 6.5, 27.0), Vector3(5.0, 6.5, 3.0), PAINT)
+	face_panel(art, 2, 30.0, Vector2(-1.8, 1.8), Vector2(0.0, 4.5), FIXED)
+	_save_prop(art, DressingSpec.CASTLE)
+
+
+## A mountain: a faceted cone with a ragged outline and a snow cap.
+##
+## [b]Ragged by a hash of its own name, not a random generator[/b], so each of the four is the same
+## mountain every time it is built and the check can diff the bytes. The radii of every ring are
+## pushed in and out per corner, and the summit leans off centre, so four meshes turned and sized
+## by a seed make a range rather than a row of cones.
+func _mountain(part: StringName) -> void:
+	var shape := DressingSpec.MOUNTAIN_SHAPES[part] as Array
+	var tall := shape[0] as float
+	var base := shape[1] as float
+	var sides := 13
+	var salt := String(part).hash()
+	var lean := Vector3(sin(float(salt % 628) / 100.0), 0.0, cos(float(salt % 628) / 100.0)) * base * 0.12
+	var stations := [[0.0, 1.0], [0.22, 0.70], [0.45, 0.44], [DressingSpec.SNOW_LINE, 0.25],
+		[0.84, 0.12], [1.0, 0.0]]
+	var rings := []
+	for i in stations.size():
+		var station: Array = stations[i]
+		var t := station[0] as float
+		var r := base * (station[1] as float)
+		var centre := Vector3(0.0, tall * t, 0.0) + lean * t
+		var ring_points := ring(centre, Vector3.RIGHT, Vector3.FORWARD, r, r, sides)
+		if t > 0.0 and t < 1.0:
+			for k in ring_points.size():
+				var jag := 0.78 + 0.44 * float(((salt >> (k % 16)) ^ (k * 2654435761) ^ (i * 40503)) % 1000) / 999.0
+				var p := ring_points[k]
+				ring_points[k] = Vector3(centre.x + (p.x - centre.x) * jag, p.y,
+					centre.z + (p.z - centre.z) * jag)
+		rings.append(ring_points)
+	var snow := 3
+	art_mountain(rings, snow, part)
+
+
+func art_mountain(rings: Array, snow: int, part: StringName) -> void:
+	var art := Forge.new()
+	art.cap(rings[0] as PackedVector3Array, PAINT, true)
+	for i in rings.size() - 1:
+		art.bridge(rings[i] as PackedVector3Array, rings[i + 1] as PackedVector3Array,
+			PAINT if i < snow else FIXED)
+	_save_prop(art, part)
 
 
 ## Write [param forge] out as a prop, and measure it against the box its

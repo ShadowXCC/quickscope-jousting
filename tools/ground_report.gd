@@ -27,12 +27,13 @@ const LAYOUT: ArenaLayout = preload("res://resources/tuning/arena_layout.tres")
 ## Which chunks are allowed to be instanced at anything but 1.0, and what they
 ## may be instanced at.
 ##
-## [b]Two, and both scales mean something.[/b] The lists are scaled by the
+## [b]One, and its scale means something.[/b] The lists are scaled by the
 ## layout's own tilt height and thickness, which is what keeps the stone and the
-## box that stops a bullet one set of numbers; the wood is scaled by the seeded
-## jitter, because a wood of identically sized trees reads as wallpaper.
-## Everything else is 1.0, and that is the milestone.
-const SCALED := ["Lists", "Scenery"]
+## box that stops a bullet one set of numbers. The wood, whose seeded jitter was
+## the other exemption, went to the world at M17 ([Vista]), where trees and
+## landmarks are sized by the world's own roll. Everything left in the
+## tournament's dressing is 1.0, and that is still the milestone.
+const SCALED := ["Lists"]
 
 var _problems := 0
 
@@ -197,16 +198,12 @@ func _check_placement(counts: Dictionary) -> void:
 		if got != (want[part] as int):
 			print("GROUND FAIL %s is placed %d times, not %d" % [part, got, want[part]])
 			_problems += 1
-	# The wood is seeded and some of it is rejected for standing in a tent, so
-	# what is checked is that there is a wood at all and that the rejection did
-	# not eat it.
-	for part: StringName in [DressingSpec.TREE_LARGE, DressingSpec.TREE_SMALL,
+	# The wood beside the rails went to the world at M17 (WorldPlan places it per landscape and
+	# Vista draws it), so none of it may stand in the tournament's own dressing any more.
+	for part: StringName in [DressingSpec.TREE_LARGE, DressingSpec.TREE_SMALL, DressingSpec.TREE_PINE,
 			DressingSpec.ROCK_LARGE, DressingSpec.ROCK_SMALL]:
-		var got := counts.get(part, 0) as int
-		var attempts := int(ArenaDressing.CHUNK_M / 8.0) \
-			* int(LAYOUT.lane_length / ArenaDressing.CHUNK_M)
-		if got < attempts / 2:
-			print("GROUND FAIL only %d of %s survived placement" % [part, got])
+		if counts.get(part, 0) as int > 0:
+			print("GROUND FAIL the tournament dressing still grows %s (the world's now)" % part)
 			_problems += 1
 	print("GROUND lane=%.0fm width=%.0fm pavilions=%d clear=%.1fm" % [
 		LAYOUT.lane_length, LAYOUT.lane_width,

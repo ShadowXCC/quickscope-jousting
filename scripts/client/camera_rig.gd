@@ -135,7 +135,8 @@ func _ready() -> void:
 	_camera.name = "Camera3D"
 	_camera.current = true
 	_camera.fov = 75.0
-	_camera.far = 1200.0
+	# Far enough for the mountains (M17). See Vista.FAR_PLANE.
+	_camera.far = Vista.FAR_PLANE
 	add_child(_camera)
 
 
@@ -233,8 +234,7 @@ func _process(delta: float) -> void:
 	# The seat's own position, so the orbit sits behind the person the camera is
 	# following rather than behind the horse - which in 2v2 are 0.7 m apart.
 	var pivot := rider.global_position + Vector3(0.0, look_height, 0.0)
-	var orbit := Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
-	var want := pivot + orbit * Vector3(shoulder_offset, follow_height, follow_distance)
+	var want := orbit_at(pivot, _yaw, _pitch)
 
 	var move := minf(1.0, position_damping * delta)
 	if settled:
@@ -259,6 +259,14 @@ func _process(delta: float) -> void:
 	_camera.fov = rifle_tuning.fov_for(_blend, hip_fov)
 
 	_track_shot_line(sight, aim_basis * Vector3.FORWARD, mount, rifle_tuning)
+
+
+## Where the third-person camera wants to be for a rider whose pivot is [param pivot], aiming
+## along [param yaw] and [param pitch] - the orbit before any damping. Public so
+## tools/world_check.sh can stand a camera exactly where this one stands (M17).
+func orbit_at(pivot: Vector3, yaw: float, pitch: float) -> Vector3:
+	return pivot + Basis.from_euler(Vector3(pitch, yaw, 0.0)) \
+		* Vector3(shoulder_offset, follow_height, follow_distance)
 
 
 ## Work out where the shot line crosses the screen, for [method aim_uv].
