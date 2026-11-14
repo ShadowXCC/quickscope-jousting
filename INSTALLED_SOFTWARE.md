@@ -167,3 +167,10 @@ then delete `native/`, `scripts/client/discord.gd` and its `Discord` line in
 `project.godot`'s `[autoload]`. Leaving the extension unbuilt is enough to turn
 presence off: the game then prints three "can't open library" errors at start
 and runs normally.
+
+## v0.18.1: the Steam Deck
+
+**Nothing installed, on either machine.** `tools/deck_check.sh` uses `ssh` and
+`rsync` here, and on the Deck only what SteamOS ships: `rsync`, `python3`,
+`xprop` and `steam`. What it leaves on the Deck, and how to take it off, is in
+`SYSTEM_CHANGES.md`.

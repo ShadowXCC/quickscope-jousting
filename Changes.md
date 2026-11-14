@@ -1,5 +1,54 @@
 # Changes
 
+## 0.18.1 - Deck numbers, measured (2026-11-14)
+
+The Deck number, owed since M4, is in. On an LCD Steam Deck in Game Mode
+(SteamOS 3.9.5), every case holds 60 fps at 1280x800, with room to spare.
+
+**The numbers** (medians of three passes, in the heaviest world)
+- GPU per frame: 1v1 1.9 ms, splitscreen 2.3, a storm at night in
+  splitscreen 3.0, the menu 4.0. The budget is 16.7.
+- Unpaced, the slowest case averages 6.1 ms, with a 99th percentile of 10.0.
+  The CPU sets that pace, not the GPU.
+- As shipped, capped at 60: no dropped frames, and no frame over 50 ms in
+  any of the 60 runs.
+- Power at 60 fps: 4.0-4.8 W for the APU, an estimated 4.6-5.0 hours of
+  battery.
+- Low saves 0.6 ms of GPU. Medium saves nothing on a Deck. Torch shadows off
+  saves 0.12 ms; Reduced weather 0.02 ms.
+- No Deck-specific defaults are needed. Proposals are in docs/DESIGN.md.
+
+**The profiler**
+- Fixed: since M14, every match it measured ran with vsync on, because the
+  arena re-applied the settings. Frame times read the monitor, not the frame.
+- The warmup now starts when the world is up, not at boot.
+- Frame times come from the wall clock, and new lines report the pacing,
+  the preset, the world, load time, dropped frames and hitches.
+- Where no vsync-off mode is offered, it asks for mailbox.
+
+**New flags**, for the run only and never saved
+- `--quality=low|medium|high`. Low also picks Reduced weather and no torch
+  shadows, as choosing it in the Tinkerer does.
+- `--weather-fx=full|reduced|off` and `--torch-shadows=on|off`.
+- `--profile-shipped`: measure with vsync and the frame cap as set.
+
+**Tools**
+- `tools/deck_check.sh` runs the measurement on a Deck over SSH. It exports,
+  copies the build across, adds it to the Deck's library once, and has Steam
+  launch every arm in Game Mode. It reads the Deck's power, clocks and
+  temperatures alongside, and puts the Deck back as it found it.
+  `RECORD=1` keeps the rows in `docs/perf/deck.tsv`.
+- `perf_check` now rides Forest on Hills, the heaviest world, so its numbers
+  are a floor and match the Deck's.
+
+**Found**
+- A world takes 77 ms to put up on a Deck, twice the desktop budget. It
+  happens behind the fade, so no one sees it.
+- The Linux Discord extension needs glibc 2.38, so older distros run with
+  Discord status off. Noted in TODO.md.
+- This Deck's battery fuel gauge reports nothing, so the battery estimate
+  uses the rated 40 Wh.
+
 ## 0.18.0 - M18: time and weather (2026-11-14)
 
 Every match now has an hour and a weather, rolled with the world: dawn,

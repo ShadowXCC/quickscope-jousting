@@ -254,3 +254,32 @@ was written, apart from these, which are not system changes:
   `tools/menu_shots.sh`, `tools/world_check.sh` and `tools/world_shots.sh` do.
 
 `config/version` moved from 0.16.3 to 0.17.0.
+
+## v0.18.1: the Steam Deck
+
+`tools/deck_check.sh` measures the game on a Steam Deck over SSH (here
+`deck@192.168.1.90`, an LCD Deck on SteamOS 3.9.5). Nothing on this machine
+changed. On the Deck:
+
+| Change | Created by | Reverse with |
+|---|---|---|
+| `~/QuickscopeJousting/` (~90 MB): the Linux export, the launcher `Quickscope Jousting`, `arm.sh`, `telemetry.sh`, `shortcut.py`, and `perf/` (each arm's log and telemetry, and a throwaway settings and record file) | deck_check's copy step | `rm -rf ~/QuickscopeJousting` |
+| A non-Steam entry in the Deck's library, "Quickscope Jousting" (appid 4190131133). Steam created `~/.local/share/Steam/userdata/<account>/config/shortcuts.vdf` for it, which did not exist before | deck_check, once, through `steam://addnonsteamgame` | In Game Mode, the entry's ⚙ › Manage › Remove non-Steam game from your library. Leave `shortcuts.vdf` alone: Steam owns it |
+| Steam's shader cache for that entry, `~/.local/share/Steam/steamapps/shadercache/4190131133/` (~12 MB) | Steam, the first time it launched the entry | `rm -rf` it, after removing the entry |
+| The game's user folder, `~/.local/share/QuickscopeJousting/` (logs and Godot's shader cache, ~4 MB). The arms keep their settings and record in `~/QuickscopeJousting/perf/`; a save appears here only if somebody plays the entry | The game | `rm -rf ~/.local/share/QuickscopeJousting` |
+| gamescope's frame limit (`GAMESCOPE_FPS_LIMIT` on the root window) is held at 0 or 60 while each arm runs, and put back to what it was after every arm, however the run ends | `tools/deck/arm.sh` | Nothing to reverse. Should a run die too hard for its cleanup to run, launching and closing any game resets it, as does a reboot |
+
+Not system changes:
+
+- **No root and nothing installed.** It uses the Deck's own `rsync`, `python3`,
+  `xprop` and `steam`, and the SSH key that was already on the Deck. This
+  machine's `known_hosts` already had it.
+- **The headroom arms run with `DISABLE_GAMESCOPE_WSI=1`**, in the game's
+  process only: Game Mode paces a game through that layer even with the frame
+  limit off, so the frame's real cost cannot be seen through it. The shipped
+  arms keep it.
+- **New command line flags** - `--quality`, `--weather-fx`, `--torch-shadows`
+  and `--profile-shipped` - read from `OS.get_cmdline_user_args()` and never
+  saved.
+
+`config/version` moved from 0.18.0 to 0.18.1.
