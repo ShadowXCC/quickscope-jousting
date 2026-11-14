@@ -48,6 +48,7 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Settings | **Four numbers in `user://settings.json`**: mouse aim, stick aim, volume, hip field of view. All client-side; the field of view is an argument to `RifleTuning`, never a write to it, and `fov_scoped` stays locked because the zoom is the mechanic. No key rebinding and no per-player split yet. **Built at M14** (v0.14.0): one Settings page, the Tinkerer, shared by the main menu and the pause menu, in four tabs - Controls, Audio, Display, Gameplay & accessibility - and `settings.json` at version 2 with a migration from 1. **Rebinding built at M16** (v0.16.0): the riding and match actions, one key or mouse button and one pad input each, a clash swaps, edited in the one action map M6 kept rather than a second set of actions, saved as overrides in `settings.json` version 3 ([UI_FLOW.md](UI_FLOW.md) §4.6); still no per-player split |
 | Discord | **Rich Presence, always on, presence only** (decided at v0.13.6). Ported from nOSS's D186: the Discord Social SDK is loaded at runtime by `qsj_native` and `Connect()` is never called, so there is no login and no token - the Discord app already running on the machine publishes what it is handed. A missing extension or a missing library means presence is off and nothing else changes. Shows the screen, or in a match the mode, team size, round, score (this player's side first), party size and match time; **never** an address, a peer's name or a camo. No in-game switch, by choice; off when headless, in harness scenes, and with `--no-discord` |
 | Arena | **One arena, data-driven** lane length / tilt height / gaps / obstacles |
+| World | **A world rolled per match around the one arena** (decided at v0.16.3, built M17-M18). The lists are unchanged; what surrounds them comes from a seed: one of four landscapes, one of three terrains, landmarks that suit the landscape, faceted mountains several km out, and a shader sky. Weather (Clear / Rain / Storm / Snow) and time (Dawn / Noon / Dusk / Night) are rolled with it and **fixed for the match**. Random by default; the host may pin any of the four. **Look and sound only**: the one simulation change is a larger flat field, the same size in every world. See [The wider world, weather and time](#the-wider-world-weather-and-time-m17-m18) |
 | Menus | **Full-screen pages over a live joust** (decided at v0.13.7, built M14-M16; M14 built at v0.14.0). nOSS's page framework ported across; flavour names with plain subtitles (RIDE ALONE / THE LISTS / TRAINING YARD / THE ARMORY / THE TINKERER / RAGE QUIT); two bots jousting behind every page; a skippable intro sting; pixel fonts, surface textures, button glyphs and a menu music loop all **generated from numbers in this repo**, extending M12's decision to the UI. Single player: Duel live, Story and Tourney locked. Online Casual and Online Comp locked until matchmaking (Casual Joust added at v0.16.1). **The lobby room for online and couch play is a page over the arena** (decided at Start M15, built at v0.15.0), not a menu screen the session crosses out of: no scene change between room and match, and the `tests/net` harnesses never meet it. **The Armory reworked at M16** (v0.16.0): one turning rider showcase, unlocks on, knighthood (honorifics and earned titles), up to eight profiles, a profile picked per seat on Squire Up. The flow is [UI_FLOW.md](UI_FLOW.md) |
 | Offline sessions | **Closed** (decided at v0.13.7, built M14). Duel, Practice, couch play and the attract mode bind to loopback and take no peers: no port on the LAN, no firewall prompt. Only an online host listens. Pausing still keys off peers (`NetClock.is_solo()`), not the port |
 
@@ -1081,6 +1082,14 @@ is paused and is in fact still rideable is the one failure this screen can cause
 - **Everything repeated is a `MultiMesh`, cut into 100 m chunks with a visibility range.** The outer rails are solid for the whole 700 m (`StaticWorld`), so dressing them honestly means a fence that runs the whole way - seven hundred draw calls a side as nodes, one as a `MultiMesh`. A single `MultiMesh` is culled whole, so chunking it is what stops the far end of the arena being drawn at all; the fade lands inside the distance fog, so nothing pops. The barrier's own stone is one `MultiMesh` ordered from the crossing outwards, and the length of the lists is `visible_instance_count`.
 - **The figures are far cheaper than the primitives they replaced; the dressing is what costs, and it costs draw calls.** Godot's `CapsuleMesh` at its defaults - 64 segments by 8 rings - is **3,456 triangles**, and a greybox mount is four of them before any boxes. Quaternius's horse is **690** triangles and the knight **956**, so a whole dressed mount with two riders, two rifles and a plate comes to about **10,400**. **Corrected at M12: that figure was a bug, not a budget.** `RiderView._process` re-showed each rider's greybox capsule every frame after `_ready` had hidden it, so 6,912 of those triangles were a primitive being drawn *inside* the knight - two thirds of the total, invisible, in the arm that was supposed to show what the art costs. The generated figures draw **2,678**. What the art pass adds is the arena: measured at 1280x800 on an RTX 3080, `--greybox` against the models is **0.43 ms to 0.60 ms at one viewport and 0.56 ms to 0.78 ms at two**, with draw calls going from **105 to 139** and from **136 to 219** - each viewport draws the dressing for itself, which is the one number a second viewport genuinely doubles. A frame that never reaches a millisecond cannot tell anyone whether this fits in 16.67 ms on a Deck, which is precisely why the Deck number is the one that matters.
 
+**Planned at v0.16.3 for M17-M18, unmeasured until built:**
+
+- **Torch shadows come from a small pool.** Only the torches nearest the cameras (at most four at once, across both views) are real shadowed `OmniLight3D`s. The rest are emissive and flicker unshadowed. Omni shadows render into the positional shadow atlas, which the arena has never paid for, so the Torch shadows setting and the Low preset drop the pool's shadows and `perf_check` gains a night arm.
+- **The ground is cut into tiles because of the light limit.** The Mobile renderer lights a mesh with at most eight omni lights, and today's ground is one 740 m box. Torch-lit ground has to be tiles small enough that no tile sees more than eight torches.
+- **The far plane rises past 1200 m for the mountains.** Depth precision is not the worry, since Godot 4 uses reverse Z. The cost is what the far plane lets in, so the mountains are few, low-poly, cast no shadows and carry their own haze rather than the gameplay fog.
+- **The sky shader keeps its radiance work off the frame:** the radiance updates when the conditions change, and the clouds drift in the background pass only.
+- **Weather particles are per view,** so splitscreen pays twice. Reduced halves them and Off draws none.
+
 ### Progression
 
 ```
@@ -1167,6 +1176,112 @@ The camo shader reads a mask channel baked into the models marking paintable sur
 - **The banner is two crossed panels now, because the plate it replaced was one.** This document makes the banner the thing a rider is spotted by at 500 m unscoped, and the greybox plate is thin across X - read broadside from beside the horse and as a bright line from in front of it, which is where an opponent always is. A second panel across the first costs twelve triangles and presents cloth from every bearing. It hangs from exactly the foot M11 fitted by screenshot, because `--greybox` still A/Bs against that plate and moving the banner would make the comparison one of two different arenas.
 - **The armory preview instances the real horse and the real rifle.** It had been rebuilding four primitives from `mount.tscn`'s and `seat.tscn`'s numbers, because standing up those scenes would put a `Mount` - rails, a `Rifle`, netfox synchronizers - in a menu with no session. `MountArt` and `KitArt` need no simulation at all: they are art. That also fixes what the preview is for, since M12 made the camo scales tiles per unit of the figure's own object space and the preview was showing them on a capsule's. The primitives stay as the `--greybox` fallback.
 - **Two bugs that only a picture could have found, and both had passed every check.** A horse with no camo published yet drew **white**: `MountArt.paint(null)` meant "the model's own colouring", which an imported mesh has and a generated one does not, and two ordinary paths pass null - the second or so between a mount spawning and the loadout table arriving, and `Loadout.BARE`, which is a player choosing "no paint" in the armory. And an arrow slit or a doorway standing proud of a wall was **wound against the cull** and simply was not drawn: every other shape the generator builds is closed, so whichever faces the engine keeps the silhouette is the same and only the shading tells, while a single flat quad has no such cover. The fix is the one the banner always had - emit the quad twice, wound opposite ways. Neither bug was visible to the fit report, which measures where geometry is, or to the forge report, which reads back which surface a camo lands on. `tools/ground_shots.sh` exists because of them.
+
+### The wider world, weather and time (M17-M18)
+
+**Why.** The lists sat on a 64 m x 740 m strip of turf (`StaticWorld`'s ground box, 20 m past each rail) in fog that filled the background with flat grey. The menu's HIGH and still cameras sit outside that edge and look straight at it. The fix is a world around the arena, not a bigger arena: the lane, the tilt and the pass ladder do not change.
+
+**Decided at planning (v0.16.3, 2026-11-14), before any of it was built.** Asked as 26 questions over seven rounds.
+
+**The world (M17):**
+
+- **No edge is ever on screen.** From every rider pose, the scope, the attract cameras (trackside, chase, HIGH, still) and the lobby spectator camera, everything below the horizon is ground, hill or mountain. This is measured (the M17 row), not hoped for.
+- **Four landscapes and three terrains, rolled per match.**
+  - **Valley:** alpine, with peaks on every side.
+  - **Countryside:** farmland and hedgerows, with mountains on one or two sides.
+  - **Moor:** open, sparse and rocky.
+  - **Forest:** a treeline walls the field, with peaks over it.
+  - **Terrains:** **Hills** (a flat field, then rolling hills), **Bowl** (the field in a shallow amphitheatre) and **Plain** (flat to the fog). The lane is dead flat in all of them.
+- **Landmarks suit the landscape.** The kinds are a castle on a hill, a village and farms, forest belts, and windmills and watchtowers. Each landscape rolls a subset by its own weights (village and windmills in the countryside, watchtowers on the moor). A castle can stand anywhere.
+- **The mountains are Forge meshes**, faceted like everything else. They are grand and hazy: about 1-2 km tall, several km out, blued by haze. They are committed as `.tres`, regenerated byte for byte by `forge_check`, and placed by seed. Their haze is their own and is tied to the sky colour, because the gameplay fog (density 0.0012) would erase anything past 2 km.
+- **A generated shader sky** replaces `ProceduralSkyMaterial`. It has a gradient, sun and moon discs, stars, and soft drifting clouds that thicken into overcast.
+- **The flat field is solid; hills and mountains are scenery.** `StaticWorld`'s ground box grows to the edge of the flat field, so a stray shot anywhere near kicks dust and plays `hit_ground`. **The field is one size in every terrain**, a number in `ArenaLayout`, so the simulation never reads a cosmetic roll. `ground_margin` stops sizing the wood, which gets a band of its own.
+- **One roll per match.** Ride Again, a lobby rematch and every attract rematch roll a new world. A room's rematch has no scene change (`Room._conclude` → `restart_match`), so the world is rebuilt live, behind a fade.
+
+**Time and weather (M18):**
+
+- **Fixed for the match, and look and sound only.** No bullet, horse or hit reads the weather. **A rider reads at the 500 m opening pass in every combination**, and that is measured (the M18 row).
+- **The low sun sits across the lane.** Dawn and dusk put the sun low to one side, so neither rider looks into it and long shadows fall across the lists.
+- **Night is bright and moonlit.** It has silver-blue moonlight and stars, and banners and pennants glow in their lane colour. Torches along the lists are bright enough to throw **flickering shadows** (a pool, under Rendering & Deck budget). Torches are lit at dawn, dusk, night and in storms.
+- **Snow is a winter scene.** Ground, trees, roofs and mountains go white, and the lane stays a trodden track.
+- **The storm:**
+  - flashes that light the field
+  - bolts over the horizon
+  - thunder delayed by distance (`SoundField` already delays sound by its speed)
+  - now and then a strike on a tree or tower near the field, never on a rider
+
+  The schedule is keyed to the match seed and `NetworkTime.tick`, so every peer and every killcam sees the same bolt.
+- **The touches:**
+  - drops or flakes on the scope glass, light enough never to block the reticle
+  - wind sway on trees, pennants and banners, harder in a storm
+  - wet ground and puddles in rain
+  - ground impacts that splash in rain or puff powder in snow
+- **The audio**, generated in `tools/gen_audio.py`:
+  - rain and storm beds, with thunder claps and rolls
+  - night: crickets, an owl and torch crackle
+  - dawn and day birdsong
+  - a snow hush: muffled wind and a quieter crowd
+
+  New loops join `SoundBank.LOOPING` and `every()`.
+- **The colour rule bends for the sky at dawn and dusk only.** Those skies may glow past the 0.45 sky ceiling. Ground and props stay under 0.35 in every preset, the winter palette included, and both lane colours keep their 0.60 floor. `dressing_palette_test` reads every preset.
+
+**Choosing and showing:**
+
+- **Random by default, and the host may pin any of the four.** There are four rows, Landscape, Terrain, Weather and Time, each with Random. They appear in the lobby room (online and Same Couch) and on Custom rules. A Duel always rolls.
+- **The odds:**
+  - weather: Clear 40, Rain 25, Snow 20, Storm 15
+  - time: Noon 40, Dawn 20, Dusk 20, Night 20
+  - landscapes and terrains: equal
+  - any weather in any landscape
+- **The Training Yard rides in Clear at Noon** (landscape and terrain still random), and Custom can pin anything.
+- **Named short and plain:** Clear / Rain / Storm / Snow; Dawn / Noon / Dusk / Night; Valley / Countryside / Moor / Forest; Hills / Bowl / Plain. The names appear in:
+  - the room's rules and its summary (`MatchRules.describe`)
+  - the Discord mode line ("Practice 1v1 · Knight bots · Storm, night")
+  - one small line on the pause menu and the results page
+
+  There is no herald line.
+- **Settings (the Tinkerer):**
+  - **Weather effects:** Full / Reduced / Off, covering particles, scope drops and sway. The Low preset picks Reduced.
+  - **Torch shadows:** on/off, and off on Low.
+  - **Reduced flashing** is the existing *reduced flashing and shake* toggle, which from M18 also turns lightning into a soft glow. One switch covers every flash in the game, rather than two with the same name.
+
+  There is no local "always clear" override: weather never hides a rider, so there is nothing to opt out of.
+
+**The architecture:**
+
+- **`scripts/world/` holds data and no rendering**, so the endless mode can build it without a match.
+  - `WorldPick`: `seed`, `landscape`, `terrain`, `weather` and `hour`, with `to_dict` / `from_dict` in `MatchRules`' style (values checked, defaults for anything unknown).
+  - `LandscapeParams`: a resource of numbers (palette, tree and forest density, hill amplitude, mountain coverage, landmark weights, the winter palette), with four presets in `resources/world/` and `blend(a, b, t)`.
+- **`MatchRules` carries the picks, not the roll.**
+  - Four keys default to `&"random"`, so `menu_check`'s `rules_are` comparison still compares what a page launched.
+  - The host resolves them into a `WorldPick` when a match begins (`MatchSim` begin and `restart_match`).
+  - It publishes the pick beside the rules on the same cadence (`_publish_assignment` → `_publish_rules`). A late joiner gets it for free, and a migration successor keeps its last copy, as it keeps the rules.
+  - `MatchState.rng_seed`, serialised but unused, is the candidate home for the seed.
+- **A client builds a default world and swaps when the pick lands.** `TournamentGrounds._ready` builds the arena before the session exists, so the swap works the way `_on_rules_published` raises the dummies today. Nobody rides before the pick arrives, because a match waits to be readied.
+- **Rendering moves out of `ArenaBuilder._build_lighting`** into three parts under `scripts/arena/`:
+  - **`Vista` (M17):**
+    - terrain built at run time from seeded height functions per shape, in faceted tiles (culled, and small enough for the light limit)
+    - Forge mountains and landmarks placed by seed
+    - forest belts as chunked `MultiMesh`es
+    - the road
+
+    The old grey ground mesh is hidden and its collision kept, as the rails' already are. Its parts live outside the `Dressing` node, whose children `ground_report.gd` asserts.
+  - **`Daylight` (M18):** takes an hour and a weather, and gives the sun or moon (one `DirectionalLight3D`, always across the lane), colours, ambient, fog and sky uniforms.
+  - **`Weather` (M18):**
+    - particles near each `PlayerView`'s camera, separated by cull layers as the bodies are
+    - the lightning schedule
+    - the wet and winter material switches
+    - the torch light pool
+- **`--greybox` counts the vista as art**, so the A/B in `perf_check` measures what the world costs. Headless runs build none of it, except the larger ballistic field.
+
+**The endless-mode seam (built now, used later).** The endless road mode (jousts, shops and events along a road, ridden until you fall) belongs to a later session and is not designed yet. These four hooks are built in M17-M18 for it and tested, and **a match never calls them**:
+
+- **A road past the lists**, out to both horizons and generated like everything else: the road that mode travels.
+- **A continuous clock.** Time is an hour from 0 to 24, and Dawn, Noon, Dusk and Night are stops on it. `Daylight` evaluates any hour, so the day can roll on as the road goes by.
+- **Smooth transitions.** The live world can blend weather and hour to a target over N seconds, for example a storm rolling in between stages.
+- **Blendable landscapes.** A landscape is a `LandscapeParams` of numbers, so a road can drift from Countryside into Valley rather than cut.
+
+What the seam does not promise is streaming, or a world that scrolls. A match's world is built around the lists, and how the endless mode chains places together is its own design.
 
 ---
 
@@ -1406,6 +1521,14 @@ scripts/
     arena_builder.gd            # the grounds, from the layout
     arena_dressing.gd           # M11: the lists, the rails, the towers and the
                                 #   trees, as MultiMeshes chunked by distance
+    vista.gd                    # planned (M17): the world around the lists -
+                                #   terrain, mountains, landmarks, the road
+    daylight.gd                 # planned (M18): an hour and a weather in, the
+                                #   sun, sky, fog and ambient out
+    weather.gd                  # planned (M18): particles, lightning, torches
+  world/                        # planned (M17): data only, no rendering, so the
+                                #   endless mode can use it without a match -
+                                #   WorldPick, LandscapeParams
 scenes/
   arena/tournament_grounds.tscn
   rider/{mount.tscn,seat.tscn}  # one horse, and a seat instanced twice into it
@@ -1491,8 +1614,12 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M14** | ✅ **Done** (v0.14.0) — Main menu: the look and every page ([UI_FLOW.md](UI_FLOW.md) §1-§4.7, §4.10, §5-§7) - generated pixel fonts, surface textures, glyphs, menu music and SFX; nOSS's page framework ported; intro sting; the attract-mode joust; Ride Alone (Duel live), The Lists (Same Couch, Open Field host/join with recent, favourites and port; Comp locked), Training Yard presets + Custom, the Armory moved onto a page, The Tinkerer with Controls, Audio, Display and Accessibility tabs shared with a restyled pause menu, Rage Quit; offline sessions closed | The game is as playable as at v0.13.6 from the new menus alone, on a pad - `tools/menu_check.sh` walks every page with pad input only and lands Duel, every Practice preset, Same Couch, Host and Join in the arena with the rules each page promised; a Duel opens no port on the LAN; a failed join returns to Join with the reason; every setting survives a restart and reaches its bus or viewport; every generated UI asset regenerates byte for byte; `tools/menu_shots.sh` shoots every page at 1280×800 **and the shots are looked at**. Deck numbers for the attract mode are handed over, not claimed — verified: `tools/menu_check.sh`, three sections. **33** generated files (two pixel faces, the frames, overlays, glyphs and wordmark, the menu music and its sounds) regenerate byte for byte. A walk driven by **pad input alone** — 108 checks, the driver steering the d-pad towards what it wants and never grabbing the focus — rides out of a running attract joust **nine** times: Duel, The Pell, Moving Targets, Sparring, a Custom with one rule stepped, Same Couch, Host, Join, and a join to a dead port typed on the on-screen keyboard; each lands with exactly the rules its page promised, the closed ones holding a single loopback socket and Host listening on `*:48420`, and the dead join comes back to Join saying `connection refused`. Two windowed runs change **21** settings by pad and find all **22** after a restart, on their buses, the frame cap, vsync, the window's and the view's render scale and multisampling, the menus' text scale, the lane colours, and the player's aim, invert and scope mode. 29 pages were photographed and looked at, which found four layout faults no check could. **The Deck number is still owed**, now with a menu arm (`--profile-menu`) |
 | **M15** | ✅ **Done** (v0.15.0) — The lobby room and results ([UI_FLOW.md](UI_FLOW.md) §4.8-§4.9) - roster, seats, ready, live rules, quick-chat, text chat, kick, per-chair bots, LAN discovery, late joiners spectate, results then back to the room. **The room is a page over the arena** (decided at Start M15) rather than a session that starts in the menu and crosses scenes, so there is no scene change between room and match | Three processes at 80 ms / 5% meet in a room found by LAN discovery, seat, chat, ready, ride a match, read the same results and land back in the room for a rematch; a late joiner spectates; a kicked peer is gone; every `tests/net` check still passes, A/B against the commit before M15 — verified: `tools/room_check.sh`, **65** checks across four real arenas at 80 ms / 5% loss. Ann and Bo find Hal's room by LAN discovery with no address given, sit down, chat (a quick line and a typed one, and a latecomer is sent the history), are un-readied by a rule Hal changes live, and ride a 2v2 with a dummy bot in the fourth chair; all four peers print the **same results digest**, go back in on their own, and ride the rematch to its end with the same digest again. Cy dials in while the first match rides, finds it on the LAN as "riding", spectates through the cinematic camera and rides along with a chosen rider, reads the same results, is seated from the bench in the bot's chair - and is shown the door: gone from the peers, the roster and the chairs, landed on Join with "Kicked by the host.", then barred on coming back through Join's own LAN list. Hal closes the room and the others land on Join with "The host fled." The A/B: `tools/run_tests.sh` on v0.14.0 in a worktree and on the M15 tree gives the same result in every section - including one shared failure, the 250 ms shot check falling under its own hit floor (8 of 12) inside the suite, which then passes on **both** trees, twice each, interleaved, when run alone. 585 gdUnit4 cases (30 new), the menu check with Host, Join and Same Couch landing in the room, 35 pages shot at 1280×800 and looked at (which found four layout faults no check could), and both builds export, the Linux one hosting and joining a room |
 | **M16** | ✅ **Done** (v0.16.0) — The Armory rework and rebinding ([UI_FLOW.md](UI_FLOW.md) §4.5-§4.6) - rider showcase, unlocks on with progress, knighthood honorifics and titles, profiles beyond two; key and pad rebinding. **Settled at Start M16:** every shipped camo counts against people at its M8 threshold, with a practice column for later camos; what was worn at the update is grandfathered; titles are picked from the earned ones and each names its column; no honorific until chosen; eight profiles, picked per seat on Squire Up; riding and match actions only, one key and one pad input each, a clash swaps; the showcase's camera follows the picker | A rebound action drives the rider and survives a restart; a camo locks and unlocks on its stat; a profile is created, renamed and deleted with the save migrated; the showcase is shot and looked at — verified: `tools/knight_check.sh`, **98** checks across eight runs of the real game, by pad. A version 1 save is migrated on boot, written back as version 2 and kept beside it byte for byte; the Armory shows both profiles and the Woodland worn at the update, grandfathered; a profile is renamed on the on-screen keyboard, another is made, named, made a Ser and seat 1's, a third is struck out after a confirm with the safe answer focused, and a fresh process finds every one of those on disk and on the badge. Speed up is rebound to the Up arrow and the pad's Y, Ready to K, and Fire to LB, which swaps with Slow down and says so; Esc cancels a capture; after a restart the Up arrow rides a keyboard player's horse at full throttle while W does nothing, the pad's Y rides a pad player's while RB does nothing, and the ready prompt names K. Two real players, each a kill short of Walnut, ride M8's people match over 80 ms / 5% loss: the killer's Armory has Walnut earned, new and wearable, on disk once worn, and the other's says "Walnut · 49/50 kills" and refuses it. A Duel by pad tips a save over a practice title and the Reckoning announces it with the airhorn. `tools/menu_shots.sh` shoots **44** pages, the showcase whole, in close-up on the rifle and with a locked camo tried on, **and the shots were looked at**: they found the horse clipped out of its own showcase, a close-up too close to show the rifle, a tried-on camo left on another tab, and pickers and columns cut short - none of which any check could see. The pad walks found two bugs no unit test could (a spinner rebuilding the page under the d-pad press, and an unplugged pad leaving nothing focused). `tools/run_tests.sh` passes in every section: 190 scripts, 641 gdUnit4 cases (56 new). Both builds export; the Linux one hosts a room and migrates a joiner's version 1 save. **The Deck number is still owed** |
+| **M17** | The wider world ([The wider world, weather and time](#the-wider-world-weather-and-time-m17-m18)) - four landscapes and three terrains rolled per match from a seed, faceted mountains from the Forge, landmarks that suit the landscape, a shader sky, the road, and a solid flat field one size in every world. The four picks are rules, Random by default, in the lobby room and Custom rules, and the roll is published beside the rules. Also the endless seam's data: `WorldPick`, `LandscapeParams`, `blend` | **No edge on screen, measured** by `tools/world_check.sh`. Rays from every rider pose, the scope, the attract cameras and the lobby spectator camera land on ground, hill or mountain below the horizon in all 12 worlds. The same seed builds the same placement hash on two peers, and twice in one process. The raise fits a stated time budget, so a rematch does not hitch. The Forge's new models regenerate byte for byte, and the palette test covers every landscape. Every `tests/net` check passes with the larger field, A/B against v0.16.3. `tools/world_shots.sh` shoots the 12 worlds from several views, **and the shots are looked at**. `perf_check` measures the vista against `--greybox`; the Deck number is still owed |
+| **M18** | Time and weather - Dawn, Noon, Dusk and Night on a continuous clock, the sun across the lane; Clear, Rain, Storm and Snow. A moonlit night with glowing banners and torches that throw flickering shadows, and a winter scene. Lightning on a shared schedule; scope drops, sway, wet ground and weather-aware impacts; the new beds and thunder. Weather effects and Torch shadows settings, with reduced flashing reaching the lightning. The conditions shown in the room, Discord, pause and results. Smooth transitions for the endless seam | **A rider reads at 500 m in all 16 combinations, measured** by `tools/weather_check.sh`. Every weather and time builds. A rider at 500 m is rendered in each, and its lane colour clears a stated contrast floor against what is behind it. The lightning schedule is the same on two peers and in a killcam replay. The cue log carries the new beds, and the settings survive a restart (`menu_check`). The palette test passes for every preset. `tools/weather_shots.sh` shoots all 16, **and the shots are looked at**. `perf_check` gains a storm-at-night arm; the Deck number is still owed |
 
 M12 and M13 replace M11's CC0 packs rather than revising them, and deliberately inherit its instruments: the fit discipline, the four thresholds in `tools/pageant_report.gd` and the `--greybox` A/B all carry over unchanged, which is what makes the swap measurable rather than a matter of taste.
+
+M17 and M18 split the world from its weather (settled at v0.16.3) for the same reason M12 and M13 split. M17 carries the risk: a world that hides its edge from every camera and is rebuilt live without a hitch. M18 lights it.
 
 M10's Steam transport was skipped rather than dropped: nothing in M11 depends on it, and the `NetTransport` seam it slots into is unchanged. Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerProgressionStore`, headless-capable `sim/`, and serializable `MatchState` seams built in from the start.
 

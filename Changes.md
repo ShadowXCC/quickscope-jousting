@@ -1,5 +1,54 @@
 # Changes
 
+## 0.16.3 - M17-M18 planned: the wider world (2026-11-14)
+
+A design session, not a build. No code changed. What changed is the plan:
+a new section, a locked decision and two milestone rows in
+`docs/DESIGN.md`, and the matching pages in `docs/UI_FLOW.md`.
+
+**Why**
+- The lists sit on a 64 m x 740 m strip of turf in flat grey fog. Riders
+  and the menu cameras can see where the ground stops.
+
+**The world (M17)**
+- A world is rolled around the lists each match. There are four
+  landscapes (Valley, Countryside, Moor, Forest) and three terrains (Hills,
+  Bowl, Plain). Landmarks suit the landscape: a castle, a village, forest
+  belts, windmills and watchtowers.
+- Faceted mountains from the Forge stand several km out, and a generated
+  sky has a sun, a moon, stars and clouds.
+- The flat field becomes solid to stray shots. It is one size in every
+  world, so the simulation never depends on the roll.
+- Done when no camera can see an edge, measured from every rider pose,
+  the scope and the menu cameras.
+
+**Time and weather (M18)**
+- Dawn, Noon, Dusk and Night; Clear, Rain, Storm and Snow. Fixed for the
+  match, and look and sound only.
+- The low sun sits across the lane, so nobody rides into it.
+- Night is moonlit, with glowing banners and torches that throw
+  flickering shadows.
+- Snow is a full winter scene.
+- Storms bring flashes, bolts, delayed thunder and the odd strike near
+  the field. Every peer and every killcam sees the same bolt.
+- Scope drops, wind sway, wet ground and weather-aware impacts. New
+  rain, storm, night, birdsong and snow ambience.
+- Done when a rider reads at 500 m in all 16 combinations, measured.
+
+**Choosing it**
+- Random by default. The host can pin Landscape, Terrain, Weather and
+  Time in the lobby room and on Custom rules.
+- Weather odds favour fair days. The Training Yard rides in Clear at Noon.
+- The conditions are shown in the room, on Discord, and on the pause menu
+  and results page.
+- New settings: Weather effects and Torch shadows. The existing reduced
+  flashing toggle will tame lightning too.
+
+**Ready for the endless mode**
+- A road past the lists, a continuous clock, smooth weather and time
+  blends, and blendable landscapes. Built and tested, but no match uses
+  them.
+
 ## 0.16.2 - no knight on an empty seat (2026-11-13)
 
 **The fix**
