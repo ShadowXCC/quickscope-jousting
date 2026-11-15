@@ -37,13 +37,11 @@ static func button(k: Knight, met: bool, on_pressed: Callable) -> Button:
 	var title := k.full_name() if met else HIDDEN_NAME
 	var sub := k.label() if met else Lines.line("misc", "unmet", "Not yet met")
 	b.accessibility_name = "%s: %s" % [title, sub]
-	b.custom_minimum_size.y = UiKit.px(52)
 	var row := HBoxContainer.new()
 	row.name = "Row"
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = UiKit.px(8)
-	row.offset_right = -UiKit.px(8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override(&"separation", UiKit.px(10))
 	b.add_child(row)
 	row.add_child(icon(k.device, 40, not met))
@@ -66,7 +64,29 @@ static func button(k: Knight, met: bool, on_pressed: Callable) -> Button:
 		name_label.add_theme_color_override(&"font_color", UiKit.PARCHMENT))
 	if on_pressed.is_valid():
 		b.pressed.connect(on_pressed)
+	b.theme_changed.connect(_fit.bind(b))
+	_fit.call_deferred(b)
 	return b
+
+
+## As tall as its two lines or its shield, whichever is taller, plus the frame, with the row inside
+## the frame rather than on it - the way UiKit fits a tile. A fixed height let the second line run
+## under the next row (seen in a shot).
+static func _fit(b: Button) -> void:
+	if not is_instance_valid(b) or not b.is_inside_tree():
+		return
+	var row := b.get_node_or_null(^"Row") as Control
+	if row == null:
+		return
+	var pad := b.get_theme_stylebox(&"normal")
+	var inner := 0.0
+	for child in row.get_children():
+		inner = maxf(inner, (child as Control).get_combined_minimum_size().y)
+	b.custom_minimum_size.y = inner + (pad.get_minimum_size().y if pad else 0.0) + UiKit.px(4)
+	row.offset_left = (pad.get_margin(SIDE_LEFT) if pad else 0.0) + UiKit.px(2)
+	row.offset_right = -(pad.get_margin(SIDE_RIGHT) if pad else 0.0)
+	row.offset_top = pad.get_margin(SIDE_TOP) if pad else 0.0
+	row.offset_bottom = -(pad.get_margin(SIDE_BOTTOM) if pad else 0.0)
 
 
 ## "Met 3 · Beaten 2 · Knocked out by 1 · Rode with 0", or "First meeting".

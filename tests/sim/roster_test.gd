@@ -70,7 +70,7 @@ func test_a_knight_rides_as_its_tier_and_style() -> void:
 	assert_int(bot.style).is_equal(k.style)
 	assert_str(bot.key()).is_equal(k.id)
 	assert_bool(bot.fires()).is_true()
-	assert_str(bot.describe()).is_equal(k.full_name())
+	assert_str(bot.describe()).is_equal(k.short_name())
 
 
 func test_the_rules_carry_a_knight_by_id() -> void:

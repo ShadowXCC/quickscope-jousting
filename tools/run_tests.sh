@@ -108,6 +108,13 @@ verdict="$(tools/weather_check.sh 2>&1 | tail -2 | grep -E "weather check: (PASS
 echo "$verdict"
 [[ "$verdict" == *PASS* ]] || failed+=("weather check")
 
+step "M19 field check: the 128 knights, six tiers, four styles, agreed across a migration"
+# v0.19.0. About ten minutes: the ladder and the styles ride eighteen headless matches side by side,
+# then three processes and a SIGKILL, a pad walk, and (windowed) the boldest device at 500 m.
+verdict="$(tools/field_check.sh 2>&1 | tail -1 | grep -E "field check: (PASS|FAIL)")"
+echo "$verdict"
+[[ "$verdict" == *PASS* ]] || failed+=("field check")
+
 step "M13 ground check: the ground is generated, placed, desaturated and bare"
 # M13's done-when, for the half a harness can answer. The other half is a
 # picture: tools/ground_shots.sh. It runs before the forge check because what it

@@ -79,6 +79,7 @@ var _blend := 0.0
 ## The knight's banner (M19), hidden while a player's own rider is on the stand.
 var _banner: MeshInstance3D
 var _body_paint: Material
+var _plate_face: MeshInstance3D
 var _shadowed := false
 ## The knight on the stand, or null for the player's own rider.
 var knight: Knight
@@ -182,6 +183,7 @@ func _build() -> void:
 	var face := plate.get_node_or_null("Face") as MeshInstance3D if plate != null else null
 	if face != null:
 		face.material_override = MountView.flat(MountView.colour_of(RailsPath.LANE_A).lightened(0.15))
+		_plate_face = face
 	_raise_banner()
 
 
@@ -238,6 +240,13 @@ func _shadow(on: bool) -> void:
 		_rider_art.paint(dark if on else _body_paint)
 	for part: MeshInstance3D in _rider_meshes:
 		part.material_override = dark if on else _body_paint
+	# The plate too: a lane-coloured plate on a shadow was the first thing anyone saw (in a shot).
+	if _plate_face != null:
+		if on:
+			_plate_face.set_meta(&"paint", _plate_face.material_override)
+			_plate_face.material_override = dark
+		elif _plate_face.has_meta(&"paint"):
+			_plate_face.material_override = _plate_face.get_meta(&"paint")
 	if on:
 		if _horse_art != null:
 			_horse_art.paint(dark)

@@ -352,8 +352,10 @@ func describe() -> String:
 		Kind.MOBILE:
 			return "mobile targets"
 		_:
-			if knight_id != "" and Roster.name_of(knight_id) != "":
-				return Roster.name_of(knight_id)
+			# A knight by its short name (M19): the rules line it ends is one line wide.
+			var k := Roster.knight(knight_id) if knight_id != "" else null
+			if k != null:
+				return k.short_name()
 			return "%s bots" % tier_name(tier).replace("_", " ")
 
 

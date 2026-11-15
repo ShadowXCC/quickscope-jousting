@@ -222,8 +222,10 @@ class Driver extends Node:
 		# A Duel, for the pause menu over a real match.
 		_open(["ride_alone", "duel"])
 		await _wait(0.3)
+		# Against a knight (M19), as every Duel from the menus is: its banner, the herald's call and
+		# its name on the Reckoning.
 		_boot().launch({"mode": "duel", "practice": true, "closed": true,
-			"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")})
+			"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, Roster.id_for(2))})
 		var arena: TournamentGrounds = null
 		var deadline := Time.get_ticks_msec() + 20000
 		while arena == null and Time.get_ticks_msec() < deadline:
@@ -277,7 +279,7 @@ class Driver extends Node:
 		_open(["lists", "open_field", "host"])
 		await _wait(0.3)
 		_boot().launch({"mode": "host", "room": true, "lan": false, "port": 47994,
-			"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 2, "knight")})
+			"rules": MenuPrefs.with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 2, "knight"))})
 		arena = null
 		deadline = Time.get_ticks_msec() + 20000
 		while (arena == null or arena.room() == null or not arena.room().active) and Time.get_ticks_msec() < deadline:

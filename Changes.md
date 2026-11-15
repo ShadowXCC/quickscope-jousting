@@ -77,6 +77,13 @@ install has the same 128.
   more than about 25 m behind cannot be aimed at. Bots fire anyway, into
   the clamp. The Ambusher now waits for the arc. The plain bots still do
   it, because fixing it moves bot_check's numbers. Left for later.
+- The first export left `roster.json` out of the game's pack (the presets
+  took only `resources/ui/*.json`), so a shipped build would have had no
+  knights. Both presets now include `resources/knights/*.json`, and the
+  exported Linux build seats `--bot=k042` as Ser N00b.
+- Two bugs no check could see, found in `tools/menu_shots.sh`'s pictures:
+  THE ROLL's rows were too short, so each second line ran under the next
+  row. An unmet knight's shadow kept its shield plate bright red.
 - Squire, Knight and Champion on bot_check's own arm read 0.071 / 0.333 /
   0.692 kills a shot, the numbers it has recorded since v0.12.1: the
   plain bots did not move.
@@ -93,6 +100,7 @@ install has the same 128.
   seat knights (`--knights`).
 - The menu and knight checks walk the reveal card. The knight check's
   spoils run checks the Reckoning names the knight and the save met it.
+- `tools/run_tests.sh` runs the field check. The whole suite passes.
 - 761 unit cases, including the roster, the styles and save version 3.
 
 ## 0.18.5 - M19-M20 planned: the field and the tourney (2026-11-15)
