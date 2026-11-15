@@ -36,8 +36,19 @@
   stands taller than 0.49 m.
 - `replay_buffer_test`: a ghost reseats its second at the replayed tick.
 - `tools/screenshot.sh` gains `FALL=1` (the fall side-on, killcam held
-  off) and `FALL=replay` (the same death in the killcam).
-- 210 scripts compile; 727 gdUnit4 cases pass.
+  off), `FALL=replay` (the same death in the killcam) and `FALL=second`
+  (then a kill by the reseated survivor, replayed).
+- Looked at: a 2v2 primary slumping over its second, toppling off, and
+  lying face down while the survivor rides on upright with the rifle; a
+  1v1 death the same; the killcam showing the fall through the scope.
+- `tools/run_tests.sh` passes in every section: 210 scripts, 727 gdUnit4
+  cases, the net checks and the shot sweep, 600 ms included.
+
+**Not fixed: the maroon killcam (TODO.md)**
+- The likeliest cause looked like a kill by a reseated survivor, since
+  ghosts never reseated. `FALL=second` reproduces that kill, tick for
+  tick, on v0.18.1 and on this build: both replays are clear. Whatever
+  turns the replay maroon is some other case, and it is untouched here.
 
 ## 0.18.1 - Deck numbers, measured (2026-11-14)
 

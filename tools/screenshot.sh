@@ -18,6 +18,8 @@
 #   PAUSE=1 tools/screenshot.sh              # the pause menu, mid-pass (v0.13.1)
 #   FALL=1 TEAM=2 tools/screenshot.sh        # a body leaving the horse (v0.18.2)
 #   FALL=replay TEAM=2 tools/screenshot.sh   # the same, in the killcam
+#   FALL=second TEAM=2 BOT=knight \
+#     tools/screenshot.sh                    # then the survivor's kill, replayed
 #   OUT=/tmp/shots tools/screenshot.sh       # somewhere else
 #   RES=1920x1080 tools/screenshot.sh        # a desktop screen
 set -uo pipefail
@@ -44,7 +46,8 @@ extra=("--bot=$BOT")
 [[ "$LOBBY" != "0" ]] && extra+=("--lobby")
 [[ "$PAUSE" != "0" ]] && extra+=("--pause")
 [[ "$FALL" == "replay" ]] && extra+=("--fall-replay")
-[[ "$FALL" != "0" && "$FALL" != "replay" ]] && extra+=("--fall")
+[[ "$FALL" == "second" ]] && extra+=("--fall-replay" "--second-kill")
+[[ "$FALL" != "0" && "$FALL" != "replay" && "$FALL" != "second" ]] && extra+=("--fall")
 
 echo "== screenshots at $RES into $OUT (${TEAM}v${TEAM}, ${PLAYERS} local, bot: ${BOT}$([[ "$RANGE" != "0" ]] && echo ", range")$([[ -n "$CAMO" ]] && echo ", camo: $CAMO")$([[ "$ARMORY" != "0" ]] && echo ", armory")$([[ "$LOBBY" != "0" ]] && echo ", lobby")$([[ "$PAUSE" != "0" ]] && echo ", pause")$([[ "$FALL" != "0" ]] && echo ", fall: $FALL"))"
 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \

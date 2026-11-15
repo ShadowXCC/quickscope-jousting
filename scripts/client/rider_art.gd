@@ -93,6 +93,9 @@ func _assemble(body: Mesh, which: StringName, helm: Mesh) -> void:
 	_marker(_fold, "Palm.R", Hitboxes.ARMS[0][1] as Vector3)
 	_marker(_fold, "Palm.L", Hitboxes.ARMS[1][1] as Vector3)
 	ArtLibrary.flatten(meshes())
+	if debug:
+		for bone: String in ["Head", "Palm.R", "Palm.L"]:
+			print("[mark] %-8s at=%s" % [bone, joint(bone)])
 
 
 ## Give a second the primary's upright body as well, hidden until it reseats.
@@ -113,9 +116,6 @@ func _add_upright() -> void:
 	_painted.append(_upright)
 	var added: Array[MeshInstance3D] = [_upright]
 	ArtLibrary.flatten(added)
-	if debug:
-		for bone: String in ["Head", "Palm.R", "Palm.L"]:
-			print("[mark] %-8s at=%s" % [bone, joint(bone)])
 
 
 func _mesh(parent: Node3D, node_name: String, part: StringName, mesh: Mesh,

@@ -66,6 +66,11 @@ var _fall_replay := false
 ## the landing, the reseat, and the body at rest.
 const FALL_FRAMES := [0.05, 0.12, 0.2, 0.27, 0.35, 0.45, 0.6, 1.0, 1.8]
 var _victim: Rider = null
+## Keep going after the fall for a kill made from the second's chair, and shoot
+## its killcam (v0.18.2): the case the maroon replay was reported in. Needs a bot
+## that shoots back.
+var _second_kill := false
+var _second_kill_tick := -1
 
 var _arena: Node3D
 var _sim: MatchSim
@@ -218,6 +223,8 @@ func _parse_args() -> void:
 			_fall_shot = true
 		elif arg == "--fall-replay":
 			_fall_replay = true
+		elif arg == "--second-kill":
+			_second_kill = true
 
 
 ## [code]--camo=horse_woodland,rifle_walnut[/code]. Named rather than defaulted
@@ -285,13 +292,19 @@ func _on_local_rider_assigned(rider: Rider, slot: int) -> void:
 func _on_shot_resolved(shot: Dictionary) -> void:
 	if Damage.is_lethal(int(shot.get("damage", Damage.OUTCOME_NONE))):
 		if (_fall_shot or _fall_replay) and _victim != null:
+			if _second_kill and _second_kill_tick < 0 \
+					and int(shot.get("seat_of", -1)) == Hitboxes.SEAT_SECOND:
+				_second_kill_tick = int(shot.get("tick", -1))
+				print("[shot] a second killed at tick %d" % _second_kill_tick)
+				_capture_in(4.0, "quit")
 			return
 		_kill_tick = int(shot.get("tick", -1))
 		if _fall_shot or _fall_replay:
 			_victim = _sim.rider_for_target(Hitboxes.target_id(
 				int(shot.get("target", -1)), int(shot.get("seat", -1))))
 			print("[shot] fall: %s died at tick %d" % [_victim.describe(), _kill_tick])
-			_capture_in(3.0, "quit")
+			if not _second_kill:
+				_capture_in(3.0, "quit")
 
 
 func _on_match_ended(_winner: int, _wins: Dictionary) -> void:
@@ -451,6 +464,14 @@ func _process(_delta: float) -> void:
 ## The fall frames (v0.18.2). Live, from a camera that follows the body; in the
 ## replay, through the killcam as the player sees it, on the replay's clock.
 func _watch_the_fall() -> void:
+	if _second_kill_tick >= 0:
+		if _killcam != null and _killcam.is_playing():
+			var into := _killcam.replay_tick() - _second_kill_tick
+			if into >= -60:
+				_capture_once("by-second-lead")
+			if into >= -2:
+				_capture_once("by-second-shot")
+		return
 	var at := -1.0
 	if _fall_replay:
 		if _killcam == null or not _killcam.is_playing():
