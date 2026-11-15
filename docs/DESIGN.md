@@ -174,7 +174,7 @@ on each other. Everything M1 to M4 measured about the geometry is untouched.
 | The second's body | **Real cover.** Another volume in the ray order: the second crouches in front, so the primary's chest is screened and its **head, plus a hand's breadth of shoulder**, is what is left. The crouch is forced by the geometry — see below |
 | The primary's sight | **Raised to 2.70 m — the rifle comes up, not the rider**, so the view and the shot line clear the second without lifting the primary out of its own cover |
 | The handoff | The corpse falls and **the survivor slides back into the saddle**, which is the already-tuned 1v1 silhouette. Built in full at v0.18.2: every dead rider leaves the horse before the reseat, and the survivor sits up as a primary |
-| The shield | **One plate, one job per shot.** Its pose follows the second's aim through ±60°, and it covers the primary's head *or* the second's chest, never both |
+| The shield | **One plate, one job per shot.** Its pose follows the second's aim through ±60°, and it covers the primary's head *or* the second's chest, never both. A plate screening the head stands in front of the primary's sight, so a scoped camera leaves out its own team's plate (v0.18.3) |
 | Passing a round | **Dropped: one shared pool.** Sharing a horse means sharing the ammunition, so the pair have one chamber count and the hand-off is not a mechanic |
 | The mark | **A spyglass, held.** Anything inside it is ranged continuously while it is up — and a glass up is a shield not swinging |
 | Short-handed | **The round rides 2v1.** An empty chair is an empty chair; a leaver does not end anybody's match |
@@ -760,6 +760,16 @@ dead rider has no hitboxes, so all of this is drawing: nothing in `sim/`
 changed. The reseated survivor sits up into the primary's body, because the
 hunched one has its legs tucked for the front seat. The killcam's ghosts carry
 death ticks now and read the replay's clock, so a replay shows the fall too.
+
+**Your own plate is not in your own scope (v0.18.3).** A plate screening its
+primary's head is held high, 0.9 m in front of the raised sight, and until
+v0.18.3 it sat on the second's body layer, so it filled the primary's glass
+whenever the second covered it. A bot second does that by default inside
+`BotDifficulty.screen_from_m()`, so it was most of the killing range. The plate
+now has its horse's layer (`MountView.plate_layer`), and a scoped camera leaves
+it out with its own torso and banner. It never stopped its own team's rounds,
+because the rewind skips the shooter's lane, so this hides nothing that matters
+to the shot. The second's body stays drawn for the primary it protects.
 
 **The primary's raised sight is a function of the formation, not of who is
 alive.** The sight clears the second's head whenever a second is *claimed* for

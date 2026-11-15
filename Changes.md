@@ -1,5 +1,43 @@
 # Changes
 
+## 0.18.3 - your own plate leaves the scope (2026-11-14)
+
+**The fix**
+- 2v2: a primary's scope went solid maroon whenever its second screened
+  the primary's head. The plate is held high to do that, 0.9 m in front
+  of the primary's raised sight, and it filled the glass.
+- It was live, not only in the killcam. A bot second screens the head
+  by default inside 240 m (a champion inside 420 m), so a primary with a
+  bot second was blind across its whole killing range. The replay was
+  just showing what the scope had shown.
+- A scoped camera now leaves out its own team's plate, as it already
+  left out its own torso and banner. Everyone else still sees it, and so
+  does the primary riding in third person.
+- Drawing only. Your own plate never stopped your own rounds, so no shot
+  changes.
+
+**Why it hid so long**
+- The only live scope frame on file was at 450 m, before any second
+  screens. The killcam frame was at 176 m. They looked like a live view
+  and a replay of the same thing, and they were not.
+
+**Checks**
+- New: `tests/client/own_plate_test.gd`. The plate is on its horse's
+  layer, a scoped primary leaves it out but still draws its second, and
+  the new bits clash with nothing. It fails on 0.18.2.
+- `tools/screenshot.sh` gains `scoped-fire-<gap>m`: the live scope a tick
+  before each shot, with the second's plate job in the log.
+- Looked at, 2v2 at 176 m with the plate at 60 degrees: maroon live and in
+  the killcam on 0.18.2, and the enemy pair in the glass on 0.18.3.
+  Splitscreen, the fall replay and 1v1 are unchanged, and both halves still
+  draw the plate while riding.
+- `tools/run_tests.sh` passes in every section: 211 scripts, 733 gdUnit4
+  cases, the net checks and the shot sweep.
+
+**Seen, not changed**
+- In 2v2 the first kill plays a killcam while the round goes on, so the
+  live riders are hidden for 2.8 s mid-charge.
+
 ## 0.18.2 - the corpse falls (2026-11-14)
 
 **The fix**
@@ -44,11 +82,8 @@
 - `tools/run_tests.sh` passes in every section: 210 scripts, 727 gdUnit4
   cases, the net checks and the shot sweep, 600 ms included.
 
-**Not fixed: the maroon killcam (TODO.md)**
-- The likeliest cause looked like a kill by a reseated survivor, since
-  ghosts never reseated. `FALL=second` reproduces that kill, tick for
-  tick, on v0.18.1 and on this build: both replays are clear. Whatever
-  turns the replay maroon is some other case, and it is untouched here.
+**The maroon killcam (TODO.md)**
+- Fixed in 0.18.3. It was the second's plate, and live play had it too.
 
 ## 0.18.1 - Deck numbers, measured (2026-11-14)
 
