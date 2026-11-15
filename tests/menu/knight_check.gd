@@ -426,8 +426,8 @@ class Driver extends MenuCheck.Driver:
 		var s := store()
 		check(s.loaded_version == 2, "the save on disk was version 2")
 		var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(s.path))
-		check(disk is Dictionary and int((disk as Dictionary).get("version", 0)) == 3,
-			"Boot wrote it as version 3 straight away")
+		check(disk is Dictionary and int((disk as Dictionary).get("version", 0)) == LocalProgressionStore.VERSION,
+			"Boot wrote it as version %d straight away" % LocalProgressionStore.VERSION)
 		check(FileAccess.file_exists(s.path + ".v2"), "and kept the version 2 file beside it")
 		check(s.seated(0).knights_met() == 0, "seat 1 has met nobody yet")
 

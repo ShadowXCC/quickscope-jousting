@@ -16,7 +16,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	for suffix: String in ["", ".tmp", ".bak", ".corrupt", ".v1", ".v2"]:
+	for suffix: String in ["", ".tmp", ".bak", ".corrupt", ".v1", ".v2", ".v3"]:
 		if FileAccess.file_exists(_path + suffix):
 			DirAccess.remove_absolute(_path + suffix)
 
@@ -102,7 +102,7 @@ func test_a_version_2_save_migrates_to_3_keeping_the_old_file() -> void:
 	assert_str(store.display_name(0)).is_equal("Sir Aldric")
 	assert_dict(store.seated(0).knights).is_empty()
 	var again := _reopen(store)
-	assert_int(again.loaded_version).is_equal(3)
+	assert_int(again.loaded_version).is_equal(LocalProgressionStore.VERSION)
 	assert_bool(FileAccess.file_exists(_path + ".v2")).is_true()
 	assert_str(FileAccess.get_file_as_string(_path + ".v2")).is_equal(original)
 
@@ -348,3 +348,30 @@ func test_a_new_profile_loads_no_camo_to_be_made() -> void:
 	store.create()
 	store.is_unlocked(0, store.loadout(0).horse)
 	assert_int(CamoLibrary.loaded_count()).is_equal(0)
+
+
+func test_a_version_3_save_migrates_to_4_and_a_tryhard_keeps_the_title() -> void:
+	# M20: Tourney Tryhard moved from 10 wins against people to 10 tourneys entered, and whoever held
+	# it keeps it (decided at planning).
+	var sheet := StatSheet.new()
+	sheet.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.MATCHES_WON, 12)
+	var v3 := {"version": 3, "next_id": 3, "seats": ["p1", "p2"], "profiles": [
+		{"id": "p1", "name": "Aldric", "title": "tourney_tryhard", "stats": sheet.to_dict(),
+			"loadout": {"horse": "horse_hide", "rifle": "rifle_gunmetal"}},
+		{"id": "p2", "name": "Brienne", "loadout": {"horse": "horse_hide", "rifle": "rifle_gunmetal"}},
+	]}
+	_write(v3)
+	var original := FileAccess.get_file_as_string(_path)
+	var store := _store()
+	assert_int(store.loaded_version).is_equal(3)
+	assert_str(String(store.seated(0).title)).is_equal("tourney_tryhard")
+	assert_bool(TitleBook.owns(&"tourney_tryhard", store.seated(0).stats)).is_true()
+	assert_bool(TitleBook.owns(&"tourney_tryhard", store.seated(1).stats)).is_false()
+	var again := _reopen(store)
+	assert_int(again.loaded_version).is_equal(4)
+	assert_str(String(again.seated(0).title)).is_equal("tourney_tryhard")
+	assert_str(FileAccess.get_file_as_string(_path + ".v3")).is_equal(original)
+	# A new player who reaches ten wins against people after M20 does not get it that way.
+	var late := StatSheet.new()
+	late.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.MATCHES_WON, 10)
+	assert_bool(TitleBook.owns(&"tourney_tryhard", late)).is_false()

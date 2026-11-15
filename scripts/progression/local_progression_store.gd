@@ -28,7 +28,7 @@ const FILE := "user://progression.json"
 ## file is migrated on [method open] - see [method _migrate_v1] - and a copy of it is kept beside
 ## the new one as [code]progression.json.v1[/code], once, because a migration is the one write
 ## that rewrites the whole record.
-const VERSION := 3
+const VERSION := 4
 
 var path := FILE
 var unlocks := UnlockRules.new()
@@ -91,13 +91,22 @@ func open() -> Error:
 		print("[progression] migrated %s from version %d to %d" % [path, loaded_version, VERSION])
 	else:
 		_apply(data)
-		if loaded_version == 2:
-			# Version 3 (M19) only adds the record against the field, which a version 2 profile
-			# reads as empty. The old file is kept beside it, as M16 kept version 1's.
-			_keep_old(text, 2)
+		if loaded_version == 2 or loaded_version == 3:
+			# Version 3 (M19) only adds the record against the field, and version 4 (M20) the
+			# tourney record on the sheet, which an older profile reads as empty. The old file is kept
+			# beside it, as M16 kept version 1's.
+			_keep_old(text, loaded_version)
 			_dirty = true
-			print("[progression] migrated %s from version 2 to %d" % [path, VERSION])
+			print("[progression] migrated %s from version %d to %d" % [path, loaded_version, VERSION])
 	return OK
+
+
+## Tourney Tryhard moved at version 4 (M20): whoever held it under the old rule keeps it (decided at
+## planning). Marked before the profile is settled, so a title being worn is not taken off.
+func _keep_tryhard(profile: Profile) -> void:
+	if loaded_version < 4 and TitleBook.held_tryhard_before(profile.stats) \
+			and TourneyRecord.feat(profile.stats, "tryhard_kept") == 0:
+		TourneyRecord.note_feat(profile.stats, "tryhard_kept")
 
 
 ## Version 1: two profiles by position, each a name, a loadout and a record.
@@ -123,6 +132,7 @@ func _migrate_v1(data: Dictionary) -> void:
 		var stats_value: Variant = old.get("stats", {})
 		if stats_value is Dictionary:
 			profile.stats = StatSheet.from_dict(stats_value as Dictionary)
+		_keep_tryhard(profile)
 		var loadout_value: Variant = old.get("loadout", {})
 		if loadout_value is Dictionary:
 			profile.loadout = Loadout.from_dict(loadout_value as Dictionary).resolved()
@@ -164,6 +174,7 @@ func _apply(data: Dictionary) -> void:
 		if profile.id == "":
 			profile.id = "p%d" % _next_id
 			_next_id += 1
+		_keep_tryhard(profile)
 		_settle(profile)
 	_seats.clear()
 	var seats: Variant = data.get("seats", [])

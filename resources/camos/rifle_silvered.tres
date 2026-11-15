@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CamoDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/progression/camo_definition.gd" id="1_camo"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_mask"]
+noise_type = 4
+seed = 66
+frequency = 0.04
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_mask"]
+width = 256
+height = 256
+seamless = true
+noise = SubResource("FastNoiseLite_mask")
+
+[resource]
+script = ExtResource("1_camo")
+id = &"rifle_silvered"
+display_name = "Silvered"
+slot = 1
+pattern = SubResource("NoiseTexture2D_mask")
+palette = PackedColorArray(0.50, 0.52, 0.54, 1, 0.60, 0.62, 0.64, 1, 0.40, 0.42, 0.45, 1, 0.68, 0.69, 0.70, 1)
+pattern_scale = 6.0
+unlock_bucket = &"practice"
+unlock_tourney = &"royal"

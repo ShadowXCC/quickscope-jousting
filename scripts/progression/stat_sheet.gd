@@ -57,6 +57,15 @@ const LABELS := {
 ## construction, so nothing downstream ever tests whether a counter is there.
 var counts := {}
 
+## The tourney record (M20): "16/county" -> {"entered", "won", "best"}, and "feats" -> counts of
+## the things a title is earned for. Kept on the sheet rather than beside it, so a title or a camo
+## earned in a tourney is earned the way every other one is - from the sheet - and the copy taken
+## as a match starts ([method StatsTracker.newly_earned]) shows what the tourney added. Read and
+## written by [TourneyRecord]; sparse, and left out of [method to_dict] while empty, so a sheet
+## from before reads and writes exactly as it did. A tourney always counts in the practice column
+## (decided at planning), so it needs no bucket of its own.
+var tourney := {}
+
 
 func _init() -> void:
 	for bucket: StringName in BUCKETS:
@@ -150,6 +159,8 @@ func to_dict() -> Dictionary:
 				keys[String(key)] = value(bucket, split, key)
 			splits[String(split)] = keys
 		out[String(bucket)] = splits
+	if not tourney.is_empty():
+		out["tourney"] = tourney.duplicate(true)
 	return out
 
 
@@ -174,4 +185,7 @@ static func from_dict(data: Dictionary) -> StatSheet:
 				# column for ever.
 				sheet.add(bucket, split, key,
 					maxi(0, int((keys as Dictionary).get(String(key), 0))))
+	var record: Variant = data.get("tourney", null)
+	if record is Dictionary:
+		sheet.tourney = TourneyRecord.cleaned(record as Dictionary)
 	return sheet

@@ -17,6 +17,11 @@ func test_every_id_is_unique_and_every_criterion_is_real() -> void:
 		seen[entry.id] = true
 		if entry.id == TitleBook.STARTER:
 			continue
+		if entry.has("tourney"):
+			# The tourney's (M20): a count off the tourney record, held by tourney_test.
+			assert_array(["entered", "won", "feat"]).contains([String(entry.tourney)])
+			assert_int(int(entry.at)).is_greater(0)
+			continue
 		assert_bool(StatSheet.KEYS.has(entry.stat)).override_failure_message("%s" % entry.id).is_true()
 		assert_bool(StatSheet.BUCKETS.has(entry.bucket)).override_failure_message("%s" % entry.id).is_true()
 		assert_int(int(entry.at)).is_greater(0)
@@ -55,3 +60,30 @@ func test_a_title_is_earned_at_its_threshold_in_its_own_column() -> void:
 func test_an_unknown_title_is_neither_owned_nor_listed() -> void:
 	assert_bool(TitleBook.has(&"emperor")).is_false()
 	assert_bool(TitleBook.owns(&"emperor", StatSheet.new())).is_false()
+
+
+func test_tourney_titles_come_off_the_tourney_record() -> void:
+	var sheet := StatSheet.new()
+	assert_bool(TitleBook.owns(&"fair_favourite", sheet)).is_false()
+	assert_str(TitleBook.requirement_of(&"fair_favourite", sheet)).is_equal("Win a Village Fair")
+	TourneyRecord.note_entered(sheet, 8, &"fair")
+	TourneyRecord.note_finish(sheet, 8, &"fair", 1)
+	assert_bool(TitleBook.owns(&"fair_favourite", sheet)).is_true()
+	assert_bool(TitleBook.owns(&"county_champion", sheet)).is_false()
+	assert_str(TitleBook.requirement_of(&"tourney_tryhard", sheet)).is_equal("1/10 tourneys entered")
+	for i in 9:
+		TourneyRecord.note_entered(sheet, 4, &"kings")
+	assert_bool(TitleBook.owns(&"tourney_tryhard", sheet)).is_true()
+	# Whoever held Tryhard under the old rule keeps it.
+	var old := StatSheet.new()
+	old.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.MATCHES_WON, 10)
+	assert_bool(TitleBook.held_tryhard_before(old)).is_true()
+	assert_bool(TitleBook.owns(&"tourney_tryhard", old)).is_false()
+	TourneyRecord.note_feat(old, "tryhard_kept")
+	assert_bool(TitleBook.owns(&"tourney_tryhard", old)).is_true()
+	# And the record survives the file.
+	var back := StatSheet.from_dict(JSON.parse_string(JSON.stringify(sheet.to_dict())))
+	assert_int(TourneyRecord.entered(back)).is_equal(10)
+	assert_int(TourneyRecord.won(back, 0, &"fair")).is_equal(1)
+	assert_int(TourneyRecord.best(back, 8, &"fair")).is_equal(1)
+	assert_array(Array(TourneyRecord.cups(back))).is_equal(["8/fair"])

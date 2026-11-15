@@ -332,6 +332,13 @@
 		"tin_can_tamer": "Tin Can Tamer",
 		"dirt_connoisseur": "Dirt Connoisseur",
 		"tourney_tryhard": "Tourney Tryhard",
+		"participation_trophy": "Participation Trophy",
+		"fair_favourite": "Fair Favourite",
+		"giant_slayer": "Giant Slayer",
+		"county_champion": "County Champion",
+		"royal_champion": "Royal Champion",
+		"bracket_buster": "Bracket Buster",
+		"kings_champion": "King's Champion",
 		"noscope_paladin": "Noscope Paladin",
 		"lord_of_the_lobby": "Lord of the Lobby",
 		"mlg_monarch": "MLG Monarch"
@@ -408,6 +415,11 @@
 		"_about": "Where a tourney is held (M20): a word in a place-name shape, full mashup like the knights (decided at Start M20). DRAFTS FOR REVIEW: edit freely. A reworded table renames venues and nothing else; the draw never reads a name.",
 		"words": ["L4gspike", "Resp4wn", "N0scope", "Camper's", "Tryh4rd", "Fr4gg", "P1ngwell", "Sp4wn", "Wallb4ng", "H1treg", "Desync", "Clutchw0rth", "R3kt", "Killcam", "Lootb0x", "Headgl1tch", "Hitm4rker", "Qu1ckscope", "Rag3quit", "Sm0ke", "Fl4nk", "Pr0ne", "Strafe", "D0ritos", "Dewbr1dge", "Scrubb", "N00b", "Sn1per's", "Ammo", "B4nhammer", "Gl1tch", "Lobby"],
 		"shapes": ["%s Hollow", "%s-on-Wye", "%s Keep", "%sford", "%s Green", "Upper %s", "%s Magna", "%sbury", "%s Cross", "%s-under-Lyme", "Little %s", "%s Fen", "%s Heath", "%s End", "%s-in-the-Marsh", "%s Abbey"]
+	},
+
+	"tourney_feats": {
+		"first_out": "Go out in your first tourney match",
+		"giant": "Knock a Champion out of a tourney"
 	},
 
 	"tourney": {

@@ -36,6 +36,15 @@ const PATHS := [
 	"res://resources/camos/rifle_walnut.tres",
 	"res://resources/camos/rifle_tundra.tres",
 	"res://resources/camos/rifle_brass.tres",
+	# The tourney's (M20): a horse and a rifle for each grade won, weakest first.
+	"res://resources/camos/horse_homespun.tres",
+	"res://resources/camos/rifle_hearthwood.tres",
+	"res://resources/camos/horse_heraldic.tres",
+	"res://resources/camos/rifle_pewter.tres",
+	"res://resources/camos/horse_damask.tres",
+	"res://resources/camos/rifle_silvered.tres",
+	"res://resources/camos/horse_gilt.tres",
+	"res://resources/camos/rifle_crowned.tres",
 ]
 
 ## What each slot wears when nobody has chosen.

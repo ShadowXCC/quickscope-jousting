@@ -93,7 +93,7 @@ func test_every_camo_shipped_at_m16_counts_against_people_at_its_m8_threshold() 
 		&"horse_oxide": [&"horse_hits", 100], &"rifle_walnut": [&"kills", 50],
 		&"rifle_tundra": [&"noscopes", 10], &"rifle_brass": [&"matches_won", 25]}
 	for camo in CamoLibrary.all():
-		if camo.is_starter():
+		if camo.is_starter() or camo.is_tourney():
 			continue
 		assert_bool(wanted.has(camo.id)).override_failure_message("%s is new" % camo.id).is_true()
 		assert_str(String(camo.unlock_bucket)).is_equal(String(StatSheet.PEOPLE))
@@ -127,6 +127,35 @@ func test_every_shipped_criterion_names_a_real_counter() -> void:
 	for camo in CamoLibrary.all():
 		if camo.is_starter():
 			continue
+		if camo.is_tourney():
+			# Won in a grade (M20), not counted: the grade is what has to be real.
+			assert_bool(TourneyConfig.GRADES.has(camo.unlock_tourney)).is_true()
+			continue
 		assert_bool(StatSheet.KEYS.has(camo.unlock_stat)).override_failure_message(
 			"%s wants %s, which is not a counter" % [camo.id, camo.unlock_stat]).is_true()
 		assert_int(camo.unlock_at).is_greater(0)
+
+
+func test_a_tourney_camo_is_won_in_its_grade_and_counts_in_practice() -> void:
+	# M20 (decided at Start M20): a horse and a rifle for winning each grade, at any size.
+	_rules.all_unlocked = false
+	var grades := {}
+	for camo in CamoLibrary.all():
+		if not camo.is_tourney():
+			continue
+		assert_str(String(camo.unlock_bucket)).is_equal(String(StatSheet.PRACTICE))
+		assert_bool(camo.is_starter()).is_false()
+		var slots: Array = grades.get(camo.unlock_tourney, [])
+		slots.append(camo.slot)
+		grades[camo.unlock_tourney] = slots
+		var sheet := StatSheet.new()
+		assert_bool(_rules.owns(camo, sheet)).is_false()
+		assert_str(_rules.requirement_of(camo, sheet)).starts_with("Win a ")
+		TourneyRecord.note_finish(sheet, 4, camo.unlock_tourney, 2)
+		assert_bool(_rules.owns(camo, sheet)).is_false()
+		TourneyRecord.note_finish(sheet, 32, camo.unlock_tourney, 1)
+		assert_bool(_rules.owns(camo, sheet)).is_true()
+	assert_int(grades.size()).is_equal(TourneyConfig.GRADES.size())
+	for grade: StringName in grades:
+		assert_array(grades[grade]).contains_exactly_in_any_order(
+			[CamoDefinition.Slot.HORSE, CamoDefinition.Slot.RIFLE])

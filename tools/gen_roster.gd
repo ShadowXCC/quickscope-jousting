@@ -25,7 +25,7 @@ func _initialize() -> void:
 	var words: Dictionary = (lines.call(&"data") as Dictionary).get("knights", {})
 	# CamoDefinition.Slot: HORSE is 0, RIFLE is 1.
 	var roster: Dictionary = maker.call(&"build", words, maker.call(&"camo_ids", 0),
-		maker.call(&"camo_ids", 1))
+		maker.call(&"camo_ids", 1), maker.call(&"tourney_camo_ids", 0), maker.call(&"tourney_camo_ids", 1))
 	DirAccess.make_dir_recursive_absolute(out.get_base_dir())
 	var f := FileAccess.open(out, FileAccess.WRITE)
 	if f == null:

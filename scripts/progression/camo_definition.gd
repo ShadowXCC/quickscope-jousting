@@ -62,6 +62,11 @@ enum Slot {HORSE, RIFLE}
 ## shipped at M16) or [code]practice[/code], for camos added later (settled at Start M16).
 @export var unlock_bucket: StringName = &"people"
 
+## The grade a tourney camo is won for (M20, decided at Start M20: a horse and a rifle for winning
+## each grade, at any size), or empty for a camo earned by a stat. A tourney camo counts in the
+## practice column, as the tourney does, and Champion knights wear them.
+@export var unlock_tourney: StringName = &""
+
 
 ## How many palette entries the shader should band through, clamped to what it
 ## supports.
@@ -85,7 +90,12 @@ func padded_palette() -> PackedColorArray:
 
 ## Whether this is an always-owned camo.
 func is_starter() -> bool:
-	return unlock_stat == &"" or unlock_at <= 0
+	return unlock_tourney == &"" and (unlock_stat == &"" or unlock_at <= 0)
+
+
+## Whether this is won in a tourney (M20).
+func is_tourney() -> bool:
+	return unlock_tourney != &""
 
 
 ## What is wrong with this definition, or an empty array. Checked by a unit test
@@ -103,7 +113,10 @@ func validate() -> PackedStringArray:
 		faults.append("%s: %d palette colours, wanted 2 to 4" % [id, palette.size()])
 	if pattern_scale <= 0.0:
 		faults.append("%s: pattern scale %.2f is not positive" % [id, pattern_scale])
-	if not is_starter():
+	if is_tourney():
+		if not TourneyConfig.GRADES.has(unlock_tourney):
+			faults.append("%s: won in a %s, which is not a grade" % [id, unlock_tourney])
+	elif not is_starter():
 		if not StatSheet.KEYS.has(unlock_stat):
 			faults.append("%s: unlocks on %s, which is not a counter" % [id, unlock_stat])
 		if not StatSheet.BUCKETS.has(unlock_bucket):

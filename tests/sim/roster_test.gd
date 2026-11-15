@@ -9,7 +9,9 @@ extends GdUnitTestSuite
 
 func test_the_roster_regenerates_byte_for_byte() -> void:
 	var made := RosterMaker.text(RosterMaker.build(Lines.data().get("knights", {}),
-		RosterMaker.camo_ids(CamoDefinition.Slot.HORSE), RosterMaker.camo_ids(CamoDefinition.Slot.RIFLE)))
+		RosterMaker.camo_ids(CamoDefinition.Slot.HORSE), RosterMaker.camo_ids(CamoDefinition.Slot.RIFLE),
+		RosterMaker.tourney_camo_ids(CamoDefinition.Slot.HORSE),
+		RosterMaker.tourney_camo_ids(CamoDefinition.Slot.RIFLE)))
 	assert_str(FileAccess.get_file_as_string(Roster.FILE)).override_failure_message(
 		"resources/knights/roster.json is not what tools/gen_roster.gd makes: regenerate it").is_equal(made)
 
@@ -156,3 +158,15 @@ func test_the_record_counts_a_match_once_each_way() -> void:
 	assert_array(StatsTracker.knight_fields(a, b, b)).is_equal(["met", "lost"])
 	assert_array(StatsTracker.knight_fields(a, a, a)).is_equal(["with"])
 	assert_array(StatsTracker.knight_fields(a, b, -1)).is_equal(["met"])
+
+
+func test_champions_wear_the_tourneys_camos_and_nobody_else_does() -> void:
+	# M20 (decided at planning): the tourney's camos go on Champions only.
+	for k: Knight in Roster.all():
+		var horse := CamoLibrary.by_id(k.horse)
+		var rifle := CamoLibrary.by_id(k.rifle)
+		assert_object(horse).is_not_null()
+		assert_object(rifle).is_not_null()
+		var champion := k.tier == BotDifficulty.Tier.CHAMPION
+		assert_bool(horse.is_tourney()).override_failure_message(k.id).is_equal(champion)
+		assert_bool(rifle.is_tourney()).override_failure_message(k.id).is_equal(champion)

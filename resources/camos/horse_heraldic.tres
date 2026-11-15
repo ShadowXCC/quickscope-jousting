@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CamoDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/progression/camo_definition.gd" id="1_camo"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_mask"]
+noise_type = 2
+seed = 63
+frequency = 0.015
+fractal_octaves = 1
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_mask"]
+width = 256
+height = 256
+seamless = true
+noise = SubResource("FastNoiseLite_mask")
+
+[resource]
+script = ExtResource("1_camo")
+id = &"horse_heraldic"
+display_name = "Heraldic"
+slot = 0
+pattern = SubResource("NoiseTexture2D_mask")
+palette = PackedColorArray(0.34, 0.20, 0.18, 1, 0.24, 0.26, 0.32, 1, 0.40, 0.36, 0.30, 1, 0.30, 0.22, 0.20, 1)
+pattern_scale = 0.6
+unlock_bucket = &"practice"
+unlock_tourney = &"county"
