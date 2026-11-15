@@ -148,6 +148,7 @@ func _play(shot: Dictionary) -> void:
 		return
 
 	_spawn_ghosts()
+	_mark_the_dead(shot)
 	_hide_live_riders(true)
 	_at = float(_from_tick)
 	_fired = false
@@ -225,7 +226,13 @@ func _advance_ghosts() -> void:
 		var sample := recorder.sample(int(lane), tick)
 		if sample == null:
 			continue
-		sample.apply_to(ghost)
+		sample.apply_to(ghost, tick)
+		# The views read the replay's clock too: who holds the rifle, the
+		# reseat and the fall are all functions of the tick (v0.18.2).
+		for seat: int in Hitboxes.SEATS:
+			var view := ghost.seat_at(seat).get_node_or_null("Visual") as RiderView
+			if view != null:
+				view.clock = _at
 		if int(lane) == _killer_lane and tick > _shot_tick:
 			# Held on the killer's own rifle, which in 2v2 is whichever of the
 			# pair was carrying it - the same question the simulation asks.
@@ -264,6 +271,35 @@ func _spawn_ghosts() -> void:
 			var seated := ghost.seat_at(seat)
 			if seated != null:
 				seated.peer_id = live.peer_id if live != null else 0
+
+
+## Tell the ghosts who dies, and when (v0.18.2).
+##
+## [b]Until v0.18.2 a ghost never died,[/b] so a replay showed the victim riding
+## on upright through the trail, and in a 2v2 it showed a primary who was
+## already dead still in the saddle holding the rifle. Each ghost seat now
+## carries its rider's death tick, and the views draw the slump and the fall
+## from it the way the match did.
+##
+## The victim's comes from the shot rather than from the live rider: the host
+## has answered, but a client may not have the death in its state yet. A seat
+## that died before the replay opens falls out of shot on its own - see
+## [method RiderView._condition].
+func _mark_the_dead(shot: Dictionary) -> void:
+	var victim := Hitboxes.target_id(int(shot.get("target", -1)), int(shot.get("seat", -1)))
+	for lane: int in _ghosts:
+		var ghost := _ghosts[lane] as Mount
+		for seat: int in Hitboxes.SEATS:
+			var seated := ghost.seat_at(seat) as Rider
+			if seated == null:
+				continue
+			var live := sim.rider_for_target(Hitboxes.target_id(lane, seat))
+			seated.death_tick = live.death_tick if live != null else -1
+			if seated.target_id() == victim:
+				seated.death_tick = _shot_tick
+			var view := seated.get_node_or_null("Visual") as RiderView
+			if view != null:
+				view.restart()
 
 
 ## The live mounts are hidden for the replay rather than moved: they are

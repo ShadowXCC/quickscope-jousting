@@ -235,3 +235,31 @@ func test_a_sample_puts_a_ghost_exactly_where_the_rider_was() -> void:
 	assert_float(ghost_primary.scope_time).is_equal_approx(0.18, 0.0001)
 	assert_float((ghost.seat_at(Hitboxes.SEAT_SECOND) as Rider).shield_yaw) \
 		.is_equal_approx(0.31, 0.0001)
+
+
+func test_a_ghost_reseats_its_second_at_the_replayed_tick() -> void:
+	# v0.18.2. A killcam's ghosts carry death ticks now, so where a seat sits
+	# depends on the tick - and applying a sample used to read the live clock.
+	# Replayed at a tick before the reseat, the survivor must still be in the
+	# front seat, however late in the round the replay is being watched.
+	var buffer := ReplayBuffer.with_capacity(120)
+	var second := _mount.seat_at(Hitboxes.SEAT_SECOND) as Rider
+	second.peer_id = 2
+	for tick in range(1000, 1060):
+		_record(buffer, tick)
+
+	var ghost := auto_free(MOUNT_SCENE.instantiate()) as Mount
+	ghost.configure(RailsPath.LANE_A, _rails, _tuning)
+	add_child(ghost)
+	(ghost.seat_at(Hitboxes.SEAT_SECOND) as Rider).peer_id = 2
+	(ghost.seat_at(Hitboxes.SEAT_PRIMARY) as Rider).peer_id = 1
+	(ghost.seat_at(Hitboxes.SEAT_PRIMARY) as Rider).death_tick = 1000
+	var reseat := 1000 + ghost.round_tuning.reseat_ticks()
+	var ghost_second := ghost.seat_at(Hitboxes.SEAT_SECOND) as Rider
+
+	buffer.at(reseat - 1).apply_to(ghost, reseat - 1)
+	assert_vector(ghost_second.position).is_equal_approx(
+		Hitboxes.SEAT_OFFSETS[Hitboxes.SEAT_SECOND], Vector3.ONE * 0.0001)
+	buffer.at(reseat).apply_to(ghost, reseat)
+	assert_vector(ghost_second.position).is_equal_approx(
+		Hitboxes.SEAT_OFFSETS[Hitboxes.SEAT_PRIMARY], Vector3.ONE * 0.0001)

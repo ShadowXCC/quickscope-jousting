@@ -18,6 +18,19 @@ class_name RiderView
 
 ## The rifle's unpainted colour: the gunmetal it had before M8.
 const GUNMETAL := Color(0.14, 0.14, 0.16)
+## Faster than any horse rides, metres a second. A seat that moved further than
+## this in a tick jumped - a reseat, a round start - and was not ridden there.
+const MAX_SPEED := 25.0
+
+## The tick this view draws, fractional, when it is not the match's own: the
+## [Killcam] sets it on its ghosts each frame, as it sets
+## [member CameraRig.clock_tick] on its rig. -1 is the live match.
+##
+## [b]Needed once a ghost could die (v0.18.2).[/b] Until then nothing this view
+## drew changed with the tick in a way a replay could see. Now holding the rifle,
+## the reseat and the fall all do, and a ghost read off the live clock would
+## have shown the end of the round from the first frame of its replay.
+var clock := -1.0
 
 @onready var _body: MeshInstance3D = $Body
 @onready var _rifle_mount: Node3D = $RifleMount
@@ -32,10 +45,31 @@ var _dressed := false
 var _art: RiderArt = null
 var _rifle_art: Node3D = null
 var _plate_art: Node3D = null
+## Where the greybox torso sits in the seat, for putting it back.
+var _body_rest := Transform3D.IDENTITY
+
+# --- The fall (v0.18.2): see [RiderFall] and [method _condition] ---
+## The death the current fall belongs to, or -1 with the body in the saddle.
+var _fall_death := -1
+var _fall_side := 1.0
+## The seat's transform and the horse's velocity when the body left the saddle.
+var _fall_from := Transform3D.IDENTITY
+var _fall_velocity := Vector3.ZERO
+var _fallen := false
+## Whether this view has drawn the rider in its saddle, alive or slumped, since
+## it started or since the [Killcam] last called [method restart]. A body first
+## seen already gone fell somewhere this view never saw.
+var _seen_seated := false
+## The seat's horizontal velocity, smoothed, measured from where it is drawn: a
+## ghost horse has no speed of its own to read.
+var _velocity := Vector3.ZERO
+var _speed_tick := -1
+var _speed_from := Vector3.ZERO
 
 
 func _ready() -> void:
 	_rider = get_parent() as Rider
+	_body_rest = _body.transform
 	var colour := MountView.colour_of(_rider.lane if _rider != null else RailsPath.LANE_A)
 	_body.material_override = MountView.flat(colour.darkened(0.45))
 	# [b]The models, if anybody is looking.[/b] Nothing is loaded on a machine
@@ -123,12 +157,13 @@ func _apply_dress() -> void:
 ## mount's [i]position[/i] is carried by the horse's transform, which is exactly
 ## the asymmetry the sim implements: leaning changes where you shoot from, not
 ## where you shoot.
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if _rider == null or _rider.mount == null or _rider.mount.rails == null:
 		return
 	_apply_layers()
 	var occupied := _rider.is_occupied()
-	var tick := NetworkTime.tick
+	var now := _now()
+	var tick := floori(now)
 	var alive := _rider.is_alive_at(tick)
 	var has_rifle := occupied and _rider.holds_rifle_at(tick)
 	var has_plate := occupied and _rider.holds_shield_at(tick)
@@ -145,14 +180,15 @@ func _process(delta: float) -> void:
 	# [code]_art == null[/code] rather than a flag of its own, because that is
 	# exactly the condition the greybox is for: [code]--greybox[/code] and a
 	# machine with no window both leave it null, and both want the primitive.
-	_body.visible = occupied and _art == null
+	var drawn := occupied and _condition(now, tick, alive)
+	_body.visible = drawn and _art == null
 	# [b]The knight obeys the same empty-chair rule as the capsule (v0.16.2).[/b]
 	# The line above only ever hid the primitive, so from M11 on every 1v1 drew a
 	# hunched second on the front seat of both horses - a body with no hitboxes,
 	# so shots went through it. Nothing caught it because every harness that
 	# checks occupancy runs headless, where there is no art to hide.
 	if _art != null:
-		_art.visible = occupied
+		_art.visible = drawn
 	_rifle_mount.visible = has_rifle
 	_shield_mount.visible = has_plate
 
@@ -175,15 +211,123 @@ func _process(delta: float) -> void:
 			- (plate[0] as Basis) * Vector3(0.0, 0.0, -Hitboxes.SHIELD_REACH)
 	if _art != null:
 		# The head follows the aim and nothing else turns: see [RiderArt] for
-		# why the shoulders stay square.
-		_art.look(_rider.aim_yaw, _rider.aim_pitch)
-		_art.condition(alive, delta)
-	# A body stays on the horse until the round ends, but it stops holding
-	# things: the rifle has already moved to the other seat by answer, and the
-	# plate goes with the rider who was swinging it.
+		# why the shoulders stay square. A dead one stops looking.
+		if alive:
+			_art.look(_rider.aim_yaw, _rider.aim_pitch)
+		# A second that has reseated sits up in the main saddle (v0.18.2).
+		_art.posture(_rider.seat == Hitboxes.SEAT_SECOND
+			and _rider.mount.reseated_at(tick))
+	# A dead rider stops holding things: the rifle has already moved to the
+	# other seat by answer, and the plate goes with the rider who was swinging
+	# it.
 	if not alive:
 		_rifle_mount.visible = false
 		_shield_mount.visible = false
+
+
+## The tick being drawn, with the fraction of the next one: the replay's when
+## [member clock] is set, the match's otherwise.
+func _now() -> float:
+	if clock >= 0.0:
+		return clock
+	return float(NetworkTime.tick) + NetworkTime.tick_factor
+
+
+## Keep the body where its condition puts it, and say whether to draw it at all.
+##
+## [b]A live rider sits in its saddle; a dead one leaves the horse (v0.18.2).[/b]
+## It slumps where it sat, then topples off a side [RiderFall] rolls, and lies
+## where it landed until the round ends. All of it is a function of the time
+## since the death tick, so the killcam replays the fall the match drew, and a
+## client told of a death late joins the fall part-way through.
+##
+## [b]The body is lifted out of the seat's frame to fall,[/b] with
+## [member Node3D.top_level], because the horse rides on without it. Visibility
+## still comes from the parent, so the killcam hiding a live mount hides its
+## fallen rider too.
+##
+## False only for a body this view first saw already off the horse: a killcam
+## opening after a death, or a peer arriving mid-round. Where it fell is not
+## something it can know, so it is not drawn rather than drawn in the wrong place.
+func _condition(now: float, tick: int, alive: bool) -> bool:
+	if alive:
+		_seen_seated = true
+		if _fall_death >= 0:
+			_settle()
+		_track_speed(tick)
+		return true
+
+	var death: int = _rider.death_tick
+	if death != _fall_death:
+		_settle()
+		_fall_death = death
+		_fall_side = RiderFall.side_for(death, _rider.target_id(),
+			_rider.mount.lateral, _rider.mount.rails.layout)
+	var t := (now - float(death)) / float(NetworkTime.tickrate)
+	var reseat_s := _rider.mount.round_tuning.reseat_ms / 1000.0 \
+		if _rider.mount.round_tuning != null else 0.5
+	if not _fallen:
+		if t < RiderFall.topple_at(reseat_s):
+			_seen_seated = true
+			if _art != null:
+				_art.slump(RiderFall.slump_at(t, reseat_s), _fall_side)
+			return true
+		if not _seen_seated:
+			return false
+		if _art != null:
+			_art.slump(RiderFall.SLUMP, _fall_side)
+		_fall_from = global_transform
+		_fall_velocity = _velocity
+		_fallen = true
+		_lying().top_level = true
+	var at := RiderFall.pose(_fall_from, _fall_velocity, _fall_side, t, reseat_s)
+	if _art != null:
+		_art.global_transform = at
+	else:
+		_body.global_transform = at * _body_rest
+	return true
+
+
+## Forget everything drawn so far: the [Killcam] opening a new replay on a
+## ghost. Nothing the last replay saw belongs to this one.
+func restart() -> void:
+	_seen_seated = false
+	_speed_tick = -1
+	_velocity = Vector3.ZERO
+	_settle()
+
+
+## Put the body back in the saddle, sitting up.
+func _settle() -> void:
+	_fall_death = -1
+	_fallen = false
+	if _art != null:
+		_art.top_level = false
+		_art.transform = Transform3D.IDENTITY
+		_art.slump(0.0, 1.0)
+	_body.top_level = false
+	_body.transform = _body_rest
+
+
+## Whichever body is drawn: the model, or the greybox capsule without one.
+func _lying() -> Node3D:
+	return _art if _art != null else _body
+
+
+## Measure how fast the seat is moving, once a tick, so a fall can carry it.
+func _track_speed(tick: int) -> void:
+	if tick == _speed_tick:
+		return
+	var at := global_position
+	if _speed_tick >= 0 and tick > _speed_tick and tick - _speed_tick <= 10:
+		var seen := (at - _speed_from) * float(NetworkTime.tickrate) / float(tick - _speed_tick)
+		seen.y = 0.0
+		if seen.length() <= MAX_SPEED:
+			_velocity = _velocity.lerp(seen, 0.35)
+	elif _speed_tick < 0:
+		_velocity = Vector3.ZERO
+	_speed_tick = tick
+	_speed_from = at
 
 
 ## Put this rider's torso on the layer its own camera can leave out.

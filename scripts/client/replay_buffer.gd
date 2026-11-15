@@ -55,7 +55,12 @@ class Sample extends RefCounted:
 
 	## Write this sample onto a mount that is not part of the simulation - a
 	## replay ghost - and derive its transform the way the sim does.
-	func apply_to(mount: Mount) -> void:
+	##
+	## [b]At [param at], the tick being replayed (v0.18.2).[/b] A seat's offset
+	## depends on the tick - a survivor reseats - and this used to let the mount
+	## read the live clock, which was harmless only while a ghost could not die.
+	## Defaults to the tick this sample was recorded at.
+	func apply_to(mount: Mount, at: int = -1) -> void:
 		mount.distance = distance
 		mount.lateral = lateral
 		mount.side = side
@@ -64,7 +69,7 @@ class Sample extends RefCounted:
 		for seat: int in Hitboxes.SEATS:
 			(seats[seat] as SeatSample).apply_to(mount.seat_at(seat))
 		if mount.rails != null:
-			mount.apply_transform()
+			mount.apply_transform(at if at >= 0 else tick)
 
 	func seat(index: int) -> SeatSample:
 		return seats[index] if index >= 0 and index < seats.size() else null

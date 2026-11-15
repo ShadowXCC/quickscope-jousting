@@ -23,11 +23,9 @@ class_name RiderArt
 ##
 ## [b]Two chairs, two bodies, one helm.[/b] The second is drawn hunched - see
 ## [constant FigureSpec.CROUCH_PITCH] for why the hunch stops at the shoulders
-## and the head stays where the volume is.
-
-## How far a killed rider folds over its horse, in radians, and how fast.
-const SLUMP := 0.6
-const SLUMP_RATE := 5.0
+## and the head stays where the volume is. A second that reseats sits up into
+## the primary's body ([method posture]), and a dead rider of either kind
+## leaves the horse ([RiderFall]).
 
 ## Print where each marker landed. Set by [code]tools/pageant_report.gd[/code],
 ## which is the one place that wants it.
@@ -36,7 +34,10 @@ static var debug := false
 var _fold: Node3D
 var _helm: Node3D
 var _painted: Array[MeshInstance3D] = []
-var _slumped := 0.0
+## The hunched torso and the upright one, for a second (v0.18.2). Only a second
+## has both: see [method posture]. Null on a primary.
+var _hunched: MeshInstance3D = null
+var _upright: MeshInstance3D = null
 
 
 ## Raise the rider for [param seat] under [param parent], or null with no window.
@@ -53,6 +54,8 @@ static func dress(parent: Node3D, seat: int = Hitboxes.SEAT_PRIMARY) -> RiderArt
 	art.name = "KnightArt"
 	parent.add_child(art)
 	art._assemble(body, which, helm)
+	if crouched:
+		art._add_upright()
 	return art
 
 
@@ -90,6 +93,26 @@ func _assemble(body: Mesh, which: StringName, helm: Mesh) -> void:
 	_marker(_fold, "Palm.R", Hitboxes.ARMS[0][1] as Vector3)
 	_marker(_fold, "Palm.L", Hitboxes.ARMS[1][1] as Vector3)
 	ArtLibrary.flatten(meshes())
+
+
+## Give a second the primary's upright body as well, hidden until it reseats.
+##
+## [b]Two meshes and a switch rather than one mesh swapped.[/b] The hunched body
+## has its legs tucked for the front seat, which is 0.5 m lower and 0.7 m further
+## forward, so in the main saddle they would sit wrong. A hidden instance costs
+## nothing to draw, and the paint goes on both up front, so a reseat changes one
+## flag and nothing else. Both carry the helm at the same place, so it is shared.
+func _add_upright() -> void:
+	var body := ArtLibrary.part(FigureSpec.RIDER_TORSO)
+	if body == null:
+		return
+	_hunched = _painted[0]
+	_upright = _mesh(_fold, "BodyUpright", FigureSpec.RIDER_TORSO, body,
+		-FigureSpec.RIDER_HIP)
+	_upright.visible = false
+	_painted.append(_upright)
+	var added: Array[MeshInstance3D] = [_upright]
+	ArtLibrary.flatten(added)
 	if debug:
 		for bone: String in ["Head", "Palm.R", "Palm.L"]:
 			print("[mark] %-8s at=%s" % [bone, joint(bone)])
@@ -146,15 +169,20 @@ func look(yaw: float, pitch: float) -> void:
 	_helm.rotation = Vector3(clampf(pitch, -0.5, 0.5), clampf(yaw, -1.2, 1.2), 0.0)
 
 
-## Fold a killed rider over its horse, or sit it back up for the next round.
-func condition(alive: bool, delta: float) -> void:
-	if _fold == null:
+## Fold the body over at the hips by [param amount] radians, leaning toward
+## [param side] (+1 away from the tilt). Zero sits it up. See [RiderFall].
+func slump(amount: float, side: float) -> void:
+	if _fold != null:
+		_fold.rotation = RiderFall.fold_rotation(amount, side)
+
+
+## Sit a second up as a primary once it has reseated, or hunch it again for the
+## next round. Does nothing on a primary, which has only the one body.
+func posture(upright: bool) -> void:
+	if _upright == null or _upright.visible == upright:
 		return
-	var want := 0.0 if alive else SLUMP
-	if is_equal_approx(_slumped, want):
-		return
-	_slumped = lerpf(_slumped, want, clampf(delta * SLUMP_RATE, 0.0, 1.0))
-	_fold.rotation = Vector3(-_slumped, 0.0, _slumped * 0.7)
+	_upright.visible = upright
+	_hunched.visible = not upright
 
 
 ## Where a named joint ended up, in rider-local metres. For the fit report.
