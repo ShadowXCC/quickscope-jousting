@@ -79,6 +79,15 @@ static func make(live: bool, p_mixer: AudioMixer, p_settings: GameSettings) -> A
 	# tier that shoots, picked fresh each time the menus come up.
 	var tier: String = ["knight", "champion", "champion"][randi() % 3]
 	var rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, tier)
+	# Two named knights from Knight up, so the demo looks sharp (M19, decided at Start M19).
+	var taken: Array = []
+	for lane: int in [RailsPath.LANE_A, RailsPath.LANE_B]:
+		var top: BotDifficulty.Tier = [BotDifficulty.Tier.KNIGHT, BotDifficulty.Tier.BANNERET,
+			BotDifficulty.Tier.CHAMPION][randi() % 3]
+		var k := Roster.draw(top, -1, null, Callable(), taken)
+		if k != null:
+			rules.chair_bots[Hitboxes.target_id(lane, 0)] = k.id
+			taken.append(k.id)
 	NetClock.request_host(0, 4, null, true, rules, true)
 	NetClock.requested_mode = "attract"
 	return joust
@@ -162,6 +171,9 @@ func _ready() -> void:
 
 	_sim.seat_assigned.connect(_on_seat_assigned)
 	_sim.match_ended.connect(func(_w: int, _wins: Dictionary) -> void: _rematch_at = REMATCH_SEC)
+	_sim.round_started.connect(func(number: int) -> void:
+		if number == 1:
+			_show_names())
 	var err: int = await NetClock.start_pending()
 	if err != OK or not is_inside_tree():
 		print("[attract] no session: error %d" % err)
@@ -199,7 +211,7 @@ func _on_seat_assigned(target: int, peer_id: int) -> void:
 		return
 	var driver := BotRider.new()
 	driver.name = "BotRider"
-	driver.setup(rider, _sim, _sim.rules.bot())
+	driver.setup(rider, _sim, _sim.rules.bot_for(target))
 	rider.add_child(driver)
 
 
@@ -215,7 +227,36 @@ func _on_killcam_started(ghost: Rider) -> void:
 	kill.emit(trick)
 
 
+## "Ser N0sc0pe vs Dame Lagspike" (M19): who is riding, said for a few seconds as each match
+## starts. Empty when either chair holds no knight.
+func versus_line() -> String:
+	if _sim == null or _sim.rules == null:
+		return ""
+	var a := _sim.rules.knight_for(Hitboxes.target_id(RailsPath.LANE_A, 0))
+	var b := _sim.rules.knight_for(Hitboxes.target_id(RailsPath.LANE_B, 0))
+	if a == null or b == null:
+		return ""
+	return Lines.line("misc", "vs", "%s vs %s") % [a.short_name(), b.short_name()]
+
+
+const NAMES_SEC := 4.0
+var _names_left := -1.0
+
+
+func _show_names() -> void:
+	var line := versus_line()
+	if line == "" or view == null:
+		return
+	view.show_replay_caption(line)
+	_names_left = NAMES_SEC
+	print("[attract] %s" % line)
+
+
 func _process(delta: float) -> void:
+	if _names_left >= 0.0:
+		_names_left -= delta
+		if _names_left < 0.0 and view != null and (_killcam == null or not _killcam.is_playing()):
+			view.hide_replay_caption()
 	if _rematch_at >= 0.0:
 		_rematch_at -= delta
 		if _rematch_at < 0.0 and running and NetClock.is_server:

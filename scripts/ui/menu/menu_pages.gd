@@ -18,6 +18,8 @@ const TINTS := {
 	"moving": Color(0.30, 0.58, 0.58), "spar": Color(0.72, 0.30, 0.28),
 	"custom": Color(0.52, 0.38, 0.66), "squire": Color(0.40, 0.60, 0.34),
 	"knight": Color(0.34, 0.46, 0.72), "champion": Color(0.78, 0.56, 0.22),
+	"page": Color(0.46, 0.54, 0.40), "hedge_knight": Color(0.36, 0.54, 0.52),
+	"banneret": Color(0.58, 0.40, 0.62),
 }
 
 ## Called with an intent: {"mode", "rules", "devices", "practice", "closed", "fill", "port",
@@ -37,12 +39,14 @@ static func make(key: String) -> MenuPage:
 			page = _tiles([{"id": "duel", "go": _open.bind("duel")},
 				{"id": "long_ride", "locked": true}, {"id": "tourney", "locked": true}])
 		"duel":
-			page = _tiers(func(tier: String) -> void:
-				if prefs() != null:
-					prefs().duel_tier = tier
+			# The bot pick (M19): six tiers, a style, CHOOSE KNIGHT, and always a named knight.
+			var dp := BotPickPage.new()
+			dp.which = "duel"
+			dp.on_ride = func(k: Knight) -> void:
 				_ride({"mode": "duel", "practice": true, "closed": true,
-					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, tier)}),
-				prefs().duel_tier if prefs() else "knight")
+					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, k.id)})
+			dp.set_meta(&"focus", prefs().duel_tier if prefs() else "knight")
+			page = dp
 		"lists":
 			# Matchmaking first, as shooters lead with it, though both are locked until there is a
 			# matchmaker (v0.16.1) - so the page opens on the first tile that goes somewhere.
@@ -86,15 +90,16 @@ static func make(key: String) -> MenuPage:
 				{"id": "spar", "go": _open.bind("spar")},
 				{"id": "custom", "go": _open.bind("custom")}])
 		"spar":
-			page = _tiers(func(tier: String) -> void:
-				if prefs() != null:
-					prefs().spar_tier = tier
+			var sp := BotPickPage.new()
+			sp.which = "spar"
+			sp.on_ride = func(k: Knight) -> void:
 				_ride({"mode": "practice", "practice": true, "closed": true,
-					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, tier, false, true).in_fair_weather()}),
-				prefs().spar_tier if prefs() else "knight")
+					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, k.id, false, true).in_fair_weather()})
+			sp.set_meta(&"focus", prefs().spar_tier if prefs() else "knight")
+			page = sp
 		"custom":
 			var cp := RulesPage.new()
-			cp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots", "range", "free_ammo",
+			cp.rows = PackedStringArray(["team", "wins", "ammo", "rounds", "bots", "style", "range", "free_ammo",
 				"landscape", "terrain", "weather", "time"])
 			cp.rules = prefs().custom() if prefs() else MatchRules.new()
 			cp.on_go = func(p: RulesPage) -> void:
@@ -173,14 +178,15 @@ static func _tiles(specs: Array) -> TilePage:
 	return page
 
 
-## The three tiers that shoot back, the last one picked focused first.
-static func _tiers(pick: Callable, last: String) -> TilePage:
-	var specs := []
-	for tier: String in ["squire", "knight", "champion"]:
-		specs.append({"id": tier, "big": true, "go": pick.bind(tier)})
-	var page := _tiles(specs)
-	page.set_meta(&"focus", last)
-	return page
+## A knight of [param tier] and [param style] ("random" or a [BotStyle] name) for seat 1 to ride
+## against (M19): one it has not met is likelier (decided at Start M19). Null for no such knight.
+static func draw_knight(tier: String, style: String) -> Knight:
+	var spec: Variant = BotDifficulty.KEYS.get(tier)
+	if spec == null:
+		return null
+	var p: Profile = store.seated(0) if store != null else null
+	var met := func(id: String) -> bool: return p != null and p.has_met(id)
+	return Roster.draw((spec as Array)[1], BotStyle.from_name(style), null, met)
 
 
 ## Push the page called `key` over whatever is on top.

@@ -85,6 +85,12 @@ func _rows_for_room() -> void:
 			room.fill_chairs(sim.rules.bot_key), fill[1])
 		b.name = "Fill"
 		add_row(b)
+	if room.hosting and _bot_chairs().size() > 0:
+		# A knight by name, for a rivalry (M19): one this machine's seat 1 has met.
+		var choose := Lines.label("choose_chair")
+		var c := UiKit.button(choose[0], _choose_knight, choose[1])
+		c.name = "ChooseKnight"
+		add_row(c)
 	# --- The people ---
 	add_heading(Lines.line("room", "in_the_room"))
 	for m: Dictionary in room.members:
@@ -164,19 +170,69 @@ func _seat_spinner(slot: int) -> Button:
 	return b
 
 
-## The host's hand on an empty or bot-filled chair: nobody, or a bot of any tier.
+## The host's hand on an empty or bot-filled chair: nobody, a knight of any tier, or a target.
+##
+## [b]A tier draws a named knight (M19)[/b], of the room's "Knights ride" style, and the chair then
+## shows that knight's name on its tier's step - so stepping on draws the next tier's knight, and
+## stepping back draws a fresh one of the tier before.
 func _bot_spinner(target: int) -> Button:
-	var items: Array = [["", Lines.line("room", "empty_chair")]]
-	for key: String in ["squire", "knight", "champion", "mobile", "dummy"]:
-		items.append([key, Room.bot_label(key)])
 	var current := sim.rules.bot_key_for(target) if sim.seats.peer_of(target) == MatchSim.BOT_PEER_ID else ""
+	var sitting := Roster.knight(current)
+	if sitting != null:
+		current = sitting.tier_key()
+	var items: Array = [["", Lines.line("room", "empty_chair")]]
+	for key: String in Array(BotDifficulty.DUEL_KEYS) + ["mobile", "dummy"]:
+		var words := Room.bot_label(key) if not MatchRules.is_duel_tier(key) or sim.rules.bot_style == "" \
+			else "Any %s" % key.capitalize()
+		if sitting != null and key == current:
+			words = sitting.full_name()
+		items.append([key, words])
 	var b := UiKit.spinner(chair_name(target), items, current, func(key: String) -> void:
 		if key == "":
 			room.clear_chair(target)
 		else:
-			room.seat_bot(target, key), "Nobody, or a bot of any tier")
+			room.seat_bot(target, key), "Nobody, a knight of any tier, or a target")
 	b.name = "Chair%d" % target
 	return b
+
+
+## Chairs a host may put a knight in: empty or holding a bot.
+func _bot_chairs() -> Array[int]:
+	var out: Array[int] = []
+	for target: int in SeatTable.TARGETS:
+		if not SeatTable.is_offered(target, sim.rules.team_size):
+			continue
+		var peer := sim.seats.peer_of(target)
+		if peer == SeatTable.NOBODY or peer == MatchSim.BOT_PEER_ID:
+			out.append(target)
+	return out
+
+
+## CHOOSE KNIGHT (M19): the browser of knights already met, then which chair.
+func _choose_knight() -> void:
+	var page := KnightBrowserPage.new()
+	page.only_met = true
+	page.profile = MenuPages.store.seated(0) if MenuPages.store != null else null
+	page.title = Lines.title("choose")
+	page.discord = Lines.discord("choose")
+	page.on_pick = func(k: Knight) -> void:
+		var chairs := TilePage.new()
+		chairs.title = Lines.title("which_chair")
+		chairs.discord = Lines.discord("which_chair")
+		for target: int in _bot_chairs():
+			chairs.tiles.append({"id": "chair%d" % target, "go": func() -> void:
+				room.seat_bot(target, k.id)
+				var st := stack()
+				if st != null:
+					st.pop()
+					st.pop()})
+		page.open_over(chairs)
+		for target: int in _bot_chairs():
+			var t := chairs.tile("chair%d" % target)
+			if t != null:
+				(t.get_node(^"Text/Name") as Label).text = chair_name(target)
+				(t.get_node(^"Text/Subtitle") as Label).text = _occupant_text(target)
+	open_over(page)
 
 
 func _empty_chairs() -> int:
@@ -210,6 +266,9 @@ func _rule_rows() -> void:
 			counts.append([n, str(n)])
 		add_row(_rule("Rounds a pass", counts, r.rounds_per_pass, func(rules: MatchRules, v: int) -> void:
 			rules.rounds_per_pass = v))
+	# How the knights the chairs draw ride (M19): rolled per knight, or one style for all.
+	add_row(_rule("Knights ride", RulesPage.style_items(), r.bot_style,
+		func(rules: MatchRules, v: String) -> void: rules.bot_style = v))
 	add_row(_rule("Range dummies", [[false, "Off"], [true, "On"]], r.practice_range,
 		func(rules: MatchRules, v: bool) -> void: rules.practice_range = v))
 	add_row(_rule("Free ammo", [[false, "Off"], [true, "On"]], r.free_ammunition,

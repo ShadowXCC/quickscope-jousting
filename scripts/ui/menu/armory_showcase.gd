@@ -21,6 +21,13 @@ class_name ArmoryShowcase
 
 enum Frame { WHOLE, RIFLE }
 
+## A knight's banner stands 4.45 m tall, so a showcase flying one (M19) stands back further and
+## looks higher.
+const BANNER_CENTRE := Vector3(0.0, 2.15, 0.0)
+const BANNER_RADIUS := 2.75
+## What an unmet knight is drawn in (M19, decided at Start M19: "hidden until met").
+const SHADOW := Color(0.07, 0.065, 0.06)
+
 const SEAT_SCENE := "res://scenes/rider/seat.tscn"
 const SPIN_DEG_PER_SEC := 18.0
 ## How long a change of frame takes.
@@ -69,6 +76,12 @@ var _yaw := 0.0
 var _sway := 0.0
 ## 0 whole, 1 rifle, eased between.
 var _blend := 0.0
+## The knight's banner (M19), hidden while a player's own rider is on the stand.
+var _banner: MeshInstance3D
+var _body_paint: Material
+var _shadowed := false
+## The knight on the stand, or null for the player's own rider.
+var knight: Knight
 
 
 func _init() -> void:
@@ -143,6 +156,7 @@ func _build() -> void:
 	rider.name = "Rider"
 	stand.add_child(rider)
 	var body := MountView.flat(MountView.colour_of(RailsPath.LANE_A).darkened(0.45))
+	_body_paint = body
 	_rider_art = RiderArt.dress(rider)
 	if _rider_art != null:
 		_rider_art.paint(body)
@@ -168,6 +182,67 @@ func _build() -> void:
 	var face := plate.get_node_or_null("Face") as MeshInstance3D if plate != null else null
 	if face != null:
 		face.material_override = MountView.flat(MountView.colour_of(RailsPath.LANE_A).lightened(0.15))
+	_raise_banner()
+
+
+## A knight's banner on its pole (M19), where the arena hangs one: the same cloth and the same
+## shader, in lane A's colour.
+func _raise_banner() -> void:
+	var mesh := ArtLibrary.prop(DressingSpec.BANNER)
+	if mesh == null:
+		return
+	_banner = MeshInstance3D.new()
+	_banner.name = "Banner"
+	_banner.mesh = mesh
+	_banner.position = DressingSpec.BANNER_FOOT
+	_banner.material_override = MountView.cloth(MountView.colour_of(RailsPath.LANE_A))
+	_banner.visible = false
+	stand.add_child(_banner)
+
+
+## Stand knight [param k] on the showcase (M19): its camo, and its device on its banner. Shadowed
+## and bannerless when [param met] is false - an unmet knight is a silhouette.
+func show_knight(k: Knight, met := true) -> void:
+	knight = k
+	if k == null:
+		show_rider(null)
+		return
+	_shadow(not met)
+	if met:
+		paint(k.loadout())
+	if _banner != null:
+		_banner.visible = met
+		(_banner.material_override as ShaderMaterial).set_shader_parameter(&"device", k.device)
+
+
+## Back to the player's own rider in [param worn] (or as painted, for null), with no banner.
+func show_rider(worn: Loadout) -> void:
+	knight = null
+	_shadow(false)
+	if _banner != null:
+		_banner.visible = false
+	if worn != null:
+		paint(worn)
+
+
+func is_flying_banner() -> bool:
+	return _banner != null and _banner.visible
+
+
+func _shadow(on: bool) -> void:
+	if on == _shadowed:
+		return
+	_shadowed = on
+	var dark := MountView.flat(SHADOW)
+	if _rider_art != null:
+		_rider_art.paint(dark if on else _body_paint)
+	for part: MeshInstance3D in _rider_meshes:
+		part.material_override = dark if on else _body_paint
+	if on:
+		if _horse_art != null:
+			_horse_art.paint(dark)
+		for part: MeshInstance3D in _horse_meshes + rifle_meshes():
+			part.material_override = dark
 
 
 func _greybox_horse() -> void:
@@ -209,7 +284,7 @@ func _mesh(shape: Mesh) -> MeshInstance3D:
 
 ## Put `worn` on the horse and the rifle, through the calls the arena makes.
 func paint(worn: Loadout) -> void:
-	if worn == null:
+	if worn == null or _shadowed:
 		return
 	var horse := CamoPaint.for_id(worn.horse, CamoDefinition.Slot.HORSE, MountView.HIDE_COLOUR)
 	if _horse_art != null:
@@ -270,7 +345,8 @@ func _process(delta: float) -> void:
 func _apply_camera() -> void:
 	var t := smoothstep(0.0, 1.0, _blend)
 	camera.fov = FOV
-	var whole := _fit(WHOLE_CENTRE, WHOLE_RADIUS, WHOLE_FROM)
+	var whole := _fit(BANNER_CENTRE, BANNER_RADIUS, WHOLE_FROM) if is_flying_banner() \
+		else _fit(WHOLE_CENTRE, WHOLE_RADIUS, WHOLE_FROM)
 	# The rifle turns with the stand, so its middle is found where the stand has put it.
 	var rifle := _fit(stand.transform * _rifle_centre, RIFLE_RADIUS, RIFLE_FROM)
 	var eye: Vector3 = (whole[0] as Vector3).lerp(rifle[0] as Vector3, t)

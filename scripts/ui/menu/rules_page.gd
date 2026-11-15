@@ -8,7 +8,7 @@ class_name RulesPage
 ## Which rows show is [member rows]; the page hands back a [MatchRules] (and the roster's
 ## devices, and the port) through [member on_go] and starts nothing itself.
 
-## Row ids, in order: "team", "wins", "ammo", "rounds", "bots", "fill", "range", "free_ammo",
+## Row ids, in order: "team", "wins", "ammo", "rounds", "bots", "style" (M19), "fill", "range", "free_ammo",
 ## "landscape", "terrain" (M17), "weather", "time" (M18), "port", "announce", "roster", "lan".
 var rows := PackedStringArray()
 var rules := MatchRules.new()
@@ -69,13 +69,19 @@ func _build() -> void:
 				_dim_rounds()
 			"bots":
 				var kinds := []
-				for key: String in ["dummy", "mobile", "squire", "knight", "champion"]:
+				for key: String in ["dummy", "mobile"] + Array(BotDifficulty.DUEL_KEYS):
 					kinds.append([key, _bot_label(key)])
 				add_row(UiKit.spinner("Empty chairs", kinds, rules.bot_key, func(v: String) -> void:
 					rules.bot_key = v
 					_tick()
 					say("Empty chairs ride and never fire." if v in ["dummy", "mobile"] \
-						else "Empty chairs shoot back at %s." % v), "What rides a chair nobody is in"))
+						else "Named knights of that tier shoot back."), "What rides a chair nobody is in"))
+			"style":
+				# How the knights in the empty chairs ride (M19): rolled per chair, or one style.
+				add_row(UiKit.spinner("Knights ride", style_items(), rules.bot_style,
+					func(v: String) -> void:
+						rules.bot_style = v
+						_tick(), "Each knight's style: rolled, or one for all"))
 			"fill":
 				add_row(UiKit.spinner("Fill with bots", [[false, "No — wait for riders"], [true, "Yes"]],
 					fill, func(v: bool) -> void:
@@ -183,9 +189,14 @@ static func _bot_label(key: String) -> String:
 			return "Dummies — ride, nothing else"
 		"mobile":
 			return "Mobile — weave, no rifle"
-		"squire":
-			return "Squire — shoots back, loosely"
-		"knight":
-			return "Knight — a real duel"
-		_:
-			return "Champion — takes the head"
+	var words := Lines.label(key)
+	return "%s — %s" % [words[0].capitalize(), words[1].to_lower()]
+
+
+## The style row's choices (M19): Random, then the four.
+static func style_items() -> Array:
+	var items := [["random", "Random — rolled per knight"]]
+	for style: int in BotStyle.PICKS:
+		var key := BotStyle.name_of(style)
+		items.append([key, "%s — %s" % [key.capitalize(), Lines.label(key)[1].to_lower()]])
+	return items

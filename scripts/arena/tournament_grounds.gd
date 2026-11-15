@@ -382,10 +382,11 @@ func _drive_bots() -> void:
 		driver.setup(rider, _sim, bot)
 		rider.add_child(driver)
 		_bots.append(driver)
-		print("[arena] lane %s %s: %s" % [
+		print("[arena] lane %s %s: %s%s" % [
 			RailsPath.lane_name(Hitboxes.lane_of_target(target)),
 			Hitboxes.seat_name(Hitboxes.seat_of_target(target)),
-			bot.key()])
+			bot.key(), " (%s, %s)" % [bot.describe(), BotStyle.name_of(bot.style)] \
+				if bot.knight_id != "" else ""])
 
 
 ## Fill every chair nobody is in, so practice is the match the rules describe.

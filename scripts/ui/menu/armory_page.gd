@@ -20,7 +20,7 @@ class_name ArmoryPage
 ## [b]It writes the save and nothing else[/b], flushed on every change, as the old screen did:
 ## a player who picks a camo and then kills the process should not lose it.
 
-const TABS := ["Paint", "Knight", "Record"]
+const TABS := ["Paint", "Knight", "Record", "The Roll"]
 
 var store: LocalProgressionStore
 var showcase: ArmoryShowcase
@@ -30,6 +30,8 @@ var _id := ""
 var _split := StatSheet.COMBINED
 var _note: Label
 var _reads: Label
+## THE ROLL's line about the focused knight (M19).
+var _roll_note: Label
 var _cells := {}
 
 
@@ -81,6 +83,8 @@ func _build_tab(name: String) -> void:
 	if showcase != null:
 		showcase.showing = name != "Record"
 		showcase.frame_on(ArmoryShowcase.Frame.WHOLE)
+		# The profile's own rider, unless THE ROLL puts a knight on the stand (M19).
+		showcase.show_rider(null)
 	# What is worn, not what was last tried on, and no stale "not earned" from another tab.
 	_repaint()
 	say("")
@@ -104,6 +108,8 @@ func _build_tab(name: String) -> void:
 			add_row(split)
 			add_row(_record_grid())
 			_refresh_record()
+		"The Roll":
+			_roll_rows()
 
 
 # --- Paint ---
@@ -339,10 +345,37 @@ func _ride_as() -> void:
 	say(Lines.line("misc", "rides_as") % shown().display_name())
 
 
+# --- The Roll (M19) ---
+
+## All 128, weakest tier first, with this profile's record against each. A knight not yet met is a
+## grey shield and "???" and stands on the showcase as a shadow (decided at Start M19).
+func _roll_rows() -> void:
+	var p := shown()
+	var count := add_text("%d of %d knights met" % [p.knights_met(), Roster.SIZE], &"Strong")
+	count.name = "Met"
+	_roll_note = add_text(Lines.line("misc", "unmet", "Not yet met"))
+	_roll_note.name = "KnightRecord"
+	KnightBrowserPage.add_knight_rows(self, p, false, Callable())
+
+
+func _focused(c: Control) -> void:
+	super._focused(c)
+	if tab_name() != "The Roll" or showcase == null or c == null or not c.has_meta(&"knight"):
+		return
+	var k := Roster.knight(String(c.get_meta(&"knight")))
+	if k == null:
+		return
+	var met := shown().has_met(k.id)
+	showcase.show_knight(k, met)
+	if _roll_note != null and is_instance_valid(_roll_note):
+		_roll_note.text = Lines.line("misc", "unmet", "Not yet met") if not met \
+			else "%s · %s" % [KnightCard.record_line(shown(), k.id), Heraldry.describe(k.device)]
+
+
 # --- Shared ---
 
 func _repaint() -> void:
-	if store != null and showcase != null and shown() != null:
+	if store != null and showcase != null and shown() != null and showcase.knight == null:
 		showcase.paint(shown().loadout)
 
 

@@ -212,9 +212,13 @@ class Driver extends Node:
 	# --- What a launch promised ---
 
 	func rules_are(what: String, want: MatchRules, practice: bool, closed: bool, fill := false) -> void:
-		var got: MatchRules = NetClock.requested_rules
+		var got: MatchRules = NetClock.requested_rules.copy() if NetClock.requested_rules else null
+		# The chairs are the host's to fill once the match is up (M19: a drawn knight's id), so the
+		# page's promise is everything else.
+		if got != null:
+			got.chair_bots.clear()
 		check(got != null and got.to_dict() == want.to_dict(),
-			"%s rides %s (asked %s)" % [what, got.describe() if got else "nothing", want.describe()])
+			"%s rides %s (asked %s)" % [what, got.to_dict() if got else "nothing", want.to_dict()])
 		check(NetClock.requested_practice == practice, "%s practice=%s" % [what, practice])
 		check(NetClock.requested_closed == closed and NetClock.is_closed() == closed,
 			"%s closed=%s (%s)" % [what, closed, NetClock.describe()])
@@ -302,11 +306,14 @@ class Driver extends Node:
 		await choose(tile("duel"))
 		await await_page("duel")
 		await choose(tile("knight"))
+		# M19: a Knight-tier knight is drawn and revealed, with RIDE and no redraw.
+		var drawn := await revealed(BotDifficulty.Tier.KNIGHT, "the Duel")
+		await choose(row("Ride"))
 		var arena := await await_arena()
 		if arena == null:
 			return
 		check(NetClock.requested_mode == "duel", "the Duel says it is a duel")
-		rules_are("Duel", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight"), true, true)
+		rules_are("Duel", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, drawn), true, true)
 		no_lan_port("a Duel")
 		check(arena.get_node("MatchSim").bot_seats().size() == 1, "a bot is in the other chair")
 		await leave(arena)
@@ -338,10 +345,12 @@ class Driver extends Node:
 		await choose(tile("spar"))
 		await await_page("spar")
 		await choose(tile("champion"))
+		drawn = await revealed(BotDifficulty.Tier.CHAMPION, "Sparring")
+		await choose(row("Ride"))
 		arena = await await_arena()
 		if arena == null:
 			return
-		rules_are("Sparring", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, "champion", false, true).in_fair_weather(), true, true)
+		rules_are("Sparring", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, drawn, false, true).in_fair_weather(), true, true)
 		await leave(arena)
 		await await_boot()
 		await await_page("spar")
@@ -356,7 +365,12 @@ class Driver extends Node:
 		arena = await await_arena()
 		if arena == null:
 			return
-		rules_are("Custom", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 5, 1, "knight").in_fair_weather(), true, true)
+		rules_are("Custom", MenuPrefs.with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 5, 1, "knight").in_fair_weather()), true, true)
+		var custom_sim := arena.get_node("MatchSim") as MatchSim
+		var seated: Array = custom_sim.bot_seats().map(func(t: int) -> Knight: return custom_sim.rules.knight_for(t))
+		check(seated.size() == 1 and seated[0] != null and (seated[0] as Knight).tier == BotDifficulty.Tier.KNIGHT,
+			"Custom's empty chair holds a named Knight (%s)" % [seated.map(func(k: Knight) -> String:
+				return k.full_name() if k else "a plain bot")])
 		await leave(arena)
 		await await_boot()
 		await await_page("custom")
@@ -373,7 +387,7 @@ class Driver extends Node:
 		arena = await await_arena()
 		if arena == null:
 			return
-		rules_are("Same Couch", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight"), false, true)
+		rules_are("Same Couch", MenuPrefs.with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")), false, true)
 		check(NetClock.requested_mode == "couch", "Same Couch says it is couch play")
 		await room_is("Same Couch", arena, true, true)
 		no_lan_port("Same Couch")
@@ -392,7 +406,7 @@ class Driver extends Node:
 		arena = await await_arena()
 		if arena == null:
 			return
-		rules_are("Host", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight"), false, false)
+		rules_are("Host", MenuPrefs.with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")), false, false)
 		await room_is("Host", arena, true, false)
 		check(arena.room().beacon != null, "a Host's room is announced on the LAN")
 		var open := sockets()
@@ -470,6 +484,16 @@ class Driver extends Node:
 		check(focus() != null and focus().name == "No", "the safe answer has the focus")
 		await press(JOY_BUTTON_A)
 		await await_main()
+
+	## The reveal card (M19) up, with a knight of [param tier] (-1 any) on it: its id, or "".
+	func revealed(tier: int, what: String) -> String:
+		await await_page_kind(RevealPage)
+		var card := top() as RevealPage
+		var k: Knight = card.knight if card != null else null
+		check(k != null and (tier < 0 or k.tier == tier),
+			"%s reveals a named knight (%s)" % [what, k.full_name() + " · " + k.label() if k else "none"])
+		check(focus() != null and focus().name == "Ride", "the card has RIDE focused")
+		return k.id if k != null else ""
 
 	func await_page_kind(kind: Variant) -> void:
 		var deadline := Time.get_ticks_msec() + 3000
@@ -576,6 +600,8 @@ class Driver extends Node:
 		await choose(tile("duel"))
 		await await_page("duel")
 		await choose(focus())
+		await revealed(-1, "the Duel")
+		await choose(row("Ride"))
 		var arena := await await_arena()
 		if arena == null:
 			return

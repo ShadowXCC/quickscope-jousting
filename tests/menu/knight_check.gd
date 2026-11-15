@@ -124,8 +124,8 @@ class Driver extends MenuCheck.Driver:
 		var s := store()
 		check(s.loaded_version == 1, "the save on disk was version 1")
 		var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(s.path))
-		check(disk is Dictionary and int((disk as Dictionary).get("version", 0)) == 2,
-			"Boot wrote the migrated save as version 2 straight away")
+		check(disk is Dictionary and int((disk as Dictionary).get("version", 0)) == LocalProgressionStore.VERSION,
+			"Boot wrote the migrated save as version %d straight away" % LocalProgressionStore.VERSION)
 		check(badge() == "Aldric / Prestige Squire", "the badge is Aldric, a Prestige Squire (%s)" % badge())
 
 		await choose(main_button("armory"))
@@ -300,6 +300,12 @@ class Driver extends MenuCheck.Driver:
 		Input.flush_buffered_events()
 		await _frames(2)
 		Input.parse_input_event(key_event(KEY_ENTER, false))
+		# The reveal card (M19): ENTER again on RIDE, still by keyboard.
+		await revealed(BotDifficulty.Tier.KNIGHT, "the Duel")
+		Input.parse_input_event(key_event(KEY_ENTER))
+		Input.flush_buffered_events()
+		await _frames(2)
+		Input.parse_input_event(key_event(KEY_ENTER, false))
 		var arena := await await_arena()
 		if arena == null:
 			return
@@ -314,6 +320,8 @@ class Driver extends MenuCheck.Driver:
 		# A pad player: the pad's Y now, not RB.
 		await await_page("duel")
 		await choose(tile("knight"))
+		await revealed(BotDifficulty.Tier.KNIGHT, "the Duel")
+		await choose(row("Ride"))
 		arena = await await_arena()
 		if arena == null:
 			return
@@ -370,6 +378,8 @@ class Driver extends MenuCheck.Driver:
 		await choose(tile("duel"))
 		await await_page("duel")
 		await choose(tile("champion"))
+		var drawn := await revealed(BotDifficulty.Tier.CHAMPION, "the Duel")
+		await choose(row("Ride"))
 		var arena := await await_arena()
 		if arena == null:
 			return
@@ -395,6 +405,18 @@ class Driver extends MenuCheck.Driver:
 		check(mixer != null and mixer.cues_for(SoundBank.AIRHORN).size() > 0, "with the airhorn")
 		check(TitleBook.owns(&"bots_favourite", s.stats(0)) or _disk_owns_title(s.path),
 			"and the save has earned it")
+		# The knight (M19): named on the Reckoning, its tier and style where a title goes, and the
+		# match in the record against it.
+		var k := Roster.knight(drawn)
+		var named := (page.results.get("riders", []) as Array).filter(func(r: Dictionary) -> bool:
+			return bool(r.get("bot", false)))
+		check(k != null and named.size() == 1 and String(named[0].name) == k.full_name() \
+			and String(named[0].title) == k.label(),
+			"the Reckoning names the knight (%s)" % [named])
+		var disk := LocalProgressionStore.new(s.path)
+		disk.open()
+		check(disk.seated(0).record_of(drawn, "met") == 1 and disk.seated(0).has_met(drawn),
+			"the save has met %s once (%s)" % [drawn, disk.seated(0).knights])
 
 	func _disk_owns_title(path: String) -> bool:
 		var disk := LocalProgressionStore.new(path)

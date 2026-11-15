@@ -22,6 +22,9 @@ var favourites: Array[Dictionary] = []
 var custom_rules := {}
 var duel_tier := "knight"
 var spar_tier := "knight"
+## The style row's last pick on each bot pick (M19): "random" or a [BotStyle] name.
+var duel_style := "random"
+var spar_style := "random"
 var host_port := NetTransport.DEFAULT_PORT
 var join_port := NetTransport.DEFAULT_PORT
 ## The rules a host's lobby room last rode, and a couch room's, as [method MatchRules.to_dict]:
@@ -78,8 +81,8 @@ func unstar(address: String, port: int) -> void:
 ## a page saved before M17, with no weather or time in it, rides in fair weather too.
 func custom() -> MatchRules:
 	if custom_rules.is_empty():
-		return MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight").in_fair_weather()
-	var rules := MatchRules.from_dict(custom_rules)
+		return with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight").in_fair_weather())
+	var rules := with_knights(MatchRules.from_dict(custom_rules))
 	if not custom_rules.has("weather"):
 		rules.weather = "clear"
 	if not custom_rules.has("time"):
@@ -98,15 +101,24 @@ func couch() -> MatchRules:
 
 static func _rules_or_standard(d: Dictionary) -> MatchRules:
 	if d.is_empty():
-		return MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
+		return with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight"))
 	var rules := MatchRules.from_dict(d)
 	rules.chair_bots.clear()
+	return with_knights(rules)
+
+
+## A bot in a menu's match is always a named knight (M19, docs/UI_FLOW.md §4.2-§4.9): rules a page
+## saved before M19, with no style, draw knights with their styles rolled.
+static func with_knights(rules: MatchRules) -> MatchRules:
+	if rules.bot_style == "":
+		rules.bot_style = "random"
 	return rules
 
 
 func to_dict() -> Dictionary:
 	return {"recent": recent, "favourites": favourites, "custom_rules": custom_rules,
-		"duel_tier": duel_tier, "spar_tier": spar_tier, "host_port": host_port, "join_port": join_port,
+		"duel_tier": duel_tier, "spar_tier": spar_tier, "duel_style": duel_style,
+		"spar_style": spar_style, "host_port": host_port, "join_port": join_port,
 		"room_rules": room_rules, "couch_rules": couch_rules, "host_lan": host_lan}
 
 
@@ -131,7 +143,11 @@ static func from_dict(d: Dictionary) -> MenuPrefs:
 		out.host_lan = d["host_lan"]
 	for field: String in ["duel_tier", "spar_tier"]:
 		var tier := String(d.get(field, "knight"))
-		out.set(field, tier if tier in ["squire", "knight", "champion"] else "knight")
+		out.set(field, tier if BotDifficulty.DUEL_KEYS.has(tier) else "knight")
+	for field: String in ["duel_style", "spar_style"]:
+		var style := String(d.get(field, "random"))
+		out.set(field, style if style == "random" or BotStyle.PICKS.has(BotStyle.from_name(style)) \
+			else "random")
 	out.host_port = _port({"port": d.get("host_port", NetTransport.DEFAULT_PORT)})
 	out.join_port = _port({"port": d.get("join_port", NetTransport.DEFAULT_PORT)})
 	return out
