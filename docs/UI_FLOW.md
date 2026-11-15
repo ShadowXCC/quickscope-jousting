@@ -11,6 +11,11 @@ settled the drafts it owned; each answer is recorded where it was decided, marke
 M14**, **Start M15** or **Start M16**. The labels and the joke lines went in as drafted, for review
 in `resources/ui/lines.json` - M16's knights' titles among them.
 
+**Planned at v0.18.5 (2026-11-15): M19 (the field) and M20 (the tourney).** M19 gives every bot a
+name, a device, a tier from six and a riding style. M20 opens the Tourney (§4.11) and brings the crowd.
+They touch §4.2, §4.4, §4.5, §4.8-§4.10 and §6-§7, marked where they do. The decisions are in
+[DESIGN.md](DESIGN.md#the-field-and-the-tourney-m19-m20).
+
 ## 1. Everywhere
 
 - **Every step is a full-screen page**, as in nOSS (`~/Projects/nOSS/docs/UI_FLOW.md` §1).
@@ -189,7 +194,7 @@ their title (M16) - and a small version string in another.
 |---|---|---|
 | **DUEL** (draft) | 1v1 a bot | **Live**: opens the tier pick |
 | **THE LONG RIDE** (draft) | Story mode | Locked: roguelike, endless, upgrades at checkpoints (TODO.md) |
-| **THE TOURNEY** (draft) | Tourney mode | Locked |
+| **THE TOURNEY** (draft) | Tourney mode | Locked until M20 (planned at v0.18.5): §4.11 |
 
 - **Locked tiles** stay focusable so they can be read, and are dimmed. Pressing one plays
   the denied buzz and shows a joke line from `lines.json`.
@@ -197,9 +202,15 @@ their title (M16) - and a small version string in another.
   - SQUIRE: "shoots back, loosely" (today's lobby label)
   - KNIGHT
   - CHAMPION: "takes the head"
+- **From M19** (planned at v0.18.5) **the tier pick becomes a bot pick:**
+  - six tiers: PAGE, SQUIRE, HEDGE KNIGHT, KNIGHT, BANNERET, CHAMPION
+  - a style row: **Random**, Rusher, Marksman, Ambusher, Weaver
+  - **CHOOSE KNIGHT**, which opens the knight browser (§4.5's THE ROLL) to pick one of the 128 by name
+
+  The rider across is always a named knight. The last pick is remembered.
 - **Duel rules** are always the standard set: 1v1, first to 3, fixed ammo (3 rounds a
   pass), no range dummies, no free ammo. From M17-M18 the world, weather and time always roll
-  at random.
+  at random. **From M20 a Duel has no crowd**: no stands and no crowd sound, as a private bout.
 - **Duel session:** closed (§5). Its stats go to the **practice** bucket, as anything with a
   bot in a chair does today.
 - **Leaving any match** (settled at Start M14) lands back on the page it was launched from,
@@ -270,6 +281,10 @@ Presets (draft, the list settled at Start M14), each one press to ride:
 | **CUSTOM** | Every rule | today's full rule set on a page; the last custom set is remembered |
 
 - Every preset is a closed session (§5), and the stats go to the practice bucket, as today.
+- **From M19** (planned at v0.18.5): Sparring's tier pick is the Duel's bot pick (§4.2: six tiers,
+  a style row and CHOOSE KNIGHT), and Custom gets the same rows for its bots. THE PELL and MOVING
+  TARGETS keep the dummy and the mobile bot, which are targets, not knights. **From M20 the Yard has
+  no crowd**: no stands and no crowd sound.
 - `--solo` still starts practice from the command line.
 - **Conditions** (planned at v0.16.3, M17-M18): the presets ride in **Clear at Noon**, with
   the landscape and terrain still random. Custom has the four rows - Landscape, Terrain,
@@ -321,6 +336,16 @@ Presets (draft, the list settled at Start M14), each one press to ride:
   - **`progression.json` is version 2**, migrated from 1 on the first boot: profiles get ids,
     which are never reused, the seats are remembered, and the version 1 file is kept beside it as
     `progression.json.v1`.
+- **M19 (planned at v0.18.5): a fourth tab, THE ROLL.**
+  - It lists all 128 knights. The focused one stands on the showcase with its device, camo,
+    tier and style.
+  - It shows this profile's record against them: met, beaten, knocked out by, rode with.
+  - The same browser serves CHOOSE KNIGHT (§4.2) and the 2v2 partner pick (§4.11).
+  - `progression.json` moves to version 3, with the version 2 file kept as `.v2`.
+- **M20: the trophy shelf and the tourney record**, on the Record tab.
+  - The shelf holds a cup for each size and grade of tourney won. The showcase follows the focus
+    onto it.
+  - The record is tourneys entered and won, and the best placing, by size and grade.
 
 ### 4.6 The Tinkerer (Settings)
 
@@ -389,6 +414,10 @@ callouts ("Most no-scopes", "Horse's least favourite", from `lines.json`). It re
   room page, which would cover it just the same.
 - **The conditions** (built at M18, v0.18.0): one small line under the score, for example
   "Valley · Hills · Storm · Night". The host sends it in the results.
+- **Knights (M19, planned at v0.18.5):** a bot's row carries its knight's name, with its tier and
+  style under it where a person's title goes ("Knight · Rusher").
+- **In a tourney (M20)** the one button is **TO THE BRACKET** (§4.11). A loss goes to the end
+  pages instead.
 
 ### 4.9 The lobby room (M15, built)
 
@@ -439,6 +468,12 @@ Pavilion**.
     and survives a migration.
   - **A bot gives up its chair** to a person who arrives when every chair is taken (settled at
     Start M15). Bots are fillers.
+  - **From M19** (planned at v0.18.5) **a chair's bot is a knight.**
+    - The host picks a tier and a style, or CHOOSE KNIGHT.
+    - FILL THE CHAIRS draws knights at the rules' tier, with their styles rolled.
+    - The roster, the chairs and the results name them.
+- **The crowd (M20):** the room's matches have the gallery, with stands and reactions. Same Couch's
+  matches have it too.
 - **Addresses:** the host's LAN address(es) and port, as on the Host page.
 - **LAN discovery:** a room announces itself once a second by UDP broadcast, and Join lists it.
   Godot cannot share a UDP port between sockets (measured at Start M15), and every check runs
@@ -465,6 +500,68 @@ overlay online). Its buttons are **RIDE ON**, **THE TINKERER** (the shared Setti
 SOMETHING**, the chat page (§4.9). **From M18** (built, v0.18.0) a small line names the match's
 conditions, as on the results page (§4.8).
 
+**In a tourney (M20, planned at v0.18.5)**, LEAVE THE LISTS asks first, with **Stay** focused:
+- **YIELD**: forfeit the match. You are out, and the end pages follow.
+- **WITHDRAW**: back to the menus with the tourney saved. The match restarts 0-0 on RESUME.
+
+Rounds already ridden stay in the record either way, as they do today.
+
+### 4.11 The Tourney (planned at v0.18.5, built at M20)
+
+The decisions are in [DESIGN.md](DESIGN.md#the-field-and-the-tourney-m19-m20). These are the pages.
+Every label is a draft.
+
+- **The tile:** THE TOURNEY on Ride Alone.
+  - With a tourney in progress it offers **RESUME** (the bracket, where you left it) or **NEW DRAW**.
+  - NEW DRAW abandons the old tourney after a confirm with "Keep riding" focused, and abandoning
+    counts as a yield.
+  - One tourney is in progress per profile.
+- **Setup:** one page in three tabs, as the Tinkerer is laid out. **RIDE** is on every tab, and the
+  last setup is remembered (`MenuPrefs`).
+
+  | Tab | Rows (default in bold) |
+  |---|---|
+  | **The Field** | Teams **1v1** / 2v2 · Entrants 4 / 8 / **16** / 32 · Grade: Village Fair / **County Tourney** / Royal Tourney / King's Joust · Partner (2v2): a tier (**Knight**), CHOOSE KNIGHT, or the couch · Final: **Bo3** / Bo5 · Third place: **off** / on |
+  | **Conditions** | Season: **Random** / Summer / Winter · Weather: **Random** (within the season) / Clear / Rain / Storm / Snow · Time: **Through the day** / Random / Dawn / Noon / Dusk / Night · Landscape: **Random** / four · Terrain: **Random** / three |
+  | **Rules** | Ammo rule and rounds a pass (the Duel's standard: **fixed, 3 a pass**) · Tourney code (typed, or on the on-screen keyboard) |
+
+  - A pinned weather sets the season it belongs to.
+  - **A second player** claims a device here, as on Squire Up (§4.3). In 1v1 they are a second
+    entrant, drawn at random. In 2v2 they pick **As your second** or **Own entry**, the latter with a
+    knight partner.
+- **The draw:** the bracket builds itself before match one. Names slam into their slots, with your
+  first opponent last, and the venue's name and the code sit along the top. Then RIDE. There is no
+  redraw.
+- **Before each match:** no card. The herald calls it on the line: "SEMI-FINAL — SER N0SC0PE".
+  The rounds are Round of 32, Round of 16, Quarter-final, Semi-final and Final.
+- **After a win:** the final killcam, then the Reckoning (§4.8), then TO THE BRACKET.
+- **The bracket page:**
+  - **The look:** a mirrored tree on parchment with the menus' mashup, its two halves converging on
+    the final at the centre. Your path is in neon. Each line has a device and a name, the scores
+    are stamped on, and the fallen are struck through.
+  - **Size:** a 32 opens zoomed on your quarter, and the bumpers or the wheel zoom out to the whole.
+  - **The round animates in:** winners' lines draw forward match by match, and your next opponent
+    is revealed last. Any press skips to the end.
+  - **UPSET:** a low tier knocking out a high one gets a stamp, the airhorn and a sparkle.
+  - **Scouting:** focus any entrant to read their card: device, tier, style, results this tourney,
+    and your record against them.
+  - **Buttons:** **NEXT MATCH** starts the next one, and Back asks whether to WITHDRAW.
+  - **Behind it:** the next match's weather eases in over the same ground.
+- **Couch:** when one couch entrant rides, the other watches full screen. When the two meet, it is a
+  splitscreen duel.
+- **The end,** whether you are knocked out or have won:
+  1. the finished bracket, the champion at its centre
+  2. **YOUR ROAD**: your placing ("Top 4 of 32") and every match you rode, with its opponent,
+     score, conditions, and your kills, headshots and no-scopes
+  3. **the ceremony**: fanfare, the airhorn and the herald crowning the champion with a trophy if
+     it is you, or a short nod to whoever won it if it is not
+  4. **the spoils**: titles, camos, cups and records, announced as the Reckoning does
+
+  Then back to the Tourney tile.
+- **The crowd** is fullest in a tourney, and loudest in the final.
+- **Discord:** "Tourney 1v1 · Semi-final vs Ser N0sc0pe · Rain, dusk" while riding. A line from
+  `lines.json` is shown while a tourney page is up.
+
 ## 5. Closed sessions
 
 Duel, Practice, Same Couch and the attract mode **do not listen on the network**. There is
@@ -484,6 +581,10 @@ DESIGN.md's Discord row, a status never shows an address or a peer's name.
 **From M18** (built, v0.18.0) the match's mode line ends with its weather and time, for example
 "Practice 1v1 · Knight bots · Storm, night".
 
+**From M19** (planned at v0.18.5) a knight may be named, because the 128 are characters shipped
+with the game, not people: "Duel 1v1 vs Ser N0sc0pe · Storm, night". **From M20** a tourney reads
+"Tourney 1v1 · Semi-final vs Ser N0sc0pe · Rain, dusk". A person's name is still never shown.
+
 ## 7. What changes for the checks
 
 As built at M14, and changed at M15 where it says:
@@ -502,3 +603,5 @@ As built at M14, and changed at M15 where it says:
 | **New at M15:** `tools/room_check.sh` | M15's done-when: four processes at 80 ms / 5% - a room found by LAN discovery, chat, a live rule change, a ridden match, the same results everywhere, a rematch, a spectating late joiner who is kicked and barred, and "The host fled" |
 | **Planned for M17:** `tools/world_check.sh`, `tools/world_shots.sh` | No edge on screen from any rider, scope, attract or spectator camera in all 12 worlds; the same seed builds the same world on two peers; a rematch rebuilds within budget. `menu_check`'s rule comparison keeps working because the four new rows stay "random" until the host resolves them |
 | **M18 (v0.18.0):** `tools/weather_check.sh`, `tools/weather_shots.sh` | A rider reads at 500 m in all 16 weather and time combinations (at least 70% of its clear-noon contrast); lightning matches on two peers and in a killcam; the beds are in the cue log; the new settings survive a restart (`menu_check`) |
+| **Planned for M19:** `tools/field_check.sh` | The roster regenerates byte for byte; `bot_check`'s plain arms are unchanged and six tiers never fall down the order; each style rides like itself in a real match; three processes print the same knights, kept across a migration; a pad walk lands a Duel by tier and style and by CHOOSE KNIGHT; a version 2 save migrates to 3. `menu_shots` adds the bot pick, THE ROLL and the banners. `tests/client/menu_kit_test.gd`'s tier lists follow `DUEL_KEYS` |
+| **Planned for M20:** `tools/tourney_check.sh` | A code reproduces a draw in two processes; a 4-entrant tourney ridden end to end in one arena, the ground never rebuilt; RESUME after a SIGKILL, WITHDRAW and YIELD; a couch pair's split duel; the read at every new hour; no crowd in Duel or the Yard. `menu_kit_test`'s "a locked tile has a joke" stops naming the tourney. `menu_shots` adds the setup tabs, the brackets at 4 to 32, scouting, your road, the ceremony and the shelf |

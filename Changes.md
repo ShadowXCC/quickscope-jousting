@@ -1,5 +1,60 @@
 # Changes
 
+## 0.18.5 - M19-M20 planned: the field and the tourney (2026-11-15)
+
+A design session, not a build. No code changed. What changed is the plan:
+a new section, three locked decisions, three amended ones and two
+milestone rows in `docs/DESIGN.md`, and the matching pages in
+`docs/UI_FLOW.md`, with a new §4.11 for the Tourney. Asked as 57
+questions over fifteen rounds.
+
+**Why**
+- Ride Alone's Tourney tile has been locked since M14.
+- A tourney needs opponents worth climbing past. Today a bot is a tier
+  label, "Knight (bot)", with the starter camo and a plain banner.
+
+**The field (M19)**
+- Six tiers: Page, Squire, Hedge Knight, Knight, Banneret, Champion.
+  Squire, Knight and Champion are unchanged.
+- Four riding styles: Rusher, Marksman, Ambusher, Weaver. A style changes
+  how a bot rides and when it shoots, never its aim. In 2v2 it is the
+  team's.
+- 128 built-in knights, the same on every install and fixed for ever.
+  Each has a mashup name, a heraldic device on its banner and a camo.
+- Knights ride wherever a bot does: Duel, Training Yard, lobby and couch
+  chairs, and the menus' joust.
+- Pick by tier and style, or choose a knight by name.
+- Each profile keeps a record against each knight. THE ROLL, a new
+  Armory tab, lists them all.
+- Discord may name a knight. It still never names a person.
+
+**The tourney (M20)**
+- Single elimination, 4 to 32 entrants, best of 3. The final can be best
+  of 5, and there is an optional match for third.
+- Opponents ramp from weak to strong, with some mixing. A grade shifts
+  the whole ramp, from Village Fair to King's Joust.
+- The bots' own matches are rolled, and upsets happen. A loss puts you
+  out.
+- In 2v2 you ride primary. Your partner is a knight or a couch player.
+  Two couch players can also enter separately.
+- One venue for the whole tourney, with a generated name. A season,
+  weather per match, and a day that passes from dawn to night.
+- The draw is revealed before match one, and the herald calls each match.
+- An animated bracket comes between matches: upsets stamped, and any
+  entrant can be scouted. At the end: the final bracket, your road, a
+  ceremony and the spoils.
+- Saved after every match. Pausing offers YIELD or WITHDRAW. A tourney
+  code replays the same draw.
+- New rewards: a tourney record, titles, camos and a trophy shelf.
+- A crowd you can see and hear: in tourneys, online, on the couch and
+  behind the menus. None in Duel or practice.
+
+**Multiplayer, later**
+- One match at a time while everyone watches. Knocked-out players can
+  watch on or leave.
+- Matchmaking waits about a minute for people, then fills with bots.
+- Casual and Ranked queues, built with Casual and Ranked Joust.
+
 ## 0.18.4 - Discord on older Linux (2026-11-14)
 
 **The fix**
