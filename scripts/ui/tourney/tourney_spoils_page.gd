@@ -18,7 +18,8 @@ func _init() -> void:
 func _build() -> void:
 	add_venue()
 	for i in lines.size():
-		var won := add_text(lines[i], &"Strong")
+		# The placing in the strong type, the rest in the body's, so eight lines fit without a scroll.
+		var won := add_text(lines[i], &"Strong" if i == 0 else &"Note")
 		won.name = "Spoil%d" % i
 		won.add_theme_color_override(&"font_color", UiKit.NEON.lerp(UiKit.PARCHMENT, 0.2))
 		print("[tourney] spoils: %s" % lines[i])

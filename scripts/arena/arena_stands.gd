@@ -24,6 +24,7 @@ var _materials: Array[ShaderMaterial] = []
 var _held := 0.0
 var _target := 0.0
 var _batches: Array[Node3D] = []
+var _said := false
 
 
 func _init() -> void:
@@ -37,8 +38,10 @@ func setup(layout: ArenaLayout) -> void:
 ## Put the stands up for crowd [param p_level] (0 none .. 3 a final), or take them down.
 func set_level(p_level: int) -> void:
 	p_level = clampi(p_level, 0, CrowdSpec.FILL.size() - 1)
-	if p_level == level and (level == 0 or not _batches.is_empty()):
+	# Said once even when nobody is watching: the checks read "stands: none" off a Duel.
+	if _said and p_level == level:
 		return
+	_said = true
 	level = p_level
 	for node in _batches:
 		node.queue_free()
