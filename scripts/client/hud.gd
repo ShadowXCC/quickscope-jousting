@@ -74,6 +74,9 @@ var _banner := ""
 ## Whether this match is a lobby room's (M15): the room page owns readiness, so the forming prompt
 ## stays quiet. Set by the arena.
 var in_room := false
+## A tourney's match (M20): the director starts and ends it from its pages, so the line offers no
+## rematch and asks for no ready press.
+var in_tourney := false
 
 @onready var _round_label: Label = $Score/Round
 @onready var _pennants_a: HBoxContainer = $Score/PennantsA
@@ -429,7 +432,7 @@ func _refresh_banner() -> void:
 ## What the arena is waiting for, on the line before the first round.
 func _forming_prompt() -> String:
 	# In a lobby room the Pavilion asks for readiness, and no key on the line answers it (M15).
-	if in_room:
+	if in_room or in_tourney:
 		return ""
 	if sim.awaiting_ready(slot):
 		return _ready_prompt()
@@ -480,6 +483,8 @@ func _roster_hint() -> String:
 
 
 func _rematch_prompt() -> String:
+	if in_tourney:
+		return ""
 	if sim.awaiting_ready(slot):
 		return _ready_prompt()
 	if NetClock.is_server:

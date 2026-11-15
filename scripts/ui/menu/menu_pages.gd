@@ -227,11 +227,13 @@ static func tourney_drafts() -> TourneyStore:
 	return TourneyStore.beside(store.path if store != null else LocalProgressionStore.FILE)
 
 
-## The tourney seat 1's profile has in progress, or null.
+## The tourney this machine's players have in progress, or null.
 static func tourney_draft() -> Tourney:
 	if store == null:
 		return null
-	return tourney_drafts().in_progress(store.seated(0).id)
+	store.seated(0)
+	var found := tourney_drafts().find(store)
+	return found[1] as Tourney if not found.is_empty() else null
 
 
 ## The setup page, on the last setup ridden.
@@ -261,8 +263,11 @@ static func tourney_setup() -> TourneySetupPage:
 ## Ride [param t]: saved at once, so a tourney that dies before its first match still resumes.
 static func start_tourney(t: Tourney, devices: Array) -> void:
 	TourneyDirector.pending = t
+	if store != null and t.profiles.is_empty():
+		for player in t.config.people():
+			t.profiles.append(store.seated(player).id)
 	if store != null:
-		tourney_drafts().put(store.seated(0).id, t)
+		tourney_drafts().put(t.profiles[0] if not t.profiles.is_empty() else store.seated(0).id, t)
 	print("[menu] tourney %s" % t.describe())
 	_ride({"mode": "tourney", "practice": true, "closed": true, "devices": devices,
 		"rules": TourneyDirector.first_rules(t)})
@@ -314,8 +319,11 @@ static func abandon_tourney(t: Tourney) -> void:
 			if t.noted.has(player):
 				continue
 			t.noted.append(player)
-			TourneyRecord.note_finish(store.tourney_sheet(player), t.config.size, t.config.grade,
+			var id := t.profiles[player] if player < t.profiles.size() else store.seat_id(player)
+			TourneyRecord.note_finish(store.sheet_for(id), t.config.size, t.config.grade,
 				t.placing(t.entrant_of(player)))
 		store.flush()
-		tourney_drafts().clear(store.seated(0).id)
+		var drafts := tourney_drafts()
+		var found := drafts.find(store)
+		drafts.clear(String(found[0]) if not found.is_empty() else store.seated(0).id)
 	print("[menu] tourney %s given up" % t.code)

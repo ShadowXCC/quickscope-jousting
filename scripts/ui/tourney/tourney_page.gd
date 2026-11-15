@@ -10,6 +10,8 @@ var people: Array = []
 var on_next := Callable()
 ## Whether the body takes the whole width (a bracket), rather than the menus' reading column.
 var wide := false
+## A body row that takes whatever height the rest leave (the bracket), so the page never scrolls.
+var fill: Control
 
 
 func _init() -> void:
@@ -51,7 +53,24 @@ func _fit() -> void:
 		_set_margin(frame, "margin_right", side)
 		_set_margin(frame, "margin_top", UiKit.frame_scale() * 2)
 		_set_margin(frame, "margin_bottom", UiKit.frame_scale() * 2)
+	_fill_height.call_deferred()
 
+
+## [member fill] takes the scroll's height less everything else in the body: from the scroll's size,
+## which nothing inside the body can move, so this settles in one pass.
+func _fill_height() -> void:
+	if fill == null or not is_instance_valid(fill) or _scroll == null:
+		return
+	var others := 0.0
+	var count := 0
+	for child in body.get_children():
+		if child is Control and child != fill and (child as Control).visible:
+			others += (child as Control).get_combined_minimum_size().y
+			count += 1
+	var gap := float(body.get_theme_constant(&"separation")) * count
+	var want := maxf(float(UiKit.px(200)), _scroll.size.y - others - gap - UiKit.frame_scale() * 4 - 2.0)
+	if absf(fill.custom_minimum_size.y - want) > 1.0:
+		fill.custom_minimum_size.y = want
 
 static func _set_margin(c: MarginContainer, which: String, value: int) -> void:
 	if c.get_theme_constant(StringName(which)) != value or not c.has_theme_constant_override(StringName(which)):

@@ -53,6 +53,22 @@ func has(profile_id: String) -> bool:
 	return in_progress(profile_id) != null
 
 
+## The tourney in progress for whoever sits at this machine (M20): keyed by the first profile it was
+## drawn for, and found from either seat, because a session killed mid-lineup can leave the seats
+## the other way round. Returns [code][key, tourney][/code], or an empty array.
+func find(store: LocalProgressionStore) -> Array:
+	var ids := [store.seat_id(0), store.seat_id(1)]
+	for id: Variant in ids:
+		var t := in_progress(str(id))
+		if t != null:
+			return [str(id), t]
+	for key: Variant in _data:
+		var t := in_progress(str(key))
+		if t != null and (t.profiles.has(ids[0]) or t.profiles.has(ids[1])):
+			return [str(key), t]
+	return []
+
+
 ## Save [param t] as [param profile_id]'s, and write the file. A finished tourney is dropped.
 func put(profile_id: String, t: Tourney) -> Error:
 	if t == null or t.is_done():

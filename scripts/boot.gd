@@ -88,6 +88,8 @@ class_name Boot
 ##   --name=NAME             what the first local player is called in the room and
 ##                           on the results, instead of the profile's name (M15)
 ##   --name2=NAME            the same for the second
+##   --crowd=KEY             how big a crowd watches (M20): none, gallery (the default), tourney,
+##                           final
 ##   --tourney=CODE          ride the tourney a code describes, from its draw (M20)
 ##   --tourney-resume        ride on the tourney seat 1's profile has in progress (M20)
 ##   --tourney-pilot=TIER    harness: plain bots of TIER ride the people's chairs, so a tourney
@@ -539,7 +541,9 @@ func launch(intent: Dictionary) -> void:
 func _start_tourney_flag() -> bool:
 	var t: Tourney = null
 	if _tourney_flag == "resume":
-		t = TourneyStore.beside(_store.path).in_progress(_store.seated(0).id)
+		_store.seated(0)
+		var found := TourneyStore.beside(_store.path).find(_store)
+		t = found[1] as Tourney if not found.is_empty() else null
 		if t == null:
 			push_error("[boot] --tourney-resume: no tourney in progress for %s" % _store.seated(0).id)
 	else:
@@ -724,6 +728,12 @@ func _parse_args() -> String:
 			_names[0] = arg.split("=", true, 1)[1]
 		elif arg.begins_with("--name2="):
 			_names[1] = arg.split("=", true, 1)[1]
+		elif arg.begins_with("--crowd="):
+			var crowd := arg.split("=", true, 1)[1].strip_edges().to_lower()
+			if MatchRules.CROWDS.has(crowd):
+				_rules.crowd = crowd
+			else:
+				push_error("[boot] unknown --crowd=%s; expected one of %s" % [crowd, ", ".join(MatchRules.CROWDS)])
 		elif arg.begins_with("--tourney="):
 			_tourney_flag = arg.split("=", true, 1)[1].strip_edges()
 			auto = "host"

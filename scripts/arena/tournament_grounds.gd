@@ -297,6 +297,8 @@ func _ready() -> void:
 	_director.setup(self, _sim, _room, _screen, _split, _store, _stats, _worlds, _mixer, _arena)
 	if _director.active:
 		_pause.tourney = true
+		for view: PlayerView in _split.views():
+			view.hud().in_tourney = true
 		_pause.yield_requested.connect(_director.yield_match)
 		_pause.withdraw_requested.connect(_director.withdraw)
 	if _screen.is_covering():
@@ -519,6 +521,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _split != null and _split.uses_mouse() \
 				and not _sim.local_riders.is_empty():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+	# A tourney's matches are the director's to start and end (M20): no playtest keys.
+	if _director != null and _director.active:
 		return
 	if event.is_action_pressed(&"ride_reset"):
 		# One key, two jobs, decided by whether there is a match left to ride:

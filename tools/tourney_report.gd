@@ -33,12 +33,21 @@ func _code(spec: String) -> void:
 	c.size = int(parts[0])
 	c.grade = StringName(parts[1])
 	c.teams = int(parts[2])
-	if parts.size() > 4:
-		c.weather = StringName(parts[4])
-	if parts.size() > 5:
-		c.time = StringName(parts[5])
-	if parts.size() > 6:
-		c.third_place = parts[6] == "third"
+	# Then any of: a weather, a time, "third", "bo5", "couch", "second" (the couch as your second).
+	for extra in parts.slice(4):
+		var word := StringName(extra)
+		if TourneyConfig.WEATHERS.has(word):
+			c.weather = word
+		elif TourneyConfig.TIMES.has(word):
+			c.time = word
+		elif extra == "third":
+			c.third_place = true
+		elif extra == "bo5":
+			c.final_bo5 = true
+		elif extra == "couch":
+			c.couch = true
+		elif extra == "second":
+			c.partner = TourneyConfig.PARTNER_COUCH
 	c.settle()
 	print("TOURNEY code=%s" % TourneyCode.encode(c, int(parts[3])))
 
@@ -52,6 +61,11 @@ func _draw(code: String) -> void:
 		return
 	var body := JSON.stringify([t.entrants, t.slots, t.venue])
 	print("TOURNEY draw=%s venue=%s" % [body.sha256_text().left(16), t.venue])
+	var people := PackedStringArray()
+	for player in t.config.person_entrants():
+		people.append("p%d@%d" % [player, t.slots.find(t.entrant_of(player))])
+	print("TOURNEY people=%s first=%s lineup=%s" % [",".join(people), t.next_ride(),
+		str(t.lineup_for(t.next_ride()))])
 	for key in t.keys():
 		var pick := t.pick_for(key)
 		var storm := Lightning.digest(pick.storm_seed(), 40, 60) if pick.weather == &"storm" else "-"

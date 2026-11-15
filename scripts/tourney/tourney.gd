@@ -55,6 +55,9 @@ var abandoned := false
 var entered := false
 ## The players whose finish is in the record already, so a resumed tourney never counts one twice.
 var noted: Array[int] = []
+## The profile each player rides as, by id, as the draw was made: a match puts its riders in the
+## local seats in its own order ([method lineup_for]), and this is what puts them back.
+var profiles: Array[String] = []
 
 
 # --- Drawing one ---
@@ -598,6 +601,23 @@ func lineup_for(key: String) -> Array[int]:
 	return out
 
 
+## The chair each of [method lineup_for]'s riders takes, in the same order: a person's entrant rides
+## its lane's primary, and the second player riding as your second sits behind you.
+func targets_for(key: String) -> Array[int]:
+	var out: Array[int] = []
+	var sides := sides_of(key)
+	var home := home_side(key)
+	for player in lineup_for(key):
+		var e := entrant_of(player)
+		var seat := Hitboxes.SEAT_PRIMARY
+		if e < 0 and player == 1 and str(entrants[entrant_of(0)].get("second", "")) == "couch":
+			e = entrant_of(0)
+			seat = Hitboxes.SEAT_SECOND
+		var lane := RailsPath.LANE_A if e == sides[home] else RailsPath.LANE_B
+		out.append(Hitboxes.target_id(lane, seat))
+	return out
+
+
 ## Which side of [param key] lane A rides, so a result read off the lanes lands on the right side.
 func home_side(key: String) -> int:
 	var sides := sides_of(key)
@@ -614,7 +634,7 @@ func to_dict() -> Dictionary:
 	return {"version": VERSION, "code": code, "config": config.to_dict(), "seed": seed,
 		"venue": venue, "entrants": entrants.duplicate(true), "slots": slots.duplicate(),
 		"results": results.duplicate(true), "road": road_out, "abandoned": abandoned,
-		"entered": entered, "noted": noted.duplicate()}
+		"entered": entered, "noted": noted.duplicate(), "profiles": profiles.duplicate()}
 
 
 ## A tourney from its save, or null for one this build cannot carry on: an unknown version, or a
@@ -659,6 +679,10 @@ static func from_dict(d: Dictionary) -> Tourney:
 	if was is Array:
 		for p: Variant in was:
 			t.noted.append(int(p))
+	var ids: Variant = d.get("profiles", [])
+	if ids is Array:
+		for id: Variant in ids:
+			t.profiles.append(str(id))
 	return t
 
 

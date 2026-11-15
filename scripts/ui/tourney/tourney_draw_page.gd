@@ -32,7 +32,8 @@ func _build() -> void:
 	view.tourney = tourney
 	view.people = people
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	view.custom_minimum_size = Vector2(0, UiKit.px(520))
+	view.custom_minimum_size = Vector2(0, UiKit.px(300))
+	fill = view
 	body.add_child(view)
 	view.veil_all()
 	view.start_zoom()

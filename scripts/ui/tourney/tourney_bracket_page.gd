@@ -47,7 +47,8 @@ func _build() -> void:
 	view.tourney = tourney
 	view.people = people
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	view.custom_minimum_size = Vector2(0, UiKit.px(470))
+	view.custom_minimum_size = Vector2(0, UiKit.px(300))
+	fill = view
 	body.add_child(view)
 	view.scouted.connect(_scouted)
 	view.revealed.connect(_on_revealed)
@@ -65,6 +66,7 @@ func _build() -> void:
 	for i in keys.size():
 		if i < reveal_from:
 			view.shown[keys[i]] = true
+	view.refresh()
 	_queue = _reveal_order(keys.slice(reveal_from))
 	view.start_zoom()
 	if finished:

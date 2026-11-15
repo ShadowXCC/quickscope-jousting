@@ -451,6 +451,11 @@
 
 	"tourney": {
 		"venue": "The %s at %s",
+		"shelf_count": "%d of %d cups · %d tourneys entered",
+		"shelf_won": "Won %d",
+		"shelf_not_won": "Not yet won",
+		"shelf_best": "best %s",
+		"of": "of",
 		"code_line": "%s  ·  code %s",
 		"champion_box": "CHAMPION",
 		"upset": "UPSET!",

@@ -2832,6 +2832,30 @@ func _name_the_bot(target: int, key: String) -> void:
 		rules.chair_bots[target] = id
 
 
+## Seat this machine's players in [param targets], slot by slot, and nowhere else (M20): a
+## tourney's next match decides who rides where, and a couch player who is not in it has no chair.
+## Host only. Anybody - a bot or this machine's own last seating - in one of those chairs makes way;
+## the chairs this machine leaves are refilled by [method fill_bot_seats] from the rules.
+func seat_locals(targets: Array[int]) -> void:
+	if not NetClock.is_server:
+		return
+	var me := _own_peer_id()
+	for target: int in seats.seats_of(me):
+		seats.vacate(target)
+		ready_seats[target] = false
+	for target: int in targets:
+		var occupant := seats.peer_of(target)
+		if occupant == BOT_PEER_ID:
+			_unseat_bot(target)
+		elif occupant != SeatTable.NOBODY:
+			seats.vacate(target)
+	local_players = targets.size()
+	_wanted[me] = maxi(1, targets.size())
+	for slot in targets.size():
+		_claim_seat(targets[slot], me, slot)
+	_publish_assignment()
+
+
 ## Take the bot out of [param target]. Host only; a person's chair is not the host's to empty.
 func clear_chair(target: int) -> bool:
 	if not NetClock.is_server or seats.peer_of(target) != BOT_PEER_ID or not seating_open:

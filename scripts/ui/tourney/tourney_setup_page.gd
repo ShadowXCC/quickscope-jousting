@@ -62,10 +62,10 @@ func _field() -> void:
 		_changed(), "How big the draw is"))
 	var grades := []
 	for g: StringName in TourneyConfig.GRADES:
-		grades.append([String(g), "%s — %s" % [TourneyConfig.grade_name(g),
-			Lines.line("tourney_grade_help", String(g), "")]])
+		grades.append([String(g), TourneyConfig.grade_name(g)])
 	add_row(UiKit.spinner("Grade", grades, String(config.grade), func(v: String) -> void:
 		config.grade = StringName(v)
+		say(Lines.line("tourney_grade_help", v, ""))
 		_changed(), "Who rides: the whole field's tiers shift with it"))
 	if config.is_teams():
 		add_row(UiKit.spinner("Partner", _partner_items(), config.partner, func(v: String) -> void:

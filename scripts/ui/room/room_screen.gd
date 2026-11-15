@@ -43,6 +43,8 @@ var spoils := Callable()
 var tourney: TourneyDirector
 ## Whether this machine is watching rather than riding.
 var spectating := false
+## Nothing of the room's on screen (M20): the ceremony owns it.
+var quiet := false
 ## The chair being ridden along with, or -1 for the cinematic camera.
 var riding_along := -1
 
@@ -251,7 +253,7 @@ func _spectate() -> void:
 		if want:
 			_cinematic(view)
 			print("[room] spectating")
-	_banner.visible = spectating and not _covering
+	_banner.visible = spectating and not _covering and not quiet
 	if _banner.visible:
 		var line := Lines.line("misc", "spectating") if room.active else "SPECTATING"
 		_banner.text = "%s\n%s" % [line, Lines.line("misc", "ride_along")]

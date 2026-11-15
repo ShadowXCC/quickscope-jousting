@@ -42,11 +42,19 @@ static func accent_for(grade: StringName, won := true) -> StandardMaterial3D:
 	return m
 
 
-## A cup on [param node], dressed in its grade's metal.
-static func dress(node: MeshInstance3D, size: int, grade: StringName, won := true) -> void:
+## A cup on [param node], dressed in its grade's metal. [param shine] lights it a little from within,
+## for the ceremony: a final rides at night, and an unlit cup under the torches is a dark shape.
+static func dress(node: MeshInstance3D, size: int, grade: StringName, won := true, shine := false) -> void:
 	node.mesh = mesh_for(size, grade)
 	if node.mesh == null:
 		return
-	node.set_surface_override_material(0, material_for(grade, won))
+	var body := material_for(grade, won)
+	var band := accent_for(grade, won)
+	if shine:
+		for m: StandardMaterial3D in [body, band]:
+			m.emission_enabled = true
+			m.emission = m.albedo_color
+			m.emission_energy_multiplier = 0.45
+	node.set_surface_override_material(0, body)
 	if node.mesh.get_surface_count() > 1:
-		node.set_surface_override_material(1, accent_for(grade, won))
+		node.set_surface_override_material(1, band)

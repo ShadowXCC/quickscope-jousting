@@ -20,7 +20,7 @@ class_name ArmoryPage
 ## [b]It writes the save and nothing else[/b], flushed on every change, as the old screen did:
 ## a player who picks a camo and then kills the process should not lose it.
 
-const TABS := ["Paint", "Knight", "Record", "The Roll"]
+const TABS := ["Paint", "Knight", "Record", "The Roll", "The Shelf"]
 
 var store: LocalProgressionStore
 var showcase: ArmoryShowcase
@@ -83,6 +83,10 @@ func _build_tab(name: String) -> void:
 	if showcase != null:
 		showcase.showing = name != "Record"
 		showcase.frame_on(ArmoryShowcase.Frame.WHOLE)
+		if name == "The Shelf":
+			showcase.show_shelf(TourneyRecord.cups(shown().stats) if shown() != null else PackedStringArray())
+		else:
+			showcase.hide_shelf()
 		# The profile's own rider, unless THE ROLL puts a knight on the stand (M19).
 		showcase.show_rider(null)
 	# What is worn, not what was last tried on, and no stale "not earned" from another tab.
@@ -110,6 +114,8 @@ func _build_tab(name: String) -> void:
 			_refresh_record()
 		"The Roll":
 			_roll_rows()
+		"The Shelf":
+			_shelf_rows()
 
 
 # --- Paint ---
@@ -345,6 +351,42 @@ func _ride_as() -> void:
 	say(Lines.line("misc", "rides_as") % shown().display_name())
 
 
+# --- The Shelf (M20) ---
+
+## A cup for each size and grade won (decided at planning), in rows by grade: what was won, how often,
+## and the best placing at each. Focusing a row turns its cup to face.
+func _shelf_rows() -> void:
+	var sheet := shown().stats
+	var cups := TourneyRecord.cups(sheet)
+	var count := add_text(Lines.line("tourney", "shelf_count", "%d of %d cups · %d tourneys entered") % [
+		cups.size(), TourneyRecord.shelf_keys().size(), TourneyRecord.entered(sheet)], &"Strong")
+	count.name = "Cups"
+	for grade: StringName in TourneyConfig.GRADES:
+		add_heading(TourneyConfig.grade_name(grade))
+		for size: int in TourneyConfig.SIZES:
+			var key := TourneyRecord.key_of(size, grade)
+			var won := TourneyRecord.won(sheet, size, grade)
+			var best := TourneyRecord.best(sheet, size, grade)
+			var line := Lines.line("tourney", "shelf_won", "Won %d") % won if won > 0 \
+				else Lines.line("tourney", "shelf_not_won", "Not yet won")
+			if best > 1:
+				line += " · " + Lines.line("tourney", "shelf_best", "best %s") % _placing_word(best, size)
+			var b := UiKit.button("%s %s — %s" % [Lines.line("tourney", "of", "of"), size, line],
+				func() -> void: pass, TourneyRecord.cup_name(key))
+			b.name = "Cup_" + key.replace("/", "_")
+			b.set_meta(&"cup", key)
+			add_row(b)
+
+
+static func _placing_word(placing: int, size: int) -> String:
+	match placing:
+		2:
+			return "runner-up"
+		3:
+			return "third"
+	return "top %d of %d" % [placing, size]
+
+
 # --- The Roll (M19) ---
 
 ## All 128, weakest tier first, with this profile's record against each. A knight not yet met is a
@@ -360,6 +402,9 @@ func _roll_rows() -> void:
 
 func _focused(c: Control) -> void:
 	super._focused(c)
+	if tab_name() == "The Shelf" and showcase != null and c != null and c.has_meta(&"cup"):
+		showcase.focus_cup(String(c.get_meta(&"cup")))
+		return
 	if tab_name() != "The Roll" or showcase == null or c == null or not c.has_meta(&"knight"):
 		return
 	var k := Roster.knight(String(c.get_meta(&"knight")))

@@ -11,6 +11,10 @@ extends Node3D
 ##                 the scope) and its whole figure (at the hip) have to keep a stated share of the
 ##                 contrast they have at a clear noon against what is behind them
 ##
+##   --mode=hours  windowed (M20): the same 500 m read at the hours a tourney's day passes through
+##                 between the stops (DayPlan.BETWEEN), in every weather. An hour that fails is
+##                 dropped from the day, not relit (decided at planning)
+##
 ##   --mode=device windowed (M19): the same 500 m read with the boldest device a knight could fly -
 ##                 quarterly, a large roundel in the darkest tone - against the same banner plain, in
 ##                 the same world: through the scope it has to keep the plain banner's floor share
@@ -46,7 +50,7 @@ func _ready() -> void:
 	match _mode:
 		"plan":
 			_plan_checks()
-		"read":
+		"read", "hours":
 			ArtLibrary.allow_headless = true
 			await _read()
 		"device":
@@ -62,12 +66,13 @@ func _fail(line: String) -> void:
 	_problems += 1
 
 
-func _pick(weather: StringName, time: StringName, index: int, intensity := 1.0) -> WorldPick:
+func _pick(weather: StringName, time: StringName, index: int, intensity := 1.0,
+		hour := -1.0) -> WorldPick:
 	var pick := WorldPick.new()
 	pick.landscape = WorldPick.LANDSCAPES[index % WorldPick.LANDSCAPES.size()]
 	pick.terrain = WorldPick.TERRAINS[index % WorldPick.TERRAINS.size()]
 	pick.weather = weather
-	pick.hour = WorldPick.HOURS[time]
+	pick.hour = hour if hour >= 0.0 else WorldPick.HOURS[time]
 	pick.intensity = intensity
 	pick.seed = 1801 + index * 131
 	return pick
@@ -245,9 +250,18 @@ func _read() -> void:
 	var b_at := rails.position_at(RailsPath.side_for(RailsPath.LANE_B, 0), start, LAYOUT.start_lateral)
 	var worst := {"scope": INF, "hip": INF}
 	var index := 0
-	for time: StringName in WorldPick.TIMES:
+	# The four stops, or (M20) the hours a tourney's day passes through between them.
+	var clock: Array = []
+	if _mode == "hours":
+		for h: float in DayPlan.BETWEEN:
+			clock.append(["%05.2f" % h, h])
+	else:
+		for t: StringName in WorldPick.TIMES:
+			clock.append([String(t), float(WorldPick.HOURS[t])])
+	for stop: Array in clock:
+		var time := StringName(stop[0])
 		for kind: StringName in WorldPick.WEATHERS:
-			var pick := _pick(kind, time, index)
+			var pick := _pick(kind, &"noon", index, 1.0, float(stop[1]))
 			index += 1
 			var name := "%s-%s" % [time, kind]
 			if _only != "" and not name.contains(_only):

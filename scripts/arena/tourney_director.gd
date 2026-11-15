@@ -63,6 +63,10 @@ var _shown_results := 0
 var _ceremony: TourneyCeremony
 ## Each person's record as this sitting began, so the spoils can say what the tourney earned.
 var _before := {}
+## The local players' names and titles as the menus handed them over, in player order: a lineup
+## puts them in its own.
+var _names: Array = []
+var _titles: Array = []
 
 
 func _init() -> void:
@@ -95,22 +99,30 @@ func setup(p_grounds: Node, p_sim: MatchSim, p_room: Room, p_screen: RoomScreen,
 	screen.tourney = self
 	print("[tourney] %s · digest %s" % [tourney.describe(), tourney.digest()])
 	if store != null:
+		if tourney.profiles.is_empty():
+			for player in tourney.config.people():
+				tourney.profiles.append(store.seated(player).id)
+		_restore_seats()
 		for player in tourney.config.person_entrants():
-			_before[player] = StatSheet.from_dict(store.seated(player).stats.to_dict())
+			_before[player] = StatSheet.from_dict(_profile(player).stats.to_dict())
+	_names = NetClock.requested_names.duplicate()
+	_titles = NetClock.requested_titles.duplicate()
 	key = tourney.next_ride()
 	if key == "":
 		_end()
 		return
-	lineup = tourney.lineup_for(key)
+	apply_lineup(key)
 	_say_match()
-	if not tourney.entered:
+	# A tourney the record has already entered is one being resumed: RESUME, or a match withdrawn.
+	if tourney.entered:
+		print("[tourney] resumed %s at %s" % [tourney.digest(), key])
+	else:
 		tourney.entered = true
 		_note_entered()
 		_save()
 	if tourney.results.is_empty():
 		_open_draw()
 	else:
-		print("[tourney] resumed %s at %s" % [tourney.digest(), key])
 		_open_bracket(false)
 
 
@@ -217,9 +229,9 @@ func after_results() -> void:
 func _prepare(match_key: String) -> void:
 	var rules := tourney.rules_for(match_key)
 	_pilot_chairs(tourney, match_key, rules)
-	lineup = tourney.lineup_for(match_key)
 	sim.hold_start = true
 	sim.set_rules(rules)
+	apply_lineup(match_key)
 	sim.restart_match()
 	_say_match()
 
@@ -303,6 +315,7 @@ func withdraw() -> void:
 		return
 	_save()
 	print("[tourney] withdrawn at %s · %s" % [key, tourney.digest()])
+	_restore_seats()
 	_leave()
 
 
@@ -364,9 +377,10 @@ func _spoils() -> void:
 
 ## Back to the menus, on the Ride Alone page with the Tourney tile focused.
 func _leave() -> void:
+	_restore_seats()
 	active = false
-	if pilot != "":
-		# Harness only: a piloted tourney is a measurement, and it is over.
+	if pilot != "" and _auto:
+		# Harness only: an unattended piloted tourney is a measurement, and it is over.
 		print("[tourney] over · ridden %d · saves %d · worlds computed %d · eased %d" % [ridden, saves,
 			worlds.computed if worlds != null else -1, worlds.eased if worlds != null else -1])
 		get_tree().quit()
@@ -375,13 +389,63 @@ func _leave() -> void:
 	screen.leave.emit("", PackedStringArray(["ride_alone"]))
 
 
+# --- Who rides ---
+
+## Seat match [param match_key]'s riders (M20, decided at planning): a couch entrant who is not in
+## it is benched - no chair, nothing earned, and their window gives way to the rider's. The store's
+## seats, the names, the paint and the hands all follow the lineup, so everything that counts by
+## local slot counts the right person.
+func apply_lineup(match_key: String) -> void:
+	lineup = tourney.lineup_for(match_key)
+	if pilot != "" or not NetClock.is_server or sim == null:
+		return
+	var order: Array[int] = lineup.duplicate()
+	for p in tourney.profiles.size():
+		if not order.has(p):
+			order.append(p)
+	if store != null:
+		for i in order.size():
+			if order[i] < tourney.profiles.size():
+				store.set_seat(i, tourney.profiles[order[i]])
+	var names: Array = []
+	var titles: Array = []
+	for i in order.size():
+		names.append(_names[order[i]] if order[i] < _names.size() else "")
+		titles.append(_titles[order[i]] if order[i] < _titles.size() else "")
+	NetClock.requested_names = names
+	NetClock.requested_titles = titles
+	if store != null:
+		var worn: Array = []
+		for i in lineup.size():
+			worn.append(store.loadout(i))
+		sim.local_loadouts = worn
+	if split != null:
+		split.set_lineup(lineup)
+	sim.seat_locals(tourney.targets_for(match_key))
+	sim.fill_bot_seats()
+	if stats != null:
+		stats.call(&"_snapshot")
+	print("[tourney] lineup %s · chairs %s" % [str(lineup), str(tourney.targets_for(match_key))])
+
+
+## Every local seat back on the profile it rode as when the tourney was drawn.
+func _restore_seats() -> void:
+	if store == null or tourney == null:
+		return
+	for p in tourney.profiles.size():
+		store.set_seat(p, tourney.profiles[p])
+	NetClock.requested_names = _names.duplicate() if not _names.is_empty() else NetClock.requested_names
+	NetClock.requested_titles = _titles.duplicate() if not _titles.is_empty() else NetClock.requested_titles
+	store.flush()
+
+
 # --- The record ---
 
 func _note_entered() -> void:
 	if store == null:
 		return
 	for player in tourney.config.person_entrants():
-		TourneyRecord.note_entered(store.tourney_sheet(player), tourney.config.size, tourney.config.grade)
+		TourneyRecord.note_entered(_sheet(player), tourney.config.size, tourney.config.grade)
 	store.flush()
 
 
@@ -396,7 +460,7 @@ func _finish_people() -> void:
 			continue
 		tourney.noted.append(player)
 		var e := tourney.entrant_of(player)
-		var sheet := store.tourney_sheet(player)
+		var sheet := _sheet(player)
 		var placing := tourney.placing(e)
 		TourneyRecord.note_finish(sheet, tourney.config.size, tourney.config.grade, placing)
 		var road: Array = tourney.road.get(player, [])
@@ -415,7 +479,7 @@ func _finish_people() -> void:
 func _save() -> void:
 	if drafts == null or store == null:
 		return
-	drafts.put(store.seated(0).id, tourney)
+	drafts.put(draft_key(), tourney)
 	saves += 1
 	print("[tourney] saved %s · %d result(s)%s" % [tourney.digest(), tourney.results.size(),
 		" · done" if tourney.is_done() else ""])
@@ -431,14 +495,14 @@ func spoils_lines() -> PackedStringArray:
 		if tourney.placing(e) == 1:
 			out.append(Lines.line("tourney", "cup_line", "%s takes the cup: %s") % [who,
 				TourneyRecord.cup_name(TourneyRecord.key_of(tourney.config.size, tourney.config.grade))])
-		var sheet := store.seated(player).stats if store != null else StatSheet.new()
+		var sheet := _profile(player).stats if _profile(player) != null else StatSheet.new()
 		var best := TourneyRecord.best(sheet, tourney.config.size, tourney.config.grade)
 		if best > 0 and best == tourney.placing(e):
 			out.append(Lines.line("tourney", "best_line", "Best at this size and grade: %s") %
 				tourney.placing_text(e))
 		# Titles and camos earned since this sitting began, said as the Reckoning says them.
 		if store != null and _before.has(player):
-			for id: StringName in store.earned_since(player, _before[player] as StatSheet):
+			for id: StringName in store.earned_by(_profile(player), _before[player] as StatSheet):
 				if TitleBook.has(id):
 					out.append(Lines.line("results", "earned_title", "%s earned the title %s") % [who,
 						TitleBook.text(id)])
@@ -451,22 +515,42 @@ func spoils_lines() -> PackedStringArray:
 
 # --- Names, for the pages and the herald ---
 
-## Each local player's name as the pages say it.
+## Each local player's name as the pages say it: by the profile they were drawn as, whichever
+## seat a lineup has them in.
 func people_names() -> Array:
 	var out := []
 	for player in 2:
-		# Only a player who is here: asking the store for an empty seat would make a profile for it.
-		var here := store != null and tourney != null and player < tourney.config.people()
-		out.append(store.display_name(player) if here else "Rider %d" % (player + 1))
+		var p := _profile(player)
+		out.append(p.display_name() if p != null else "Rider %d" % (player + 1))
 	return out
 
 
 func profiles() -> Array:
-	var out := []
-	for player in 2:
-		var here := store != null and tourney != null and player < tourney.config.people()
-		out.append(store.seated(player) if here else null)
-	return out
+	return [_profile(0), _profile(1)]
+
+
+## Player [param player]'s profile: the one the tourney was drawn for, not whoever holds that seat.
+## Null for a player who is not here - asking the store for an empty seat would make one.
+func _profile(player: int) -> Profile:
+	if store == null or tourney == null or player >= tourney.config.people():
+		return null
+	if player < tourney.profiles.size():
+		var found := store.profile(tourney.profiles[player])
+		if found != null:
+			return found
+	return store.seated(player)
+
+
+## Where the draft is kept: the first profile the tourney was drawn for.
+func draft_key() -> String:
+	if not tourney.profiles.is_empty():
+		return tourney.profiles[0]
+	return store.seated(0).id if store != null else ""
+
+
+func _sheet(player: int) -> StatSheet:
+	var p := _profile(player)
+	return store.sheet_for(p.id) if p != null else StatSheet.new()
 
 
 ## "vs Ser N0sc0pe", or "vs Sir Aldric" in a couch duel.

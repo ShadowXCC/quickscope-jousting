@@ -467,6 +467,31 @@ func tourney_sheet(slot: int) -> StatSheet:
 	return seated(slot).stats
 
 
+## Profile [param id]'s record, to be written to (M20): a tourney addresses its riders by profile,
+## because a lineup moves them between the local seats.
+func sheet_for(id: String) -> StatSheet:
+	var found := profile(id)
+	if found == null:
+		return StatSheet.new()
+	_dirty = true
+	return found.stats
+
+
+## What [param who] has earned that a sheet as it was at [param before] had not: [method
+## earned_since], by profile rather than by seat.
+func earned_by(who: Profile, before: StatSheet) -> Array[StringName]:
+	var out: Array[StringName] = []
+	if who == null or before == null:
+		return out
+	for camo in CamoLibrary.all():
+		if not camo.is_starter() and unlocks.owns(camo, who.stats) and not unlocks.owns(camo, before):
+			out.append(camo.id)
+	for id in TitleBook.ids():
+		if TitleBook.owns(id, who.stats) and not TitleBook.owns(id, before):
+			out.append(id)
+	return out
+
+
 func flush() -> Error:
 	if not _dirty:
 		return OK

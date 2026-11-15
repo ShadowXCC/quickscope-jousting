@@ -28,19 +28,26 @@ func _build() -> void:
 			row.name = "Road%d_%d" % [player, i]
 			if bool(line.won):
 				row.add_theme_color_override(&"font_color", UiKit.NEON.lerp(UiKit.PARCHMENT, 0.35))
+			var detail := detail_line(line)
+			if detail != "":
+				add_text(detail, &"Crumb").name = "Detail%d_%d" % [player, i]
 	TourneyPage.action("onward", func() -> void: press_on(), self)
 
 
-## "Quarter-final · vs Ser N0sc0pe · Won 2-1 · Rain, dusk · 3 kills, 1 headshot, 0 no-scopes".
+## "Quarter-final — Ser N0sc0pe — won 2-1": a match on one line.
 func road_line(line: Dictionary) -> String:
 	var score: Array = line.score
-	var parts := PackedStringArray([tourney.round_name(String(line.key)),
-		"vs %s" % tourney.name_of(int(line.opponent), people)])
-	if bool(line.get("yield", false)):
-		parts.append(Lines.line("tourney", "yielded", "Yielded"))
-	else:
-		parts.append("%s %d-%d" % [Lines.line("tourney", "won" if bool(line.won) else "lost",
-			"Won" if bool(line.won) else "Lost"), int(score[0]), int(score[1])])
+	var how := Lines.line("tourney", "yielded", "Yielded") if bool(line.get("yield", false)) \
+		else "%s %d-%d" % [Lines.line("tourney", "won" if bool(line.won) else "lost",
+			"Won" if bool(line.won) else "Lost"), int(score[0]), int(score[1])]
+	var k := tourney.knight_of(int(line.opponent))
+	var who := k.short_name() if k != null else tourney.name_of(int(line.opponent), people)
+	return "%s — %s — %s" % [tourney.round_name(String(line.key)), who, how]
+
+
+## "Rain, dusk · 3 kills, 1 headshot, 0 no-scopes": under it, smaller.
+func detail_line(line: Dictionary) -> String:
+	var parts := PackedStringArray()
 	if String(line.get("world", "")) != "":
 		parts.append(String(line.world))
 	if line.has("kills"):

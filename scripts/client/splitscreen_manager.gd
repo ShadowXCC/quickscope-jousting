@@ -54,6 +54,10 @@ var _root: Control
 var _row: HBoxContainer
 ## Whether the HUDs have been fitted to the width they ended up at.
 var _fitted := false
+## Which device drives each window (M20): a tourney's couch entrants ride in its order, and a
+## benched player's window gives way to the rider's. The identity until somebody says otherwise.
+var _order: Array[int] = []
+var _seam: ColorRect
 
 
 ## Build one view per entry in [param specs], each driven by the device that
@@ -97,6 +101,7 @@ func setup(p_sim: MatchSim, specs: Array, render_scale: float = 1.0,
 		# in it. Drawn over the gap the separation leaves rather than between the
 		# viewports, which cannot have a sibling.
 		var seam := ColorRect.new()
+		_seam = seam
 		seam.name = "Seam"
 		seam.color = DIVIDER_COLOUR
 		seam.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -107,6 +112,8 @@ func setup(p_sim: MatchSim, specs: Array, render_scale: float = 1.0,
 		seam.offset_right = DIVIDER * 0.5
 		_root.add_child(seam)
 
+	for slot in _views.size():
+		_order.append(slot)
 	sim.local_rider_assigned.connect(_on_local_rider_assigned)
 	# A chair claimed before this node existed has already fired the signal.
 	for slot in sim.local_riders.size():
@@ -137,7 +144,9 @@ func _process(_delta: float) -> void:
 ## player the arena looked at first. Every edge below is this device's own.
 func _read_keys() -> void:
 	for slot in _views.size():
-		var device := _devices[slot]
+		if not _views[slot].visible:
+			continue
+		var device := device_for(slot)
 		if device == null or not device.is_connected_device():
 			continue
 		if device.just_pressed(&"match_ready"):
@@ -201,7 +210,27 @@ func count() -> int:
 
 ## The device driving [param slot], or null.
 func device_for(slot: int) -> InputDevice:
-	return _devices[slot] if slot < _devices.size() else null
+	var which: int = _order[slot] if slot < _order.size() else slot
+	return _devices[which] if which < _devices.size() else null
+
+
+## Ride in [param order] (M20): window [i]i[/i] is driven by player [code]order[i][/code]'s device,
+## and a window past the end is a benched player's, hidden, so the rider's takes the screen. Each
+## window that keeps a rider is rebound, so its hands are the new player's at once.
+func set_lineup(order: Array[int]) -> void:
+	_order.clear()
+	for slot in _views.size():
+		_order.append(order[slot] if slot < order.size() else slot)
+	for slot in _views.size():
+		var view := _views[slot]
+		view.visible = slot < maxi(1, order.size())
+		view.device = device_for(slot)
+		if view.rider != null and is_instance_valid(view.rider) and view.visible:
+			view.bind(view.rider)
+		view.fit_hud.call_deferred()
+	if _seam != null:
+		_seam.visible = order.size() > 1
+	print("[split] lineup %s" % str(order))
 
 
 ## Take every local player's hands off the controls, or give them back

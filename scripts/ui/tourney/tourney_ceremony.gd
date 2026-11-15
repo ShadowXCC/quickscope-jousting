@@ -15,8 +15,8 @@ const NOD_SECONDS := 4.5
 const ORBIT_RADIUS := 7.5
 const ORBIT_HEIGHT := 3.2
 const ORBIT_SPEED := 0.35
-const CUP_FROM := 2.4
-const CUP_TO := 4.3
+const CUP_FROM := 3.0
+const CUP_TO := 5.4
 
 var director: TourneyDirector
 var _left := 0.0
@@ -37,6 +37,7 @@ func stage(p_director: TourneyDirector) -> void:
 	_left = SECONDS if mine else NOD_SECONDS
 	var view: PlayerView = director.split.views()[0] if director.split != null \
 		and not director.split.views().is_empty() else null
+	_quiet(true)
 	if view != null:
 		_rig = CeremonyRig.new()
 		_rig.name = "CeremonyRig"
@@ -91,8 +92,15 @@ func _raise_cup(rider: Rider) -> void:
 		return
 	_cup = MeshInstance3D.new()
 	_cup.name = "Cup"
-	CupArt.dress(_cup, t.config.size, t.config.grade)
-	_cup.scale = Vector3.ONE * 1.6
+	CupArt.dress(_cup, t.config.size, t.config.grade, true, true)
+	_cup.scale = Vector3.ONE * 2.6
+	var light := OmniLight3D.new()
+	light.name = "Glint"
+	light.light_color = Color(1.0, 0.92, 0.7)
+	light.light_energy = 2.0
+	light.omni_range = 4.0
+	light.position = Vector3(0.0, 0.6, 0.9)
+	_cup.add_child(light)
 	rider.add_child(_cup)
 	_cup.position = Vector3(0, CUP_FROM, 0)
 
@@ -146,4 +154,24 @@ func _end() -> void:
 	if _ended:
 		return
 	_ended = true
+	_quiet(false)
 	finished.emit()
+
+
+## The match's own words off the screen while the champion is crowned: the HUDs, the report and
+## the room's banner.
+func _quiet(on: bool) -> void:
+	if director.split != null:
+		for view: PlayerView in director.split.views():
+			if view.hud() != null:
+				view.hud().visible = not on
+	if director.screen != null:
+		director.screen.quiet = on
+	var overlay := director.grounds.get_node_or_null(^"DebugOverlay") as CanvasLayer \
+		if director.grounds != null else null
+	if overlay != null:
+		if on:
+			overlay.set_meta(&"was", overlay.visible)
+			overlay.visible = false
+		elif overlay.has_meta(&"was"):
+			overlay.visible = bool(overlay.get_meta(&"was"))
