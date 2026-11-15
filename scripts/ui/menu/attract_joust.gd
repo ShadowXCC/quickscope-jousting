@@ -104,6 +104,11 @@ func _ready() -> void:
 	_rng.randomize()
 	_sim.local_players = 0
 	_sim.local_loadouts = []
+	# A gallery behind the menus (M20, decided at planning), ducked under the music with the rest.
+	var stands := ArenaStands.new()
+	stands.setup(LAYOUT)
+	_arena.add_child(stands)
+	stands.set_level(1)
 	_layer = CanvasLayer.new()
 	_layer.name = "View"
 	_layer.layer = -1
@@ -137,6 +142,8 @@ func _ready() -> void:
 		_audio.name = "ArenaAudio"
 		add_child(_audio)
 		_audio.attach(_sim, mixer, views)
+		_audio.crowd_reacted.connect(func(_kind: StringName, amount: float) -> void:
+			stands.cheer(amount))
 		_worlds.swapped.connect(_audio.set_world)
 		AudioMixer.duck(true)
 	# The weather and the hour roll with every rematch (M18), so idling in the menus shows them off.

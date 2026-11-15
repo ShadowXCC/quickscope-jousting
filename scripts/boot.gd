@@ -88,6 +88,12 @@ class_name Boot
 ##   --name=NAME             what the first local player is called in the room and
 ##                           on the results, instead of the profile's name (M15)
 ##   --name2=NAME            the same for the second
+##   --tourney=CODE          ride the tourney a code describes, from its draw (M20)
+##   --tourney-resume        ride on the tourney seat 1's profile has in progress (M20)
+##   --tourney-pilot=TIER    harness: plain bots of TIER ride the people's chairs, so a tourney
+##                           rides to its end with nobody at the keys (tools/tourney_check.sh)
+##   --tourney-withdraw=N    harness: WITHDRAW a few seconds into match N
+##   --tourney-yield=N       harness: YIELD a few seconds into match N
 ##
 ## And the handover M9's done-when kills a host mid-round to see. Four peers on
 ## one machine cannot all listen on one port, so a successor is told which one is
@@ -216,6 +222,8 @@ var _volume_named := false
 ## lobby shows these and may change them before anything is started; what the
 ## host actually plays is read back from the panel at that moment.
 var _rules := MatchRules.new()
+## The command line's tourney (M20): a code, or "resume".
+var _tourney_flag := ""
 var _status := "F3 hides this report"
 var _busy := false
 
@@ -236,6 +244,8 @@ func _ready() -> void:
 	# The field (M19), read once here so nothing on a match's startup path has to.
 	Roster.load_roster()
 	MatchSim.knight_drawer = draw_knight
+	if _tourney_flag != "" and auto != "" and not _start_tourney_flag():
+		auto = ""
 	_refresh()
 	print("\n".join(_report()))
 	_label.visible = false
@@ -525,6 +535,25 @@ func launch(intent: Dictionary) -> void:
 		_host(bool(intent.get("closed", false)))
 
 
+## The command line's tourney (M20): drawn from a code, or the draft seat 1's profile has.
+func _start_tourney_flag() -> bool:
+	var t: Tourney = null
+	if _tourney_flag == "resume":
+		t = TourneyStore.beside(_store.path).in_progress(_store.seated(0).id)
+		if t == null:
+			push_error("[boot] --tourney-resume: no tourney in progress for %s" % _store.seated(0).id)
+	else:
+		t = Tourney.from_code(_tourney_flag)
+		if t == null:
+			push_error("[boot] --tourney=%s does not read as a code" % _tourney_flag)
+	if t == null:
+		return false
+	TourneyDirector.pending = t
+	_rules = TourneyDirector.first_rules(t)
+	NetClock.requested_mode = "tourney"
+	return true
+
+
 ## The stack, the main menu, the attract and the music, for the checks and tools.
 func stack() -> MenuStack:
 	return _stack
@@ -695,6 +724,20 @@ func _parse_args() -> String:
 			_names[0] = arg.split("=", true, 1)[1]
 		elif arg.begins_with("--name2="):
 			_names[1] = arg.split("=", true, 1)[1]
+		elif arg.begins_with("--tourney="):
+			_tourney_flag = arg.split("=", true, 1)[1].strip_edges()
+			auto = "host"
+			_practice = true
+		elif arg == "--tourney-resume":
+			_tourney_flag = "resume"
+			auto = "host"
+			_practice = true
+		elif arg.begins_with("--tourney-pilot="):
+			TourneyDirector.pilot = arg.split("=", true, 1)[1].strip_edges().to_lower()
+		elif arg.begins_with("--tourney-withdraw="):
+			TourneyDirector.act_withdraw = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--tourney-yield="):
+			TourneyDirector.act_yield = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--menu="):
 			_open_route = PackedStringArray(arg.split("=", true, 1)[1].split(",", false))
 		elif arg == "--profile-menu" or arg.begins_with("--profile-menu="):

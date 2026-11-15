@@ -81,10 +81,21 @@ var _room: Room
 var _screen: RoomScreen
 ## The world around the lists, rebuilt behind a fade whenever the host rolls a new one (M17).
 var _worlds: WorldSwap
+## The tourney's director (M20): at a fixed path in every arena, like the room, and dormant unless
+## this session was launched as a tourney.
+var _director: TourneyDirector
+## The stands and their crowd (M20), as full as the rules' crowd says.
+var _stands: ArenaStands
 
 
 func _ready() -> void:
 	_arena.build(LAYOUT)
+	# The stands are their own node beside the dressing (M20), up behind the veil with the world.
+	_stands = ArenaStands.new()
+	_stands.setup(LAYOUT)
+	_arena.add_child(_stands)
+	if NetClock.is_server and NetClock.requested_rules != null:
+		_stands.set_level(NetClock.requested_rules.crowd_level())
 	# Before the session, so the first world the host publishes is caught - and behind its veil from
 	# the first frame, so nobody sees the bare field the world is about to stand around.
 	var veil := CanvasLayer.new()
@@ -104,6 +115,16 @@ func _ready() -> void:
 	# command line can know, so the sim is told before it asks the host for
 	# chairs. See MatchSim.local_players.
 	_sim.local_players = maxi(1, NetClock.requested_devices.size())
+	# A tourney seats the people its next match has (M20): a benched couch player has no chair.
+	var tourney := TourneyDirector.pending if NetClock.requested_mode == "tourney" else null
+	if tourney != null:
+		# No round forms under the draw or the bracket: the director starts each match when its
+		# page comes down (RIDE, NEXT MATCH).
+		_sim.hold_start = true
+		_sim.local_players = tourney.lineup_for(tourney.next_ride()).size()
+		if TourneyDirector.pilot != "":
+			# Harness only: the people's chairs are the pilot's bots, so nobody here takes one.
+			_sim.local_players = 0
 	_sim.local_rider_assigned.connect(_on_local_rider_assigned)
 	_sim.seat_assigned.connect(_on_seat_assigned)
 	# A person is watching, so the first round waits to be asked for. See the
@@ -157,6 +178,7 @@ func _ready() -> void:
 	add_child(_audio)
 	_audio.attach(_sim, _mixer, _split.views())
 	_worlds.swapped.connect(_audio.set_world)
+	_audio.crowd_reacted.connect(func(_kind: StringName, amount: float) -> void: _stands.cheer(amount))
 	# The weather (M18): rain on every window, lightning on the match's tick - or the killcam's,
 	# so a replay shows the flash its tick had - and thunder from where the bolt landed.
 	var weather := _arena.weather()
@@ -269,6 +291,14 @@ func _ready() -> void:
 	_screen.leave.connect(_on_screen_leave)
 	_screen.ride_again.connect(_on_ride_again)
 	_pause.room = _room
+	# Always in the tree, at one path; it wakes only for a tourney (M20).
+	_director = TourneyDirector.new()
+	add_child(_director)
+	_director.setup(self, _sim, _room, _screen, _split, _store, _stats, _worlds, _mixer, _arena)
+	if _director.active:
+		_pause.tourney = true
+		_pause.yield_requested.connect(_director.yield_match)
+		_pause.withdraw_requested.connect(_director.withdraw)
 	if _screen.is_covering():
 		_on_covering_changed(true)
 
@@ -410,8 +440,10 @@ func _raise_dummies() -> void:
 	_arena.build_dummies(_sim.lag.practice)
 
 
-func _on_rules_published(_rules: MatchRules) -> void:
+func _on_rules_published(rules: MatchRules) -> void:
 	_raise_dummies()
+	if _stands != null and rules != null:
+		_stands.set_level(rules.crowd_level())
 	# A chair's bot is a rule (M15): a new tier for a chair already held is a new driver.
 	_drive_bots()
 
@@ -683,7 +715,16 @@ func _on_ride_again() -> void:
 
 ## What Discord says while a page is over the arena (docs/UI_FLOW.md §6), or empty for the match.
 func menu_line() -> String:
-	return _screen.menu_line() if _screen != null else ""
+	var line := _screen.menu_line() if _screen != null else ""
+	# A tourney match says which round it is and who is across (M20, docs/UI_FLOW.md §6).
+	if line == "" and _director != null and _director.active:
+		line = _director.match_line()
+	return line
+
+
+## The tourney's director, for the checks and tools/menu_shots.sh.
+func director() -> TourneyDirector:
+	return _director
 
 
 ## The world changer, for the checks and the shot tools.

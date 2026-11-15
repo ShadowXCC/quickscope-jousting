@@ -16,6 +16,10 @@ class_name PauseMenu
 signal resumed()
 signal leave_requested()
 signal quit_requested()
+## A tourney match's two ways out (M20, decided at planning): YIELD forfeits the match and puts you
+## out; WITHDRAW goes back to the menus and the match restarts at 0-0 on RESUME.
+signal yield_requested()
+signal withdraw_requested()
 ## A setting moved. The arena hands the per-player numbers to its views.
 signal settings_changed()
 
@@ -32,6 +36,8 @@ var _store: LocalSettingsStore
 ## The lobby room, when the match has one (M15): a room's online player can say something from
 ## here, never with the rifle up (decided at Start M15).
 var room: Room
+## Whether this match is a tourney's, which swaps Leave for YIELD and WITHDRAW.
+var tourney := false
 ## The match's conditions, one small line under the note (M18): "Valley · Hills · Storm · Night".
 var conditions := ""
 var _conditions: Label
@@ -83,6 +89,8 @@ func _ready() -> void:
 	for spec: Array in [["resume", "Resume", _on_resume], ["chat", "Chat", _on_chat],
 			["tinkerer", "Settings", _on_settings],
 			["leave", "Leave", func() -> void: leave_requested.emit()],
+			["yield", "Yield", func() -> void: yield_requested.emit()],
+			["withdraw", "Withdraw", func() -> void: withdraw_requested.emit()],
 			["rage_quit", "Quit", _on_quit]]:
 		var labels := Lines.label(String(spec[0]))
 		var b := UiKit.button(labels[0], spec[2] as Callable, labels[1])
@@ -94,6 +102,8 @@ func _ready() -> void:
 	_order = list
 	# Only a room's online match has anyone to talk to; open() shows it there.
 	(_buttons["chat"] as Button).visible = false
+	(_buttons["yield"] as Button).visible = false
+	(_buttons["withdraw"] as Button).visible = false
 	UiKit.chain_focus(list.filter(func(b: Button) -> bool: return b.visible), false)
 	stack = MenuStack.new()
 	stack.base = [centre]
@@ -122,6 +132,9 @@ func open(frozen: bool) -> void:
 	stack.clear()
 	var chat := _buttons["chat"] as Button
 	chat.visible = room != null and room.active and not room.local
+	(_buttons["leave"] as Button).visible = not tourney
+	(_buttons["yield"] as Button).visible = tourney
+	(_buttons["withdraw"] as Button).visible = tourney
 	UiKit.chain_focus(_order.filter(func(b: Button) -> bool: return b.visible), false)
 	visible = true
 	(_buttons["resume"] as Button).grab_focus()

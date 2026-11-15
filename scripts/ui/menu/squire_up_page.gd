@@ -6,6 +6,9 @@ class_name SquireUpPage
 ## the rules, the bots and readiness are settled over the arena itself.
 
 var roster: DeviceRoster
+## Where Next goes instead of Same Couch's room, with the devices claimed: a couch tourney's RESUME
+## asks who is on the sofa this way (M20).
+var on_next := Callable()
 
 
 func _build() -> void:
@@ -17,6 +20,9 @@ func _build() -> void:
 	var labels := Lines.label("couch_next")
 	var next := UiKit.button(labels[0], func() -> void:
 		MenuMemory.couch_devices = roster.devices()
+		if on_next.is_valid():
+			on_next.call(roster.devices())
+			return
 		var prefs := MenuPages.prefs()
 		MenuPages._ride({"mode": "couch", "room": true, "closed": true, "devices": roster.devices(),
 			"rules": prefs.couch() if prefs != null else MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")}),

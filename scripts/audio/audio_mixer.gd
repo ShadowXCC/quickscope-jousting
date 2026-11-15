@@ -144,6 +144,12 @@ func play_flat(id: StringName, bus: StringName, gain_db: float = 0.0) -> void:
 	_cue(id, gain_db, bus, 0.0, -1.0, SoundField.PAN_CENTRE)
 
 
+## Play [param id] flat on [param bus], [param delay] seconds from now: the crowd's reaction comes
+## a beat after what it reacts to (M20).
+func play_flat_after(id: StringName, bus: StringName, gain_db: float, delay: float) -> void:
+	_cue(id, gain_db, bus, maxf(0.0, delay), -1.0, SoundField.PAN_CENTRE)
+
+
 ## Start [param id] looping on the ambience bus and return its voice.
 func loop(id: StringName, gain_db: float = -6.0) -> AudioStreamPlayer:
 	if dry or not available():

@@ -39,6 +39,8 @@ var results_page: ResultsPage
 ## What this machine's players earned this match, as lines for the results page (M16). The arena
 ## sets it; it is asked when the page is built, after the match's record is in the save.
 var spoils := Callable()
+## The tourney being ridden, or null (M20): its results page has one way on, to the bracket.
+var tourney: TourneyDirector
 ## Whether this machine is watching rather than riding.
 var spectating := false
 ## The chair being ridden along with, or -1 for the cinematic camera.
@@ -179,6 +181,12 @@ func _show_results() -> void:
 		for line in results_page.spoils:
 			print("[results] spoils: %s" % line)
 	results_page.may_rematch = NetClock.is_server
+	if tourney != null and tourney.active:
+		var director := tourney
+		results_page.onward_labels = director.onward_label()
+		results_page.onward = func() -> void:
+			_close_results()
+			director.after_results()
 	results_page.crumbs = PackedStringArray(_crumbs() + PackedStringArray(["Results"])) if room.active \
 		else PackedStringArray(["Results"])
 	results_page.discord = Lines.discord("results")

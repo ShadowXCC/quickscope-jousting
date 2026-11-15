@@ -83,6 +83,25 @@ var _ambience: Array[AudioStreamPlayer] = []
 ## The world the beds are for (M18), and the owl's last window.
 var _pick: WorldPick = null
 var _owl := -1
+## How big a crowd is watching (M20): a [method MatchRules.crowd_level], 0 none to 3 a final. The
+## gallery until the rules say otherwise, which is every match before M20.
+var crowd_level := 1
+
+## The crowd reacted (M20): what to, and how excited it is, 0 to 1. [ArenaStands] stands up to it.
+signal crowd_reacted(kind: StringName, amount: float)
+
+## The crowd's reactions, as dB at a tourney's level, and how excited each makes the stands.
+const REACTIONS := {
+	SoundBank.CROWD_CHEER: [-14.0, 0.85], SoundBank.CROWD_GASP: [-17.0, 0.45],
+	SoundBank.CROWD_GROAN: [-16.0, 0.35], SoundBank.CROWD_ROAR: [-11.0, 1.0],
+}
+## A beat after what they react to.
+const REACTION_BEAT := 0.22
+## A miss this close to a rider's head is a near one.
+const NEAR_MISS_M := 1.1
+## The underdog's kill is louder by this.
+const UNDERDOG_DB := 3.0
+var _heard_shots := {}
 
 
 func attach(sim: MatchSim, p_mixer: AudioMixer, views: Array[PlayerView]) -> void:
@@ -94,7 +113,19 @@ func attach(sim: MatchSim, p_mixer: AudioMixer, views: Array[PlayerView]) -> voi
 	sim.rounds_chambered.connect(_on_rounds_chambered)
 	sim.trigger_refused.connect(_on_trigger_refused)
 	sim.round_started.connect(_on_round_started)
+	sim.match_ended.connect(_on_match_ended_crowd)
+	sim.rules_published.connect(_on_rules_published)
 	_pick = sim.world_pick
+	if sim.rules != null:
+		crowd_level = sim.rules.crowd_level()
+	_raise_ambience()
+
+
+## The rules say how big a crowd is watching (M20). The beds follow it.
+func _on_rules_published(rules: MatchRules) -> void:
+	if rules == null or rules.crowd_level() == crowd_level:
+		return
+	crowd_level = rules.crowd_level()
 	_raise_ambience()
 
 
@@ -114,7 +145,7 @@ func _raise_ambience() -> void:
 		voice.stop()
 		voice.queue_free()
 	_ambience.clear()
-	for pair: Array in beds_for(_pick):
+	for pair: Array in beds_for(_pick, crowd_level):
 		var voice := mixer.loop(pair[0] as StringName, pair[1] as float)
 		if voice != null:
 			_ambience.append(voice)
@@ -133,7 +164,22 @@ func set_world(pick: WorldPick) -> void:
 ## What plays under a match in [param pick]'s weather and hour, as [code][id, dB][/code] pairs
 ## (docs/DESIGN.md, "Time and weather"). A pure function, so the cue log and a unit test can both
 ## ask it. With no world, the wind and the gallery, which is every match before M18.
-static func beds_for(pick: WorldPick) -> Array:
+static func beds_for(pick: WorldPick, crowd := 1) -> Array:
+	var out := _weather_beds(pick)
+	# The gallery's murmur follows the crowd (M20): silent with nobody watching (a Duel, the Yard),
+	# as it always was in a gallery, and fuller in a tourney and its final.
+	var gallery: float = CROWD_DB + [0.0, 0.0, 3.0, 6.0][clampi(crowd, 0, 3)]
+	var kept: Array = []
+	for pair: Array in out:
+		if pair[0] == SoundBank.CROWD:
+			if crowd > 0:
+				kept.append([SoundBank.CROWD, float(pair[1]) - CROWD_DB + gallery])
+		else:
+			kept.append(pair)
+	return kept
+
+
+static func _weather_beds(pick: WorldPick) -> Array:
 	if pick == null:
 		return [[SoundBank.WIND, WIND_DB], [SoundBank.CROWD, CROWD_DB]]
 	var out: Array = []
@@ -234,6 +280,7 @@ func _on_shot_fired(shot: Dictionary) -> void:
 func _on_shot_resolved(shot: Dictionary) -> void:
 	if mixer == null or String(shot.get("reject", "")) != "":
 		return
+	_crowd_hears(shot)
 	var here := ears()
 	if here.is_empty():
 		return
@@ -320,6 +367,7 @@ func _process(_delta: float) -> void:
 ## the herald bus while this is positional on the sfx one, so they sit beside
 ## each other rather than on top.
 func _on_round_started(_number: int) -> void:
+	_heard_shots.clear()
 	if mixer == null or _sim == null:
 		return
 	var here := ears()
@@ -413,3 +461,91 @@ func _hear_the_bolt() -> void:
 				SoundField.at_hand(0.9))
 		elif was > 0 and left <= 0 and mount.rifle.ammo > 0:
 			mixer.play(SoundBank.CHAMBER, SoundField.at_hand(0.8))
+
+
+
+# --- The crowd (M20) ---
+
+## A shot, as the crowd takes it: a cheer for a kill (louder for the underdog's), a groan for a
+## plate broken, a gasp for a near miss. Once a shot, though a resolution can arrive twice.
+func _crowd_hears(shot: Dictionary) -> void:
+	if crowd_level <= 0 or _sim == null:
+		return
+	var key := "%d:%d" % [int(shot.get("shooter", -1)), int(shot.get("requested", 0))]
+	if _heard_shots.has(key):
+		return
+	_heard_shots[key] = true
+	var heads: Array[Vector3] = []
+	for target: int in SeatTable.TARGETS:
+		if Hitboxes.lane_of_target(target) == int(shot.get("lane", -1)):
+			continue
+		var rider := _sim.rider_for_target(target)
+		if rider != null and _sim.seats.peer_of(target) != SeatTable.NOBODY:
+			heads.append(rider.global_position + Vector3.UP * Hitboxes.HEAD_CENTRE.y)
+	var kind := reaction_to(shot, heads)
+	if kind == &"":
+		return
+	var extra := 0.0
+	if kind == SoundBank.CROWD_CHEER:
+		var lane := int(shot.get("lane", -1))
+		if lane_rank(_sim, lane) < lane_rank(_sim, 1 - lane):
+			extra = UNDERDOG_DB
+	_react(kind, extra)
+
+
+## What the crowd makes of [param shot], given where the heads it was aimed among are: a cheer, a
+## groan, a gasp, or nothing. Static and pure, for the unit test.
+static func reaction_to(shot: Dictionary, heads: Array[Vector3]) -> StringName:
+	if String(shot.get("reject", "")) != "" or int(shot.get("dummy", -1)) >= 0:
+		return &""
+	match int(shot.get("damage", Damage.OUTCOME_NONE)):
+		Damage.OUTCOME_KILL:
+			return SoundBank.CROWD_CHEER
+		Damage.OUTCOME_SHIELD:
+			return SoundBank.CROWD_GROAN
+	var zone := int(shot.get("zone", Hitboxes.ZONE_NONE))
+	if zone != Hitboxes.ZONE_NONE and zone != Hitboxes.ZONE_WORLD:
+		return &""
+	var origin := shot.get("origin", Vector3.ZERO) as Vector3
+	var dir := (shot.get("dir", Vector3.FORWARD) as Vector3).normalized()
+	for head in heads:
+		var to := head - origin
+		var along := to.dot(dir)
+		if along > 0.0 and (to - dir * along).length() < NEAR_MISS_M:
+			return SoundBank.CROWD_GASP
+	return &""
+
+
+## Where lane [param lane] stands on the ladder, for the crowd's underdog: its primary's tier, or
+## the middle of the ladder for a person ([constant TourneyOdds.PERSON_RANK]).
+static func lane_rank(sim: MatchSim, lane: int) -> int:
+	if sim == null or sim.rules == null or lane < 0:
+		return TourneyOdds.PERSON_RANK
+	var target := Hitboxes.target_id(lane, Hitboxes.SEAT_PRIMARY)
+	if sim.seats.peer_of(target) != MatchSim.BOT_PEER_ID:
+		return TourneyOdds.PERSON_RANK
+	var bot := sim.rules.bot_for(target)
+	if bot == null or bot.kind != BotDifficulty.Kind.DUEL:
+		return TourneyOdds.PERSON_RANK
+	return BotDifficulty.rank_of(bot.tier)
+
+
+## The match is over: a cheer for the winner, or a roar and the airhorn if the underdog took it.
+func _on_match_ended_crowd(winner_lane: int, _wins: Dictionary) -> void:
+	if crowd_level <= 0 or winner_lane < 0:
+		return
+	if lane_rank(_sim, winner_lane) < lane_rank(_sim, 1 - winner_lane):
+		_react(SoundBank.CROWD_ROAR, 0.0)
+		if mixer != null:
+			mixer.play_flat_after(SoundBank.AIRHORN, AudioMixer.HERALD, -8.0, REACTION_BEAT + 0.3)
+	else:
+		_react(SoundBank.CROWD_CHEER, 0.0)
+
+
+func _react(kind: StringName, extra_db: float) -> void:
+	var spec: Array = REACTIONS.get(kind, [-16.0, 0.5])
+	var level_db: float = CrowdSpec.VOICE_DB[clampi(crowd_level, 0, 3)]
+	if mixer != null:
+		mixer.play_flat_after(kind, AudioMixer.AMBIENCE, float(spec[0]) + level_db + extra_db,
+			REACTION_BEAT)
+	crowd_reacted.emit(kind, float(spec[1]) * (1.0 if extra_db <= 0.0 else 1.2))

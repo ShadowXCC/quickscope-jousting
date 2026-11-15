@@ -74,6 +74,8 @@ extends SceneTree
 const OUT_DEFAULT := "res://resources/art/generated"
 const FIGURES := "figures"
 const DRESSING := "dressing"
+## The tourney's (M20): the cups on the shelf and in the ceremony, the stands and their crowd.
+const TOURNEY := "tourney"
 
 ## Sides on a faceted cross-section. [b]Six, not eight, and the saving is
 ## real.[/b] A horse's barrel is the one surface wide enough to want eight; a
@@ -367,7 +369,7 @@ func _init() -> void:
 	var env := OS.get_environment("GEN_ART_OUT")
 	if env != "":
 		_out = env
-	for dir in [FIGURES, DRESSING]:
+	for dir in [FIGURES, DRESSING, TOURNEY]:
 		var where := ProjectSettings.globalize_path("%s/%s" % [_out, dir])
 		if not DirAccess.dir_exists_absolute(where):
 			DirAccess.make_dir_recursive_absolute(where)
@@ -378,6 +380,7 @@ func _init() -> void:
 	_rider()
 	_dressing()
 	_vista()
+	_tourney()
 
 	# Mesh data, not what a mount costs to draw: a leg mesh is counted once here
 	# and stands at four hips. The drawn total is tools/pageant_report.gd's
@@ -1318,3 +1321,124 @@ func _save_prop(forge: Forge, part: StringName) -> void:
 			part, box.position.y * 100.0])
 		_problems += 1
 	_write(forge, part, DRESSING, ["body", "accent"])
+
+
+
+# --- The tourney (M20) -------------------------------------------------------------
+#
+# The same Forge, the same rules: faceted, authored in metres, two surfaces, no materials, written
+# as text. The colours are CupArt's and CrowdSpec's, applied when they are loaded.
+
+func _tourney() -> void:
+	for size: int in [4, 8, 16, 32]:
+		_cup(size)
+	_stand()
+	_spectator()
+
+
+## A cup for a size (decided at Start M20: grade is the metal, size the shape): a cup for a 4, two
+## handles for an 8, a lid for a 16, and a tall crowned cup for a 32. Body is the metal, accent the
+## band round the bowl - and the crown.
+func _cup(size: int) -> void:
+	var art := Forge.new()
+	var tall := {4: 1.0, 8: 1.05, 16: 1.25, 32: 1.6}[size] as float
+	var at := func(y: float, r: float) -> PackedVector3Array:
+		return ring(Vector3(0.0, y * tall, 0.0), Vector3.RIGHT, Vector3.FORWARD, r, r, 10)
+	# Foot, stem, knop and bowl, closed underneath and over the rim.
+	var bowl: Array = [at.call(0.0, 0.085), at.call(0.018, 0.085), at.call(0.03, 0.035),
+		at.call(0.09, 0.022), at.call(0.105, 0.036), at.call(0.12, 0.022), at.call(0.14, 0.05),
+		at.call(0.19, 0.098), at.call(0.25, 0.115), at.call(0.275, 0.12)]
+	art.tube(bowl, PAINT, true, size < 16)
+	# The band round the bowl, standing a little proud of it.
+	art.tube([at.call(0.205, 0.108), at.call(0.235, 0.118)], FIXED, false, false)
+	if size >= 8:
+		# Two handles, each a C of three bars.
+		for side in [-1.0, 1.0]:
+			var x: float = side * 0.125
+			art.box(Vector3(x + side * 0.03, 0.245 * tall, 0.0), Vector3(0.03, 0.012, 0.012), PAINT)
+			art.box(Vector3(x + side * 0.06, 0.2 * tall, 0.0), Vector3(0.012, 0.055 * tall, 0.012), PAINT)
+			art.box(Vector3(x + side * 0.03, 0.155 * tall, 0.0), Vector3(0.03, 0.012, 0.012), PAINT)
+	if size >= 16:
+		# A domed lid with a finial.
+		art.tube([at.call(0.275, 0.124), at.call(0.29, 0.124), at.call(0.33, 0.085),
+			at.call(0.355, 0.03), at.call(0.37, 0.03), at.call(0.385, 0.045), at.call(0.40, 0.0)],
+			PAINT, false, false)
+	if size >= 32:
+		# A crown of eight points round the lid's rim.
+		var rim := 0.29 * tall
+		for i in 8:
+			var a0 := TAU * float(i) / 8.0
+			var a1 := TAU * (float(i) + 0.5) / 8.0
+			var a2 := TAU * (float(i) + 1.0) / 8.0
+			var r := 0.126
+			var p0 := Vector3(cos(a0) * r, rim, sin(a0) * r)
+			var p2 := Vector3(cos(a2) * r, rim, sin(a2) * r)
+			var tip := Vector3(cos(a1) * r, rim + 0.06, sin(a1) * r)
+			art.tri(p0, tip, p2, FIXED)
+			art.tri(p2, tip, p0, FIXED)
+	var tris := art.triangles()
+	_tris += tris
+	print("GEN cup=%-3d tris=%4d size=%s" % [size, tris, str(art.bounds().size)])
+	_write(art, StringName("cup_%d" % size), TOURNEY, ["body", "accent"])
+
+
+## A grandstand (M20): four tiers of benches stepping up from the front, a back wall and a canopy,
+## 12 m long. Authored facing -X (toward the lane from the +X side); the stands on the other side
+## are turned. Body is timber, accent the canopy and the front rail.
+func _stand() -> void:
+	var art := Forge.new()
+	var length := CrowdSpec.STAND_LENGTH
+	var half := length * 0.5
+	for tier in CrowdSpec.TIERS:
+		var x0 := float(tier) * CrowdSpec.TIER_DEPTH
+		var top := float(tier + 1) * CrowdSpec.TIER_RISE
+		# The step: a solid block from the ground to this tier's seat.
+		art.box(Vector3(x0 + CrowdSpec.TIER_DEPTH * 0.5, top * 0.5, 0.0),
+			Vector3(CrowdSpec.TIER_DEPTH * 0.5, top * 0.5, half), PAINT)
+	var back := float(CrowdSpec.TIERS) * CrowdSpec.TIER_DEPTH
+	var wall := float(CrowdSpec.TIERS) * CrowdSpec.TIER_RISE + 2.2
+	art.box(Vector3(back + 0.1, wall * 0.5, 0.0), Vector3(0.1, wall * 0.5, half), PAINT)
+	# Posts at the front and the canopy over them.
+	for z in [-half + 0.15, 0.0, half - 0.15]:
+		art.box(Vector3(0.12, (wall - 0.4) * 0.5, z), Vector3(0.08, (wall - 0.4) * 0.5, 0.08), PAINT)
+	var front := Vector3(-0.3, wall - 0.4, 0.0)
+	var rear := Vector3(back + 0.2, wall, 0.0)
+	var dz := Vector3(0.0, 0.0, half + 0.3)
+	art.quad(front - dz, rear - dz, rear + dz, front + dz, FIXED)
+	art.quad(front + dz, rear + dz, rear - dz, front - dz, FIXED)
+	# The rail along the front of the lowest tier.
+	art.box(Vector3(-0.05, CrowdSpec.TIER_RISE + 0.45, 0.0), Vector3(0.04, 0.04, half), FIXED)
+	var tris := art.triangles()
+	_tris += tris
+	print("GEN stand tris=%4d size=%s" % [tris, str(art.bounds().size)])
+	_write(art, CrowdSpec.STAND, TOURNEY, ["body", "accent"])
+
+
+## One spectator (M20), standing at the origin facing -X. Their arms hang beside the torso and stand
+## out of it, so shaders/crowd.gdshader can throw them up by where a vertex is (|z| past the
+## shoulder) without any bone. Body is their clothes, accent the hat in their side's colour.
+func _spectator() -> void:
+	var art := Forge.new()
+	var sh := CrowdSpec.SHOULDER
+	# Legs, hips to boots.
+	for z in [-0.08, 0.08]:
+		art.box(Vector3(0.0, 0.42, z), Vector3(0.07, 0.42, 0.06), PAINT)
+	# The torso, a tapering hexagonal tube from the hips to the shoulders.
+	var at := func(y: float, rx: float, rz: float) -> PackedVector3Array:
+		return ring(Vector3(0.0, y, 0.0), Vector3.RIGHT, Vector3.FORWARD, rx, rz, 6)
+	art.tube([at.call(0.82, 0.10, 0.15), at.call(1.10, 0.11, 0.17), at.call(sh.y, 0.10, 0.16),
+		at.call(sh.y + 0.08, 0.05, 0.06)], PAINT, true, true)
+	# The head.
+	art.tube([at.call(1.42, 0.06, 0.06), at.call(1.47, 0.10, 0.10), at.call(1.58, 0.10, 0.10),
+		at.call(1.63, 0.06, 0.06)], PAINT, true, true)
+	# The arms, hanging from the shoulders, clear of the torso.
+	for side in [-1.0, 1.0]:
+		var z: float = side * (sh.z + 0.05)
+		art.box(Vector3(0.0, sh.y - 0.24, z), Vector3(0.045, 0.25, 0.045), PAINT)
+	# The hat, in the side's colour: a brim and a crown.
+	art.tube([at.call(1.60, 0.15, 0.15), at.call(1.625, 0.15, 0.15)], FIXED, true, true)
+	art.tube([at.call(1.625, 0.09, 0.09), at.call(1.70, 0.08, 0.08)], FIXED, false, true)
+	var tris := art.triangles()
+	_tris += tris
+	print("GEN spectator tris=%4d size=%s" % [tris, str(art.bounds().size)])
+	_write(art, CrowdSpec.SPECTATOR, TOURNEY, ["body", "accent"])

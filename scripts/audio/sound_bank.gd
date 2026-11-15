@@ -47,6 +47,11 @@ const STING_DOWN := &"sting_down"
 ## --- the ground, and the menus ---
 const WIND := &"wind"
 const CROWD := &"crowd"
+## The crowd's voice (M20): a kill, a near miss, a broken plate, and the underdog winning.
+const CROWD_CHEER := &"crowd_cheer"
+const CROWD_GASP := &"crowd_gasp"
+const CROWD_GROAN := &"crowd_groan"
+const CROWD_ROAR := &"crowd_roar"
 const UI_MOVE := &"ui_move"
 const UI_CONFIRM := &"ui_confirm"
 ## The main menu's (M14, docs/UI_FLOW.md §2.3): the hitmarker tick on a select, the airhorn on a
@@ -200,7 +205,8 @@ static func every() -> Array[StringName]:
 		HORN_DOUBLE, HORN_LOW, FANFARE, STING_KILL, STING_DOWN, WIND, CROWD,
 		UI_MOVE, UI_CONFIRM, UI_TICK, AIRHORN, DENIED, INTRO_SLAM, SPARKLE,
 		MUSIC_MEDIEVAL, MUSIC_WOBBLE,
-		RAIN, STORM, CRICKETS, TORCH, BIRDS, HUSH, THUNDER_CLAP, THUNDER_ROLL, OWL]
+		RAIN, STORM, CRICKETS, TORCH, BIRDS, HUSH, THUNDER_CLAP, THUNDER_ROLL, OWL,
+		CROWD_CHEER, CROWD_GASP, CROWD_GROAN, CROWD_ROAR]
 
 
 static func forget() -> void:

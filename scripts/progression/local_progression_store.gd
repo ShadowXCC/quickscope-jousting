@@ -461,6 +461,12 @@ func has_unsaved() -> bool:
 	return _dirty
 
 
+## Seat [param slot]'s tourney record (M20), to be written to: marks the save as needing it.
+func tourney_sheet(slot: int) -> StatSheet:
+	_dirty = true
+	return seated(slot).stats
+
+
 func flush() -> Error:
 	if not _dirty:
 		return OK

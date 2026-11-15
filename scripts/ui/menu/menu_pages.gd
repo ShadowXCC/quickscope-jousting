@@ -20,6 +20,8 @@ const TINTS := {
 	"knight": Color(0.34, 0.46, 0.72), "champion": Color(0.78, 0.56, 0.22),
 	"page": Color(0.46, 0.54, 0.40), "hedge_knight": Color(0.36, 0.54, 0.52),
 	"banneret": Color(0.58, 0.40, 0.62),
+	"tourney": Color(0.70, 0.56, 0.24), "resume_tourney": Color(0.70, 0.56, 0.24),
+	"new_draw": Color(0.52, 0.38, 0.30),
 }
 
 ## Called with an intent: {"mode", "rules", "devices", "practice", "closed", "fill", "port",
@@ -37,14 +39,14 @@ static func make(key: String) -> MenuPage:
 	match key:
 		"ride_alone":
 			page = _tiles([{"id": "duel", "go": _open.bind("duel")},
-				{"id": "long_ride", "locked": true}, {"id": "tourney", "locked": true}])
+				{"id": "long_ride", "locked": true}, {"id": "tourney", "go": _open.bind("tourney")}])
 		"duel":
 			# The bot pick (M19): six tiers, a style, CHOOSE KNIGHT, and always a named knight.
 			var dp := BotPickPage.new()
 			dp.which = "duel"
 			dp.on_ride = func(k: Knight) -> void:
 				_ride({"mode": "duel", "practice": true, "closed": true,
-					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, k.id)})
+					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, k.id).in_private()})
 			dp.set_meta(&"focus", prefs().duel_tier if prefs() else "knight")
 			page = dp
 		"lists":
@@ -83,10 +85,10 @@ static func make(key: String) -> MenuPage:
 			page = _tiles([
 				{"id": "pell", "big": true, "go": func() -> void:
 					_ride({"mode": "practice", "practice": true, "closed": true,
-						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true).in_fair_weather()})},
+						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true).in_fair_weather().in_private()})},
 				{"id": "moving", "big": true, "go": func() -> void:
 					_ride({"mode": "practice", "practice": true, "closed": true,
-						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true).in_fair_weather()})},
+						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true).in_fair_weather().in_private()})},
 				{"id": "spar", "go": _open.bind("spar")},
 				{"id": "custom", "go": _open.bind("custom")}])
 		"spar":
@@ -94,7 +96,7 @@ static func make(key: String) -> MenuPage:
 			sp.which = "spar"
 			sp.on_ride = func(k: Knight) -> void:
 				_ride({"mode": "practice", "practice": true, "closed": true,
-					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, k.id, false, true).in_fair_weather()})
+					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, k.id, false, true).in_fair_weather().in_private()})
 			sp.set_meta(&"focus", prefs().spar_tier if prefs() else "knight")
 			page = sp
 		"custom":
@@ -105,8 +107,19 @@ static func make(key: String) -> MenuPage:
 			cp.on_go = func(p: RulesPage) -> void:
 				if prefs() != null:
 					prefs().custom_rules = p.rules.to_dict()
-				_ride({"mode": "practice", "practice": true, "closed": true, "rules": p.rules})
+				_ride({"mode": "practice", "practice": true, "closed": true, "rules": p.rules.copy().in_private()})
 			page = cp
+		"tourney":
+			# One tourney in progress per profile (decided at planning): RESUME or NEW DRAW, else the
+			# setup page itself.
+			var draft := tourney_draft()
+			if draft != null:
+				page = _tiles([{"id": "resume_tourney", "go": func() -> void: resume_tourney(draft)},
+					{"id": "new_draw", "go": ask_new_draw.bind(draft)}])
+			else:
+				page = tourney_setup()
+		"tourney_setup":
+			page = tourney_setup()
 		"armory":
 			var ap := ArmoryPage.new()
 			ap.store = store
@@ -140,6 +153,8 @@ static func crumbs_for(key: String) -> PackedStringArray:
 			return PackedStringArray(["Single player"])
 		"duel":
 			return PackedStringArray(["Single player", "Duel"])
+		"tourney", "tourney_setup":
+			return PackedStringArray(["Single player", "Tourney"])
 		"lists":
 			return PackedStringArray(["Multiplayer"])
 		"couch":
@@ -202,3 +217,105 @@ static func _ride(intent: Dictionary) -> void:
 		intent["devices"] = [MenuMemory.menu_device]
 	if launch.is_valid():
 		launch.call(intent)
+
+
+
+# --- The tourney (M20) ---
+
+## The drafts beside the record, where a tourney in progress is kept.
+static func tourney_drafts() -> TourneyStore:
+	return TourneyStore.beside(store.path if store != null else LocalProgressionStore.FILE)
+
+
+## The tourney seat 1's profile has in progress, or null.
+static func tourney_draft() -> Tourney:
+	if store == null:
+		return null
+	return tourney_drafts().in_progress(store.seated(0).id)
+
+
+## The setup page, on the last setup ridden.
+static func tourney_setup() -> TourneySetupPage:
+	var page := TourneySetupPage.new()
+	page.config = prefs().tourney_config() if prefs() != null else TourneyConfig.new()
+	page.profile = store.seated(0) if store != null else null
+	page.on_go = func(p: TourneySetupPage) -> void:
+		var config := p.config.copy()
+		config.settle()
+		if prefs() != null:
+			var kept := config.to_dict()
+			prefs().tourney = kept
+		var t: Tourney
+		if p.code != "":
+			t = Tourney.from_code(p.code)
+		if t == null:
+			t = Tourney.draw(config, Tourney.fresh_seed())
+		if t.config.people() > p.devices().size():
+			p.say(Lines.line("tourney", "needs_second"))
+			return
+		start_tourney(t, p.devices())
+	page.key = &"tourney"
+	return page
+
+
+## Ride [param t]: saved at once, so a tourney that dies before its first match still resumes.
+static func start_tourney(t: Tourney, devices: Array) -> void:
+	TourneyDirector.pending = t
+	if store != null:
+		tourney_drafts().put(store.seated(0).id, t)
+	print("[menu] tourney %s" % t.describe())
+	_ride({"mode": "tourney", "practice": true, "closed": true, "devices": devices,
+		"rules": TourneyDirector.first_rules(t)})
+
+
+## RESUME: the bracket, where it was left. A couch tourney asks for the second player's device.
+static func resume_tourney(t: Tourney) -> void:
+	if t.config.people() > 1 and MenuMemory.last_devices.size() < 2:
+		var tree := Engine.get_main_loop() as SceneTree
+		var boot := tree.get_first_node_in_group(&"boot") as Boot if tree else null
+		if boot != null:
+			var page := SquireUpPage.new()
+			page.title = Lines.label("resume_tourney")[0]
+			page.on_next = func(devices: Array) -> void: start_tourney(t, devices)
+			boot.stack().push(page)
+		return
+	var devices: Array = MenuMemory.last_devices if t.config.people() > 1 else [MenuMemory.menu_device]
+	start_tourney(t, devices)
+
+
+## NEW DRAW: give the old one up, after a confirm with "Keep riding" focused (docs/UI_FLOW.md
+## §4.11). Giving it up counts as a yield.
+static func ask_new_draw(t: Tourney) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var boot := tree.get_first_node_in_group(&"boot") as Boot if tree else null
+	if boot == null:
+		return
+	var confirm := ConfirmPage.new()
+	confirm.title = Lines.title("tourney_new_draw")
+	confirm.detail = Lines.line("tourney", "new_draw_detail")
+	confirm.no_text = Lines.line("tourney", "keep_riding", "Keep riding")
+	confirm.yes_text = Lines.label("new_draw")[0]
+	confirm.crumbs = PackedStringArray(["Single player", "Tourney", "New draw"])
+	confirm.confirmed.connect(func() -> void:
+		abandon_tourney(t)
+		confirm.closed.emit()
+		var setup := tourney_setup()
+		setup.title = Lines.title("tourney")
+		setup.crumbs = crumbs_for("tourney")
+		boot.stack().push(setup))
+	boot.stack().push(confirm)
+
+
+## Give [param t] up from the tile: everyone yields where they stand, and the record says so.
+static func abandon_tourney(t: Tourney) -> void:
+	t.yield_player(0, true)
+	if store != null:
+		for player in t.config.person_entrants():
+			if t.noted.has(player):
+				continue
+			t.noted.append(player)
+			TourneyRecord.note_finish(store.tourney_sheet(player), t.config.size, t.config.grade,
+				t.placing(t.entrant_of(player)))
+		store.flush()
+		tourney_drafts().clear(store.seated(0).id)
+	print("[menu] tourney %s given up" % t.code)

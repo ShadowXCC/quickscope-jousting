@@ -33,6 +33,8 @@ var room_rules := {}
 var couch_rules := {}
 ## Whether an Open Field host announces itself on the LAN (M15, a toggle on the Host page).
 var host_lan := true
+## The last tourney setup (M20, docs/UI_FLOW.md §4.11: "the last setup is remembered").
+var tourney := {}
 
 
 ## Put `address`:`port` at the head of the recent list.
@@ -109,6 +111,11 @@ static func _rules_or_standard(d: Dictionary) -> MatchRules:
 
 ## A bot in a menu's match is always a named knight (M19, docs/UI_FLOW.md §4.2-§4.9): rules a page
 ## saved before M19, with no style, draw knights with their styles rolled.
+## The tourney setup page's rows, as last ridden, or the defaults.
+func tourney_config() -> TourneyConfig:
+	return TourneyConfig.from_dict(tourney) if not tourney.is_empty() else TourneyConfig.new()
+
+
 static func with_knights(rules: MatchRules) -> MatchRules:
 	if rules.bot_style == "":
 		rules.bot_style = "random"
@@ -119,7 +126,8 @@ func to_dict() -> Dictionary:
 	return {"recent": recent, "favourites": favourites, "custom_rules": custom_rules,
 		"duel_tier": duel_tier, "spar_tier": spar_tier, "duel_style": duel_style,
 		"spar_style": spar_style, "host_port": host_port, "join_port": join_port,
-		"room_rules": room_rules, "couch_rules": couch_rules, "host_lan": host_lan}
+		"room_rules": room_rules, "couch_rules": couch_rules, "host_lan": host_lan}.merged(
+			{"tourney": tourney} if not tourney.is_empty() else {})
 
 
 ## Anything malformed is dropped rather than trusted: an address list is something a person
@@ -141,6 +149,8 @@ static func from_dict(d: Dictionary) -> MenuPrefs:
 			out.set(field, d[field])
 	if d.get("host_lan") is bool:
 		out.host_lan = d["host_lan"]
+	if d.get("tourney") is Dictionary:
+		out.tourney = TourneyConfig.from_dict(d["tourney"]).to_dict()
 	for field: String in ["duel_tier", "spar_tier"]:
 		var tier := String(d.get(field, "knight"))
 		out.set(field, tier if BotDifficulty.DUEL_KEYS.has(tier) else "knight")

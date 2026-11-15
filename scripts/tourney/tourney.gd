@@ -51,6 +51,10 @@ var results := {}
 var road := {}
 ## Whether the tourney was given up from the tile (NEW DRAW), which counts as a yield.
 var abandoned := false
+## Whether the record has counted it as entered: once, the first time the draw is revealed.
+var entered := false
+## The players whose finish is in the record already, so a resumed tourney never counts one twice.
+var noted: Array[int] = []
 
 
 # --- Drawing one ---
@@ -373,8 +377,25 @@ func roll_open(upto := -1) -> PackedStringArray:
 	return rolled
 
 
+## Whether player [param player]'s tourney is over: out with nothing left to ride (a lost semi still
+## rides the third-place match), or champion.
+func is_finished(player: int) -> bool:
+	var e := entrant_of(player)
+	if e < 0:
+		return true
+	if champion() == e:
+		return true
+	if not is_out(player):
+		return false
+	for k in keys():
+		if not results.has(k) and sides_of(k).has(e):
+			return false
+	return true
+
+
 ## A person's match ended: record it, put it on their road, and roll the rest of its round.
-## [param winner_side] is 0 or 1 as in [method sides_of]; [param line] carries the road's columns.
+## [param winner_side] is 0 or 1 as in [method sides_of]. [param line] carries the road's columns:
+## one dictionary for every person in the match, or one per player keyed by the player.
 func record_ride(key: String, winner_side: int, score: Array, line: Dictionary = {},
 		yielded := false) -> PackedStringArray:
 	record(key, winner_side, score, false, yielded)
@@ -387,9 +408,10 @@ func record_ride(key: String, winner_side: int, score: Array, line: Dictionary =
 		var mine := {"key": key, "opponent": sides[1 - side],
 			"score": [int(score[side]), int(score[1 - side])], "won": side == winner_side,
 			"yield": yielded}
+		var theirs: Dictionary = line.get(player, line) if line.get(player, null) is Dictionary else line
 		for k: String in ["world", "kills", "headshots", "noscopes"]:
-			if line.has(k):
-				mine[k] = line[k]
+			if theirs.has(k):
+				mine[k] = theirs[k]
 		var list: Array = road.get(player, [])
 		list.append(mine)
 		road[player] = list
@@ -591,7 +613,8 @@ func to_dict() -> Dictionary:
 		road_out[str(player)] = (road[player] as Array).duplicate(true)
 	return {"version": VERSION, "code": code, "config": config.to_dict(), "seed": seed,
 		"venue": venue, "entrants": entrants.duplicate(true), "slots": slots.duplicate(),
-		"results": results.duplicate(true), "road": road_out, "abandoned": abandoned}
+		"results": results.duplicate(true), "road": road_out, "abandoned": abandoned,
+		"entered": entered, "noted": noted.duplicate()}
 
 
 ## A tourney from its save, or null for one this build cannot carry on: an unknown version, or a
@@ -631,6 +654,11 @@ static func from_dict(d: Dictionary) -> Tourney:
 					list.append(l)
 			t.road[int(str(player))] = list
 	t.abandoned = bool(d.get("abandoned", false))
+	t.entered = bool(d.get("entered", false))
+	var was: Variant = d.get("noted", [])
+	if was is Array:
+		for p: Variant in was:
+			t.noted.append(int(p))
 	return t
 
 

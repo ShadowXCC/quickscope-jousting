@@ -28,6 +28,10 @@ var room: Room
 ## What this machine's players earned this match (M16): "Sir Aldric earned Woodland". Local to
 ## this screen - every peer announces its own - and announced with the airhorn and a sparkle.
 var spoils: PackedStringArray = []
+## A tourney's one way on (M20): TO THE BRACKET, whether the match was won or lost (decided at
+## planning: the Reckoning, then the bracket). Unset everywhere else.
+var onward := Callable()
+var onward_labels := PackedStringArray()
 
 
 func _init() -> void:
@@ -64,7 +68,10 @@ func _build() -> void:
 		for id: String in callouts:
 			var target := int(callouts[id])
 			add_text("%s — %s" % [Lines.line("callouts", id, id), _name_of(target)], &"Strong")
-	if in_room:
+	if onward.is_valid():
+		_action(onward_labels if onward_labels.size() >= 2 else Lines.label("to_bracket"), "Onward",
+			func() -> void: onward.call())
+	elif in_room:
 		var back := Lines.label("to_room")
 		_action(back, "ToRoom", func() -> void: to_room.emit())
 		if room != null and not room.local:
@@ -81,7 +88,7 @@ func _build() -> void:
 func _action(labels: PackedStringArray, id: String, go: Callable) -> void:
 	var b := UiKit.button(labels[0], go, labels[1])
 	b.name = id
-	b.set_meta(&"big", id in ["ToRoom", "RideAgain"])
+	b.set_meta(&"big", id in ["ToRoom", "RideAgain", "Onward"])
 	add_action(b)
 
 
@@ -173,7 +180,9 @@ func _name_of(target: int) -> String:
 
 ## Cancel is the gentlest way out: back to the room, or back where the ride was picked.
 func back() -> void:
-	if in_room:
+	if onward.is_valid():
+		onward.call()
+	elif in_room:
 		to_room.emit()
 	elif may_rematch:
 		change_setup.emit()
@@ -183,9 +192,15 @@ func back() -> void:
 
 ## Focus the main action first: "one more" is one press (docs/UI_FLOW.md §4.2).
 func focus_first() -> void:
-	for id: String in ["ToRoom", "RideAgain", "Watch"]:
+	for id: String in ["Onward", "ToRoom", "RideAgain", "Watch"]:
 		var b := _actions.get_node_or_null(id) as Control
 		if b != null and b.is_visible_in_tree():
 			b.grab_focus()
 			return
 	super.focus_first()
+
+
+## The tourney's way on, pressed for an unattended run.
+func press_onward() -> void:
+	if onward.is_valid():
+		onward.call()

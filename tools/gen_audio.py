@@ -382,6 +382,82 @@ def crowd(rng):
     return normalise(seamless(shaped, 0.7), peak=0.22)
 
 
+# --- the crowd's voice (M20) -----------------------------------------------------
+#
+# docs/DESIGN.md, "The crowd": cheers on a kill, a gasp at a near miss, a groan at a
+# broken plate, and a roar when the underdog wins. Built from the same noise as the
+# gallery's murmur, shaped by how a few hundred throats would move together: a
+# cheer rises and spreads, a gasp is one sharp breath in, a groan sags.
+
+def swell(samples, rise, hold, fall):
+    """Up over `rise` seconds, flat for `hold`, down over `fall`: a crowd, not a hit."""
+    n = len(samples)
+    r = max(1, int(rise * RATE))
+    h = int(hold * RATE)
+    f = max(1, int(fall * RATE))
+    out = []
+    for i, x in enumerate(samples):
+        if i < r:
+            a = (i / r) ** 1.5
+        elif i < r + h:
+            a = 1.0
+        else:
+            a = max(0.0, 1.0 - (i - r - h) / f) ** 1.6
+        out.append(x * a)
+    return out
+
+
+def throats(seconds, rng, low, high):
+    """Many voices at once: noise held between `low` and `high` hertz."""
+    return highpass(lowpass(noise(seconds, rng), high, poles=2), low)
+
+
+def whoops(seconds, rng, count, lo, hi):
+    """A few voices standing out of the roar, each a short gliding vowel."""
+    parts = []
+    for _ in range(count):
+        start = rng.uniform(0.05, seconds * 0.6)
+        length = rng.uniform(0.25, 0.55)
+        f0 = rng.uniform(lo, hi)
+        voice = sweep(length, f0, f0 * rng.uniform(1.2, 1.6))
+        voice = [math.tanh(2.2 * v) for v in voice]
+        voice = lowpass(voice, 1800.0)
+        parts.append(after(start, envelope(voice, 0.05, length * 0.6, curve=1.4)))
+    return mix(*parts) if parts else silence(seconds)
+
+
+def crowd_cheer(rng):
+    """A kill: the stands go up, a rising, spreading cheer with a few voices out of it."""
+    body = swell(throats(1.9, rng, 260.0, 2600.0), 0.18, 0.55, 1.1)
+    return normalise(mix(body, gain(whoops(1.9, rng, 6, 300.0, 520.0), 0.22)), peak=0.62)
+
+
+def crowd_gasp(rng):
+    """A near miss: one sharp breath in from everyone, and gone."""
+    breath = throats(0.8, rng, 700.0, 4200.0)
+    return normalise(swell(breath, 0.07, 0.05, 0.55), peak=0.45)
+
+
+def crowd_groan(rng):
+    """A plate broken: a low sagging "ohhh", voices falling together."""
+    body = swell(throats(1.5, rng, 110.0, 700.0), 0.12, 0.35, 0.95)
+    voices = mix(*[gain(lowpass(sweep(1.4, f, f * 0.72), 600.0), 0.18)
+                   for f in (196.0, 233.0, 262.0, 311.0)])
+    return normalise(mix(body, swell(voices, 0.1, 0.4, 0.85)), peak=0.52)
+
+
+def crowd_roar(rng):
+    """The underdog wins: the whole crowd, on its feet, with whistles."""
+    body = swell(throats(2.8, rng, 200.0, 3000.0), 0.25, 1.2, 1.3)
+    whistles = []
+    for _ in range(4):
+        start = rng.uniform(0.2, 1.6)
+        f0 = rng.uniform(2200.0, 3000.0)
+        whistles.append(after(start, envelope(sweep(0.45, f0, f0 * 1.25), 0.02, 0.35, curve=1.2)))
+    return normalise(mix(body, gain(whoops(2.8, rng, 10, 280.0, 560.0), 0.25),
+                         gain(mix(*whistles), 0.10)), peak=0.70)
+
+
 # --- the weather and the hour (M18) ---------------------------------------------
 #
 # docs/DESIGN.md, "Time and weather": rain and storm beds with thunder claps and
@@ -777,6 +853,8 @@ SOUNDS = {
     "horn_short": horn_short, "horn_double": horn_double, "horn_low": horn_low,
     "fanfare": fanfare, "sting_kill": sting_kill, "sting_down": sting_down,
     "wind": wind, "crowd": crowd,
+    "crowd_cheer": crowd_cheer, "crowd_gasp": crowd_gasp, "crowd_groan": crowd_groan,
+    "crowd_roar": crowd_roar,
     "rain": rain, "storm": storm, "thunder_clap": thunder_clap, "thunder_roll": thunder_roll,
     "crickets": crickets, "owl": owl, "torch": torch, "birds": birds, "hush": hush,
     "ui_move": ui_move, "ui_confirm": ui_confirm,
