@@ -358,6 +358,12 @@ Presets (draft, the list settled at Start M14), each one press to ride:
     Counted when a match ends, in every mode.
   - The same rows serve CHOOSE KNIGHT (§4.2), the room's knight pick (§4.9) and, at M20, the 2v2
     partner pick (§4.11).
+- **M20 (built at v0.20.0): a fifth tab, THE SHELF** (decided at Start M20).
+  - The showcase swaps the turning rider for a wooden shelf: four rows by grade, Village Fair at
+    the bottom, and a cup for each size along each row - wood, pewter, silver, gold, and a cup, two
+    handles, a lid, a tall crowned cup. A cup not yet won is a dark outline.
+  - The rows list each size and grade: "of 16 — Won 2 · best runner-up", with "5 of 16 cups · 6
+    tourneys entered" at the top. Focusing a row turns its cup to face.
   - `progression.json` is version 3, with the version 2 file kept as `.v2`.
 - **M20: the trophy shelf and the tourney record**, on the Record tab.
   - The shelf holds a cup for each size and grade of tourney won. The showcase follows the focus
@@ -529,10 +535,31 @@ conditions, as on the results page (§4.8).
 
 Rounds already ridden stay in the record either way, as they do today.
 
-### 4.11 The Tourney (planned at v0.18.5, built at M20)
+### 4.11 The Tourney (planned at v0.18.5, built at v0.20.0)
 
 The decisions are in [DESIGN.md](DESIGN.md#the-field-and-the-tourney-m19-m20). These are the pages.
 Every label is a draft.
+
+**As built (v0.20.0), where it differs from the plan below or fills it in:**
+
+- **Setup:** the Grade row names the grade, and the note line says its tiers ("Squires to
+  Bannerets"). A second player claims a device on The Field tab; with two in a 2v2, a row asks
+  "They ride: As your second / Their own entry". A code typed on the Rules tab sets every row, and
+  a row changed by hand goes back to a fresh draw.
+- **The draw:** the venue and "1v1 · 16 · County Tourney · code 8HZV-XAGY-5ZRH" along the top;
+  every leaf but yours slams in, a few at a time, then your first opponent last with the airhorn.
+  The first press puts them all up; the second rides.
+- **The bracket:** a box shows a knight's given name ("N0sc0pe") with its device; the scouting card
+  under the tree has the whole of it, with the second of a 2v2 pair. Each score sits in the box of
+  the match's winner. A third-place match sits under the final.
+- **Your road:** a line a match ("Quarter-final — Sir Luc4n — Won 2-0") and the conditions and your
+  tally under it.
+- **The ceremony:** the match's words go (the HUD, the report, the room's banner), the camera
+  orbits the champion's rider, the cup rises over the saddle in its metal, lit a little so it reads
+  at night, and the stands get on their feet. The herald: "SER N0SC0PE THE BOLD — CHAMPION OF THE
+  COUNTY TOURNEY AT N0SCOPE GREEN", or "… TAKES …" for a nod. Any press skips.
+- **A tourney match has no playtest keys and no prompts on the line**: no R to restart, no ready
+  press. RIDE and NEXT MATCH ready everybody in a chair.
 
 - **The tile:** THE TOURNEY on Ride Alone.
   - With a tourney in progress it offers **RESUME** (the bracket, where you left it) or **NEW DRAW**.
@@ -606,7 +633,8 @@ DESIGN.md's Discord row, a status never shows an address or a peer's name.
 
 **From M19** (built at v0.19.0) a knight may be named, because the 128 are characters shipped
 with the game, not people: "Duel 1v1 vs Ser N0sc0pe · Storm, night", or "vs 2 knights" for a pair. **From M20** a tourney reads
-"Tourney 1v1 · Semi-final vs Ser N0sc0pe · Rain, dusk". A person's name is still never shown.
+"Tourney 1v1 · Semi-final vs Ser N0sc0pe · Rain, dusk" (built at v0.20.0; a couch duel is "vs the
+couch", and the score line under it is the match's). A person's name is still never shown.
 
 ## 7. What changes for the checks
 
@@ -627,4 +655,4 @@ As built at M14, and changed at M15 where it says:
 | **Planned for M17:** `tools/world_check.sh`, `tools/world_shots.sh` | No edge on screen from any rider, scope, attract or spectator camera in all 12 worlds; the same seed builds the same world on two peers; a rematch rebuilds within budget. `menu_check`'s rule comparison keeps working because the four new rows stay "random" until the host resolves them |
 | **M18 (v0.18.0):** `tools/weather_check.sh`, `tools/weather_shots.sh` | A rider reads at 500 m in all 16 weather and time combinations (at least 70% of its clear-noon contrast); lightning matches on two peers and in a killcam; the beds are in the cue log; the new settings survive a restart (`menu_check`) |
 | **New at M19:** `tools/field_check.sh` | M19's done-when, six sections: the roster regenerates byte for byte, 21-22 a tier and every name and device its own; the six tiers as plain bots against a rider that keeps its line, where kills and kills a shot never fall down the order, and a page on the real ladder fires only on the three closest passes; four Knight-tier knights, one per style, where the rusher rides fastest, half the marksman's shots are past 400 m, 40% of the ambusher's are at a back and the weaver swings widest; three processes at 80 ms / 5% print the same knight, and the successor keeps it when the host is SIGKILLed; `knight_check --mode=field`, a version 2 save migrated to 3 and kept as `.v2`, a Banneret Rusher by pad with no redraw, CHOOSE KNIGHT empty and then listing the one knight met, THE ROLL at "1 of 128"; windowed, the boldest device keeping 70% of a plain banner's read at 500 m in all 16 hours and weathers. `menu_shots` adds THE ROLL (met and unmet), the reveal card and CHOOSE KNIGHT. `tests/client/menu_kit_test.gd`'s tier lists follow `DUEL_KEYS`; `menu_check` and `knight_check` walk the reveal card |
-| **Planned for M20:** `tools/tourney_check.sh` | A code reproduces a draw in two processes; a 4-entrant tourney ridden end to end in one arena, the ground never rebuilt; RESUME after a SIGKILL, WITHDRAW and YIELD; a couch pair's split duel; the read at every new hour; no crowd in Duel or the Yard. `menu_kit_test`'s "a locked tile has a joke" stops naming the tourney. `menu_shots` adds the setup tabs, the brackets at 4 to 32, scouting, your road, the ceremony and the shelf |
+| **New at M20:** `tools/tourney_check.sh`, `tools/tourney_shots.sh` | M20's done-when, eleven sections: a code draws the same field, venue and plan in two processes; the ramp never falls over 1,000 draws a grade; rolled matches within 3 points of the table over 10,000; a piloted storm tourney of 4 to its end on one ground (one world computed, the rest eased), every match on its plan, two storms with two bolt timetables, a save after every match, the final louder; RESUME after a SIGKILL at the same digest; WITHDRAW and the same match again from round 1; YIELD's placing in the record; a couch pair seated in a split duel, and a benched player earning nothing; no crowd in a Duel, louder as it matters, the same on host and joiner; the art and the crowd's voice byte for byte; windowed, the 500 m read at the day's four new hours. `tools/tourney_shots.sh` rides a real tourney in a window and shoots the tile, the setup tabs, the draw, a Reckoning, each bracket animating and scouted, your road, the ceremony, the spoils, the brackets at 4, 8 and 32 (zoomed and whole) and the shelf (27 pictures). `menu_check` expects no crowd in the Duel and the Yard; `menu_kit_test` still holds a joke for the tourney's lock, which no tile shows any more. `perf_check` and `deck_check` gain a tourney-final crowd arm |

@@ -568,6 +568,11 @@ func match_line() -> String:
 	if not active or key == "":
 		return ""
 	var where := sim.world_pick.conditions() if sim != null and sim.world_pick != null else ""
+	# A knight may be named; a person never is (docs/UI_FLOW.md §6), so a couch duel is "vs the couch".
+	var sides := tourney.sides_of(key)
+	var across := sides[1 - tourney.home_side(key)]
+	var versus := versus_line() if not tourney.is_person(across) \
+		else Lines.line("tourney", "vs_couch", "vs the couch")
 	var line := "Tourney %dv%d · %s %s" % [tourney.config.teams, tourney.config.teams,
-		tourney.round_name(key), versus_line()]
+		tourney.round_name(key), versus]
 	return line + (" · " + where if where != "" else "")

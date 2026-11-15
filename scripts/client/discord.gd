@@ -167,6 +167,13 @@ func _describe() -> Dictionary:
 		bots = versus(across)
 	activity["details"] = _mode_line(kind, sim.rules.team_size, bots,
 		sim.world_pick.conditions() if sim.world_pick != null else "")
+	# A tourney match says its round and who is across (M20, docs/UI_FLOW.md §6): "Tourney 1v1 ·
+	# Semi-final vs Ser N0sc0pe · Rain, dusk". The score line under it is the match's, as ever.
+	if scene is TournamentGrounds and (scene as TournamentGrounds).director() != null \
+			and (scene as TournamentGrounds).director().active:
+		var line := (scene as TournamentGrounds).director().match_line()
+		if line != "":
+			activity["details"] = line
 	var lane := RailsPath.LANE_A
 	var seated := is_instance_valid(sim.local_rider)
 	if seated:

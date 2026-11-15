@@ -1,5 +1,103 @@
 # Changes
 
+## 0.20.0 - M20: the tourney (2026-11-15)
+
+Ride Alone's Tourney tile is open. Enter a single-elimination draw of 4
+to 32 against the field and ride from the bottom to the cup, one venue
+and one day, with a crowd watching.
+
+**The tourney**
+- Single elimination, 4 / 8 / 16 / 32 entrants. Best of 3, with a best
+  of 5 final and a third-place match as options.
+- Four grades: Village Fair, County Tourney, Royal Tourney, King's
+  Joust. Each shifts which tiers ride.
+- Starting from the bottom: the knights you would meet early are drawn
+  from the foot of the grade, the later ones from the head. About one in
+  six steps a tier outside it.
+- The bots' own matches are rolled, not ridden. A tier apart, the
+  favourite wins 70%; two apart, 85%. A style that beats another is
+  worth 8 points. Upsets happen, and get a stamp.
+- 2v2: a knight partner (by tier, rolled, or chosen by name), or the
+  second player as your second.
+- The couch: in 1v1 a second player enters on their own, drawn at
+  random. Drawn together, it is a split duel. Otherwise one rides full
+  screen and the other sits out, and earns nothing.
+- One venue for the whole tourney, with a mashup name ("The County
+  Tourney at N0scope Green"). A season: winter rolls clear or snow,
+  summer clear, rain or storm.
+- The day goes by: dawn first, the final at night under the torches.
+  The new sky eases in over the same ground behind the bracket.
+- A code for every tourney: "8HZV-XAGY-5ZRH". A friend's code rides the
+  same draw, names, venue and weather.
+
+**The pages**
+- Setup in three tabs: The Field, Conditions, Rules. The last setup is
+  remembered.
+- The draw: names slam into the bracket, your first opponent last.
+- The herald calls each match: "SEMI-FINAL — SER N0SC0PE".
+- After a match, the Reckoning, then the bracket: a mirrored tree on
+  parchment, your path in neon, scores in the winners' boxes, the fallen
+  struck through. Focus anyone to scout them. A 32 opens on your quarter.
+- The end: the final bracket, your road, the champion's ceremony in the
+  arena (the camera circles the champion, the cup rises, the stands
+  stand), and the spoils.
+- Saved after every match. RESUME carries on; NEW DRAW gives the old one
+  up (a yield) after a confirm.
+- Paused in a tourney: YIELD (out, with a placing) or WITHDRAW (to the
+  menus; the match starts again at 0-0).
+
+**The record**
+- Entered, won and best placing, by size and grade. `progression.json`
+  is version 4; version 3 is kept as `.v3`.
+- A trophy shelf: a fifth Armory tab, in 3D. Sixteen cups, wood to gold
+  by grade, taller with size.
+- Eight tourney camos, a horse and a rifle for winning each grade:
+  Homespun, Hearthwood, Heraldic, Pewter, Damask, Silvered, Gilt,
+  Crowned. Champion knights wear them.
+- New titles: Participation Trophy, Fair Favourite, Giant Slayer, County
+  Champion, Royal Champion, Bracket Buster, King's Champion. Tourney
+  Tryhard now means 10 tourneys entered; whoever held it keeps it.
+- **The roster is locked.** The 128 names stand. The 21 Champions took
+  the tourney camos; every other knight is unchanged.
+
+**The crowd**
+- Stands of generated spectators beside the pavilions. They sit, stand,
+  bounce and throw their arms up, and each side wears its lane's colour.
+- Generated cheers, gasps, groans and a roar. A cheer for any kill, a
+  gasp at a near miss, a groan for a broken plate, a roar and the
+  airhorn when the underdog wins.
+- None in a Duel or the Training Yard. A gallery online, on the couch
+  and behind the menus. Fuller in a tourney, loudest in its final.
+
+**Found**
+- The first headless tourney crashed with "message queue out of
+  memory". `MenuPage._fit` sizes the reading column from the scroll
+  area, and the column's margins count toward that area's width; in a
+  64 px headless window the two chased each other until the queue ran
+  out. The tourney pages size theirs from the page. `MenuPage` itself is
+  unchanged.
+- Couch lineups: with the seats swapped for a match, the first build
+  wrote a finish to whoever held the other seat. A tourney now addresses
+  its people by profile, never by seat.
+- From the pictures: names cut to "Sir H1", scores under the boxes, a
+  tree taller than its page, a dark cup at night, the HUD's "R — RIDE
+  AGAIN" over the ceremony, and a resumed bracket with its later rounds
+  blank. All fixed.
+
+**Checks**
+- New: `tools/tourney_check.sh` (M20's done-when), with
+  `tools/tourney_report.tscn` for the numbers and `--tourney-pilot`,
+  `--tourney-withdraw`, `--tourney-yield` and `--crowd` for the rides.
+- New: `tools/tourney_shots.sh`, 27 pictures of a real tourney.
+- `tools/perf_check.sh` and `tools/deck_check.sh` gain a tourney final's
+  crowd, in a storm at night. The Deck number is still owed.
+- `tests/world/weather_check.gd --mode=hours` reads a rider at 500 m at
+  the day's four new hours.
+- `menu_check` expects no crowd in the Duel and the Yard.
+- 788 unit cases, including the code, the draw, the ramp, the odds, a
+  bracket ridden to its end, the save, the titles and camos, save
+  version 4, and what the crowd reacts to and how loud it is.
+
 ## 0.19.0 - M19: the field (2026-11-15)
 
 Every bot that shoots back is now one of 128 named knights. Each has a

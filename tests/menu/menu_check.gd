@@ -313,7 +313,7 @@ class Driver extends Node:
 		if arena == null:
 			return
 		check(NetClock.requested_mode == "duel", "the Duel says it is a duel")
-		rules_are("Duel", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, drawn), true, true)
+		rules_are("Duel", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, drawn).in_private(), true, true)
 		no_lan_port("a Duel")
 		check(arena.get_node("MatchSim").bot_seats().size() == 1, "a bot is in the other chair")
 		await leave(arena)
@@ -331,8 +331,8 @@ class Driver extends Node:
 		# Training Yard: every preset.
 		await choose(main_button("yard"))
 		await await_page("yard")
-		for preset: Array in [["pell", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true).in_fair_weather()],
-				["moving", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true).in_fair_weather()]]:
+		for preset: Array in [["pell", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true).in_fair_weather().in_private()],
+				["moving", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true).in_fair_weather().in_private()]]:
 			await choose(tile(String(preset[0])))
 			arena = await await_arena()
 			if arena == null:
@@ -350,7 +350,7 @@ class Driver extends Node:
 		arena = await await_arena()
 		if arena == null:
 			return
-		rules_are("Sparring", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, drawn, false, true).in_fair_weather(), true, true)
+		rules_are("Sparring", MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, drawn, false, true).in_fair_weather().in_private(), true, true)
 		await leave(arena)
 		await await_boot()
 		await await_page("spar")
@@ -365,7 +365,7 @@ class Driver extends Node:
 		arena = await await_arena()
 		if arena == null:
 			return
-		rules_are("Custom", MenuPrefs.with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 5, 1, "knight").in_fair_weather()), true, true)
+		rules_are("Custom", MenuPrefs.with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 5, 1, "knight").in_fair_weather()).in_private(), true, true)
 		var custom_sim := arena.get_node("MatchSim") as MatchSim
 		var seated: Array = custom_sim.bot_seats().map(func(t: int) -> Knight: return custom_sim.rules.knight_for(t))
 		check(seated.size() == 1 and seated[0] != null and (seated[0] as Knight).tier == BotDifficulty.Tier.KNIGHT,

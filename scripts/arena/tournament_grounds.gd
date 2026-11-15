@@ -720,11 +720,7 @@ func _on_ride_again() -> void:
 
 ## What Discord says while a page is over the arena (docs/UI_FLOW.md §6), or empty for the match.
 func menu_line() -> String:
-	var line := _screen.menu_line() if _screen != null else ""
-	# A tourney match says which round it is and who is across (M20, docs/UI_FLOW.md §6).
-	if line == "" and _director != null and _director.active:
-		line = _director.match_line()
-	return line
+	return _screen.menu_line() if _screen != null else ""
 
 
 ## The tourney's director, for the checks and tools/menu_shots.sh.

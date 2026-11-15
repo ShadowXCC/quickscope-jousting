@@ -49,11 +49,11 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Discord | **Rich Presence, always on, presence only** (decided at v0.13.6). Ported from nOSS's D186: the Discord Social SDK is loaded at runtime by `qsj_native` and `Connect()` is never called, so there is no login and no token - the Discord app already running on the machine publishes what it is handed. A missing extension or a missing library means presence is off and nothing else changes. Shows the screen, or in a match the mode, team size, round, score (this player's side first), party size and match time; **never** an address, a peer's name or a camo. No in-game switch, by choice; off when headless, in harness scenes, and with `--no-discord`. **Linux floor (v0.18.4):** the extension is built with Godot's own Linux SDK and asks for glibc 2.28, as Godot does; status itself needs 2.29, because Discord's library does. **A knight may be named from M19** (planned at v0.18.5): "Duel 1v1 vs Ser N0sc0pe". The 128 knights are characters shipped with the game, not people; a person's name is still never shown |
 | Arena | **One arena, data-driven** lane length / tilt height / gaps / obstacles |
 | World | **A world rolled per match around the one arena** (decided at v0.16.3, built M17-M18, v0.17.0-v0.18.0). The lists are unchanged; what surrounds them comes from a seed: one of four landscapes, one of three terrains, landmarks that suit the landscape, faceted mountains several km out, and a shader sky. Weather (Clear / Rain / Storm / Snow) and time (Dawn / Noon / Dusk / Night) are rolled with it and **fixed for the match**. Random by default; the host may pin any of the four. **Look and sound only**: the one simulation change is a larger flat field, the same size in every world. See [The wider world, weather and time](#the-wider-world-weather-and-time-m17-m18) |
-| Menus | **Full-screen pages over a live joust** (decided at v0.13.7, built M14-M16; M14 built at v0.14.0). nOSS's page framework ported across; flavour names with plain subtitles (RIDE ALONE / THE LISTS / TRAINING YARD / THE ARMORY / THE TINKERER / RAGE QUIT); two bots jousting behind every page; a skippable intro sting; pixel fonts, surface textures, button glyphs and a menu music loop all **generated from numbers in this repo**, extending M12's decision to the UI. Single player: Duel live, Story and Tourney locked (Tourney planned at v0.18.5, live from M20). Online Casual and Online Comp locked until matchmaking (Casual Joust added at v0.16.1). **The lobby room for online and couch play is a page over the arena** (decided at Start M15, built at v0.15.0), not a menu screen the session crosses out of: no scene change between room and match, and the `tests/net` harnesses never meet it. **The Armory reworked at M16** (v0.16.0): one turning rider showcase, unlocks on, knighthood (honorifics and earned titles), up to eight profiles, a profile picked per seat on Squire Up. The flow is [UI_FLOW.md](UI_FLOW.md) |
+| Menus | **Full-screen pages over a live joust** (decided at v0.13.7, built M14-M16; M14 built at v0.14.0). nOSS's page framework ported across; flavour names with plain subtitles (RIDE ALONE / THE LISTS / TRAINING YARD / THE ARMORY / THE TINKERER / RAGE QUIT); two bots jousting behind every page; a skippable intro sting; pixel fonts, surface textures, button glyphs and a menu music loop all **generated from numbers in this repo**, extending M12's decision to the UI. Single player: Duel and Tourney live (the Tourney from v0.20.0), Story locked. Online Casual and Online Comp locked until matchmaking (Casual Joust added at v0.16.1). **The lobby room for online and couch play is a page over the arena** (decided at Start M15, built at v0.15.0), not a menu screen the session crosses out of: no scene change between room and match, and the `tests/net` harnesses never meet it. **The Armory reworked at M16** (v0.16.0): one turning rider showcase, unlocks on, knighthood (honorifics and earned titles), up to eight profiles, a profile picked per seat on Squire Up. The flow is [UI_FLOW.md](UI_FLOW.md) |
 | Offline sessions | **Closed** (decided at v0.13.7, built M14). Duel, Practice, couch play and the attract mode bind to loopback and take no peers: no port on the LAN, no firewall prompt. Only an online host listens. Pausing still keys off peers (`NetClock.is_solo()`), not the port |
 | Bots | **128 built-in knights** (decided at v0.18.5, built M19). Every bot that shoots is a named knight - full mashup, "Ser N0sc0pe the Bold" - with a heraldic device in a muted tone of its lane colour and any camo. The roster is generated from numbers in this repo and committed, so it is **the same on every install and fixed for ever**: name, epithet, device, tier and style. Knights ride wherever a bot does: Duel, the Training Yard, lobby and couch chairs, and the attract joust. Each profile keeps a record against each knight. See [The field and the tourney](#the-field-and-the-tourney-m19-m20) |
-| Tourney | **Single elimination against the field** (decided at v0.18.5, built M20). 4 to 32 entrants, best of 3, a ramp of tiers shifted by a grade, the bots' own matches rolled rather than ridden, and a loss puts you out. One venue for the whole tourney, a season, and a day that goes by from dawn to night. Saved between matches. **Multiplayer later**: one match at a time while everyone watches, bots filling the empty places |
-| Crowd | **Heard and seen, but not in Duel or practice** (decided at v0.18.5, built M20). Generated stands and spectators, and cheers, gasps and groans. Fullest in a tourney and loudest in its final; also online, on the couch and behind the menus. Duel and the Training Yard have no stands and no crowd sound at all; the herald stays everywhere |
+| Tourney | **Single elimination against the field** (decided at v0.18.5, built at v0.20.0). 4 to 32 entrants, best of 3, a ramp of tiers shifted by a grade, the bots' own matches rolled rather than ridden, and a loss puts you out. One venue for the whole tourney, a season, and a day that goes by from dawn to night. Saved between matches. **Multiplayer later**: one match at a time while everyone watches, bots filling the empty places |
+| Crowd | **Heard and seen, but not in Duel or practice** (decided at v0.18.5, built at v0.20.0). Generated stands and spectators, and cheers, gasps and groans. Fullest in a tourney and loudest in its final; also online, on the couch and behind the menus. Duel and the Training Yard have no stands and no crowd sound at all; the herald stays everywhere |
 
 ---
 
@@ -1584,13 +1584,67 @@ What the seam does not promise is streaming, or a world that scrolls. A match's 
   bot_check's numbers (a squire fired ten such rounds in one measuring run). Worth fixing with a
   re-baselined bot_check.
 
-**Left for Start M20:**
+**Settled at Start M20 (v0.20.0, 2026-11-15), and built.** Twelve questions in three rounds.
 
-- the grade bands and the odds
-- the venue names
-- the titles, camos and cups
-- how the ceremony is staged
-- the crowd's look and mix
+- **Lively odds.** A tier apart the favourite wins 70%, two apart 85%, three or more 95%. A style
+  that beats the other's is worth 8 points (Rusher beats Marksman beats Weaver beats Ambusher beats
+  Rusher). About one knight in six comes from a tier just outside the grade's band.
+- **The roster is locked as it is.** The names stand; the 21 Champions took the tourney camos and
+  every other knight kept exactly what it wore at M19. From v0.20.0 it never changes.
+- **Venue names are full mashup**, like the knights: "The County Tourney at N0scope Green". The
+  word tables are drafts in `lines.json` ("venues").
+- **The code is twelve characters in three groups** from 31 that cannot be misread (no 0/O, no
+  1/I/L): "8HZV-XAGY-5ZRH". Eleven carry the setup rows and a 24-bit seed in mixed radix; the
+  twelfth is a check that catches any one character mistyped and any two neighbours swapped.
+- **Eight tourney camos, a horse and a rifle for winning each grade** at any size: Homespun and
+  Hearthwood (Village Fair), Heraldic and Pewter (County), Damask and Silvered (Royal), Gilt and
+  Crowned (King's Joust). In the practice column, muted like every camo, and Champions wear them.
+- **Sixteen cups: the grade is the metal, the size the shape.** Wood, pewter, silver, gold; a cup
+  for a 4, two handles for an 8, a lid for a 16, a tall crowned cup for a 32.
+- **The shelf is a fifth Armory tab, in 3D**: four rows by grade on a wooden shelf, the cups not
+  yet won as dark outlines.
+- **Titles:** Tourney Tryhard (10 entered; whoever held it under the old rule keeps it), Fair
+  Favourite, County Champion, Royal Champion, King's Champion (win that grade), Participation
+  Trophy (out in your first match), Giant Slayer (knock out a Champion), Bracket Buster (win a 32).
+- **The ceremony is in the arena**: the camera orbits the champion's rider, the cup rises over the
+  saddle, fanfare and airhorn, the herald crowns them. A nod to a knight who won it.
+- **The spectators are animated and sided**: they sit, stand, bounce and throw their arms up, and
+  each side of the lists wears its lane's colour, greyed, on its hats.
+- **The crowd loves an underdog**: a cheer for any kill, a gasp at a near miss, a groan for a broken
+  plate, and a roar and the airhorn when the lower tier wins. A person counts as a Hedge Knight.
+- **The crowd is present in the mix**: clear reactions a beat after each event, under the herald and
+  the shots; louder in a tourney, loudest in its final.
+
+**Decided while building, as defaults:**
+
+- **A bot team in a 2v2 is two knights of one tier**, so a team has one rank for the odds.
+- **The day's hours**: 2 rounds ride dawn and night; 3 add 14:00; 4 ride dawn, noon, 16:30 and
+  night; 5 ride dawn, 09:00, 14:00, 19:15 and night. The third-place match rides at the final's.
+  The four new hours are held to the 500 m read by `tools/tourney_check.sh` (section 11).
+- **"Out in the Round of 16"** rather than "top 16 of 16": a first-round exit is everyone.
+
+**How it was built, where it differs from the plan above:**
+
+- **The director lives in `scripts/arena/`** (`TourneyDirector`), not `scripts/tourney/`, which
+  stays plain data. It is at the same fixed path in every arena and wakes only for a tourney.
+- **The tourney record is on the `StatSheet`** (`StatSheet.tourney`, read by `TourneyRecord`), so
+  a tourney title or camo is earned the way every other one is, from the sheet. `progression.json`
+  is version 4; version 3 is kept as `.v3`. The tourney in progress is a separate draft,
+  `progression.tourney.json`, keyed by the first profile it was drawn for.
+- **A couch lineup moves the riders between the local seats**: a match seats its riders as local
+  slots 0 and 1 in its own order (`MatchSim.seat_locals`), the store's seats, names and paint
+  follow, and `SplitscreenManager.set_lineup` gives each window its player's device and hides a
+  benched player's. The tourney addresses its people by profile id, never by seat, and puts the
+  seats back when it leaves.
+- **The stands are past the near wood**, level with the pavilions: the wood is seeded across the
+  whole band beside the rails, so a stand inside it would have trees through it in some world, and
+  keeping trees out would have moved every world's placements.
+- **A round never forms under a tourney page** (`MatchSim.hold_start`): the director starts each
+  match when RIDE or NEXT MATCH is pressed.
+- **The tourney pages size their margins from the page, not the scroll.** `MenuPage._fit` sizes the
+  reading column from the scroll area, whose minimum width includes those margins; in a 64 px
+  headless window the two chased each other until the message queue ran out. Found by a headless
+  tourney run, not by any check of the menus.
 
 ---
 
@@ -1796,8 +1850,9 @@ scripts/
                                 #   BindingsPage (The Reins). M19: BotPickPage,
                                 #   RevealPage, KnightBrowserPage, KnightCard, and
                                 #   the Armory's THE ROLL
-    tourney/                    # planned (M20): the setup tabs, the draw, the
-                                #   bracket, your road and the ceremony
+    tourney/                    # M20: TourneySetupPage (three tabs), the draw,
+                                #   BracketView and its page, your road, the
+                                #   spoils, TourneyCeremony and its CeremonyRig
     pause_menu.gd               # v0.13.1: the menu over a pass. Decides
                                 #   nothing - it collects a choice and emits
                                 #   it. PROCESS_MODE_ALWAYS, because offline the
@@ -1819,7 +1874,12 @@ scripts/
                                 #   title, paint, record, what it keeps and
                                 #   what it has seen
     title_book.gd               # M16: the titles' criteria, in the order the
-                                #   Armory lists them; the words are lines.json's
+                                #   Armory lists them; the words are lines.json's.
+                                #   M20: the tourney's, off the tourney record
+    tourney_record.gd           # M20: entered, won and best by size and grade,
+                                #   the feats, the cups - kept on the StatSheet
+    tourney_store.gd            # M20: the tourney in progress, one a profile,
+                                #   in progression.tourney.json
     bindings.gd                 # M16: remapped controls as overrides on
                                 #   project.godot's, applied to the one action
                                 #   map; a clash swaps
@@ -1853,14 +1913,21 @@ scripts/
     weather.gd                  # M18: rain and snow per view, lightning, the
                                 #   torches and their shadow pool, puddles, fires,
                                 #   the shader globals, transitions
+    world_swap.gd               # M17: a new world behind the veil; from M20 a
+                                #   new sky on the same ground is eased, not built
+    tourney_director.gd         # M20: rides a tourney in one arena - records,
+                                #   rolls, saves, sets the next match up; lineups
+    arena_stands.gd             # M20: the stands and their crowd, as full as
+                                #   the rules' crowd says, outside the dressing
   world/                        # planned (M17): data only, no rendering, so the
                                 #   endless mode can use it without a match -
                                 #   WorldPick, LandscapeParams, and from M18
                                 #   Atmosphere (the clock) and Lightning
-  tourney/                      # planned (M20): data only, no nodes - the
-                                #   config, the draw, the rolls, the day plan
-                                #   and the code - and the director, a node
-                                #   dormant in every arena, like Room
+  tourney/                      # M20: data only, no nodes - TourneyConfig,
+                                #   TourneyCode, TourneyOdds, DayPlan, Venue and
+                                #   Tourney (the draw, the bracket, the rolls,
+                                #   rules_for). The director is a node, so it is
+                                #   scripts/arena/tourney_director.gd
 scenes/
   arena/tournament_grounds.tscn
   rider/{mount.tscn,seat.tscn}  # one horse, and a seat instanced twice into it
@@ -1894,6 +1961,8 @@ resources/
                                 #   byte, so every install has the same field
 shaders/
   camo.gdshader
+  crowd.gdshader                # M20: the spectators sit, stand, bounce and
+                                #   throw their arms up, one MultiMesh a side
   scope_overlay.gdshader
   ui_backdrop.gdshader          # M14: the joust behind a page, blurred and dimmed
   device.gdshaderinc            # M19: a knight's device, on the banner
@@ -1955,11 +2024,13 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M17** | ✅ **Done** (v0.17.0) — The wider world ([The wider world, weather and time](#the-wider-world-weather-and-time-m17-m18)) - four landscapes and three terrains rolled per match from a seed, faceted mountains from the Forge, landmarks that suit the landscape, a shader sky, the road, and a solid flat field one size in every world. The four picks are rules, Random by default, in the lobby room and Custom rules, and the roll is published beside the rules. Also the endless seam's data: `WorldPick`, `LandscapeParams`, `blend`. **Settled at Start M17:** the field reaches 100 m past the rails; the road runs through the ends of the lists and only the endless mode builds it; a pine joins the trees; Landscape and Terrain rows only until M18; one hero landmark in view and two to four far off; hill height rolled per match; the Low preset thins the world | **No edge on screen, measured** by `tools/world_check.sh`. Rays from every rider pose, the scope, the attract cameras and the lobby spectator camera land on ground, hill or mountain below the horizon in all 12 worlds. The same seed builds the same placement hash on two peers, and twice in one process. The raise fits a stated time budget, so a rematch does not hitch. The Forge's new models regenerate byte for byte, and the palette test covers every landscape. Every `tests/net` check passes with the larger field, A/B against v0.16.3. `tools/world_shots.sh` shoots the 12 worlds from several views, **and the shots are looked at**. `perf_check` measures the vista against `--greybox`; the Deck number is still owed — verified: `tools/world_check.sh`, four sections. **73 camera poses in each of the 12 worlds** - a rider's third person at the start, the crossing and the rail's end looking ahead, aside and behind, level and raised; the scope at the opening pass ahead and aside; the attract joust's four set-ups at three moments of a pass (the lobby's spectator rides the same rig); and the menu's still - are rendered against a magenta sky with the fog off, and **0 of 876 frames shows a pixel of sky below the horizon**. The instrument was broken on purpose to prove it can fail: with no rim and land stopping at 2 km it counts 7,629 escaped pixels. Every world plans identically twice from one seed and differently from the next; two real processes, the host pinning the Moor's Bowl, print **the same placement hash** (558 placements). The field is 224 m by 900 m, flat in every world and exactly the box a shot stops on. A world computes in at most **129 ms on a worker** behind the veil and stops the frame for at most **16 ms** to go up, against budgets of 400 and 40; the Low preset draws fewer instances in every world. The road runs 24 km through the ends of the lists, 26 m clear of the lane beside them, never steeper than 14%, and no match's world has one. 24 generated props regenerate byte for byte (12 new), and so does every figure, regenerated because **the Forge's normals were inside out from M12** (found by a render; fixed). The palette test reads every landscape's ground, farmland, rock, snow and winter colours and the noon sky. `tools/run_tests.sh` passes in every section on v0.17.0 as it does on v0.16.3 in a worktree: 196 scripts, 673 gdUnit4 cases (32 new), every multi-process check at every latency. `tools/world_shots.sh` shot the 12 worlds from eight views as contact sheets, **and they were looked at**: they found the land drawn half again too bright (vertex colours read as linear), the Valley's hills standing off the field like a wall, the hero landmarks too small to read from the saddle, and blocky clouds through the scope - none of which any check could see. `perf_check` on an RTX 3080 at 1280x800: one view 0.38 ms of GPU against 0.33 for `--greybox`, two views 0.59 against 0.45, the menu 0.22 against 0.14; draw calls 177 / 335 / 341 against 66 / 113 / 89. **The Deck number is still owed** |
 | **M18** | ✅ **Done** (v0.18.0) — Time and weather - Dawn, Noon, Dusk and Night on a continuous clock, the sun across the lane; Clear, Rain, Storm and Snow. A moonlit night with glowing banners and torches that throw flickering shadows, and a winter scene. Lightning on a shared schedule; scope drops, sway, wet ground and weather-aware impacts; the new beds and thunder. Weather effects and Torch shadows settings, with reduced flashing reaching the lightning. The conditions shown in the room, Discord, pause and results. Smooth transitions for the endless seam. **Settled at Start M18:** fog thickened a little and capped; how hard it falls rolled per match; torches every 50 m down both rails; fixed hours; lightning every 20-40 s at any time; a struck tree burns, then smoulders; snow on every top; horse breath, hoof spray and torch embers | **A rider reads at 500 m in all 16 combinations, measured** by `tools/weather_check.sh`. Every weather and time builds. A rider at 500 m is rendered in each, and its lane colour clears a stated contrast floor against what is behind it. The lightning schedule is the same on two peers and in a killcam replay. The cue log carries the new beds, and the settings survive a restart (`menu_check`). The palette test passes for every preset. `tools/weather_shots.sh` shoots all 16, **and the shots are looked at**. `perf_check` gains a storm-at-night arm; the Deck number is still owed — verified: `tools/weather_check.sh`, five sections. **Every hour in every weather at every intensity builds** (48), none fogging past the cap; 28 torches, lit at dawn, dusk, night and in storms; 61 near strikes in 400 slots, none in the lane; a struck tree burns, smoulders and goes out; thunder plays once a landed strike and never in a replay; the endless seam's transition arrives. **Two real processes print the same lightning schedule.** Five real matches' cue logs carry their beds (birdsong at a clear dawn, crickets at night, rain, the storm, the snow's hush in place of the wind, the torches' crackle). **The far rider at 500 m keeps at least 70% of its clear-noon contrast in all 16 combinations at the heaviest fall** - worst 74% (a dawn storm, through the scope) and 82% (noon rain, at the hip); at night the glowing banner reads 1.7 to 5.7 times better than at noon. A storm at night ridden to a kill: **402 killcam frames, every one reading the replay's tick and drawing that tick's flash**, and no thunder replayed. `menu_check` walks the two new settings by pad and reads them back after a restart; the palette test reads every hour, weather and intensity. `tools/weather_shots.sh` shot all 16 from seven views, **and they were looked at**: they found white clouds on a black night, puddles like paper, white flames and torch views that framed no torch, none of which a check could see. `perf_check`: a storm at night costs 0.10 ms of GPU at one view and 0.18 at two on an RTX 3080. **The Deck number is still owed** - paid at v0.18.1 (Rendering & Deck budget) |
 | **M19** | ✅ **Done** (v0.19.0) — The field ([The field and the tourney](#the-field-and-the-tourney-m19-m20)) - six tiers (Page, Squire, Hedge Knight, Knight, Banneret, Champion) and four riding styles layered over them (Rusher, Marksman, Ambusher, Weaver); 128 built-in named knights with heraldic devices and camos, generated and committed. Named knights in every mode a bot rides; tier and style pickers and CHOOSE KNIGHT; a record against each knight per profile (`progression.json` version 3); the Armory's THE ROLL; Discord names a knight | **Every style rides like itself, measured** by `tools/field_check.sh`. The roster regenerates byte for byte, with unique names and devices. `bot_check`'s plain arms are unchanged from v0.18.4, and the six tiers never fall down the order. One real match per style: the Rusher rides fastest, at least half the Marksman's shots are past 400 m, at least 40% of the Ambusher's come in the turnaround, the Weaver spreads widest, and no style touches an accuracy column. Three processes at 80 ms / 5% print the same knights, and a SIGKILLed host's successor keeps them. A pad walk lands a Duel by tier and style and by CHOOSE KNIGHT, and a version 2 save migrates to 3. A rider with the boldest device still reads at 500 m (70% of clear noon). `tools/menu_shots.sh` shoots the pickers, THE ROLL and the banners, **and the shots are looked at** |
-| **M20** | The tourney ([The field and the tourney](#the-field-and-the-tourney-m19-m20)) - Ride Alone's TOURNEY goes live: a setup page in three tabs; a single-elimination draw of 4 to 32 against the field on four grades; best of 3, with an optional best-of-5 final and third-place match; the bots' own matches rolled; one venue with a season and Through the day, the weather changed without a rebuild; the herald calling each match; the animated bracket page, your road and the ceremony; save and resume, YIELD and WITHDRAW; couch entrants; the tourney code; record, titles, camos and the trophy shelf. The crowd, heard and seen, everywhere but Duel and practice | **A tourney rides to its end in one arena, measured** by `tools/tourney_check.sh`. A code gives the same draw twice and in two processes; the ramp never falls over 1,000 draws per grade; the odds land within 3 points over 10,000 rolls. A 4-entrant tourney is ridden end to end: the ground never changes and no second world is computed, the weather and hour follow the plan, two storms do not share a bolt, and the save is written after every match. RESUME after a SIGKILL carries on at the same digest; WITHDRAW restarts 0-0, and YIELD gives a placing. A couch pair meet in a split duel, and a benched player earns nothing. **A rider reads at 500 m at every new hour in every weather.** No crowd in Duel or the Yard, louder in the final, the same on both peers. New models and sounds regenerate byte for byte; every `tests/net` check passes A/B against M19; the setup, the brackets at 4 to 32, scouting, your road, the ceremony and the shelf are shot **and looked at**. `perf_check` gains a tourney crowd arm; the Deck number is still owed |
+| **M20** | ✅ **Done** (v0.20.0) — The tourney ([The field and the tourney](#the-field-and-the-tourney-m19-m20)) - Ride Alone's TOURNEY goes live: a setup page in three tabs; a single-elimination draw of 4 to 32 against the field on four grades; best of 3, with an optional best-of-5 final and third-place match; the bots' own matches rolled; one venue with a season and Through the day, the weather changed without a rebuild; the herald calling each match; the animated bracket page, your road and the ceremony; save and resume, YIELD and WITHDRAW; couch entrants; the tourney code; record, titles, camos and the trophy shelf. The crowd, heard and seen, everywhere but Duel and practice | **A tourney rides to its end in one arena, measured** by `tools/tourney_check.sh`. A code gives the same draw twice and in two processes; the ramp never falls over 1,000 draws per grade; the odds land within 3 points over 10,000 rolls. A 4-entrant tourney is ridden end to end: the ground never changes and no second world is computed, the weather and hour follow the plan, two storms do not share a bolt, and the save is written after every match. RESUME after a SIGKILL carries on at the same digest; WITHDRAW restarts 0-0, and YIELD gives a placing. A couch pair meet in a split duel, and a benched player earns nothing. **A rider reads at 500 m at every new hour in every weather.** No crowd in Duel or the Yard, louder in the final, the same on both peers. New models and sounds regenerate byte for byte; every `tests/net` check passes A/B against M19; the setup, the brackets at 4 to 32, scouting, your road, the ceremony and the shelf are shot **and looked at**. `perf_check` gains a tourney crowd arm; the Deck number is still owed |
 
 M12 and M13 replace M11's CC0 packs rather than revising them, and deliberately inherit its instruments: the fit discipline, the four thresholds in `tools/pageant_report.gd` and the `--greybox` A/B all carry over unchanged, which is what makes the swap measurable rather than a matter of taste.
 
 M17 and M18 split the world from its weather (settled at v0.16.3) for the same reason M12 and M13 split. M17 carries the risk: a world that hides its edge from every camera and is rebuilt live without a hitch. M18 lights it. **M17 is built (v0.17.0), and so is M18 (v0.18.0).**
+
+**M20 is built (v0.20.0)**: its done-when is `tools/tourney_check.sh`, and the pages are shot by `tools/tourney_shots.sh`. Two things it measures differently from the row above: the ride runs a pilot (plain Champion bots in the person's chairs, `--tourney-pilot`), since nobody is at the keys; and "a couch pair meet in a split duel" is checked as both seated and splitscreen, not ridden to its end - two idle riders never end a round. What was settled at Start M20 is in [The field and the tourney](#the-field-and-the-tourney-m19-m20).
 
 M19 and M20 split the field from the tourney (settled at v0.18.5). The knights reach every mode, so they stand on their own and are checked on their own before a bracket is drawn from them. M19 carries the risk to the netcode: knight ids on the wire and styles under rollback. M20 carries most of the new pages, and the crowd. **M19 is built (v0.19.0)**: its done-when is `tools/field_check.sh`, with two changes to how it measures. The ladder is measured against a rider that keeps its line, since bots aim where a rider is and bot_check's square-wave strafe made one tier's cadence miss every head. "In the turnaround" became "at a back", once the horses have crossed. What was settled at Start M19 is in [The field and the tourney](#the-field-and-the-tourney-m19-m20).
 

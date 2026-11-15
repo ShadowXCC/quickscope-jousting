@@ -87,6 +87,7 @@ ARMS=(
 	"two-views-night-notorch|0|${TWO[*]} ${NIGHT[*]} --torch-shadows=off"
 	"two-views-storm|0|${TWO[*]} ${STORM[*]}"
 	"two-views-storm-reduced|0|${TWO[*]} ${STORM[*]} --weather-fx=reduced"
+	"two-views-tourney|0|${TWO[*]} ${STORM[*]} --crowd=final"
 	"one-view-shipped|60|${ONE[*]} ${NOON[*]} --profile-shipped"
 	"two-views-shipped|60|${TWO[*]} ${NOON[*]} --profile-shipped"
 	"menu-shipped|60|MENU --profile-shipped"

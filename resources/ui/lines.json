@@ -481,6 +481,7 @@
 		"bad_code": "That code does not read. Check it and try again.",
 		"good_code": "Code read: %s.",
 		"needs_second": "This tourney has a second player. Claim a device to ride on.",
+		"vs_couch": "vs the couch",
 		"still_in": "Still in it",
 		"placed_1": "Champion",
 		"placed_2": "Runner-up",

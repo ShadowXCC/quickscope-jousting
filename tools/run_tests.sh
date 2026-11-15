@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, the Discord check, gdUnit4 unit tests, the
+# Runs every check: scripts compile, the Discord check, the M20 tourney check, gdUnit4 unit tests, the
 # pause check, the M14 menu check, the M15 room check, the M17 world check, the M11 pageant check,
 # the M9 migration check, the M8 armory check,
 # the M7 bot check, the
@@ -114,6 +114,15 @@ step "M19 field check: the 128 knights, six tiers, four styles, agreed across a 
 verdict="$(tools/field_check.sh 2>&1 | tail -1 | grep -E "field check: (PASS|FAIL)")"
 echo "$verdict"
 [[ "$verdict" == *PASS* ]] || failed+=("field check")
+sleep 3
+
+step "M20 tourney check: a tourney rides to its end in one arena, measured"
+# v0.20.0. About twenty minutes: the numbers off tools/tourney_report.tscn, piloted rides to the end,
+# a SIGKILL and a RESUME, WITHDRAW and YIELD, a couch pair and a bench, the crowd by mode and on two
+# peers, the art and sounds byte for byte, and (windowed) the read at the day's new hours.
+verdict="$(tools/tourney_check.sh 2>&1 | tail -1 | grep -E "tourney check: (PASS|FAIL)")"
+echo "$verdict"
+[[ "$verdict" == *PASS* ]] || failed+=("tourney check")
 
 step "M13 ground check: the ground is generated, placed, desaturated and bare"
 # M13's done-when, for the half a harness can answer. The other half is a

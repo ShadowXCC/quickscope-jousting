@@ -39,8 +39,6 @@ const CLOTHES: Array[Color] = [
 	Color(0.36, 0.33, 0.25), Color(0.30, 0.32, 0.30), Color(0.40, 0.35, 0.30),
 	Color(0.28, 0.27, 0.30), Color(0.45, 0.40, 0.34), Color(0.34, 0.36, 0.33),
 ]
-## A face, under the hat.
-const SKIN := Color(0.62, 0.50, 0.40)
 
 
 ## Where the stands stand, for a lane [param half] long and [param width] wide: one beside each
@@ -87,7 +85,7 @@ static func hat_for(lane: int) -> Color:
 
 ## Every colour the crowd is drawn in, for the palette test.
 static func colours() -> Dictionary:
-	var out := {"skin": SKIN, "hat.a": hat_for(RailsPath.LANE_A), "hat.b": hat_for(RailsPath.LANE_B)}
+	var out := {"hat.a": hat_for(RailsPath.LANE_A), "hat.b": hat_for(RailsPath.LANE_B)}
 	for i in CLOTHES.size():
 		out["clothes.%d" % i] = CLOTHES[i]
 	return out
