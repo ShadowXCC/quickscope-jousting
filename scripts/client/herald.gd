@@ -97,7 +97,34 @@ func _on_local_rider_assigned(rider: Rider, p_slot: int) -> void:
 
 
 func _on_round_started(number: int) -> void:
-	say("ROUND %d — TO THE LISTS" % number, SoundBank.HORN_SHORT, Weight.PHASE)
+	# The first round calls the knights riding against you, by name (M19, decided at Start M19:
+	# the herald names them at the start, and nothing on the HUD after that).
+	var call := knight_call() if number == 1 else ""
+	say(call if call != "" else "ROUND %d — TO THE LISTS" % number, SoundBank.HORN_SHORT,
+		Weight.PHASE)
+
+
+## "SER N0SC0PE THE BOLD — KNIGHT, RUSHER": the knights in the chairs across from this view's
+## rider, or empty when there are none (a person, a plain bot, or nobody seated here). Two knights
+## on one horse are called by name alone, so the line still fits.
+func knight_call() -> String:
+	if _sim == null or _sim.rules == null or _rider == null:
+		return ""
+	var across: Array[Knight] = []
+	for target: int in SeatTable.TARGETS:
+		if Hitboxes.lane_of_target(target) == _mine() \
+				or _sim.seats.peer_of(target) != MatchSim.BOT_PEER_ID:
+			continue
+		var k := _sim.rules.knight_for(target)
+		if k != null:
+			across.append(k)
+	if across.is_empty():
+		return ""
+	if across.size() == 1:
+		var k := across[0]
+		return "%s — %s, %s" % [k.full_name().to_upper(), Knight.tier_word(k.tier).to_upper(),
+			k.style_key().to_upper()]
+	return " & ".join(across.map(func(k: Knight) -> String: return k.full_name().to_upper()))
 
 
 func _on_round_ended(winner_lane: int, wins: Dictionary) -> void:

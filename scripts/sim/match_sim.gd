@@ -1247,6 +1247,11 @@ func _seat_loadout(target: int) -> Loadout:
 	var list: Variant = _declared.get(peer_id, null)
 	if list is Array and slot >= 0 and slot < (list as Array).size():
 		return (list as Array)[slot] as Loadout
+	# A knight wears its own camo (M19), on this same deferred path as everyone's paint.
+	if peer_id == BOT_PEER_ID and rules != null:
+		var k := rules.knight_for(target)
+		if k != null:
+			return k.loadout()
 	return Loadout.starter()
 
 
@@ -2678,6 +2683,8 @@ func fill_bot_lane() -> int:
 	var target := seats.free_seat(rules.team_size)
 	if target < 0:
 		return -1
+	if not rules.chair_bots.has(target):
+		_name_the_bot(target, rules.bot_key)
 	_claim_seat(target, BOT_PEER_ID)
 	_publish_assignment()
 	return Hitboxes.lane_of_target(target)
@@ -2774,16 +2781,48 @@ func set_rules(new_rules: MatchRules) -> void:
 func seat_bot(target: int, key: String) -> bool:
 	if not NetClock.is_server or not TARGETS.has(target) or not _seat_is_offered(target):
 		return false
-	if not BotDifficulty.KEYS.has(key) or not seating_open:
+	if not MatchRules.is_bot_key(key) or not seating_open:
+		return false
+	if Roster.is_id(key) and not Roster.has(key):
 		return false
 	var occupant := seats.peer_of(target)
 	if occupant != SeatTable.NOBODY and occupant != BOT_PEER_ID:
 		return false
 	rules.chair_bots[target] = key
+	_name_the_bot(target, key)
 	if occupant != BOT_PEER_ID:
 		_claim_seat(target, BOT_PEER_ID)
 	_publish_assignment()
 	return true
+
+
+## Draws a knight for a chair (M19), when the menus asked for named knights: called with a
+## [enum BotDifficulty.Tier], a style (-1 for any) and the ids already riding, it returns a knight's
+## id. Boot sets it so the draw favours knights the host's seat 1 has not met; left unset, every
+## matching knight is as likely.
+static var knight_drawer := Callable()
+
+
+## Turn [param key], a tier, into a named knight in [param target]'s chair, if the rules ask for
+## knights (M19). Host only. The id goes in [member MatchRules.chair_bots], so it travels with the
+## rules and a migration successor rides on with the same knights.
+func _name_the_bot(target: int, key: String) -> void:
+	if rules.bot_style == "" or not MatchRules.is_duel_tier(key):
+		return
+	var tier: int = (BotDifficulty.KEYS[key] as Array)[1]
+	var style := BotStyle.from_name(rules.bot_style)
+	var riding: Array = []
+	for other: int in rules.chair_bots:
+		if other != target:
+			riding.append(String(rules.chair_bots[other]))
+	var id := ""
+	if knight_drawer.is_valid():
+		id = String(knight_drawer.call(tier, style, riding))
+	else:
+		var k := Roster.draw(tier, style, null, Callable(), riding)
+		id = k.id if k != null else ""
+	if Roster.has(id):
+		rules.chair_bots[target] = id
 
 
 ## Take the bot out of [param target]. Host only; a person's chair is not the host's to empty.

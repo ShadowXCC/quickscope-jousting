@@ -54,3 +54,13 @@ func _on_loadouts_published(_table: Dictionary) -> void:
 			# The primary's choice. See MountView.paint for why it is that chair
 			# and not the second's.
 			dress.paint(_sim.loadout_of(Hitboxes.target_id(lane, 0)))
+			# And the banner's device (M19): the primary's knight's, if a knight is in that chair.
+			dress.blazon(device_of(_sim, Hitboxes.target_id(lane, 0)))
+
+
+## The device a chair's banner carries (M19): its knight's, or none for a person or a plain bot.
+static func device_of(sim: MatchSim, target: int) -> int:
+	if sim == null or sim.rules == null or sim.seats.peer_of(target) != MatchSim.BOT_PEER_ID:
+		return Heraldry.NONE
+	var k := sim.rules.knight_for(target)
+	return k.device if k != null else Heraldry.NONE

@@ -28,7 +28,7 @@ const FILE := "user://progression.json"
 ## file is migrated on [method open] - see [method _migrate_v1] - and a copy of it is kept beside
 ## the new one as [code]progression.json.v1[/code], once, because a migration is the one write
 ## that rewrites the whole record.
-const VERSION := 2
+const VERSION := 3
 
 var path := FILE
 var unlocks := UnlockRules.new()
@@ -91,6 +91,12 @@ func open() -> Error:
 		print("[progression] migrated %s from version %d to %d" % [path, loaded_version, VERSION])
 	else:
 		_apply(data)
+		if loaded_version == 2:
+			# Version 3 (M19) only adds the record against the field, which a version 2 profile
+			# reads as empty. The old file is kept beside it, as M16 kept version 1's.
+			_keep_old(text, 2)
+			_dirty = true
+			print("[progression] migrated %s from version 2 to %d" % [path, VERSION])
 	return OK
 
 
@@ -217,6 +223,14 @@ func title_of(slot: int) -> StringName:
 
 func set_profile_name(slot: int, value: String) -> void:
 	rename(seated(slot).id, value)
+
+
+func note_knight(slot: int, id: String, field: String) -> void:
+	var p := seated(slot)
+	if p == null:
+		return
+	p.note_knight(id, field)
+	_dirty = true
 
 
 func is_unlocked(slot: int, id: StringName) -> bool:
@@ -529,12 +543,18 @@ static func _number_of(id: String) -> int:
 ## The version 1 file, copied beside the new one before the migration rewrites it. Once: a
 ## later migration of a restored backup must not overwrite the first keepsake.
 func _keep_v1(text: String) -> void:
-	var keep := path + ".v1"
+	_keep_old(text, 1)
+
+
+## The version [param version] file, kept as [code].v<version>[/code] before a migration rewrites
+## it. Once, for the same reason as version 1's.
+func _keep_old(text: String, version: int) -> void:
+	var keep := path + ".v%d" % version
 	if FileAccess.file_exists(keep):
 		return
 	var out := FileAccess.open(keep, FileAccess.WRITE)
 	if out == null:
-		push_warning("[progression] could not keep a copy of the version 1 save at %s" % keep)
+		push_warning("[progression] could not keep a copy of the version %d save at %s" % [version, keep])
 		return
 	out.store_string(text)
 	out.close()

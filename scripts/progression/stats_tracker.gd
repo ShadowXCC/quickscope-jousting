@@ -240,7 +240,35 @@ func _on_match_ended(winner_lane: int, _wins: Dictionary) -> void:
 		_add(slot, StatSheet.MATCHES_PLAYED)
 		if rider.lane == winner_lane:
 			_add(slot, StatSheet.MATCHES_WON)
+		_note_knights(slot, rider.lane, winner_lane)
 	_save()
+
+
+## The record against the field (M19): every knight in a chair this match, met or ridden beside,
+## and beaten or lost to. Once a match, like the matches played.
+func _note_knights(slot: int, lane: int, winner_lane: int) -> void:
+	if _store == null or _sim.rules == null:
+		return
+	for target: int in SeatTable.TARGETS:
+		if _sim.seats.peer_of(target) != MatchSim.BOT_PEER_ID:
+			continue
+		var k := _sim.rules.knight_for(target)
+		if k == null:
+			continue
+		for field: String in knight_fields(lane, Hitboxes.lane_of_target(target), winner_lane):
+			_store.note_knight(slot, k.id, field)
+
+
+## What a match with a knight in lane [param theirs] adds to the record of a rider in lane
+## [param mine]. Static and pure, for the unit test.
+static func knight_fields(mine: int, theirs: int, winner_lane: int) -> Array[String]:
+	if mine == theirs:
+		return ["with"]
+	if winner_lane == mine:
+		return ["met", "beaten"]
+	if winner_lane == theirs:
+		return ["met", "lost"]
+	return ["met"]
 
 
 ## A rematch is a new match, so the ledger starts again - but whatever the last

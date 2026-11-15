@@ -84,5 +84,11 @@ func flush() -> Error:
 
 
 ## Whether [param id] is owned. See [UnlockRules].
+## Add one to [param field] ("met", "beaten", "lost", "with") of local slot [param slot]'s record
+## against knight [param id] (M19). Saved with the next [method flush].
+func note_knight(_slot: int, _id: String, _field: String) -> void:
+	pass
+
+
 func is_unlocked(_slot: int, _id: StringName) -> bool:
 	return true

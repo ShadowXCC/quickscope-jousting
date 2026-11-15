@@ -13,8 +13,8 @@ extends GdUnitTestSuite
 ## repeatable or a tier that looked harder than another was a tier that got
 ## luckier, and the comparison in tools/bot_check.sh would be measuring a seed.
 
-const TIERS := [BotDifficulty.Tier.SQUIRE, BotDifficulty.Tier.KNIGHT,
-	BotDifficulty.Tier.CHAMPION]
+## The whole ladder, weakest first (M19: six tiers).
+const TIERS := BotDifficulty.ORDER
 
 var _rifle: RifleTuning
 

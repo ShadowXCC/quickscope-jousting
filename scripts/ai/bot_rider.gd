@@ -230,7 +230,9 @@ func _drive_mobile(tick: int) -> void:
 	var wanted := lerpf(bot.weave_near, bot.weave_far,
 		0.5 + 0.5 * sin(TAU * seconds / bot.weave_period))
 	input.strafe = clampf((wanted - rider.lateral) * 0.8, -1.0, 1.0)
-	input.throttle = 0.6 * sin(TAU * seconds / bot.throttle_period)
+	# M2's pace for a plain bot (cruise 0, swing 0.6); a style moves the centre and the swing (M19).
+	input.throttle = clampf(bot.cruise_throttle
+		+ bot.throttle_swing * sin(TAU * seconds / bot.throttle_period), -1.0, 1.0)
 	input.lean = clampf((bot.weave_far - wanted)
 		/ maxf(0.001, bot.weave_far - bot.weave_near), 0.0, 1.0) * bot.cover_skill
 	input.scope = false
@@ -272,7 +274,15 @@ func _drive_duellist(tick: int) -> void:
 		_release()
 		input.scope = false
 
-	if _attempt_tick >= 0:
+	if _attempt_tick >= 0 and bot.weaves_scoped:
+		# A weaver keeps weaving with the scope up (M19): hard to pin down, and slow to settle its
+		# own shot, which is the trade the style is. The aim and the scope above are kept.
+		var scoped := input.scope
+		_drive_mobile(tick)
+		input.scope = scoped
+		input.aim_yaw = _aim.x + error.x
+		input.aim_pitch = _aim.y + error.y
+	elif _attempt_tick >= 0:
 		# Settling for the shot: braking is worth about two thirds of the sway
 		# amplitude, and costs closing speed. How much of that trade a bot takes
 		# is the tier's (see BotDifficulty.steady_skill).
@@ -382,7 +392,9 @@ func maybe_fire(tick: int) -> bool:
 ## would not read as a weak bot, it would read as a broken one.
 func _would_take_the_shot(tick: int, origin: Vector3, point: Vector3,
 		range_m: float, wanted: Vector2) -> bool:
-	if not bot.will_fire_at(range_m):
+	if not bot.fires() or range_m > _reach(tick):
+		return false
+	if not _fires_on_this_pass(tick) or _holding_for_the_turn(tick):
 		return false
 	if sim != null and not sim.can_fire(rider, tick):
 		return false
@@ -398,6 +410,38 @@ func _would_take_the_shot(tick: int, origin: Vector3, point: Vector3,
 func _release() -> void:
 	_attempt_tick = -1
 	_noticed_tick = -1
+
+
+## How far out this bot will shoot at [param tick]. Its tier's range, unless it is an ambusher
+## (M19): short in the charge, long in the turnaround, where a back is turned.
+func _reach(tick: int) -> float:
+	if not bot.holds_for_turn:
+		return bot.engage_range_m
+	if _in_the_turn(tick):
+		return bot.engage_range_m * BotStyle.TURN_REACH
+	return bot.engage_range_m * BotStyle.CHARGE_REACH
+
+
+func _in_the_turn(tick: int) -> bool:
+	return rider != null and rider.flow != null \
+		and rider.flow.phase_at(tick) == RoundFlow.PHASE_TURN
+
+
+## Whether this pass is one it fires on at all (M19: the page's "close passes only").
+func _fires_on_this_pass(tick: int) -> bool:
+	if bot.max_pass_m <= 0.0 or sim == null or sim.layout == null or rider.flow == null:
+		return true
+	return sim.layout.separation_for_pass(rider.flow.pass_at(tick)) <= bot.max_pass_m + 0.5
+
+
+## Whether an ambusher is keeping its last round for the turnaround (M19). Free ammunition has no
+## last round, so it holds nothing back.
+func _holding_for_the_turn(tick: int) -> bool:
+	if not bot.holds_for_turn or _in_the_turn(tick) or sim == null:
+		return false
+	if sim.ammo_is_free() or rider.mount == null or rider.mount.rifle == null:
+		return false
+	return rider.mount.rifle.ammo <= 1
 
 
 # --- Reading the world ---

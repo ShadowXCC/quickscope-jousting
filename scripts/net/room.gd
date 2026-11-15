@@ -247,7 +247,11 @@ func title_of(target: int) -> String:
 	if sim == null:
 		return ""
 	var peer := sim.seats.peer_of(target)
-	if peer == MatchSim.BOT_PEER_ID or peer == SeatTable.NOBODY:
+	if peer == MatchSim.BOT_PEER_ID:
+		# A knight's tier and style sit where a person's title goes (M19): "Knight · Rusher".
+		var k := sim.rules.knight_for(target)
+		return k.label() if k != null else ""
+	if peer == SeatTable.NOBODY:
 		return ""
 	var m := member_by_peer(peer)
 	var slot := sim.seats.slot_of(target)
@@ -258,7 +262,11 @@ func title_of(target: int) -> String:
 	return String(titles[slot]) if slot < titles.size() else ""
 
 
+## What a bot's chair is called: a knight's full name (M19), or "Knight (bot)" for a plain bot.
 static func bot_label(key: String) -> String:
+	var named := Roster.name_of(key)
+	if named != "":
+		return named
 	return "%s (bot)" % key.capitalize()
 
 

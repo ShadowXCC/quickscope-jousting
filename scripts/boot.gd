@@ -233,6 +233,9 @@ func _ready() -> void:
 		_start_profiler()
 	_open_store()
 	_open_settings()
+	# The field (M19), read once here so nothing on a match's startup path has to.
+	Roster.load_roster()
+	MatchSim.knight_drawer = draw_knight
 	_refresh()
 	print("\n".join(_report()))
 	_label.visible = false
@@ -250,6 +253,16 @@ func _ready() -> void:
 	else:
 		_join(_join_address)
 
+
+
+## A knight for a chair (M19): of [param tier] and [param style] (-1 any), not one in
+## [param avoid], favouring knights seat 1's profile has not met (decided at Start M19). See
+## [member MatchSim.knight_drawer].
+func draw_knight(tier: int, style: int, avoid: Array = []) -> String:
+	var profile: Profile = _store.seated(0) if _store != null else null
+	var met := func(id: String) -> bool: return profile != null and profile.has_met(id)
+	var k := Roster.draw(tier, style, null, met, avoid)
+	return k.id if k != null else ""
 
 
 ## Open the record.
@@ -587,7 +600,10 @@ func _parse_args() -> String:
 				Hitboxes.SEATS_PER_MOUNT)
 		elif arg.begins_with("--bot="):
 			var bot_key := arg.split("=", true, 1)[1].strip_edges().to_lower()
-			if not BotDifficulty.KEYS.has(bot_key):
+			if Roster.is_id(bot_key) and Roster.has(bot_key):
+				# A knight by id (M19): "--bot=k042".
+				_rules.bot_key = bot_key
+			elif not BotDifficulty.KEYS.has(bot_key):
 				# Named rather than ignored, for the reason an unknown --ammo is:
 				# quietly practising against a different opponent from the one
 				# asked for is how a tier comparison measures nothing.
@@ -595,6 +611,15 @@ func _parse_args() -> String:
 					bot_key, ", ".join(BotDifficulty.KEYS.keys())])
 			else:
 				_rules.bot_key = bot_key
+		elif arg.begins_with("--style="):
+			# Named knights for the tier's chairs (M19): "random" or a style. Without it a tier key
+			# is a plain bot, which is what every harness rides.
+			var style := arg.split("=", true, 1)[1].strip_edges().to_lower()
+			if style == "random" or BotStyle.PICKS.has(BotStyle.from_name(style)):
+				_rules.bot_style = style
+			else:
+				push_error("[boot] unknown --style=%s; expected random, %s" % [style,
+					", ".join(BotStyle.PICKS.map(func(st: int) -> String: return BotStyle.name_of(st)))])
 		elif arg.begins_with("--landscape=") or arg.begins_with("--terrain=") \
 				or arg.begins_with("--weather=") or arg.begins_with("--time="):
 			_world_flag(arg)

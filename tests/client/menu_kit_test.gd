@@ -88,12 +88,18 @@ func test_the_breadcrumb_uses_the_plain_names() -> void:
 
 
 func test_every_tile_has_words_in_lines_json() -> void:
-	for id: String in ["ride_alone", "lists", "yard", "armory", "tinkerer", "rage_quit", "duel",
+	# The tiers are DUEL_KEYS (M19), so a seventh tier is checked without touching this list; so
+	# are the styles.
+	var ids: Array = ["ride_alone", "lists", "yard", "armory", "tinkerer", "rage_quit", "duel",
 			"long_ride", "tourney", "couch", "open_field", "casual", "ranked", "host", "join", "pell",
-			"moving", "spar", "custom", "squire", "knight", "champion", "ride", "host_go",
+			"moving", "spar", "custom", "ride", "host_go",
 			"join_go", "couch_next", "resume", "leave", "ready", "unready", "start", "leave_room",
 			"close_room", "fill_bots", "kick", "chat", "to_room", "ride_again", "change_setup",
-			"main_menu", "watch"]:
+			"main_menu", "watch", "style_random", "choose_knight", "choose_chair"]
+	ids.append_array(BotDifficulty.DUEL_KEYS)
+	for style: int in BotStyle.PICKS:
+		ids.append(BotStyle.name_of(style))
+	for id: String in ids:
 		var words := Lines.label(id)
 		# A missing label reads as its key and no subtitle (Lines.label), so the subtitle is what
 		# says the line is really there.

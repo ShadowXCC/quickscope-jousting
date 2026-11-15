@@ -107,6 +107,16 @@ const MODE_KEYS := {
 ## choices rather than two crossed dimensions. See [constant BotDifficulty.KEYS].
 @export var bot_key := "mobile"
 
+## Whether a chair a bot fills with a tier is given a named knight, and of which style (M19):
+## empty for a plain tier bot, [code]"random"[/code], or a [BotStyle] name.
+##
+## [b]Empty is the default, and it is what every harness rides[/b]: a tier key on the command line
+## is a plain bot, so no check's numbers moved at M19. Every menu sets it, because a bot in a menu's
+## match is always a named knight (docs/UI_FLOW.md §4.2). The host turns tier and style into a
+## knight when it seats the bot ([method MatchSim.seat_bot]) and puts the knight's id in
+## [member chair_bots], so a migration successor rides on with the same knights.
+@export var bot_style := ""
+
 ## Whether the standing dummies are on the line (M7).
 ##
 ## Separate from [member bot_key] because they answer a different question: a bot
@@ -130,7 +140,8 @@ const MODE_KEYS := {
 @export var free_ammunition := false
 
 ## Which bot sits in which chair, when the host has said (M15, docs/UI_FLOW.md §4.9): target id
-## -> a [BotDifficulty] key. A chair not in here that a bot fills gets [member bot_key].
+## -> a [BotDifficulty] key, or from M19 a knight's id ("k042"). A chair not in here that a bot
+## fills gets [member bot_key].
 ##
 ## [b]A rule, so it travels the way [member bot_key] does[/b] - with the seat mapping, to every
 ## peer - and survives a migration for nothing: a successor already holds the rules it was last
@@ -192,6 +203,22 @@ func bot_for(target: int) -> BotDifficulty:
 
 func bot_key_for(target: int) -> String:
 	return String(chair_bots.get(target, bot_key))
+
+
+## Whether [param key] is something a chair can hold: a [BotDifficulty] key or a knight's id. A
+## shape check for the id, which reads nothing (see [method Roster.is_id]).
+static func is_bot_key(key: String) -> bool:
+	return BotDifficulty.KEYS.has(key) or Roster.is_id(key)
+
+
+## Whether [param key] is a tier that shoots back, which a knight can be drawn for.
+static func is_duel_tier(key: String) -> bool:
+	return BotDifficulty.DUEL_KEYS.has(key)
+
+
+## The knight in [param target]'s chair, or null for a plain bot or a person.
+func knight_for(target: int) -> Knight:
+	return Roster.knight(bot_key_for(target))
 
 
 func _difficulty(key: String) -> BotDifficulty:
@@ -313,6 +340,9 @@ func to_dict() -> Dictionary:
 		"bot": bot_key, "range": practice_range,
 		"free_ammo": free_ammunition,
 	}
+	# Only when set (M19), so a dictionary from before reads exactly as it did.
+	if bot_style != "":
+		d["style"] = bot_style
 	# Only when there is something in it, so a dictionary from before M15 - and every check that
 	# compares one - reads exactly as it did.
 	if not chair_bots.is_empty():
@@ -339,7 +369,7 @@ static func from_dict(d: Dictionary) -> MatchRules:
 	# every peer draws on the line: a key this build does not know would leave a
 	# client watching chairs it has no account of.
 	var key := str(d.get("bot", "mobile"))
-	if not BotDifficulty.KEYS.has(key):
+	if not is_bot_key(key):
 		push_warning("[rules] unknown bot '%s' from the host, using mobile" % key)
 		key = "mobile"
 	var rules := MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)), int(d.get("wins", 3)),
@@ -352,8 +382,11 @@ static func from_dict(d: Dictionary) -> MatchRules:
 		for target: Variant in chairs:
 			var chair := int(target)
 			var bot := str((chairs as Dictionary)[target])
-			if SeatTable.TARGETS.has(chair) and BotDifficulty.KEYS.has(bot):
+			if SeatTable.TARGETS.has(chair) and is_bot_key(bot):
 				rules.chair_bots[chair] = bot
+	var style := str(d.get("style", ""))
+	if style == "random" or BotStyle.PICKS.has(BotStyle.from_name(style)):
+		rules.bot_style = style
 	# Each world row checked against its own list; anything else rides Random rather than a key
 	# this build cannot draw.
 	rules.landscape = _world_key(d.get("landscape", "random"), WorldPick.LANDSCAPES)

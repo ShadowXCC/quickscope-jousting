@@ -143,3 +143,44 @@ func test_the_rules_hold_while_a_match_rides() -> void:
 	other.rounds_to_win = 9
 	_sim.set_rules(other)
 	assert_int(_sim.rules.rounds_to_win).is_equal(3)
+
+
+# --- Named knights (M19) ---
+
+func test_a_tier_in_a_chair_is_a_named_knight_when_the_rules_ask_for_them() -> void:
+	_sim.rules.bot_style = "rusher"
+	assert_bool(_sim.seat_bot(B1, "banneret")).is_true()
+	var k := _sim.rules.knight_for(B1)
+	assert_object(k).is_not_null()
+	assert_int(k.tier).is_equal(BotDifficulty.Tier.BANNERET)
+	assert_int(k.style).is_equal(BotStyle.Style.RUSHER)
+	assert_str(_sim.rules.bot_for(B1).key()).is_equal(k.id)
+	# A knight wears its own camo, on the paint path.
+	assert_str(String(_sim._seat_loadout(B1).horse)).is_equal(String(k.horse))
+	assert_int(CamoDresser.device_of(_sim, B1)).is_equal(k.device)
+
+
+func test_filling_the_chairs_draws_different_knights() -> void:
+	_sim.rules.bot_style = "random"
+	_sim.fill_bot_seats()
+	var ids := {}
+	for target: int in [A2, B1, B2]:
+		var k := _sim.rules.knight_for(target)
+		assert_object(k).override_failure_message("chair %d has no knight" % target).is_not_null()
+		assert_int(k.tier).is_equal(BotDifficulty.Tier.KNIGHT)
+		ids[k.id] = true
+	assert_int(ids.size()).is_equal(3)
+
+
+func test_without_a_style_a_tier_is_a_plain_bot_as_before() -> void:
+	assert_bool(_sim.seat_bot(B1, "champion")).is_true()
+	assert_object(_sim.rules.knight_for(B1)).is_null()
+	assert_str(_sim.rules.bot_for(B1).key()).is_equal("champion")
+	assert_int(CamoDresser.device_of(_sim, B1)).is_equal(Heraldry.NONE)
+
+
+func test_a_knight_can_be_seated_by_id_and_an_unknown_one_cannot() -> void:
+	var k := Roster.all()[9]
+	assert_bool(_sim.seat_bot(B2, k.id)).is_true()
+	assert_object(_sim.rules.knight_for(B2)).is_same(k)
+	assert_bool(_sim.seat_bot(B1, "k999")).is_false()

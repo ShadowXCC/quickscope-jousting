@@ -34,8 +34,9 @@ const NATIVE := &"QsjDiscord"
 
 ## What fills an empty chair, as the status says it. Keyed by [member MatchRules.bot_key].
 const BOT_NAMES := {
-	"dummy": "Dummies", "mobile": "Moving targets", "squire": "Squire bots",
-	"knight": "Knight bots", "champion": "Champion bots",
+	"dummy": "Dummies", "mobile": "Moving targets", "page": "Page bots", "squire": "Squire bots",
+	"hedge_knight": "Hedge Knight bots", "knight": "Knight bots", "banneret": "Banneret bots",
+	"champion": "Champion bots",
 }
 
 var _running := false
@@ -158,6 +159,10 @@ func _describe() -> Dictionary:
 	var kind := "practice" if NetClock.requested_practice else \
 		"online" if online or sim.local_players < 2 else "splitscreen"
 	var bots := "" if sim.bot_seats().is_empty() else String(BOT_NAMES.get(sim.rules.bot_key, "Bots"))
+	# A knight may be named (M19): the 128 are characters shipped with the game, not people.
+	var across := _knights_across(sim)
+	if not across.is_empty():
+		bots = versus(across)
 	activity["details"] = _mode_line(kind, sim.rules.team_size, bots,
 		sim.world_pick.conditions() if sim.world_pick != null else "")
 	var lane := RailsPath.LANE_A
@@ -173,6 +178,26 @@ func _describe() -> Dictionary:
 			humans += 1
 	activity.merge(_party(online, humans, 2 * sim.rules.team_size))
 	return activity
+
+
+## The knights riding against this machine's first rider (M19), by short name.
+static func _knights_across(sim: MatchSim) -> PackedStringArray:
+	var out := PackedStringArray()
+	var mine := sim.local_rider.lane if is_instance_valid(sim.local_rider) else -1
+	for target: int in SeatTable.TARGETS:
+		if sim.seats.peer_of(target) != MatchSim.BOT_PEER_ID or Hitboxes.lane_of_target(target) == mine:
+			continue
+		var k := sim.rules.knight_for(target)
+		if k != null:
+			out.append(k.short_name())
+	return out
+
+
+## "vs Ser N0sc0pe", or "vs 2 knights".
+static func versus(names: PackedStringArray) -> String:
+	if names.size() == 1:
+		return "vs %s" % names[0]
+	return "vs %d knights" % names.size()
 
 
 ## "Online 2v2", "Splitscreen 1v1", "Practice 1v1 · Knight bots · Storm, night". [param kind] is

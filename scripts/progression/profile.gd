@@ -24,6 +24,14 @@ var kept: Array[StringName] = []
 ## Camos and titles this profile has been shown as earned. One that is earned and not in here
 ## is new, and the Armory marks it until it is looked at.
 var seen: Array[StringName] = []
+## This profile's record against the field (M19): knight id -> {"met", "beaten", "lost", "with"},
+## counts of finished matches. Sparse: a knight never ridden with or against is not in it.
+##
+## [b]Met is ridden against, and it is what reveals a knight on THE ROLL[/b] (decided at Start M19:
+## "hidden until met"), along with riding beside one. Lost is "knocked out by" on the page.
+var knights := {}
+
+const KNIGHT_FIELDS := ["met", "beaten", "lost", "with"]
 
 
 static func make(profile_id: String, profile_name: String) -> Profile:
@@ -36,6 +44,38 @@ static func make(profile_id: String, profile_name: String) -> Profile:
 ## "Sir Aldric", or "Aldric" with no honorific.
 func display_name() -> String:
 	return "%s %s" % [honorific, name] if honorific != "" else name
+
+
+## Whether this profile has ridden with or against knight [param id], which is what shows it on
+## THE ROLL.
+func has_met(id: String) -> bool:
+	var r: Variant = knights.get(id, null)
+	return r is Dictionary and (int((r as Dictionary).get("met", 0)) > 0
+		or int((r as Dictionary).get("with", 0)) > 0)
+
+
+## The count [param field] against knight [param id].
+func record_of(id: String, field: String) -> int:
+	var r: Variant = knights.get(id, null)
+	return int((r as Dictionary).get(field, 0)) if r is Dictionary else 0
+
+
+## Add one to [param field] against knight [param id].
+func note_knight(id: String, field: String) -> void:
+	if not KNIGHT_FIELDS.has(field) or not Roster.is_id(id):
+		return
+	var r: Dictionary = knights.get(id, {})
+	r[field] = int(r.get(field, 0)) + 1
+	knights[id] = r
+
+
+## How many of the field this profile has met.
+func knights_met() -> int:
+	var n := 0
+	for id: String in knights:
+		if has_met(id):
+			n += 1
+	return n
 
 
 ## The title as it reads, from lines.json.
@@ -53,6 +93,7 @@ func to_dict() -> Dictionary:
 		"stats": stats.to_dict(),
 		"kept": kept.map(func(k: StringName) -> String: return String(k)),
 		"seen": seen.map(func(k: StringName) -> String: return String(k)),
+		"knights": knights.duplicate(true),
 	}
 
 
@@ -76,6 +117,27 @@ static func from_dict(data: Dictionary, fallback_id: String) -> Profile:
 		out.stats = StatSheet.from_dict(sheet as Dictionary)
 	out.kept = _ids(data.get("kept"))
 	out.seen = _ids(data.get("seen"))
+	out.knights = _record(data.get("knights"))
+	return out
+
+
+## The record against the field, every entry checked: a person may have edited the file.
+static func _record(value: Variant) -> Dictionary:
+	var out := {}
+	if not (value is Dictionary):
+		return out
+	for id: Variant in value:
+		var entry: Variant = (value as Dictionary)[id]
+		if not (id is String or id is StringName) or not Roster.is_id(String(id)) \
+				or not (entry is Dictionary):
+			continue
+		var kept := {}
+		for field: String in KNIGHT_FIELDS:
+			var n: Variant = (entry as Dictionary).get(field, 0)
+			if (n is int or n is float) and int(n) > 0:
+				kept[field] = int(n)
+		if not kept.is_empty():
+			out[String(id)] = kept
 	return out
 
 

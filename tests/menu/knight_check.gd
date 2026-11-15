@@ -177,7 +177,7 @@ class Driver extends MenuCheck.Driver:
 
 	func profiles_read() -> void:
 		var s := store()
-		check(s.loaded_version == 2, "a fresh process reads version 2")
+		check(s.loaded_version == LocalProgressionStore.VERSION, "a fresh process reads the current version")
 		var names := s.profiles().map(func(p: Profile) -> String: return p.display_name())
 		check(names == ["Aldricson", "Ser Cador"], "the profiles came back: %s" % [names])
 		check(s.seated(0).name == "Cador", "Cador is still seat 1's")

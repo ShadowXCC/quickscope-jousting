@@ -47,6 +47,11 @@ enum Kind {
 }
 
 ## How good a [constant Kind.DUEL] bot is.
+##
+## [b]The values are not the order (M19).[/b] SQUIRE, KNIGHT and CHAMPION keep 0-2 because
+## [code]int(tier)[/code] seeds the aim wander and the trigger hash, and renumbering them would
+## move every number tools/bot_check.sh has ever printed. The three M19 added come after them, and
+## [constant ORDER] is the ladder.
 enum Tier {
 	## Slow to notice, slow to swing, loose on the window, and unwilling past the
 	## two closest passes. Lands shots, mostly late in a round.
@@ -58,10 +63,23 @@ enum Tier {
 	## Brakes to settle the sway before a long shot, which is the skill the
 	## accuracy curve was built to reward.
 	CHAMPION,
+	## Below the squire (M19, decided at Start M19: "shoots on close passes only"): it fires only
+	## on the three closest passes, slowly and loosely, and never at the head. Beatable by a
+	## first-timer, and it can still hit you.
+	PAGE,
+	## Between squire and knight, derived from them (M19).
+	HEDGE_KNIGHT,
+	## Between knight and champion, derived from them (M19).
+	BANNERET,
 }
 
+## The ladder, weakest first (M19). Every column moves one way down it - the unit test pins that.
+const ORDER: Array[Tier] = [Tier.PAGE, Tier.SQUIRE, Tier.HEDGE_KNIGHT, Tier.KNIGHT,
+	Tier.BANNERET, Tier.CHAMPION]
+
 const KIND_NAMES := {Kind.DUMMY: "dummy", Kind.MOBILE: "mobile", Kind.DUEL: "duel"}
-const TIER_NAMES := {Tier.SQUIRE: "squire", Tier.KNIGHT: "knight", Tier.CHAMPION: "champion"}
+const TIER_NAMES := {Tier.PAGE: "page", Tier.SQUIRE: "squire", Tier.HEDGE_KNIGHT: "hedge_knight",
+	Tier.KNIGHT: "knight", Tier.BANNERET: "banneret", Tier.CHAMPION: "champion"}
 
 ## What the command line and the lobby call each choice.
 ##
@@ -69,16 +87,31 @@ const TIER_NAMES := {Tier.SQUIRE: "squire", Tier.KNIGHT: "knight", Tier.CHAMPION
 ## shoots.[/b] [code]--bot=knight[/code] says everything there is to say;
 ## [code]--bot=dummy --tier=champion[/code] would be a sentence with no meaning,
 ## and offering it would invite somebody to debug why it changed nothing.
+##
+## [b]A tier key is a plain bot, with no name and no style[/b] - which is what every harness
+## rides, so none of their numbers moved at M19. A knight is asked for by its id (a [Roster] key,
+## "k042"), and [method from_key] takes both.
 const KEYS := {
 	"dummy": [Kind.DUMMY, Tier.KNIGHT],
 	"mobile": [Kind.MOBILE, Tier.KNIGHT],
+	"page": [Kind.DUEL, Tier.PAGE],
 	"squire": [Kind.DUEL, Tier.SQUIRE],
+	"hedge_knight": [Kind.DUEL, Tier.HEDGE_KNIGHT],
 	"knight": [Kind.DUEL, Tier.KNIGHT],
+	"banneret": [Kind.DUEL, Tier.BANNERET],
 	"champion": [Kind.DUEL, Tier.CHAMPION],
 }
 
+## The six tiers that shoot back, weakest first, as keys (M19). Every list of tiers in the menus
+## and the tests is this one, so a seventh would be one line.
+const DUEL_KEYS: Array[String] = ["page", "squire", "hedge_knight", "knight", "banneret", "champion"]
+
 @export var kind: Kind = Kind.MOBILE
 @export var tier: Tier = Tier.KNIGHT
+## How it rides (M19): a [enum BotStyle.Style], PLAIN for today's bot. See [BotStyle].
+@export var style := 0
+## The [Roster] knight this bot is, or empty for a plain tier bot (M19).
+@export var knight_id := ""
 
 @export_group("Noticing")
 ## How long after something becomes worth shooting at before this bot starts
@@ -131,6 +164,9 @@ const KEYS := {
 ## chamber at the top of the ladder, which under the drip rules means riding the
 ## close passes dry - a way to be bad that reads as a bug.
 @export var engage_range_m := 300.0
+## The longest pass, by its start separation, it will fire on at all, in metres. Zero means any
+## (M19: the page's "close passes only" - 280 m is the three closest).
+@export var max_pass_m := 0.0
 
 @export_group("Riding")
 ## How much it uses the horse and the tilt as cover when an enemy rifle comes
@@ -149,6 +185,19 @@ const KEYS := {
 ## Seconds for one throttle cycle, so range closes at a changing rate and the
 ## bot cannot be ranged once and forgotten.
 @export var throttle_period := 7.0
+## The throttle the pace swings about, and how far (M19). A plain bot cruises at 0 and swings 0.6,
+## which is M2's pace; a rusher sits near the top of it.
+@export var cruise_throttle := 0.0
+@export var throttle_swing := 0.6
+
+@export_group("Style flags")
+## Holds its rounds through the charge and spends them in the turnaround (M19, the ambusher).
+@export var holds_for_turn := false
+## Keeps weaving with the scope up rather than settling its line (M19, the weaver).
+@export var weaves_scoped := false
+## Metres added to the gap a second starts screening at (M19): more holds the plate up early, less
+## keeps the glass up longer. See [method screen_from_m].
+@export var screen_bias_m := 0.0
 
 
 ## The tier table. Three tiers of the firing bot, and the two kinds that never
@@ -184,51 +233,95 @@ static func of(p_kind: Kind, p_tier: Tier = Tier.KNIGHT) -> BotDifficulty:
 		bot.throttle_period = 7.0
 		return bot
 
-	match p_tier:
-		Tier.SQUIRE:
-			bot.reaction_ms = 520.0
-			bot.aim_rate_deg = 55.0
-			bot.aim_error_deg = 0.075
-			bot.lead_error_m = 0.30
-			bot.window_bias_ms = 55.0
-			bot.window_error_ms = 105.0
-			bot.head_from_m = 0.0
-			bot.engage_range_m = 185.0
-			bot.cover_skill = 0.2
-			bot.steady_skill = 0.1
-			bot.weave_period = 6.5
-		Tier.CHAMPION:
-			bot.reaction_ms = 165.0
-			bot.aim_rate_deg = 160.0
-			bot.aim_error_deg = 0.013
-			bot.lead_error_m = 0.04
-			bot.window_bias_ms = 48.0
-			bot.window_error_ms = 9.0
-			bot.head_from_m = 320.0
-			bot.engage_range_m = 520.0
-			bot.cover_skill = 0.95
-			bot.steady_skill = 0.9
-			bot.weave_period = 4.0
-		_:
-			bot.reaction_ms = 320.0
-			bot.aim_rate_deg = 90.0
-			bot.aim_error_deg = 0.035
-			bot.lead_error_m = 0.12
-			bot.window_bias_ms = 52.0
-			bot.window_error_ms = 26.0
-			bot.head_from_m = 150.0
-			bot.engage_range_m = 310.0
-			bot.cover_skill = 0.6
-			bot.steady_skill = 0.5
-			bot.weave_period = 5.0
+	for column: String in COLUMNS:
+		bot.set(column, columns_of(p_tier)[column])
 	return bot
+
+
+## The columns a tier sets, and the hand-written tiers' values (M7, M19).
+##
+## [b]Squire, Knight and Champion are M7's numbers to the digit[/b] (decided at planning: "keep
+## their exact numbers"), so a plain bot of any of the three rides exactly as it did. The page is
+## written by hand below them; the hedge knight and the banneret are [b]derived[/b] from their
+## neighbours ([method columns_of]), so retuning the knight moves both.
+const COLUMNS := ["reaction_ms", "aim_rate_deg", "aim_error_deg", "lead_error_m",
+	"window_bias_ms", "window_error_ms", "head_from_m", "engage_range_m", "max_pass_m",
+	"cover_skill", "steady_skill", "weave_period"]
+
+## Columns where a tier is a multiple of its neighbour rather than a step from it - a time, a rate
+## or an error. A derived tier takes their geometric mean; every other column, a skill or a
+## range, takes the average.
+const RATIO_COLUMNS := ["reaction_ms", "aim_rate_deg", "aim_error_deg", "lead_error_m",
+	"window_error_ms"]
+
+const _WRITTEN := {
+	Tier.PAGE: {
+		"reaction_ms": 700.0, "aim_rate_deg": 40.0, "aim_error_deg": 0.11, "lead_error_m": 0.45,
+		"window_bias_ms": 60.0, "window_error_ms": 150.0, "head_from_m": 0.0,
+		"engage_range_m": 120.0, "max_pass_m": 280.0, "cover_skill": 0.1, "steady_skill": 0.05,
+		"weave_period": 7.0,
+	},
+	Tier.SQUIRE: {
+		"reaction_ms": 520.0, "aim_rate_deg": 55.0, "aim_error_deg": 0.075, "lead_error_m": 0.30,
+		"window_bias_ms": 55.0, "window_error_ms": 105.0, "head_from_m": 0.0,
+		"engage_range_m": 185.0, "max_pass_m": 0.0, "cover_skill": 0.2, "steady_skill": 0.1,
+		"weave_period": 6.5,
+	},
+	Tier.KNIGHT: {
+		"reaction_ms": 320.0, "aim_rate_deg": 90.0, "aim_error_deg": 0.035, "lead_error_m": 0.12,
+		"window_bias_ms": 52.0, "window_error_ms": 26.0, "head_from_m": 150.0,
+		"engage_range_m": 310.0, "max_pass_m": 0.0, "cover_skill": 0.6, "steady_skill": 0.5,
+		"weave_period": 5.0,
+	},
+	Tier.CHAMPION: {
+		"reaction_ms": 165.0, "aim_rate_deg": 160.0, "aim_error_deg": 0.013, "lead_error_m": 0.04,
+		"window_bias_ms": 48.0, "window_error_ms": 9.0, "head_from_m": 320.0,
+		"engage_range_m": 520.0, "max_pass_m": 0.0, "cover_skill": 0.95, "steady_skill": 0.9,
+		"weave_period": 4.0,
+	},
+}
+
+## Which two written tiers a derived one sits between.
+const _BETWEEN := {
+	Tier.HEDGE_KNIGHT: [Tier.SQUIRE, Tier.KNIGHT],
+	Tier.BANNERET: [Tier.KNIGHT, Tier.CHAMPION],
+}
+
+
+## A tier's columns, written or derived.
+static func columns_of(p_tier: Tier) -> Dictionary:
+	if _WRITTEN.has(p_tier):
+		return _WRITTEN[p_tier]
+	var pair: Array = _BETWEEN.get(p_tier, [Tier.KNIGHT, Tier.KNIGHT])
+	var lo: Dictionary = _WRITTEN[pair[0]]
+	var hi: Dictionary = _WRITTEN[pair[1]]
+	var out := {}
+	for column: String in COLUMNS:
+		var a := float(lo[column])
+		var b := float(hi[column])
+		if RATIO_COLUMNS.has(column) and a > 0.0 and b > 0.0:
+			out[column] = sqrt(a * b)
+		elif column == "max_pass_m" and (a == 0.0 or b == 0.0):
+			# Zero is "any pass", not a short one: averaging it with a limit would invent one.
+			out[column] = 0.0
+		else:
+			out[column] = (a + b) * 0.5
+	return out
+
+
+## Where [param p_tier] stands on the ladder, 0 for the page.
+static func rank_of(p_tier: int) -> int:
+	return ORDER.find(p_tier as Tier)
 
 
 ## Parse [code]--bot=knight[/code]. Returns null for anything unrecognised, so
 ## the caller can complain rather than quietly filling the lane with a different
 ## opponent from the one asked for.
 static func from_key(key: String) -> BotDifficulty:
-	var spec: Variant = KEYS.get(key.strip_edges().to_lower())
+	var clean := key.strip_edges().to_lower()
+	if Roster.is_id(clean):
+		return Roster.bot_for(clean)
+	var spec: Variant = KEYS.get(clean)
 	if spec == null:
 		return null
 	var pair := spec as Array
@@ -237,6 +330,8 @@ static func from_key(key: String) -> BotDifficulty:
 
 ## The key that names this bot, which is what a lobby stores and a report prints.
 func key() -> String:
+	if knight_id != "":
+		return knight_id
 	if kind != Kind.DUEL:
 		return KIND_NAMES.get(kind, "?")
 	return TIER_NAMES.get(tier, "?")
@@ -257,7 +352,9 @@ func describe() -> String:
 		Kind.MOBILE:
 			return "mobile targets"
 		_:
-			return "%s bots" % tier_name(tier)
+			if knight_id != "" and Roster.name_of(knight_id) != "":
+				return Roster.name_of(knight_id)
+			return "%s bots" % tier_name(tier).replace("_", " ")
 
 
 # --- What the bot can do, as numbers it can act on ---
@@ -357,7 +454,7 @@ func aim_error(tick: int, range_m: float) -> Vector2:
 ## the hip, and a bot that waited to see one has already been shot. See
 ## [method BotRider._drive_second].
 func screen_from_m() -> float:
-	return lerpf(180.0, 420.0, clampf(cover_skill, 0.0, 1.0))
+	return lerpf(180.0, 420.0, clampf(cover_skill, 0.0, 1.0)) + screen_bias_m
 
 
 ## The throttle a bot wants while it is lining up a shot: braking settles the

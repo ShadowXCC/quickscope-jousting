@@ -61,6 +61,8 @@ var _dressed := false
 var _art: MountArt = null
 ## The cloth on the pole (M11): Kenney's banner in place of the grey box.
 var _cloth: MeshInstance3D = null
+## The device on the banner (M19): the primary chair's knight's, or [constant Heraldry.NONE].
+var device := Heraldry.NONE
 ## The weather on the horse (M18): breath in the cold, spray or powder off the hooves.
 var _breath: GPUParticles3D = null
 var _spray: GPUParticles3D = null
@@ -388,3 +390,12 @@ func _raise_cloth() -> void:
 	# scope up, which is the one silhouette docs/DESIGN.md names.
 	_cloth.lod_bias = 0.0
 	add_child(_cloth)
+	blazon(device)
+
+
+## Put [param p_device] on the banner (M19): a knight's, when a knight holds the reins of this
+## horse. A person's banner stays plain, and so does the greybox plate.
+func blazon(p_device: int) -> void:
+	device = p_device if Heraldry.is_valid(p_device) else Heraldry.NONE
+	if _cloth != null and _cloth.material_override is ShaderMaterial:
+		(_cloth.material_override as ShaderMaterial).set_shader_parameter(&"device", device)

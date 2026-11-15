@@ -26,9 +26,20 @@
 		"spar": ["SPARRING", "A bot that shoots back, free ammo, no end"],
 		"custom": ["CUSTOM", "Every rule"],
 
+		"page": ["PAGE", "Close passes only"],
 		"squire": ["SQUIRE", "Shoots back, loosely"],
+		"hedge_knight": ["HEDGE KNIGHT", "Steadier, still slow"],
 		"knight": ["KNIGHT", "A real duel"],
+		"banneret": ["BANNERET", "Quick, and aims high"],
 		"champion": ["CHAMPION", "Takes the head"],
+
+		"style_random": ["RANDOM", "Any of the four"],
+		"rusher": ["RUSHER", "Sprints in, shoots close"],
+		"marksman": ["MARKSMAN", "Brakes, shoots from 400 m"],
+		"ambusher": ["AMBUSHER", "Holds fire for your turn"],
+		"weaver": ["WEAVER", "Hard to pin down"],
+		"choose_knight": ["CHOOSE KNIGHT", "One you have met"],
+		"choose_chair": ["CHOOSE KNIGHT", "Seat one you have met"],
 
 		"ride": ["RIDE!", "Into the lists"],
 		"host_go": ["HOST!", "Open the gates"],
@@ -77,6 +88,9 @@
 		"connecting": "Connecting…",
 		"keyboard": "Scribe",
 		"pause": "Reined In",
+		"reveal": "Thy Foe",
+		"choose": "Choose a Knight",
+		"which_chair": "Which Chair?",
 		"room": "The Pavilion",
 		"results": "The Reckoning",
 		"chat": "The Heralds' Board",
@@ -107,7 +121,10 @@
 		"room": "In the lobby (%d/%d)",
 		"results": "Reading the results",
 		"chat": "Chatting in the lobby",
-		"bindings": "Rebinding the reins"
+		"bindings": "Rebinding the reins",
+		"reveal": "Meeting a knight",
+		"choose": "Choosing a knight",
+		"which_chair": "Seating a knight"
 	},
 
 	"splash": [
@@ -211,6 +228,9 @@
 	},
 
 	"misc": {
+		"unmet": "Not yet met",
+		"none_met": "No knights met yet. Ride a Duel.",
+		"vs": "%s vs %s",
 		"press_any": "Press any button",
 		"no_lan": "No network address found",
 		"join_failed": "Couldn't join: %s",
@@ -315,6 +335,57 @@
 		"noscope_paladin": "Noscope Paladin",
 		"lord_of_the_lobby": "Lord of the Lobby",
 		"mlg_monarch": "MLG Monarch"
+	},
+
+	"knights": {
+		"_about": "The word tables the 128 knights are drawn from (M19), by tools/gen_roster.gd into resources/knights/roster.json. DRAFTS FOR REVIEW: edit freely, then run the generator. The roster is provisional until M20, then fixed for ever. Names are a full mashup: half leet medieval, half gamer words, about one in eight wrapped in the tag. Epithets hint at the style, and the band at the tier: low is Page and Squire, mid Hedge Knight and Knight, high Banneret and Champion.",
+		"honorifics": ["Sir", "Dame", "Ser"],
+		"tag": "xX_%s_Xx",
+		"medieval": [
+			"Lancel0t", "G4wain", "Perc1val", "B3divere", "Tr1stan", "Gal4had", "Mordr3d", "Gar3th",
+			"K4y", "Ag1avain", "Lam0rak", "Pell1nore", "Ur1en", "Ywa1n", "D1nadan", "Pal0mides",
+			"S4gramore", "Luc4n", "B0rs", "3ctor", "Bal1n", "Gr1flet", "Er3c", "Gu1nevere", "Is0lde",
+			"Morg4na", "Vivi4n", "El4ine", "Lyn3tte", "En1d", "Nimu3", "Brangw4in", "Ragn3ll",
+			"Lun3tte", "Laud1ne", "Bl4nchefleur", "Ygr4ine", "Morg4use", "R0land", "0liver", "Tancr3d",
+			"B0hemond", "G0dfrey", "R1chard", "W1lliam", "Edw4rd", "Hug0", "B3rtrand", "Aym3r",
+			"Ren4ud", "0gier", "Ast0lfo", "Rinald0", "Bradam4nte", "Marf1sa", "Cl0rinda", "Herm1nia",
+			"Alis0un", "Ros4lind", "Isab3au", "Melis3nde", "3leanor", "Matild4", "Bea7rice",
+			"Cun3gonde", "G0diva", "Ysolde", "Wigl0f", "Brun0", "Ott0"
+		],
+		"gamer": [
+			"N0sc0pe", "Headsh0t", "Lagspike", "Wallbang", "Hitmarker", "Spawnkill", "Qu1ckscope",
+			"Hardsc0pe", "Ragequ1t", "Clutch", "Fr4g", "Resp4wn", "Killstr3ak", "Airsh0t", "Fl1ck",
+			"Pref1re", "P33k", "Smurf", "Tryh4rd", "Sw3at", "N00b", "Pwnalot", "Desync", "Rubb3rband",
+			"T1ckrate", "N3tcode", "H1tbox", "Bunnyh0p", "Str4fe", "Sc0pejock", "Camp3r", "Tw1tch",
+			"Gl1tch", "P1ng", "Lagg0r", "Pixelp3ek", "Backst4b", "Aimb0t", "Spr4y", "Rec0il",
+			"Fl4shbang", "Sm0kescreen", "0verkill", "Doubl3tap", "Triplek1ll", "Multik1ll",
+			"Ultrak1ll", "M0nsterkill", "0wnage", "R3kt", "Dr0pshot", "Jumpsh0t", "Qu1ckdraw",
+			"H1pfire", "Bl1ndfire", "C0llateral", "L0ngshot", "Fr4merate", "Vsync", "M0ntage",
+			"K1llcam", "Sc0reboard", "L00tgoblin", "Speedrunn3r", "Gl1tchfinder", "Cl1pfarm",
+			"Tick-Tock", "Z00m", "Thr0wer", "Hyp3rbeast"
+		],
+		"epithets": {
+			"rusher": {
+				"low": ["the Hasty", "the Overeager", "the Hotheaded", "the Breathless", "the Impatient", "the Headlong"],
+				"mid": ["the Reckless", "the Charging", "the Bold", "the Swift", "the Brash", "the Furious"],
+				"high": ["the Relentless", "the Thunderous", "the Unstoppable", "the Storm", "the Juggernaut", "the Lightning"]
+			},
+			"marksman": {
+				"low": ["the Squinting", "the Hopeful", "the Farsighted", "the Aspiring", "the Long-Winded", "the Patient-ish"],
+				"mid": ["the Patient", "the Steady", "the Keen", "the Calm", "the Watchful", "the Measured"],
+				"high": ["the Hawkeyed", "the Unerring", "the Deadeye", "the Far-Reaching", "the Exact", "the Unflinching"]
+			},
+			"ambusher": {
+				"low": ["the Lurking", "the Sneaky", "the Shifty", "the Furtive", "the Skulking", "the Peeking"],
+				"mid": ["the Sly", "the Cunning", "the Wily", "the Crafty", "the Shadowed", "the Hooded"],
+				"high": ["the Unseen", "the Viper", "the Backbiter", "the Merciless", "the Silent", "the Nightfall"]
+			},
+			"weaver": {
+				"low": ["the Wobbly", "the Wandering", "the Unsteady", "the Twitchy", "the Dizzy", "the Jittery"],
+				"mid": ["the Slippery", "the Elusive", "the Swerving", "the Nimble", "the Restless", "the Darting"],
+				"high": ["the Untouchable", "the Ghost", "the Mirage", "the Phantom", "the Quicksilver", "the Unhittable"]
+			}
+		}
 	},
 
 	"actions": {

@@ -16,7 +16,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	for suffix: String in ["", ".tmp", ".bak", ".corrupt", ".v1"]:
+	for suffix: String in ["", ".tmp", ".bak", ".corrupt", ".v1", ".v2"]:
 		if FileAccess.file_exists(_path + suffix):
 			DirAccess.remove_absolute(_path + suffix)
 
@@ -65,7 +65,7 @@ func test_a_version_1_save_migrates_keeping_every_record_and_name() -> void:
 	assert_int(again.loaded_version).is_equal(LocalProgressionStore.VERSION)
 	assert_str(again.profile_name(0)).is_equal("Aldric")
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_path))
-	assert_int(int(saved.version)).is_equal(2)
+	assert_int(int(saved.version)).is_equal(LocalProgressionStore.VERSION)
 	assert_array(saved.seats as Array).has_size(ProgressionStore.SLOTS)
 
 
@@ -81,6 +81,59 @@ func test_the_version_1_file_is_kept_beside_the_new_one_once() -> void:
 	_write(other)
 	_store()
 	assert_str(FileAccess.get_file_as_string(_path + ".v1")).is_equal(original)
+
+
+# --- Version 3: the record against the field (M19) ---
+
+func _v2() -> Dictionary:
+	return {"version": 2, "next_id": 3, "seats": ["p1", "p2"], "profiles": [
+		{"id": "p1", "name": "Aldric", "honorific": "Sir", "title": "prestige_squire",
+			"loadout": {"horse": "horse_hide", "rifle": "rifle_gunmetal"}, "stats": {}},
+		{"id": "p2", "name": "Brienne", "loadout": {"horse": "horse_hide", "rifle": "bare"}},
+	]}
+
+
+func test_a_version_2_save_migrates_to_3_keeping_the_old_file() -> void:
+	_write(_v2())
+	var original := FileAccess.get_file_as_string(_path)
+	var store := _store()
+	assert_int(store.loaded_version).is_equal(2)
+	assert_bool(store.has_unsaved()).override_failure_message("a migration must be written").is_true()
+	assert_str(store.display_name(0)).is_equal("Sir Aldric")
+	assert_dict(store.seated(0).knights).is_empty()
+	var again := _reopen(store)
+	assert_int(again.loaded_version).is_equal(3)
+	assert_bool(FileAccess.file_exists(_path + ".v2")).is_true()
+	assert_str(FileAccess.get_file_as_string(_path + ".v2")).is_equal(original)
+
+
+func test_the_record_against_a_knight_is_kept() -> void:
+	var store := _store()
+	store.note_knight(0, "k042", "met")
+	store.note_knight(0, "k042", "met")
+	store.note_knight(0, "k042", "beaten")
+	store.note_knight(0, "k007", "with")
+	store.note_knight(0, "k008", "nonsense")
+	store.note_knight(0, "champion", "met")
+	var again := _reopen(store)
+	var p := again.seated(0)
+	assert_int(p.record_of("k042", "met")).is_equal(2)
+	assert_int(p.record_of("k042", "beaten")).is_equal(1)
+	assert_int(p.record_of("k042", "lost")).is_equal(0)
+	assert_bool(p.has_met("k042")).is_true()
+	assert_bool(p.has_met("k007")).override_failure_message("riding beside a knight meets it").is_true()
+	assert_bool(p.has_met("k008")).is_false()
+	assert_bool(p.knights.has("champion")).is_false()
+	assert_int(p.knights_met()).is_equal(2)
+	# Seat 2's record is its own.
+	assert_bool(again.seated(1).has_met("k042")).is_false()
+
+
+func test_a_hand_edited_record_is_cleaned_not_trusted() -> void:
+	var p := Profile.from_dict({"id": "p1", "name": "A", "knights": {
+		"k001": {"met": 3, "beaten": "lots", "lost": -2}, "x9": {"met": 1}, "k002": "junk",
+		"k003": {"met": 0}}}, "p1")
+	assert_dict(p.knights).is_equal({"k001": {"met": 3}})
 
 
 func test_a_camo_worn_when_unlocks_came_in_is_grandfathered() -> void:
