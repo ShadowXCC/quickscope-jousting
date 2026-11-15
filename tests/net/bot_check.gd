@@ -269,7 +269,8 @@ func _parse_args() -> void:
 			else:
 				_rules.ammo_mode = ammo as MatchRules.AmmoMode
 		elif arg.begins_with("--bot="):
-			if not BotDifficulty.KEYS.has(value):
+			# A knight by id too (M19), which rides its tier with its style laid over.
+			if not BotDifficulty.KEYS.has(value) and not Roster.has(value):
 				_fail("unknown --bot=%s" % value)
 			else:
 				_rules.bot_key = value
@@ -279,6 +280,10 @@ func _parse_args() -> void:
 			_passive = true
 		elif arg == "--unlimited-ammo":
 			_unlimited = true
+		elif arg == "--straight":
+			_straight = true
+		elif arg.begins_with("--pattern-offset="):
+			_pattern_offset = maxi(0, int(value))
 		elif arg.begins_with("--separations="):
 			_separations = PackedFloat32Array()
 			for part in value.split(",", false):
@@ -418,8 +423,87 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 		var rider := _sim.rider_for_target(shooter)
 		if rider != null:
 			_bot_windows.append(rider.scope_time * 1000.0)
+			# How it rides (M19): where it shoots from, and whether the pass had turned.
+			_ride_shot_ranges.append(_gap_now())
+			if rider.flow != null and rider.flow.phase_at(NetworkTime.tick) in [RoundFlow.PHASE_CROSS,
+					RoundFlow.PHASE_TURN]:
+				_ride_back_shots += 1
+			if rider.flow != null:
+				_ride_farthest_pass = maxf(_ride_farthest_pass,
+					_sim.layout.separation_for_pass(rider.flow.pass_at(NetworkTime.tick)))
 	elif lethal:
 		_player_kills += 1
+
+
+# --- How a bot rides (M19: each style rides like itself) ---
+
+## Ticks added to the harness rider's riding pattern (M19). Zero is every run before M19. The
+## pattern is a square wave, and a tier whose shots fall on the same part of it every pass measures
+## the pattern rather than the tier: M19's first banneret fired 56 rounds at a full-speed strafe and
+## missed every head by a hair. tools/field_check.sh sums three offsets.
+var _pattern_offset := 0
+## The harness rider keeps to its line and only changes pace (M19, tools/field_check.sh's ladder).
+## A bot aims at where a rider is, not where it will be, so a full-speed strafe costs every tier a
+## tick or two of tracking - and against a square wave that cost lands on whichever tier's cadence
+## happens to meet it. Riding straight leaves the tiers' own limits as the difference.
+var _straight := false
+
+var _ride_speed := 0.0
+var _ride_samples := 0
+var _ride_lateral: PackedFloat32Array = []
+var _ride_shot_ranges: PackedFloat32Array = []
+## Shots after the horses crossed: at a back, riding out or in the turnaround.
+var _ride_back_shots := 0
+## The longest pass, by its start separation, any bot shot was fired on.
+var _ride_farthest_pass := 0.0
+
+
+## The bots' horses while the horses are under the throttle: speed and lateral, a tick at a time.
+func _sample_ride(tick: int) -> void:
+	if _filled_tick < 0:
+		return
+	for target: int in _sim.bot_seats():
+		if Hitboxes.seat_of_target(target) != Hitboxes.SEAT_PRIMARY:
+			continue
+		var rider := _sim.rider_for_target(target)
+		if rider == null or rider.mount == null or rider.flow == null \
+				or rider.flow.phase_at(tick) != RoundFlow.PHASE_CHARGE or not rider.is_alive_at(tick):
+			continue
+		_ride_speed += absf(rider.mount.speed)
+		_ride_samples += 1
+		_ride_lateral.append(rider.lateral)
+
+
+## The gap between the horses now: where a shot was taken from, near enough.
+func _gap_now() -> float:
+	var a: Mount = _sim.mounts.get(RailsPath.LANE_A)
+	var b: Mount = _sim.mounts.get(RailsPath.LANE_B)
+	if a == null or b == null or _sim.rails == null:
+		return 0.0
+	return _sim.rails.gap_between(a.distance, b.distance)
+
+
+func _ride_summary() -> Dictionary:
+	var mean := 0.0
+	for v in _ride_lateral:
+		mean += v
+	mean = mean / maxf(1.0, float(_ride_lateral.size()))
+	var spread := 0.0
+	for v in _ride_lateral:
+		spread += (v - mean) * (v - mean)
+	var ranges := 0.0
+	for r in _ride_shot_ranges:
+		ranges += r
+	return {
+		"speed": snappedf(_ride_speed / maxf(1.0, float(_ride_samples)), 0.01),
+		"lateral_sd": snappedf(sqrt(spread / maxf(1.0, float(_ride_lateral.size()))), 0.01),
+		"shot_range": snappedf(ranges / maxf(1.0, float(_ride_shot_ranges.size())), 0.1),
+		"longest": snappedf(Array(_ride_shot_ranges).max() if not _ride_shot_ranges.is_empty() else 0.0, 0.1),
+		"shots": _ride_shot_ranges.size(),
+		"back_shots": _ride_back_shots,
+		"past_400": Array(_ride_shot_ranges).filter(func(r: float) -> bool: return r > 400.0).size(),
+		"farthest_pass": snappedf(_ride_farthest_pass, 1.0),
+	}
 
 
 func _is_bot(target: int) -> bool:
@@ -454,6 +538,7 @@ func _on_after_tick_loop() -> void:
 	if _sim == null or _run_complete:
 		return
 	_watch(NetworkTime.tick)
+	_sample_ride(NetworkTime.tick)
 	_record(NetworkTime.tick)
 	if not _fire_pending:
 		return
@@ -470,9 +555,9 @@ func _drive(rider: Rider, tick: int) -> void:
 	if _end_tick <= 0 or _filled_tick < 0:
 		return
 	var elapsed := tick - _filled_tick
-	var phase := elapsed + (0 if rider.lane == RailsPath.LANE_A else 23)
+	var phase := elapsed + (0 if rider.lane == RailsPath.LANE_A else 23) + _pattern_offset
 	rider.input.throttle = ([1.0, 0.0, -1.0, 1.0, -1.0, 0.0] as Array)[(phase / 40) % 6]
-	rider.input.strafe = ([1.0, 1.0, -1.0, -1.0] as Array)[(phase / 35) % 4]
+	rider.input.strafe = 0.0 if _straight else ([1.0, 1.0, -1.0, -1.0] as Array)[(phase / 35) % 4]
 	# No lean, for the reason round_check gives: a leaning rider puts its own
 	# horse's neck in the way and every shot lands on the animal.
 	rider.input.lean = 0.0
@@ -955,6 +1040,7 @@ func _report() -> void:
 	print("BOT dummy_zones=%s" % JSON.stringify(_dummy_zones))
 	print("BOT dummy_ranges=%s" % JSON.stringify(_dummy_ranges))
 	print("BOT window_ms=%s" % JSON.stringify(_window_summary()))
+	print("BOT ride=%s" % JSON.stringify(_ride_summary()))
 	print("BOT plate_pitch=%s" % JSON.stringify(_plate_summary()))
 
 	for f in _failures:

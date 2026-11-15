@@ -1,5 +1,100 @@
 # Changes
 
+## 0.19.0 - M19: the field (2026-11-15)
+
+Every bot that shoots back is now one of 128 named knights. Each has a
+tier, a riding style, a device on its banner and a camo, and every
+install has the same 128.
+
+**The knights**
+- 128 of them, generated from numbers in the repo by
+  `tools/gen_roster.gd` into `resources/knights/roster.json`, byte for
+  byte the same every run.
+- Names are a mashup: half leet medieval ("Sir Lancel0t"), half gamer
+  words ("Ser N0sc0pe"), some wrapped as xX_Name_Xx. Sir, Dame or Ser.
+- The epithet hints at the style and the tier: a Page Rusher is "the
+  Hasty", a Champion Rusher "the Relentless".
+- A device on every knight's banner: a field division, a charge (cross,
+  star, crescent, crosshair, hitmarker, skull, crown and more) in a darker
+  or greyer tone of the lane colour. No two alike. People's banners stay
+  plain.
+- Any camo, earned or not.
+- **The word tables are drafts for review** (`lines.json`, "knights").
+  The roster stays provisional until M20, then never changes.
+
+**Six tiers, four styles**
+- Page, Squire, Hedge Knight, Knight, Banneret, Champion. Squire, Knight
+  and Champion keep their numbers. Hedge Knight and Banneret are derived
+  from their neighbours.
+- The Page shoots only on the three closest passes, loosely, and never at
+  the head. It wounds; it rarely kills.
+- Rusher sprints and shoots close. Marksman brakes and shoots from 400 m
+  and out. Ambusher keeps two rounds for your back once you have crossed.
+  Weaver swings across the whole lane, scope up or not.
+- A style never changes aim. A test pins every accuracy column to the
+  tier's.
+- 21 or 22 knights a tier, at least five of every tier and style.
+
+**Where you meet them**
+- Duel and Sparring: pick a style and a tier, and a reveal card shows
+  the knight you drew. RIDE, or back out: no redraw. Knights you have
+  not met are drawn three times as often.
+- CHOOSE KNIGHT picks a knight you have already met, by name.
+- Custom draws a knight for each empty chair, with a "Knights ride" row.
+- Lobby and couch rooms: each chair steps through "Any Page" to "Any
+  Champion", CHOOSE KNIGHT seats one you have met, and FILL THE CHAIRS
+  draws knights with their styles rolled.
+- The herald names the knight on round 1: "SER N0SC0PE THE BOLD —
+  KNIGHT, RUSHER".
+- The Reckoning names it, with "Knight · Rusher" under the name.
+- Discord: "Duel 1v1 vs Ser N0sc0pe · Storm, night".
+- The menus' joust: two knights from Knight up, named in a caption.
+- `--bot=knight` on the command line is still a plain bot. Use
+  `--bot=k042` for a knight, or `--style=random`.
+
+**The record**
+- Each profile keeps met, beaten, knocked out by and rode with against
+  every knight. `progression.json` is version 3; the version 2 file is
+  kept as `.v2`.
+- THE ROLL, a fourth Armory tab, lists all 128. A knight you have not
+  met is "???" and a shadow until you ride with or against it.
+
+**Changed from the plan**
+- In 2v2 each knight rides its own style (decided at Start M19).
+- The Ambusher shoots at a back whenever it can reach one after the
+  horses cross, not only in the turnaround: turnaround shots from the far
+  line were 300-500 m and all missed.
+- The Weaver weaves wide, not fast. A horse crosses the lane at 4 m/s at
+  most, so a fast weave came out narrower than a plain knight's.
+
+**Found**
+- The bot check's target strafes in a square wave, and bots aim where a
+  rider is, not where it will be. The first Banneret fired 56 rounds,
+  every one in the snap window, and missed every head by about 6 cm. Its
+  reaction time put each shot on a full-speed strafe. The ladder is now
+  measured against a rider that keeps its line (`--straight`).
+- A rider's aim stops 170° off the heading, so after the cross a target
+  more than about 25 m behind cannot be aimed at. Bots fire anyway, into
+  the clamp. The Ambusher now waits for the arc. The plain bots still do
+  it, because fixing it moves bot_check's numbers. Left for later.
+- Squire, Knight and Champion on bot_check's own arm read 0.071 / 0.333 /
+  0.692 kills a shot, the numbers it has recorded since v0.12.1: the
+  plain bots did not move.
+
+**Checks**
+- New: `tools/field_check.sh` (M19's done-when). The roster regenerates
+  byte for byte. Six tiers never fall down the order. Each style rides
+  like itself in a real match. Three processes agree on the knights, and
+  the host's successor keeps them. A pad walk: a v2 save, a Duel by tier
+  and style, no redraw, CHOOSE KNIGHT, THE ROLL. The boldest device still
+  reads at 500 m.
+- `tests/net/bot_check.gd` takes a knight id and reports how a bot rides
+  (`--straight`, `--pattern-offset`). `tests/net/migration_check.gd` can
+  seat knights (`--knights`).
+- The menu and knight checks walk the reveal card. The knight check's
+  spoils run checks the Reckoning names the knight and the save met it.
+- 761 unit cases, including the roster, the styles and save version 3.
+
 ## 0.18.5 - M19-M20 planned: the field and the tourney (2026-11-15)
 
 A design session, not a build. No code changed. What changed is the plan:

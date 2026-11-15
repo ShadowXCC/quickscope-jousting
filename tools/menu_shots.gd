@@ -143,10 +143,41 @@ class Driver extends Node:
 		armory.show_tab(ArmoryPage.TABS.find("Record"))
 		await _wait(0.4)
 		await _shot("armory-record")
+		# THE ROLL (M19): a met knight under its banner, and an unmet one as a shadow.
+		armory.show_tab(ArmoryPage.TABS.find("The Roll"))
+		await _wait(0.4)
+		var met := armory.body.get_node_or_null("Knight_%s" % Roster.id_for(2)) as Control
+		if met != null:
+			met.grab_focus()
+			armory.showcase.settle()
+			await _wait(0.8)
+			await _shot("armory-roll-met")
+		var unmet := armory.body.get_node_or_null("Knight_%s" % Roster.id_for(0)) as Control
+		if unmet != null:
+			unmet.grab_focus()
+			await _wait(0.6)
+			await _shot("armory-roll-unmet")
 		armory.show_tab(ArmoryPage.TABS.find("Knight"))
 		armory.row_named("Delete").pressed.emit()
 		await _wait(0.4)
 		await _shot("armory-strike-out")
+		# The bot pick's reveal card and CHOOSE KNIGHT (M19).
+		var pick := _open(["ride_alone", "duel"]) as BotPickPage
+		await _wait(0.4)
+		pick.tile("banneret").pressed.emit()
+		await _wait(1.2)
+		await _shot("duel-reveal")
+		pick = _open(["ride_alone", "duel"]) as BotPickPage
+		await _wait(0.3)
+		pick.tile("choose_knight").pressed.emit()
+		await _wait(0.6)
+		var browser := boot.stack().top() as KnightBrowserPage
+		if browser != null:
+			var first := browser.body.get_node_or_null("Knight_%s" % Roster.id_for(9)) as Control
+			if first != null:
+				first.grab_focus()
+			await _wait(0.8)
+		await _shot("duel-choose-knight")
 		# Squire Up with two seats, each riding as its own profile (M16).
 		var couch := _open(["lists", "couch"]) as SquireUpPage
 		couch.roster.seat([{"kind": InputDevice.Kind.KEYBOARD}, {"kind": InputDevice.Kind.PAD, "pad": 0}])
@@ -311,6 +342,11 @@ class Driver extends Node:
 		store.rename(second.id, "Brienne")
 		store.set_honorific(second.id, "Dame")
 		store.create("Cador")
+		# Three knights met (M19), so THE ROLL and CHOOSE KNIGHT have something to show.
+		for i in [2, 9, 41]:
+			store.note_knight(0, Roster.id_for(i), "met")
+		store.note_knight(0, Roster.id_for(2), "beaten")
+		store.note_knight(0, Roster.id_for(9), "lost")
 		store.flush()
 
 	## Numbers for a results page that was never ridden: a shot needs a match, a screenshot needs

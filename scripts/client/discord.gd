@@ -158,6 +158,8 @@ func _describe() -> Dictionary:
 	var online := not NetClock.is_solo()
 	var kind := "practice" if NetClock.requested_practice else \
 		"online" if online or sim.local_players < 2 else "splitscreen"
+	if NetClock.requested_mode == "duel":
+		kind = "duel"
 	var bots := "" if sim.bot_seats().is_empty() else String(BOT_NAMES.get(sim.rules.bot_key, "Bots"))
 	# A knight may be named (M19): the 128 are characters shipped with the game, not people.
 	var across := _knights_across(sim)
@@ -206,7 +208,8 @@ static func versus(names: PackedStringArray) -> String:
 static func _mode_line(kind: String, team_size: int, bots: String, conditions := "") -> String:
 	var line := "%s %dv%d" % [kind.capitalize(), team_size, team_size]
 	if bots:
-		line = "%s · %s" % [line, bots]
+		# "Duel 1v1 vs Ser N0sc0pe" (M19) reads as one phrase; "Practice 1v1 · Knight bots" as two.
+		line = "%s %s" % [line, bots] if bots.begins_with("vs ") else "%s · %s" % [line, bots]
 	return "%s · %s" % [line, conditions] if conditions else line
 
 

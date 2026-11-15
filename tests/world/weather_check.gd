@@ -11,6 +11,10 @@ extends Node3D
 ##                 the scope) and its whole figure (at the hip) have to keep a stated share of the
 ##                 contrast they have at a clear noon against what is behind them
 ##
+##   --mode=device windowed (M19): the same 500 m read with the boldest device a knight could fly -
+##                 quarterly, a large roundel in the darkest tone - against the same banner plain, in
+##                 the same world: through the scope it has to keep the plain banner's floor share
+##
 ## Every line it prints that matters starts WEATHER; a failure starts WEATHER FAIL.
 
 const LAYOUT: ArenaLayout = preload("res://resources/tuning/arena_layout.tres")
@@ -45,6 +49,9 @@ func _ready() -> void:
 		"read":
 			ArtLibrary.allow_headless = true
 			await _read()
+		"device":
+			ArtLibrary.allow_headless = true
+			await _device_read()
 	print("WEATHER problems=%d" % _problems)
 	print("WEATHER done")
 	get_tree().quit(1 if _problems > 0 else 0)
@@ -266,6 +273,65 @@ func _read() -> void:
 						% [name, view, 100.0 * keep, px, 100.0 * KEEP, floor_px])
 	print("WEATHER read worst scope=%.0f%% hip=%.0f%% of a clear noon (floor %.0f%%)" % [
 		100.0 * worst.scope, 100.0 * worst.hip, 100.0 * KEEP])
+
+
+## The boldest device there is (M19): half the field in the dark tone and a large roundel in the
+## darkest - the most of a banner a device can take the lane colour off.
+const BOLDEST := 5 | (5 << 3) | (2 << 7) | (1 << 9)
+
+
+func _device_read() -> void:
+	var arena := ArenaBuilder.new()
+	arena.name = "Arena"
+	add_child(arena)
+	arena.build(LAYOUT)
+	var rails := RailsPath.with_layout(LAYOUT)
+	var mounts: Array[Mount] = []
+	for lane: int in [RailsPath.LANE_A, RailsPath.LANE_B]:
+		var mount := MOUNT_SCENE.instantiate() as Mount
+		mount.configure(lane, rails, RiderTuning.new(), RifleTuning.new())
+		add_child(mount)
+		for seat: int in Hitboxes.SEATS:
+			(mount.seat_at(seat) as Rider).peer_id = 1
+		mount.place_for_pass(LAYOUT.separation_for_pass(0))
+		mounts.append(mount)
+	var camera := Camera3D.new()
+	camera.far = Vista.FAR_PLANE
+	add_child(camera)
+	camera.current = true
+	var weather := arena.weather()
+	weather.watch(0, func() -> Camera3D: return camera, func() -> float: return _scoped)
+	weather.tick_source = func() -> int: return _tick
+	await get_tree().process_frame
+	var dress := mounts[1].get_node_or_null("Visual") as MountView
+	if dress == null:
+		_fail("the far horse has no MountView to fly a device on")
+		return
+	var start := rails.start_distance(LAYOUT.separation_for_pass(0))
+	var a_at := rails.position_at(RailsPath.side_for(RailsPath.LANE_A, 0), start, LAYOUT.start_lateral)
+	var b_at := rails.position_at(RailsPath.side_for(RailsPath.LANE_B, 0), start, LAYOUT.start_lateral)
+	var worst := INF
+	var index := 0
+	for time: StringName in WorldPick.TIMES:
+		for kind: StringName in WorldPick.WEATHERS:
+			var pick := _pick(kind, time, index)
+			index += 1
+			var name := "%s-%s" % [time, kind]
+			if _only != "" and not name.contains(_only):
+				continue
+			dress.blazon(Heraldry.NONE)
+			var plain: Dictionary = (await _shot(arena, pick, camera, mounts[1], a_at, b_at)).scope
+			dress.blazon(BOLDEST)
+			var bold: Dictionary = (await _shot(arena, pick, camera, mounts[1], a_at, b_at)).scope
+			dress.blazon(Heraldry.NONE)
+			var keep := float(bold.lane_de) / maxf(0.001, float(plain.lane_de))
+			worst = minf(worst, keep)
+			print("WEATHER device %-13s px=%3d dE=%5.1f plain dE=%5.1f kept=%3.0f%%" % [
+				name, int(bold.lane_px), float(bold.lane_de), float(plain.lane_de), 100.0 * keep])
+			if int(bold.lane_px) < SCOPE_PX or keep < KEEP:
+				_fail("%s: the boldest device reads %.0f%% as well as a plain banner (%d px; floors %.0f%%, %d px)"
+					% [name, 100.0 * keep, int(bold.lane_px), 100.0 * KEEP, SCOPE_PX])
+	print("WEATHER device worst=%.0f%% of a plain banner (floor %.0f%%)" % [100.0 * worst, 100.0 * KEEP])
 
 
 ## The far rider in [param pick], through the scope and at the hip: rendered with it and without.

@@ -242,6 +242,13 @@ func _parse_args() -> void:
 			NetClock.requested_migration_port = int(value)
 		elif arg == "--no-migrate":
 			NetClock.migration_enabled = false
+		elif arg.begins_with("--knights="):
+			# M19's field check: named knights of this tier in the chairs nobody takes, drawn by
+			# the host once --knights-after people are seated.
+			_rules.bot_key = value
+			_rules.bot_style = "random"
+		elif arg.begins_with("--knights-after="):
+			_knights_after = int(value)
 
 
 func _build_transport() -> NetTransport:
@@ -273,7 +280,48 @@ func _build_sim() -> void:
 	_sim.migration.became_host.connect(_on_became_host)
 	_sim.migration.migration_finished.connect(_on_migration_finished)
 	_sim.migration.migration_failed.connect(_on_migration_failed)
+	_sim.rules_published.connect(func(_r: MatchRules) -> void: _say_knights())
+	_sim.seat_assigned.connect(func(_t: int, _p: int) -> void: _maybe_seat_knights())
 	_assist = AimAssist.with_tuning(_sim.rails, RIFLE)
+
+
+## People to wait for before the host draws knights for the empty chairs; 0 for no knights.
+var _knights_after := 0
+var _knights_seated := false
+var _knights_said := ""
+
+
+## The knights in the chairs as this peer holds them: target -> the id its bot rides as.
+func _knights() -> Dictionary:
+	var out := {}
+	if _sim == null or _sim.rules == null:
+		return out
+	for target: int in SeatTable.TARGETS:
+		if _sim.seats.peer_of(target) == MatchSim.BOT_PEER_ID and _sim.rules.knight_for(target) != null:
+			out[str(target)] = _sim.rules.bot_for(target).key()
+	return out
+
+
+func _say_knights() -> void:
+	var line := JSON.stringify(_knights(), "", true)
+	if line != _knights_said and line != "{}":
+		_knights_said = line
+		print("KNIGHTS %s" % line)
+
+
+func _maybe_seat_knights() -> void:
+	if _knights_after <= 0 or _knights_seated or not NetClock.is_server or _sim == null:
+		return
+	var people := 0
+	for target: int in SeatTable.TARGETS:
+		if _sim.seats.peer_of(target) > 0:
+			people += 1
+	if people < _knights_after:
+		return
+	_knights_seated = true
+	var filled := _sim.fill_bot_seats()
+	print("[migrate:%s] %d knight(s) seated" % [_role(), filled])
+	_say_knights()
 
 
 func _on_lanes_filled() -> void:
@@ -781,6 +829,7 @@ func _report() -> void:
 	print("MIGRATE before=%s" % JSON.stringify(_account_before))
 	print("MIGRATE after=%s" % JSON.stringify(_account_after))
 	print("MIGRATE seats=%s" % (_sim.seats.describe() if _sim != null else "none"))
+	print("MIGRATE knights=%s" % JSON.stringify(_knights(), "", true))
 	print("MIGRATE outcomes=%s" % JSON.stringify(_outcomes))
 	for field: String in ["tick", "passes", "rounds_ended", "fired", "resolved",
 			"diverged", "hits_applied", "kills", "wins_a", "wins_b",

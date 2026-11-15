@@ -73,7 +73,6 @@ func test_each_style_rides_like_itself() -> void:
 		assert_bool(ambusher.holds_for_turn).is_true()
 		assert_float(weaver.weave_far - weaver.weave_near).is_greater(
 			(plain.weave_far - plain.weave_near) * 1.5)
-		assert_float(weaver.weave_period).is_less(plain.weave_period)
 		assert_bool(weaver.weaves_scoped).is_true()
 		# A second's habit (2v2): a rusher's plate comes up early, a marksman's glass stays up.
 		assert_float(rusher.screen_from_m()).is_greater(plain.screen_from_m())

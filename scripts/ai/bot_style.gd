@@ -32,9 +32,18 @@ const COLUMNS := ["engage_range_m", "steady_skill", "cover_skill", "weave_near",
 	"weaves_scoped", "screen_bias_m", "style"]
 
 ## How far out an ambusher will shoot in the turnaround, as a multiple of its tier's range, and
-## how close it lets the charge come before it spends a round there.
-const TURN_REACH := 1.5
-const CHARGE_REACH := 0.45
+## how close it lets the charge come before it spends a round there. Between the two, riding out
+## to the line with the enemy's back to it, it shoots at its tier's own range.
+##
+## [b]Not much closer in the charge, and that was measured.[/b] The first ambusher waited until
+## 45% of its range and fired six rounds without a hit: that close a knight goes for the head
+## ([member BotDifficulty.head_from_m]), and a style that turns its tier's shots into worse ones
+## is a weaker tier, not a habit. What it holds is its last rounds, for your back.
+const TURN_REACH := 1.25
+const CHARGE_REACH := 0.8
+## Rounds an ambusher keeps back through the charge, for after the cross. Under the standard
+## three a pass that is one shot in the charge and two at a back.
+const HELD_ROUNDS := 2
 
 
 static func name_of(style: int) -> String:
@@ -80,8 +89,9 @@ static func apply(bot: BotDifficulty, style: int) -> BotDifficulty:
 			# A marksman team's second keeps the glass up.
 			bot.screen_bias_m = -120.0
 		Style.AMBUSHER:
-			# Holds its rounds through the charge and punishes a back in the turnaround, where the
-			# aim stays live and the lists give no cover (M3).
+			# Holds its rounds through the charge and punishes a back once the horses have crossed:
+			# riding out to the line, and in the turnaround, where the aim stays live and the lists
+			# give no cover (M3).
 			bot.holds_for_turn = true
 			bot.cruise_throttle = 0.0
 			bot.throttle_swing = 0.4
@@ -89,9 +99,12 @@ static func apply(bot: BotDifficulty, style: int) -> BotDifficulty:
 		Style.WEAVER:
 			# Heavy weave and lean: hard to pin down, and slow to settle its own shot, because it
 			# keeps weaving with the scope up.
+			# Wide rather than quick: the horse crosses the lane at 4 m/s at best, less leaning
+			# (RiderTuning.lateral_speed), so a quicker weave than this never reaches its edges -
+			# measured as a weaver that swung less than a plain knight.
 			bot.weave_near = 0.9
-			bot.weave_far = 9.0
-			bot.weave_period *= 0.55
+			bot.weave_far = 10.0
+			bot.weave_period *= 1.2
 			bot.cover_skill = lerpf(bot.cover_skill, 1.0, 0.5)
 			bot.steady_skill *= 0.3
 			bot.weaves_scoped = true

@@ -256,9 +256,9 @@ const RATIO_COLUMNS := ["reaction_ms", "aim_rate_deg", "aim_error_deg", "lead_er
 
 const _WRITTEN := {
 	Tier.PAGE: {
-		"reaction_ms": 700.0, "aim_rate_deg": 40.0, "aim_error_deg": 0.11, "lead_error_m": 0.45,
-		"window_bias_ms": 60.0, "window_error_ms": 150.0, "head_from_m": 0.0,
-		"engage_range_m": 120.0, "max_pass_m": 280.0, "cover_skill": 0.1, "steady_skill": 0.05,
+		"reaction_ms": 640.0, "aim_rate_deg": 45.0, "aim_error_deg": 0.11, "lead_error_m": 0.40,
+		"window_bias_ms": 58.0, "window_error_ms": 135.0, "head_from_m": 0.0,
+		"engage_range_m": 130.0, "max_pass_m": 280.0, "cover_skill": 0.1, "steady_skill": 0.05,
 		"weave_period": 7.0,
 	},
 	Tier.SQUIRE: {

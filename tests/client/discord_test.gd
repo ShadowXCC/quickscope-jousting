@@ -9,6 +9,10 @@ func test_the_mode_line_names_the_kind_and_the_team_size() -> void:
 	assert_str(Discord._mode_line("online", 2, "")).is_equal("Online 2v2")
 	assert_str(Discord._mode_line("splitscreen", 1, "")).is_equal("Splitscreen 1v1")
 	assert_str(Discord._mode_line("practice", 1, "Knight bots")).is_equal("Practice 1v1 · Knight bots")
+	# A knight is named (M19): one shipped with the game, never a person.
+	assert_str(Discord._mode_line("duel", 1, Discord.versus(PackedStringArray(["Ser N0sc0pe"])),
+		"Storm, night")).is_equal("Duel 1v1 vs Ser N0sc0pe · Storm, night")
+	assert_str(Discord.versus(PackedStringArray(["A", "B"]))).is_equal("vs 2 knights")
 
 
 ## Every bot the lobby and --bot offer reads as a name, not as a key or a fallback.

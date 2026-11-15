@@ -60,6 +60,8 @@ class Driver extends MenuCheck.Driver:
 				await unlock_read()
 			"spoils":
 				await spoils()
+			"field":
+				await field()
 			_:
 				check(false, "a mode called %s" % mode)
 		finish()
@@ -417,6 +419,122 @@ class Driver extends MenuCheck.Driver:
 		disk.open()
 		check(disk.seated(0).record_of(drawn, "met") == 1 and disk.seated(0).has_met(drawn),
 			"the save has met %s once (%s)" % [drawn, disk.seated(0).knights])
+
+	## M19's walk: a version 2 save migrated; by pad, a Duel by tier and style with no redraw, then
+	## by CHOOSE KNIGHT; THE ROLL with one knight met and the rest hidden.
+	func field() -> void:
+		var s := store()
+		check(s.loaded_version == 2, "the save on disk was version 2")
+		var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(s.path))
+		check(disk is Dictionary and int((disk as Dictionary).get("version", 0)) == 3,
+			"Boot wrote it as version 3 straight away")
+		check(FileAccess.file_exists(s.path + ".v2"), "and kept the version 2 file beside it")
+		check(s.seated(0).knights_met() == 0, "seat 1 has met nobody yet")
+
+		await choose(main_button("ride_alone"))
+		await await_page("ride_alone")
+		await choose(tile("duel"))
+		await await_page("duel")
+		# CHOOSE KNIGHT with nobody met says so.
+		await choose(tile("choose_knight"))
+		await await_page_kind(KnightBrowserPage)
+		check(top() is KnightBrowserPage and top().body.get_node_or_null("NoneMet") != null,
+			"CHOOSE KNIGHT says no knight has been met")
+		await press(JOY_BUTTON_B)
+		await await_page("duel")
+		# A Banneret Rusher, by pad.
+		await spin_to("Style", "rusher")
+		await choose(tile("banneret"))
+		var first := await revealed(BotDifficulty.Tier.BANNERET, "a Banneret pick")
+		var k := Roster.knight(first)
+		check(k != null and k.style == BotStyle.Style.RUSHER, "a Rusher (%s)" % (k.label() if k else "none"))
+		var card := top() as RevealPage
+		check(card != null and card.showcase != null and card.showcase.knight == k \
+			and (card.showcase.is_flying_banner() or not _draws_art()),
+			"the card stands it on the showcase%s" % (" under its banner" if _draws_art() else ""))
+		# No redraw, not even by going back.
+		await press(JOY_BUTTON_B)
+		await await_page("duel")
+		await choose(tile("banneret"))
+		var again := await revealed(BotDifficulty.Tier.BANNERET, "the same pick")
+		check(again == first, "backing out and asking again shows the same knight (%s, %s)" % [first, again])
+		await choose(row("Ride"))
+		var arena := await await_arena()
+		if arena == null:
+			return
+		var sim := arena.get_node("MatchSim") as MatchSim
+		var bots := sim.bot_seats()
+		check(bots.size() == 1 and sim.rules.bot_key_for(bots[0]) == first,
+			"the Duel's other chair is %s" % first)
+		var driver := sim.rider_for_target(bots[0]).get_node_or_null("BotRider") as BotRider if not bots.is_empty() else null
+		check(driver != null and driver.bot.knight_id == first and driver.bot.style == BotStyle.Style.RUSHER \
+			and driver.bot.tier == BotDifficulty.Tier.BANNERET, "and it rides as a Banneret Rusher")
+		check(CamoDresser.device_of(sim, bots[0]) == k.device, "under its own device")
+		await leave(arena)
+		await await_boot()
+		# Met, as a finished match would leave it (tools/knight_check.sh's spoils run rides one). On
+		# the store Boot holds now: coming back from the arena opened the file again.
+		store().note_knight(0, first, "met")
+		store().flush()
+
+		await await_page("duel")
+		await choose(tile("choose_knight"))
+		await await_page_kind(KnightBrowserPage)
+		var browser := top() as KnightBrowserPage
+		var rows: Array = browser.body.get_children().filter(func(c: Node) -> bool: return c.has_meta(&"knight")) \
+			if browser != null else []
+		check(rows.size() == 1 and String(rows[0].get_meta(&"knight")) == first,
+			"CHOOSE KNIGHT lists the one knight met (%d rows)" % rows.size())
+		if rows.size() == 1:
+			await choose(rows[0] as Control)
+		arena = await await_arena()
+		if arena == null:
+			return
+		sim = arena.get_node("MatchSim") as MatchSim
+		check(sim.rules.bot_key == first, "CHOOSE KNIGHT rides against %s" % first)
+		await leave(arena)
+		await await_boot()
+		await await_page("duel")
+		await press(JOY_BUTTON_B)
+		await await_page("ride_alone")
+		await press(JOY_BUTTON_B)
+		await await_main()
+
+		# THE ROLL.
+		await choose(main_button("armory"))
+		await await_page("armory")
+		await to_tab("The Roll")
+		var page := armory()
+		var met_line := page.body.get_node_or_null("Met") as Label
+		check(met_line != null and met_line.text.begins_with("1 of 128"), "THE ROLL says %s" % (met_line.text if met_line else "nothing"))
+		var all: Array = page.body.get_children().filter(func(c: Node) -> bool: return c.has_meta(&"knight"))
+		var hidden := all.filter(func(c: Node) -> bool:
+			return (c as Button).accessibility_name.begins_with(KnightCard.HIDDEN_NAME))
+		check(all.size() == Roster.SIZE and hidden.size() == Roster.SIZE - 1,
+			"all 128 are listed, 127 of them hidden (%d, %d)" % [all.size(), hidden.size()])
+		var mine := all.filter(func(c: Node) -> bool: return String(c.get_meta(&"knight")) == first)
+		if mine.size() == 1:
+			# Focused directly: a Banneret is ninety rows down, past walk_to's patience, and the
+			# pad's way through a list is proven above.
+			(mine[0] as Control).grab_focus()
+			await _frames(3)
+			check(page.showcase.knight == k and (page.showcase.is_flying_banner() or not _draws_art()),
+				"focusing it stands it on the showcase%s" % (" under its banner" if _draws_art() else ""))
+			var note := page.body.get_node_or_null("KnightRecord") as Label
+			check(note != null and note.text.begins_with("Met 1"), "with the record (%s)" % (note.text if note else ""))
+		var stranger := all.filter(func(c: Node) -> bool: return String(c.get_meta(&"knight")) != first)
+		if not stranger.is_empty():
+			(stranger[0] as Control).grab_focus()
+			await _frames(3)
+			check(not page.showcase.is_flying_banner() and page.showcase._shadowed,
+				"an unmet one is a shadow with no banner")
+		await press(JOY_BUTTON_B)
+		await await_main()
+
+	## Whether this run draws the generated art at all: a headless one draws greybox, with no
+	## banner cloth to fly a device on (tools/menu_shots.sh shows the banners).
+	func _draws_art() -> bool:
+		return ArtLibrary.prop(DressingSpec.BANNER) != null
 
 	func _disk_owns_title(path: String) -> bool:
 		var disk := LocalProgressionStore.new(path)

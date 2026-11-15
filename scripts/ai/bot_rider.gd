@@ -396,6 +396,13 @@ func _would_take_the_shot(tick: int, origin: Vector3, point: Vector3,
 		return false
 	if not _fires_on_this_pass(tick) or _holding_for_the_turn(tick):
 		return false
+	if bot.holds_for_turn and not _inside_the_arc(wanted):
+		# A rider's aim stops 170 degrees off its heading (RiderTuning.aim_yaw_limit_deg), so once
+		# the horses have crossed, a target more than about 25 m behind is past it: the shot would
+		# go where the clamp left the rifle. An ambusher waits for the turnaround to bring the
+		# back round. [b]Only the ambusher, for now (M19):[/b] a plain bot fires into the clamp as
+		# it always did, because fixing it there moves bot_check's numbers - see docs/DESIGN.md.
+		return false
 	if sim != null and not sim.can_fire(rider, tick):
 		return false
 	if absf(wrapf(wanted.x - _aim.x, -PI, PI)) > deg_to_rad(AIM_READY_DEG) \
@@ -413,18 +420,32 @@ func _release() -> void:
 
 
 ## How far out this bot will shoot at [param tick]. Its tier's range, unless it is an ambusher
-## (M19): short in the charge, long in the turnaround, where a back is turned.
+## (M19): short in the charge, and its whole range once the horses have crossed and a back is
+## turned - riding out to the line, and further in the turnaround.
 func _reach(tick: int) -> float:
 	if not bot.holds_for_turn:
 		return bot.engage_range_m
-	if _in_the_turn(tick):
+	var phase := rider.flow.phase_at(tick) if rider != null and rider.flow != null else -1
+	if phase == RoundFlow.PHASE_TURN:
 		return bot.engage_range_m * BotStyle.TURN_REACH
+	if phase == RoundFlow.PHASE_CROSS:
+		return bot.engage_range_m
 	return bot.engage_range_m * BotStyle.CHARGE_REACH
 
 
+## Whether the horses have crossed this pass, so the enemy's back is to this bot.
 func _in_the_turn(tick: int) -> bool:
-	return rider != null and rider.flow != null \
-		and rider.flow.phase_at(tick) == RoundFlow.PHASE_TURN
+	if rider == null or rider.flow == null:
+		return false
+	var phase := rider.flow.phase_at(tick)
+	return phase == RoundFlow.PHASE_CROSS or phase == RoundFlow.PHASE_TURN
+
+
+## Whether [param wanted] (an aim in the rider's frame) is one the rider can actually hold.
+func _inside_the_arc(wanted: Vector2) -> bool:
+	if rider == null or rider.tuning == null:
+		return true
+	return absf(wrapf(wanted.x, -PI, PI)) <= deg_to_rad(rider.tuning.aim_yaw_limit_deg) - 0.01
 
 
 ## Whether this pass is one it fires on at all (M19: the page's "close passes only").
@@ -434,14 +455,14 @@ func _fires_on_this_pass(tick: int) -> bool:
 	return sim.layout.separation_for_pass(rider.flow.pass_at(tick)) <= bot.max_pass_m + 0.5
 
 
-## Whether an ambusher is keeping its last round for the turnaround (M19). Free ammunition has no
-## last round, so it holds nothing back.
+## Whether an ambusher is keeping its last rounds for after the cross (M19,
+## [constant BotStyle.HELD_ROUNDS]). Free ammunition has no last round, so it holds nothing back.
 func _holding_for_the_turn(tick: int) -> bool:
 	if not bot.holds_for_turn or _in_the_turn(tick) or sim == null:
 		return false
 	if sim.ammo_is_free() or rider.mount == null or rider.mount.rifle == null:
 		return false
-	return rider.mount.rifle.ammo <= 1
+	return rider.mount.rifle.ammo <= BotStyle.HELD_ROUNDS
 
 
 # --- Reading the world ---
