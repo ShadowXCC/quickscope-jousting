@@ -6,7 +6,8 @@
 # (Discord Rich Presence), and Godot copies it and Discord's library next to the
 # game. Both are optional: without tools/setup_native.sh's toolchain, or without
 # Discord's library in native/bin/, the build still exports and the game runs
-# with presence off. This script says which of those you are getting.
+# with presence off. This script says which of those you are getting. Since v0.18.4 it refuses to
+# ship a Linux qsj_native that asks for a newer glibc than Godot itself (2.28).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,6 +37,16 @@ for preset in "${presets[@]}"; do
 	# Godot writes export errors to stderr but still exits 0 in some cases, so
 	# the artifact is checked below rather than trusting the exit code.
 	"$ROOT/tools/godot.sh" --headless --export-release "$preset" >/dev/null
+
+	# What ships must load wherever Godot does: no newer glibc than its own 2.28 (v0.18.4).
+	if [[ "$platform" == linux ]]; then
+		shipped=("$out"/libqsj_native.*.so)
+		if [[ -f "${shipped[0]}" ]] && ! MAX=2.28 "$ROOT/tools/glibc_floor.sh" "${shipped[@]}" >/dev/null; then
+			echo "== qsj_native needs a newer glibc than Godot's 2.28; not shipping it:" >&2
+			MAX=2.28 "$ROOT/tools/glibc_floor.sh" "${shipped[@]}" | sed 's/^/   /' >&2
+			exit 1
+		fi
+	fi
 
 	# Discord's library ships with its third-party notices beside it.
 	if [[ -f "$out/$sdk" && -f "$NOTICES" ]]; then

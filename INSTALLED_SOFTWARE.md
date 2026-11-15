@@ -8,7 +8,9 @@ Things added for this project that you may want to remove later.
 
 Already on the system and used, but **not** installed by this project:
 `wine` 10.0 (used to run the Windows export), `curl`, `unzip`, `python3`, `git`,
-and from v0.13.6 `g++` (builds the Linux half of `qsj_native`).
+and `objdump` (binutils), which `tools/glibc_floor.sh` reads libraries with
+from v0.18.4. `g++` built the Linux half of `qsj_native` from v0.13.6 until
+v0.18.4, which handed it to Godot's Linux SDK (below); nothing uses it now.
 
 ## Downloaded / vendored into the project
 
@@ -20,6 +22,7 @@ and from v0.13.6 `g++` (builds the Linux half of `qsj_native`).
 | godot-cpp 10.0.0-stable (~604 MB once built, mostly its generated bindings) | `native/thirdparty/godot-cpp` (git submodule; the build output inside it is ignored by its own `.gitignore`) | C++ bindings for `qsj_native`, the Discord Rich Presence extension (v0.13.6). **Cloned from the copy in `~/Projects/nOSS`**, not downloaded; `.gitmodules` points at GitHub so a fresh checkout can fetch it. | `git submodule deinit -f native/thirdparty/godot-cpp && git rm native/thirdparty/godot-cpp && rm -rf .git/modules/native` |
 | SCons 4.11.1 (~4 MB, pure Python) | `.venv/` (gitignored) | Builds `qsj_native`. **Downloaded from PyPI with pip into the venv** - the only new download v0.13.6 made. Nothing was installed system-wide. | `rm -rf .venv` |
 | LLVM MinGW 20261006, UCRT (~618 MB) | `.tools/llvm-mingw/` (gitignored) | Cross-compiling `qsj_native` for Windows. **Copied from `~/Projects/nOSS/.tools/llvm-mingw`**, not downloaded; `tools/setup_native.sh` fetches the same pinned, checksummed release on a machine without it. | `rm -rf .tools/llvm-mingw` |
+| Godot's Linux SDK `godot-2023.08.x-4`, x86_64 (123 MB download, ~420 MB unpacked) | `.tools/linux-sdk/` (gitignored) | Builds the Linux `qsj_native` (v0.18.4): GCC 13.2 with a glibc 2.28 sysroot, the toolchain Godot's own Linux builds come from, so the extension loads wherever Godot does. `tools/discord_check.sh` also runs Godot under its glibc 2.28 to prove it. **Downloaded** from github.com/godotengine/buildroot by `tools/setup_native.sh`. Upstream publishes no checksum, so the pinned sha256 is that of the copy first downloaded here. | `rm -rf .tools/linux-sdk`. Linux builds of `qsj_native` then stop and ask for `tools/setup_native.sh`, on purpose |
 | Discord Social SDK 1.10.19337, four files (~24 MB) | `.tools/discord_social_sdk/` (gitignored); `tools/setup_native.sh` copies the two runtime libraries into `native/bin/` (also gitignored) | Discord Rich Presence. Loaded at runtime, so the build never needs it and the game runs without it. **Extracted from `~/Downloads/DiscordSocialSdk-1.10.19337.zip`** - the zip nOSS used, left where it was - taking only `include/cdiscord.h`, the Linux `.so`, the Windows `.dll` and `License-Notices.txt` out of its 781 MB. | `rm -rf .tools/discord_social_sdk native/bin/*discord_partner_sdk*` |
 | gdUnit4 6.2.2 (~2.9 MB, GDScript only) | `addons/gdUnit4/` (committed) | Unit tests for the pure logic (`tests/sim/`). Copied from the user's nOSS project, which already pins this version, rather than downloaded, so the two projects stay on the same one. Excluded from exports via `export_presets.cfg`. | `rm -rf addons/gdUnit4`, drop it from `project.godot` `[editor_plugins]` and from the export presets' `exclude_filter`, and delete `tests/sim/` |
 
@@ -174,3 +177,19 @@ and runs normally.
 `rsync` here, and on the Deck only what SteamOS ships: `rsync`, `python3`,
 `xprop` and `steam`. What it leaves on the Deck, and how to take it off, is in
 `SYSTEM_CHANGES.md`.
+
+## v0.18.4: Discord on older Linux
+
+**One download: Godot's Linux SDK** (table above), 123 MB into
+`.tools/linux-sdk/`. Nothing was installed with apt, snap, flatpak or pip,
+and nothing system-wide. `tools/setup_native.sh` fetches it through a temp
+folder it deletes on exit.
+
+Built with this machine's `g++`, the extension asked for glibc 2.38, which
+came from the C++ runtime linked into it rather than from this game's code.
+Built with the SDK, it asks for 2.28, the same as Godot.
+
+To take it out: `rm -rf .tools/linux-sdk`. Linux builds of `qsj_native` then
+stop and ask for `tools/setup_native.sh`. That is deliberate: falling back to
+the machine's `g++` is how the 2.38 build shipped. The game itself runs
+without the extension.

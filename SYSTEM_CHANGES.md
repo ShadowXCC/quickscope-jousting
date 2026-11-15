@@ -283,3 +283,25 @@ Not system changes:
   saved.
 
 `config/version` moved from 0.18.0 to 0.18.1.
+
+## v0.18.4: Discord on older Linux
+
+No system changes. Everything this version added is inside the project folder:
+
+- **Godot's Linux SDK** in `.tools/linux-sdk/` (see `INSTALLED_SOFTWARE.md`).
+  Its `relocate-sdk.sh` rewrites paths in text files inside that folder and
+  nowhere else. The download goes through a `mktemp -d` folder that
+  `tools/setup_native.sh` deletes on exit.
+- **`tools/discord_check.sh` runs Godot under the SDK's glibc 2.28.** Started
+  by that loader, Godot misses the `._sc_` beside its binary, so it would make
+  its user folders in `~/.local/share` and `~/.config`, and the SDK's
+  fontconfig would write caches to `~/.cache/fontconfig`. For that one run the
+  check points `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` into its
+  own temp folder. Checked after the runs here: nothing new in `~/.config/godot`,
+  `~/.cache/godot`, `~/.local/share/godot` or `~/.local/share/QuickscopeJousting`.
+- **One windowed run put a status on the developer's Discord profile** for
+  about seven seconds ("In the main menu"), to confirm Discord still takes
+  one from the new build. Every other run was headless or `--no-discord`.
+
+`config/version` moved from 0.18.3 to 0.18.4.
+

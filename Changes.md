@@ -1,5 +1,47 @@
 # Changes
 
+## 0.18.4 - Discord on older Linux (2026-11-14)
+
+**The fix**
+- Discord status now works on Ubuntu 22.04, Debian 12 and SteamOS 3.4.
+  Before, the Linux extension failed to load there and status quietly
+  stayed off. The game itself always ran.
+- The Linux extension is built with Godot's own Linux SDK (GCC 13.2 for
+  glibc 2.28), not this machine's g++. It asks for glibc 2.25, down from
+  2.38. Godot asks for 2.28.
+- The 2.38 came from the C++ runtime linked into the extension, not from
+  this game's code, so older headers alone could not have fixed it.
+- `tools/setup_native.sh` fetches the SDK (123 MB) into `.tools/linux-sdk/`.
+  Linux builds no longer fall back to the machine's g++.
+- Windows is unchanged.
+
+**Found**
+- Discord's own library needs glibc 2.29. On a 2.28 system the game runs
+  and the extension loads, but status stays off. Nothing we build changes
+  that.
+- The extension now carries RPATH, not RUNPATH (the SDK's linker). Both say
+  `$ORIGIN`, and Discord's library is found the same way.
+
+**Checks**
+- `tools/discord_check.sh` gains two sections. Each Linux build must ask for
+  no newer glibc than Godot's 2.28. Then Godot is started by the SDK's own
+  glibc 2.28 loader, against the SDK's libraries alone, and must load the
+  extension, and that loader must resolve every Linux build, the shipped one
+  included. On 0.18.3's build both fail, the second with Godot's own
+  "GLIBC_2.38 not found", the bug as players met it.
+- New: `tools/glibc_floor.sh`, the newest glibc a library asks for.
+- `tools/export.sh` refuses to ship a Linux extension that needs more than
+  2.28.
+- Looked at, on this machine: a windowed run still gets "Discord status:
+  shown" from Vesktop, and the exported library resolves under the SDK's
+  glibc 2.28.
+- `tools/run_tests.sh` passes in every section: 211 scripts, 733 gdUnit4
+  cases, the net checks and the shot sweep.
+
+**Seen, not changed**
+- A windowed `--quit-after` run on the menu prints "4 resources still in
+  use at exit", with or without Discord.
+
 ## 0.18.3 - your own plate leaves the scope (2026-11-14)
 
 **The fix**
