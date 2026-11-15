@@ -11,6 +11,8 @@ extends Node
 ##   tools/screenshot.sh                   # the default sweep, 1280x800
 ##   tools/screenshot.sh --players=2       # splitscreen, two riders driven
 ##   tools/screenshot.sh --pause           # the pause menu, over a frozen pass
+##   tools/screenshot.sh --fall            # a dead rider leaving the horse, side-on
+##   tools/screenshot.sh --fall-replay     # the same death in the killcam
 ##
 ## [b]It drives the rider directly, after taking the player's hands off.[/b] The
 ## arena attaches a [LocalPlayer] that samples the keyboard every tick, which
@@ -55,6 +57,15 @@ var _camo := ""
 var _weather_probe := false
 var _probe := {"live": 0, "replay": 0, "replay_tick_wrong": 0, "flash_wrong": 0, "live_tick_wrong": 0,
 	"thunder_in_replay": 0, "flashes_seen": 0}
+## Watch the first kill's body leave the horse (v0.18.2): live and side-on with the
+## killcam held off, or in the killcam itself. Either way the enemy primary is shot
+## first, so in a 2v2 its second is seen reseating, and nothing more is fired.
+var _fall_shot := false
+var _fall_replay := false
+## Seconds after the death each fall frame is taken at: the slump, the topple,
+## the landing, the reseat, and the body at rest.
+const FALL_FRAMES := [0.05, 0.12, 0.2, 0.27, 0.35, 0.45, 0.6, 1.0, 1.8]
+var _victim: Rider = null
 
 var _arena: Node3D
 var _sim: MatchSim
@@ -144,6 +155,13 @@ func _ready() -> void:
 	_sim.shot_resolved.connect(_on_shot_resolved)
 	add_child(_arena)
 	_killcam = _arena.get_node("Killcam") as Killcam
+	if _fall_shot:
+		# The live fall, which the killcam would otherwise cover: it hides the
+		# live mounts for as long as it plays.
+		_sim.shot_resolved.disconnect(Callable(_killcam, "_on_shot_resolved"))
+		# After the rig (100) and the rider views (100), so the camera placed
+		# here is the one the frame is drawn from.
+		process_priority = 200
 	_assist = AimAssist.with_tuning(_sim.rails, RIFLE)
 	if _weather_probe:
 		var weather := (_arena.get_node("Arena") as ArenaBuilder).weather()
@@ -196,6 +214,10 @@ func _parse_args() -> void:
 			NetClock.requested_world_seed = int(value)
 		elif arg == "--weather-probe":
 			_weather_probe = true
+		elif arg == "--fall":
+			_fall_shot = true
+		elif arg == "--fall-replay":
+			_fall_replay = true
 
 
 ## [code]--camo=horse_woodland,rifle_walnut[/code]. Named rather than defaulted
@@ -262,7 +284,14 @@ func _on_local_rider_assigned(rider: Rider, slot: int) -> void:
 
 func _on_shot_resolved(shot: Dictionary) -> void:
 	if Damage.is_lethal(int(shot.get("damage", Damage.OUTCOME_NONE))):
+		if (_fall_shot or _fall_replay) and _victim != null:
+			return
 		_kill_tick = int(shot.get("tick", -1))
+		if _fall_shot or _fall_replay:
+			_victim = _sim.rider_for_target(Hitboxes.target_id(
+				int(shot.get("target", -1)), int(shot.get("seat", -1))))
+			print("[shot] fall: %s died at tick %d" % [_victim.describe(), _kill_tick])
+			_capture_in(3.0, "quit")
 
 
 func _on_match_ended(_winner: int, _wins: Dictionary) -> void:
@@ -322,7 +351,10 @@ func _on_before_tick_loop() -> void:
 ## primary. In a duel there is only ever the one.
 func _target_for(rider: Rider, tick: int) -> Rider:
 	var theirs := RailsPath.opposing_lane(rider.lane)
-	for seat: int in [Hitboxes.SEAT_SECOND, Hitboxes.SEAT_PRIMARY]:
+	var order := [Hitboxes.SEAT_SECOND, Hitboxes.SEAT_PRIMARY]
+	if _fall_shot or _fall_replay:
+		order = [Hitboxes.SEAT_PRIMARY, Hitboxes.SEAT_SECOND]
+	for seat: int in order:
 		var found := _sim.rider_for_target(Hitboxes.target_id(theirs, seat))
 		if found != null and found.is_occupied() and found.is_alive_at(tick):
 			return found
@@ -347,6 +379,10 @@ func _drive(rider: Rider, tick: int) -> void:
 
 	var position := (tick - _started_tick) % CYCLE_TICKS
 	rider.input.scope = position >= SCOPE_AT
+	if _victim != null:
+		# One death is the picture. Scope down, so the view is not the glass.
+		rider.input.scope = false
+		return
 	var closing := not RoundFlow.has_crossed(_sim.signed_separation())
 	if position == FIRE_AT and closing and _sim.separation() <= FIRE_WITHIN_M:
 		_fire_pending = true
@@ -405,9 +441,46 @@ func _capture(name: String) -> void:
 func _process(_delta: float) -> void:
 	if _weather_probe and not _done:
 		_probe_weather()
+	if _victim != null and not _done:
+		_watch_the_fall()
 	if not _done and Time.get_ticks_msec() > _deadline_msec:
 		print("[shot] timed out with %d of them taken" % _taken.size())
 		_finish()
+
+
+## The fall frames (v0.18.2). Live, from a camera that follows the body; in the
+## replay, through the killcam as the player sees it, on the replay's clock.
+func _watch_the_fall() -> void:
+	var at := -1.0
+	if _fall_replay:
+		if _killcam == null or not _killcam.is_playing():
+			return
+		at = float(_killcam.replay_tick() - _kill_tick) / NetworkTime.tickrate
+	else:
+		at = float(NetworkTime.tick - _kill_tick) / NetworkTime.tickrate
+		_frame_the_body()
+	for i in FALL_FRAMES.size():
+		var when: float = FALL_FRAMES[i]
+		if at >= when:
+			_capture_once("%s-%02d-%04dms" % ["replay-fall" if _fall_replay else "fall",
+				i, roundi(when * 1000.0)])
+
+
+## Put the window's camera beside the dead rider's body, looking at it from the
+## outside of the lane and above, so both sides of the horse can be seen.
+func _frame_the_body() -> void:
+	var view: PlayerView = _killcam.views[0] if not _killcam.views.is_empty() else null
+	var camera := view.camera() if view != null else null
+	var art := _victim.get_node_or_null("Visual/KnightArt") as Node3D
+	if camera == null or art == null:
+		return
+	var hip := art.global_transform * FigureSpec.RIDER_HIP
+	var heading := RiderFall.heading_basis(_victim.mount.global_basis)
+	var from := hip + heading.x * 6.5 + Vector3.UP * 4.5 - heading.z * 3.0
+	camera.global_transform = Transform3D(Basis(), from).looking_at(
+		hip - heading.z * 0.5 + Vector3.DOWN * 0.5, Vector3.UP)
+	camera.fov = 55.0
+	camera.cull_mask = 0xFFFFF
 
 
 ## One frame of the weather, against what it should be reading (M18).

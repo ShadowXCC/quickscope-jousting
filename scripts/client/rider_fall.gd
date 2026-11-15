@@ -32,20 +32,20 @@ const SLUMP_LEAN := 0.7
 const TOPPLE_AT := 0.3
 const LANDED_AT := 0.8
 
-## Where the hip comes to rest, from the line of the saddle, in metres.
-const REST_LATERAL := 1.0
+## Where the hip comes to rest, from the line of the saddle, in metres: far
+## enough out that the feet, which point back toward the horse, clear its hooves.
+const REST_LATERAL := 1.5
+## The torso's radius ([constant Hitboxes.TORSO_RADIUS]), so it lies on the
+## ground rather than in it.
 const REST_HEIGHT := 0.3
-## Rolled a little past flat, so the head ends lower than the hip.
-const REST_ROLL := deg_to_rad(100.0)
-## And swung so the head trails: a body leaving a galloping horse lands with
-## its feet ahead of it, not lying across the lane.
-const REST_TRAIL := deg_to_rad(55.0)
+## How far the head is swung back from straight out, radians.
+const REST_TRAIL := deg_to_rad(50.0)
 ## Seconds the body skids before it stops.
 const SKID_S := 1.0
 
-## How far past the saddle line the fallen figure reaches, head and arms, in
-## metres. Used only to keep it off the barriers.
-const REACH := 2.0
+## How far past the saddle line the fallen figure reaches, to the top of its
+## head, in metres. Used only to keep it off the barriers.
+const REACH := 2.5
 ## Clear air between a fallen body and a barrier, in metres.
 const BARRIER_MARGIN := 0.3
 ## The outer rails' thickness: see [StaticWorld].
@@ -58,13 +58,22 @@ static func topple_at(reseat_s: float) -> float:
 
 
 ## How far folded the body is at [param t] seconds after the death, radians.
-## Eased out over the slump phase and held from then on.
+##
+## Eased in over the slump, then let go through the topple so that it lands
+## straight. [b]The first build held the fold all the way down,[/b] and on the
+## ground the bent torso pointed a third of a radian into the lists: the render
+## showed a pair of boots and nothing else.
 static func slump_at(t: float, reseat_s: float) -> float:
-	var end := topple_at(reseat_s)
-	if end <= 0.0 or t >= end:
-		return SLUMP
-	var u := clampf(t / end, 0.0, 1.0)
-	return SLUMP * (1.0 - (1.0 - u) * (1.0 - u))
+	var t0 := topple_at(reseat_s)
+	var t1 := LANDED_AT * reseat_s
+	if t <= 0.0:
+		return 0.0
+	if t < t0:
+		var u := t / t0
+		return SLUMP * (1.0 - (1.0 - u) * (1.0 - u))
+	if t < t1:
+		return SLUMP * (1.0 - smoothstep(t0, t1, t))
+	return 0.0
 
 
 ## The fold's rotation for [param amount] of slump, leaning toward [param side].
@@ -127,12 +136,27 @@ static func pose(start: Transform3D, velocity: Vector3, side: float, t: float,
 		carried += flat * (skid - skid * skid / (2.0 * SKID_S))
 	var hip := hip0 + out + drop + carried
 
-	var rest := heading * Basis(Vector3.UP, -side * REST_TRAIL) \
-		* Basis(Vector3.BACK, -side * REST_ROLL)
+	var rest := rest_basis(heading, side)
 	var turned := start.basis.get_rotation_quaternion().slerp(
 		rest.get_rotation_quaternion(), u * u)
 	var basis := Basis(turned)
 	return Transform3D(basis, hip - basis * FigureSpec.RIDER_HIP)
+
+
+## How a fallen body lies: face down, its head out to [param side] and swung a
+## little back, in the frame of a horse heading along [param heading].
+##
+## [b]Face down, because of what the figure is.[/b] It is authored in the
+## saddle: the arms reach forward for the rifle and the legs straddle a horse.
+## Face down, the arms go under the chest and the straddle lies flat on the
+## ground. On its side one leg stood in the air, and face up both arms did.
+## From upright this is a roll off the side and a twist onto the front, 120
+## degrees in all, so the turn between the two has one obvious path.
+static func rest_basis(heading: Basis, side: float) -> Basis:
+	var head := (heading.x * side * cos(REST_TRAIL) + heading.z * sin(REST_TRAIL)).normalized()
+	# The figure's back (+Z) faces the sky and its chest the ground.
+	var back := Vector3.UP
+	return Basis(head.cross(back), head, back)
 
 
 ## [param basis] with its lean and pitch taken out: the way the horse was

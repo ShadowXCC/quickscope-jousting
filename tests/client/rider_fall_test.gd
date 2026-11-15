@@ -64,9 +64,10 @@ func test_it_lands_on_the_ground_on_the_rolled_side() -> void:
 			RESEAT_S)
 		assert_float(_hip(landed).y).is_equal_approx(RiderFall.REST_HEIGHT, 0.001)
 		var across := (_hip(landed) - _hip(seat)).dot(heading.x)
-		assert_float(across * side).is_greater(0.5)
-		# Lying down: the figure's own up is close to level.
-		assert_float(absf(landed.basis.y.normalized().y)).is_less(0.25)
+		assert_float(across * side).is_greater(1.0)
+		# Lying face down: its head level, its back to the sky.
+		assert_float(absf(landed.basis.y.normalized().y)).is_less(0.01)
+		assert_float(landed.basis.z.normalized().y).is_greater(0.99)
 
 
 func test_it_skids_to_a_stop_and_stays_there() -> void:
@@ -104,15 +105,22 @@ func test_the_fall_never_jumps() -> void:
 		t += step
 
 
-func test_the_slump_eases_in_and_holds() -> void:
+func test_the_slump_eases_in_then_lets_go_before_the_landing() -> void:
+	# Held to the ground, the fold pointed the torso into it (the first render).
 	var t0 := RiderFall.topple_at(RESEAT_S)
+	var t1 := RESEAT_S * RiderFall.LANDED_AT
 	assert_float(RiderFall.slump_at(0.0, RESEAT_S)).is_equal_approx(0.0, 0.0001)
 	assert_float(RiderFall.slump_at(t0, RESEAT_S)).is_equal_approx(RiderFall.SLUMP, 0.0001)
-	assert_float(RiderFall.slump_at(10.0, RESEAT_S)).is_equal_approx(RiderFall.SLUMP, 0.0001)
+	assert_float(RiderFall.slump_at(t1, RESEAT_S)).is_equal_approx(0.0, 0.0001)
+	assert_float(RiderFall.slump_at(10.0, RESEAT_S)).is_equal_approx(0.0, 0.0001)
 	var last := 0.0
 	for i in 21:
 		var now := RiderFall.slump_at(t0 * float(i) / 20.0, RESEAT_S)
 		assert_float(now).is_greater_equal(last)
+		last = now
+	for i in 21:
+		var now := RiderFall.slump_at(t0 + (t1 - t0) * float(i) / 20.0, RESEAT_S)
+		assert_float(now).is_less_equal(last + 0.0001)
 		last = now
 
 

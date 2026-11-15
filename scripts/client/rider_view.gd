@@ -266,16 +266,14 @@ func _condition(now: float, tick: int, alive: bool) -> bool:
 	var t := (now - float(death)) / float(NetworkTime.tickrate)
 	var reseat_s := _rider.mount.round_tuning.reseat_ms / 1000.0 \
 		if _rider.mount.round_tuning != null else 0.5
+	if _art != null:
+		_art.slump(RiderFall.slump_at(t, reseat_s), _fall_side)
 	if not _fallen:
 		if t < RiderFall.topple_at(reseat_s):
 			_seen_seated = true
-			if _art != null:
-				_art.slump(RiderFall.slump_at(t, reseat_s), _fall_side)
 			return true
 		if not _seen_seated:
 			return false
-		if _art != null:
-			_art.slump(RiderFall.SLUMP, _fall_side)
 		_fall_from = global_transform
 		_fall_velocity = _velocity
 		_fallen = true
