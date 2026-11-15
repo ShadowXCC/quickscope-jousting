@@ -173,7 +173,7 @@ on each other. Everything M1 to M4 measured about the geometry is untouched.
 | Who drives | **The primary.** Throttle, weave and lean stay the rifle carrier's, as in 1v1 |
 | The second's body | **Real cover.** Another volume in the ray order: the second crouches in front, so the primary's chest is screened and its **head, plus a hand's breadth of shoulder**, is what is left. The crouch is forced by the geometry — see below |
 | The primary's sight | **Raised to 2.70 m — the rifle comes up, not the rider**, so the view and the shot line clear the second without lifting the primary out of its own cover |
-| The handoff | The corpse falls and **the survivor slides back into the saddle**, which is the already-tuned 1v1 silhouette |
+| The handoff | The corpse falls and **the survivor slides back into the saddle**, which is the already-tuned 1v1 silhouette. Built in full at v0.18.2: every dead rider leaves the horse before the reseat, and the survivor sits up as a primary |
 | The shield | **One plate, one job per shot.** Its pose follows the second's aim through ±60°, and it covers the primary's head *or* the second's chest, never both |
 | Passing a round | **Dropped: one shared pool.** Sharing a horse means sharing the ammunition, so the pair have one chamber count and the hand-off is not a mechanic |
 | The mark | **A spyglass, held.** Anything inside it is ranged continuously while it is up — and a glass up is a shield not swinging |
@@ -747,6 +747,19 @@ happens `RoundTuning.reseat_ms` (500 ms) after the death tick, comfortably more
 than the round trip the design supports, and it is derived from the death tick
 rather than scheduled — which makes it answerable for past ticks too, the moment
 a peer knows the death at all.
+
+**The corpse is out of the saddle before the survivor is in it (v0.18.2).** Until
+v0.18.2 the dead primary stayed slumped where it sat and the survivor reseated
+into the same space. Now every dead rider, in 1v1 and 2v2 and in either chair,
+slumps, topples off a side and lies face down in the lists until the round ends
+(`RiderFall`). It is clear of the saddle by 80% of `reseat_ms`, so the timing
+follows if the netcode number is retuned. The side is rolled from the death
+tick and the seat, so every peer and the killcam see the same fall, and it
+flips if the rolled side would land the body on the tilt or the outer rail. A
+dead rider has no hitboxes, so all of this is drawing: nothing in `sim/`
+changed. The reseated survivor sits up into the primary's body, because the
+hunched one has its legs tucked for the front seat. The killcam's ghosts carry
+death ticks now and read the replay's clock, so a replay shows the fall too.
 
 **The primary's raised sight is a function of the formation, not of who is
 alive.** The sight clears the second's head whenever a second is *claimed* for

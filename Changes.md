@@ -1,5 +1,44 @@
 # Changes
 
+## 0.18.2 - the corpse falls (2026-11-14)
+
+**The fix**
+- 2v2: when the primary died, the second reseated into the saddle the
+  body was still slumped in, and the two overlapped. The body now leaves
+  the saddle before the survivor arrives.
+- Every dead rider falls: 1v1 and 2v2, primary and second. It slumps,
+  topples off one side, and lies face down where it landed until the
+  round ends. The horse rides on.
+- The side is random, and every peer sees the same one. It falls the
+  other way if it would land on the tilt or the outer rail.
+- It is out of the saddle by 80% of the reseat delay (400 of 500 ms),
+  so the timing follows if that netcode number changes.
+- Drawing only. A dead rider has no hitboxes, so nothing about a shot
+  changes, and nothing in the simulation was touched.
+- The survivor sits up once reseated. The hunched front-seat body had
+  its legs tucked for the wrong saddle.
+
+**Killcam**
+- Replays now show the victim slump and fall. Until now a ghost never
+  died: it rode on upright through the replay.
+- Replays read their own clock for who holds the rifle, the reseat and
+  the fall. Before, a ghost read the live clock.
+- A body that fell before the replay opens is not drawn, since where it
+  landed is out of shot.
+
+**Checks**
+- New: `tests/client/rider_fall_test.gd` (the fall's numbers) and
+  `tests/client/rider_view_fall_test.gd`, which loads the real figure
+  without a window and counts where its vertices land. The first build
+  passed the numbers and drew a pair of boots: the torso had landed
+  pointing into the ground. Now only the arms, which reach forward for
+  the rifle, are under the chest (12.5% of the figure), and nothing
+  stands taller than 0.49 m.
+- `replay_buffer_test`: a ghost reseats its second at the replayed tick.
+- `tools/screenshot.sh` gains `FALL=1` (the fall side-on, killcam held
+  off) and `FALL=replay` (the same death in the killcam).
+- 210 scripts compile; 727 gdUnit4 cases pass.
+
 ## 0.18.1 - Deck numbers, measured (2026-11-14)
 
 The Deck number, owed since M4, is in. On an LCD Steam Deck in Game Mode
