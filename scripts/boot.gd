@@ -94,6 +94,8 @@ class_name Boot
 ##   --tourney-resume        ride on the tourney seat 1's profile has in progress (M20)
 ##   --tourney-pilot=TIER    harness: plain bots of TIER ride the people's chairs, so a tourney
 ##                           rides to its end with nobody at the keys (tools/tourney_check.sh)
+##   --tourney-autoride=TIER harness: plain bots of TIER ride the people's own chairs, which stay
+##                           the people's - so the record is credited, and a match ends
 ##   --tourney-withdraw=N    harness: WITHDRAW a few seconds into match N
 ##   --tourney-yield=N       harness: YIELD a few seconds into match N
 ##
@@ -744,6 +746,8 @@ func _parse_args() -> String:
 			_practice = true
 		elif arg.begins_with("--tourney-pilot="):
 			TourneyDirector.pilot = arg.split("=", true, 1)[1].strip_edges().to_lower()
+		elif arg.begins_with("--tourney-autoride="):
+			TourneyDirector.autoride = arg.split("=", true, 1)[1].strip_edges().to_lower()
 		elif arg.begins_with("--tourney-withdraw="):
 			TourneyDirector.act_withdraw = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--tourney-yield="):

@@ -26,6 +26,10 @@ static var pending: Tourney = null
 ## Harness only (tools/tourney_check.sh): a tier key whose plain bots ride the people's chairs, so a
 ## tourney can be ridden to its end with nobody at the keys.
 static var pilot := ""
+## Harness only: a tier key whose bots ride the people's own chairs. The people stay seated and
+## credited - a benched player's record can be checked - but the hands are a bot's, so a match
+## ends when a match would, not when an idle rider is finally shot.
+static var autoride := ""
 ## Harness only: WITHDRAW or YIELD a few seconds into match N (1-based), 0 for never.
 static var act_withdraw := 0
 static var act_yield := 0
@@ -246,6 +250,8 @@ func _ride() -> void:
 	ridden += 1
 	for slot in sim.local_riders.size():
 		sim.set_local_ready(true, slot)
+	if autoride != "":
+		_autoride()
 	# The round was held under the pages; now it forms, once everybody in a chair is ready.
 	sim.hold_start = false
 	if sim.can_start():
@@ -379,7 +385,7 @@ func _spoils() -> void:
 func _leave() -> void:
 	_restore_seats()
 	active = false
-	if pilot != "" and _auto:
+	if (pilot != "" or autoride != "") and _auto:
 		# Harness only: an unattended piloted tourney is a measurement, and it is over.
 		print("[tourney] over · ridden %d · saves %d · worlds computed %d · eased %d" % [ridden, saves,
 			worlds.computed if worlds != null else -1, worlds.eased if worlds != null else -1])
@@ -390,6 +396,32 @@ func _leave() -> void:
 
 
 # --- Who rides ---
+
+## Harness only ([member autoride]): every rider this machine has is driven by a bot, and the
+## player's own input is unhooked. Rebuilt every match, because a lineup moves the riders.
+func _autoride() -> void:
+	for target: int in SeatTable.TARGETS:
+		var rider := sim.rider_for_target(target)
+		var old := rider.get_node_or_null(^"Autopilot") if rider != null else null
+		if old != null:
+			rider.remove_child(old)
+			old.queue_free()
+	for rider: Rider in sim.local_riders:
+		for child in rider.get_children():
+			if child is LocalPlayer:
+				var hands := child as LocalPlayer
+				hands.set_process(false)
+				if NetworkTime.before_tick_loop.is_connected(hands._sample):
+					NetworkTime.before_tick_loop.disconnect(hands._sample)
+				if NetworkTime.after_tick_loop.is_connected(hands._shoot):
+					NetworkTime.after_tick_loop.disconnect(hands._shoot)
+		var driver := BotRider.new()
+		driver.name = "Autopilot"
+		driver.setup(rider, sim, BotDifficulty.from_key(autoride))
+		rider.add_child(driver)
+	print("[tourney] harness: %d rider(s) ridden by %s" % [sim.local_riders.size(), autoride])
+
+
 
 ## Seat match [param match_key]'s riders (M20, decided at planning): a couch entrant who is not in
 ## it is benched - no chair, nothing earned, and their window gives way to the rider's. The store's

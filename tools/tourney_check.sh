@@ -235,7 +235,9 @@ else
 		bad "the couch pair did not meet in a split duel; see $OUT/couch-duel.log"
 	fi
 	BENCH="$(code_for 4,kings,1,3,couch)"
-	ride couch-bench 400 "--tourney=$BENCH" --players=2 --pads=k,0
+	# Ridden by Champion bots in the people's own chairs, so each match ends on time: an idle rider
+	# against a knight once lasted fifteen passes of 140 m without being shot.
+	ride couch-bench 600 "--tourney=$BENCH" --players=2 --pads=k,0 --tourney-autoride=champion
 	python3 - "$OUT/couch-bench.log" "$OUT/couch-bench.json" <<'PY' || problems=$((problems + 1))
 import json, sys
 log = open(sys.argv[1]).read()
@@ -249,13 +251,21 @@ ok = "[split] lineup [1]" in log and len(lineups) >= 2 and lineups[0].startswith
 print("   %s player 2 rode first alone, full screen; then %s" % ("ok  " if ok else "FAIL:",
       lineups[1] if len(lineups) > 1 else "nothing"))
 # By profile, not by seat: a lineup moves the riders between the seats. On a fresh save the first
-# player is p1 and the second p2. Player 2 rode match 1 while player 1 sat on the bench; player 1's
-# own match counts only once it has ended.
-results = log.count("[tourney] result ")
+# player is p1 and the second p2. Each match that ended is credited to the players its lineup
+# seated, and to nobody else: a benched player earns nothing.
+want = [0, 0]
+lineup = []
+results = 0
+for line in log.splitlines():
+    if line.startswith("[tourney] lineup "):
+        lineup = json.loads(line.split("lineup ", 1)[1].split(" ·")[0])
+    elif line.startswith("[tourney] result "):
+        results += 1
+        for player in lineup:
+            want[player] += 1
 counts = [played(by["p1"]), played(by["p2"])]
-want = [1 if results >= 2 else 0, 1]
-fair = results >= 1 and counts == want
-print("   %s %d match(es) ended; on the record p1 %d, p2 %d (wanted %s): the bench earned nothing"
+fair = results >= 2 and counts == want
+print("   %s %d match(es) ended; on the record p1 %d, p2 %d, as their lineups seated them (%s)"
       % ("ok  " if fair else "FAIL:", results, counts[0], counts[1], want))
 sys.exit(0 if ok and fair else 1)
 PY
