@@ -33,10 +33,12 @@ const LANE_COLOURS := {
 ## gets a layer of its own and a view clears exactly the bits of the rider it is
 ## following. One mesh, two cameras, two answers.
 ##
-## Four body bits (one per chair) and two banner bits (one per horse), from bit
-## 2 up, leaving the first two layers to everything that is drawn for everyone.
+## Four body bits (one per chair), two banner bits and two plate bits (one each
+## per horse), from bit 2 up, leaving the first two layers to everything that is
+## drawn for everyone. The weather's view bits start at 10.
 const OWN_BODY_BIT := 2
 const OWN_BANNER_BIT := 6
+const OWN_PLATE_BIT := 8
 
 const CLOTH_SHADER := preload("res://shaders/cloth.gdshader")
 
@@ -117,6 +119,19 @@ static func body_layer(target: int) -> int:
 ## sitting in front of it - should still see the standard it rides under.
 static func banner_layer(lane: int) -> int:
 	return 1 << (OWN_BANNER_BIT + clampi(lane, 0, 1))
+
+
+## The layer one horse's plate is drawn on (v0.18.3).
+##
+## [b]Per horse rather than per chair, because both riders on it look into
+## it.[/b] The second holds it at arm's length where it is aiming, and a plate
+## screening its primary's head is held high, 0.9 m in front of the primary's
+## raised sight: it filled the primary's glass, live and in every replay, for as
+## long as the second covered it. A plate never stops its own team's rounds (the
+## rewind skips the shooter's lane), so leaving it out of a scoped view hides
+## nothing that matters to the shot.
+static func plate_layer(lane: int) -> int:
+	return 1 << (OWN_PLATE_BIT + clampi(lane, 0, 1))
 
 
 ## Put the heraldry on its own layer, so a camera can leave it out.

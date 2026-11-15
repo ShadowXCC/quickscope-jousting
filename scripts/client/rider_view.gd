@@ -361,6 +361,13 @@ func _track_speed(tick: int) -> void:
 ## raised (docs/DESIGN.md: "a glass up is a shield not swinging"), so the player
 ## is not steering it at the moment it stops being drawn. Lowered, the second is
 ## in third person and watches its own plate swing, which is the mechanic.
+##
+## [b]The plate is the horse's layer, not the chair's (v0.18.3).[/b] A plate
+## screening the primary's head stands right in front of the primary's sight, and
+## on the second's layer it filled the primary's glass with maroon. So it moves
+## to [method MountView.plate_layer], which both riders' scoped cameras leave
+## out. The second's body stays on its own layer and stays drawn: the screen is
+## still the M5 rule above.
 func _apply_layers() -> void:
 	if _rider == null or _body == null:
 		return
@@ -368,8 +375,9 @@ func _apply_layers() -> void:
 	if _body.layers == layer:
 		return
 	_body.layers = layer
+	var plate_layer := MountView.plate_layer(_rider.lane)
 	if _plate != null:
-		_plate.layers = layer
+		_plate.layers = plate_layer
 	# The models take the same layer the primitives they replaced were on, or a
 	# scoped rider would be looking at the inside of its own helmet and a second
 	# at the back of its own plate.
@@ -387,4 +395,4 @@ func _apply_layers() -> void:
 		if drawn == null:
 			continue
 		for mesh: MeshInstance3D in ArtLibrary.meshes_under(drawn):
-			mesh.layers = layer
+			mesh.layers = plate_layer if drawn == _plate_art else layer

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Rides a scripted pass to a kill on the GPU and writes PNGs of it: the HUD at
-# range, the HUD closing, the killcam, and the scoreboard.
+# range, the HUD closing, the live scope a tick before each shot
+# (scoped-fire-<gap>m, v0.18.3), the killcam, and the scoreboard.
 #
 # The manual half of a milestone needs eyes, and a headless harness has none.
 # Resolution defaults to the Steam Deck's 1280x800, which is the screen

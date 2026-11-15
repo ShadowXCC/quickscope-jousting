@@ -35,7 +35,9 @@ class_name CameraRig
 @export var aim_damping := 18.0
 
 ## Scope blend past which this camera stops drawing the parts it is inside: the
-## followed rider's own torso and its own horse's banner.
+## followed rider's own torso, its own horse's banner, and its own horse's plate
+## (v0.18.3) - the last held by the second, but standing in front of the
+## primary's sight whenever it screens the primary's head.
 ##
 ## [b]The horse and its neck stay.[/b] They are not decoration from the sight -
 ## docs/DESIGN.md has the horse block shots, so a rider has to be able to see
@@ -323,6 +325,7 @@ func _apply_cull_mask(hide_own: bool) -> void:
 	if hide_own and rider != null and rider.mount != null:
 		mask &= ~MountView.body_layer(rider.target_id())
 		mask &= ~MountView.banner_layer(rider.mount.lane)
+		mask &= ~MountView.plate_layer(rider.mount.lane)
 	if _camera.cull_mask != mask:
 		_camera.cull_mask = mask
 

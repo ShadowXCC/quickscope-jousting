@@ -397,11 +397,41 @@ func _drive(rider: Rider, tick: int) -> void:
 		rider.input.scope = false
 		return
 	var closing := not RoundFlow.has_crossed(_sim.signed_separation())
+	if position == FIRE_AT - 1 and closing and _sim.separation() <= FIRE_WITHIN_M:
+		_capture_fire(rider, tick)
 	if position == FIRE_AT and closing and _sim.separation() <= FIRE_WITHIN_M:
 		_fire_pending = true
 	if _fire_pending:
 		_fire_pending = false
 		_sim.fire(rider)
+
+
+## The live scope a tick before a shot (v0.18.3), with the second's plate job.
+##
+## [b]A tick early, because the shot starts a killcam.[/b] The host resolves at
+## once, and a kill hands the window to the replay before this frame is drawn.
+## This is the live frame to set beside [code]killcam-shot[/code]: the old
+## [code]scoped-live[/code] is taken at 450 m, before any second screens, and
+## that gap is how a plate filling the scope at 176 m read as a killcam bug.
+##
+## [b]A replay still running is cut short for it.[/b] In 2v2 the first kill
+## plays a killcam while the round goes on, and the next shot is usually fired
+## under it - so without the skip the one live frame that matters is never drawn.
+func _capture_fire(rider: Rider, tick: int) -> void:
+	if rider != _rider or _killcam == null or _sim.flow.phase_at(tick) != RoundFlow.PHASE_CHARGE:
+		return
+	if _killcam.is_playing():
+		_killcam.skip()
+	var gap := _sim.separation()
+	var job := "no second"
+	var second := rider.mount.occupant(Hitboxes.SEAT_SECOND) as Rider
+	if second != null and second.holds_shield_at(tick):
+		var bot := second.get_node_or_null("BotRider") as BotRider
+		job = "second covers %s, plate pitch %.0f deg, glass %s" % [
+			Hitboxes.seat_name(bot.covering()) if bot != null else "?",
+			rad_to_deg(second.shield_pitch), "up" if second.glass_up_at(tick) else "down"]
+	print("[shot] scoped-fire at %.0f m: %s" % [gap, job])
+	_capture_once("scoped-fire-%03dm" % roundi(gap))
 
 
 ## A rider's pose as it will be once this aim reaches the simulation. The same
