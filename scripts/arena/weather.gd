@@ -410,8 +410,8 @@ func _lightning() -> void:
 	var now := tick()
 	drawn_tick = now
 	var soft := SettingsApply.calm
-	var s := Lightning.latest(pick.seed, now, rate)
-	var amount := Lightning.flash_at(pick.seed, now, rate, soft)
+	var s := Lightning.latest(pick.storm_seed(), now, rate)
+	var amount := Lightning.flash_at(pick.storm_seed(), now, rate, soft)
 	var at := strike_point(s) if s != null else Vector3.ZERO
 	if daylight != null:
 		daylight.flash(amount, (at + Vector3(0.0, 900.0, 0.0)).normalized())
@@ -420,7 +420,7 @@ func _lightning() -> void:
 		if _heard_tick < 0 or now < _heard_tick:
 			_heard_tick = now
 		elif now > _heard_tick:
-			for heard: Lightning.Strike in Lightning.between(pick.seed, _heard_tick + 1, now, rate):
+			for heard: Lightning.Strike in Lightning.between(pick.storm_seed(), _heard_tick + 1, now, rate):
 				struck.emit(heard, strike_point(heard))
 			_heard_tick = now
 
@@ -536,7 +536,7 @@ func _burn() -> void:
 	var now := tick()
 	var since := now - roundi(SMOULDER_SECONDS * float(rate))
 	var keep := {}
-	for s: Lightning.Strike in Lightning.between(pick.seed, maxi(0, since), now, rate):
+	for s: Lightning.Strike in Lightning.between(pick.storm_seed(), maxi(0, since), now, rate):
 		if s.kind != Lightning.Kind.NEAR:
 			continue
 		keep[s.index] = true

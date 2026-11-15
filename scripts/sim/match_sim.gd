@@ -1129,6 +1129,11 @@ func _roll_world() -> void:
 		else:
 			_world_rng.randomize()
 		_world_rng_ready = true
+	# A world the host decided already (M20: a tourney's venue and this match's sky) is used as it
+	# is. The generator is not touched, so nothing after it moves.
+	if rules.has_pin():
+		world_pick = WorldPick.from_dict(rules.pin)
+		return
 	world_pick = WorldPick.resolve(StringName(rules.landscape), StringName(rules.terrain),
 		StringName(rules.weather), StringName(rules.time_of_day), _world_rng)
 
@@ -2754,7 +2759,9 @@ func set_rules(new_rules: MatchRules) -> void:
 	_apply_practice_range()
 	# A pinned world row is honoured at once, so the room's arena shows what will be ridden; the
 	# rows still Random keep what they rolled (M17).
-	if world_pick == null or not world_pick.fits(rules):
+	if rules.has_pin():
+		world_pick = WorldPick.from_dict(rules.pin)
+	elif world_pick == null or not world_pick.fits(rules):
 		if not _world_rng_ready:
 			_roll_world()
 		world_pick = WorldPick.satisfying(rules, world_pick, _world_rng)

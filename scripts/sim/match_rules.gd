@@ -165,6 +165,29 @@ var chair_bots := {}
 ## bare "time" reads as a duration. On the wire it is [code]"time"[/code].
 @export var time_of_day := "random"
 
+## A world the host has already decided (M20): a [WorldPick]'s dictionary, used instead of a roll.
+## A tourney pins one venue's ground for every match and each match's sky
+## ([method Tourney.rules_for]), which is what lets [WorldSwap] ease the weather in on the same
+## ground rather than build a second world. Empty everywhere else, and then it leaves
+## [method to_dict] entirely.
+var pin := {}
+
+## How big a crowd watches (M20, docs/DESIGN.md "The crowd"): none, a gallery, a tourney's, or a
+## tourney final's. [b]A rule, so every peer agrees and a migration keeps it[/b], as it keeps the
+## rest. The gallery is the default, so the command line and every check ride under the crowd they
+## always heard; the Duel and the Training Yard say none (decided at planning: "practice and a
+## personal 1v1/2v2 fight").
+const CROWD_NONE := "none"
+const CROWD_GALLERY := "gallery"
+const CROWD_TOURNEY := "tourney"
+const CROWD_FINAL := "final"
+const CROWDS := [CROWD_NONE, CROWD_GALLERY, CROWD_TOURNEY, CROWD_FINAL]
+@export var crowd := CROWD_GALLERY
+
+## What the herald calls the match on the line (M20): a tourney round's key ("sf", "final"), or
+## empty for a match that is not one. The opponent's name comes from the chair.
+@export var call := ""
+
 
 static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3, team: int = 1,
 		bot: String = "mobile", with_range: bool = false,
@@ -248,6 +271,8 @@ func describe() -> String:
 		team_size, team_size, rounds_to_win, supply, bot().describe()]
 	if practice_range:
 		line += "  ·  range"
+	if call != "":
+		line += "  ·  tourney %s" % call
 	# Only what was pinned: a Random row is the default and says nothing worth a line.
 	var pinned := world_pins()
 	return line + "  ·  " + " · ".join(pinned) if not pinned.is_empty() else line
@@ -268,6 +293,22 @@ func in_fair_weather() -> MatchRules:
 	weather = "clear"
 	time_of_day = "noon"
 	return self
+
+
+## These rules with nobody watching (M20): the Duel's and the Training Yard's.
+func in_private() -> MatchRules:
+	crowd = CROWD_NONE
+	return self
+
+
+## How loud the crowd is, 0 (none) to 3 (a final).
+func crowd_level() -> int:
+	return maxi(0, CROWDS.find(crowd))
+
+
+## Whether the host has decided the world already.
+func has_pin() -> bool:
+	return not pin.is_empty()
 
 
 # --- The match, as arithmetic ---
@@ -352,6 +393,13 @@ func to_dict() -> Dictionary:
 			["time", time_of_day]]:
 		if StringName(pair[1] as String) != WorldPick.RANDOM:
 			d[pair[0]] = pair[1]
+	# And the tourney's (M20), only when set.
+	if not pin.is_empty():
+		d["pin"] = pin.duplicate()
+	if crowd != CROWD_GALLERY:
+		d["crowd"] = crowd
+	if call != "":
+		d["call"] = call
 	return d
 
 
@@ -393,6 +441,14 @@ static func from_dict(d: Dictionary) -> MatchRules:
 	rules.terrain = _world_key(d.get("terrain", "random"), WorldPick.TERRAINS)
 	rules.weather = _world_key(d.get("weather", "random"), WorldPick.WEATHERS)
 	rules.time_of_day = _world_key(d.get("time", "random"), WorldPick.TIMES)
+	var pinned: Variant = d.get("pin", {})
+	if pinned is Dictionary and not (pinned as Dictionary).is_empty():
+		# Read through WorldPick, which checks every value, and kept as what it read.
+		rules.pin = WorldPick.from_dict(pinned as Dictionary).to_dict()
+	var crowd_key := str(d.get("crowd", CROWD_GALLERY))
+	rules.crowd = crowd_key if CROWDS.has(crowd_key) else CROWD_GALLERY
+	var called := str(d.get("call", ""))
+	rules.call = called if Tourney.ROUND_KEYS.has(called) or called == Tourney.THIRD else ""
 	return rules
 
 

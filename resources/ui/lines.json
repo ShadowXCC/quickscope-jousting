@@ -388,6 +388,39 @@
 		}
 	},
 
+	"tourney_grades": {
+		"fair": "Village Fair",
+		"county": "County Tourney",
+		"royal": "Royal Tourney",
+		"kings": "King's Joust"
+	},
+
+	"tourney_rounds": {
+		"r32": "Round of 32",
+		"r16": "Round of 16",
+		"qf": "Quarter-final",
+		"sf": "Semi-final",
+		"final": "Final",
+		"third": "Third place"
+	},
+
+	"venues": {
+		"_about": "Where a tourney is held (M20): a word in a place-name shape, full mashup like the knights (decided at Start M20). DRAFTS FOR REVIEW: edit freely. A reworded table renames venues and nothing else; the draw never reads a name.",
+		"words": ["L4gspike", "Resp4wn", "N0scope", "Camper's", "Tryh4rd", "Fr4gg", "P1ngwell", "Sp4wn", "Wallb4ng", "H1treg", "Desync", "Clutchw0rth", "R3kt", "Killcam", "Lootb0x", "Headgl1tch", "Hitm4rker", "Qu1ckscope", "Rag3quit", "Sm0ke", "Fl4nk", "Pr0ne", "Strafe", "D0ritos", "Dewbr1dge", "Scrubb", "N00b", "Sn1per's", "Ammo", "B4nhammer", "Gl1tch", "Lobby"],
+		"shapes": ["%s Hollow", "%s-on-Wye", "%s Keep", "%sford", "%s Green", "Upper %s", "%s Magna", "%sbury", "%s Cross", "%s-under-Lyme", "Little %s", "%s Fen", "%s Heath", "%s End", "%s-in-the-Marsh", "%s Abbey"]
+	},
+
+	"tourney": {
+		"venue": "The %s at %s",
+		"still_in": "Still in it",
+		"placed_1": "Champion",
+		"placed_2": "Runner-up",
+		"placed_3": "Third",
+		"placed_4": "Fourth",
+		"placed_top": "Top %d of %d",
+		"placed_first": "Out in the %s"
+	},
+
 	"actions": {
 		"ride_sprint": "Speed up",
 		"ride_brake": "Slow down",

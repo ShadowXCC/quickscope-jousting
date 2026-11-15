@@ -60,6 +60,11 @@ var weather: StringName = &"clear"
 var hour := 12.0
 ## How hard it falls, 0 to 1. See [constant INTENSITIES].
 var intensity := INTENSITY_DEFAULT
+## The sky's own seed (M20), or 0 for the world's: what a storm's bolts are timed from. A tourney
+## keeps one ground for every match and gives each match a sky of its own, so two storm matches on
+## the same ground do not share one bolt timetable. Left 0 everywhere else, so a pick from before
+## reads, hashes and strikes exactly as it did.
+var sky := 0
 
 
 static func default_pick() -> WorldPick:
@@ -128,6 +133,18 @@ static func _one_of(rule: StringName, keys: Array[StringName], odds: Dictionary,
 	return keys[0]
 
 
+## The seed a storm's lightning is timed from: the sky's, or the world's when it has none.
+func storm_seed() -> int:
+	return sky if sky != 0 else seed
+
+
+## Whether [param other] stands on the same ground: the same seed, landscape and terrain, so only
+## the sky differs and nothing has to be rebuilt (M20).
+func same_ground(other: WorldPick) -> bool:
+	return other != null and other.seed == seed and other.landscape == landscape \
+		and other.terrain == terrain
+
+
 ## The stop on the clock nearest [member hour], for naming it.
 func time_key() -> StringName:
 	var best: StringName = &"noon"
@@ -155,7 +172,22 @@ func describe() -> String:
 
 ## The weather and the time, for the end of a Discord line: "Storm, night" (docs/UI_FLOW.md §6).
 func conditions() -> String:
-	return "%s, %s" % [name_of(weather), name_of(time_key()).to_lower()]
+	return "%s, %s" % [name_of(weather), time_word()]
+
+
+## The hour in a word: a stop's name, or for the hours a tourney's day passes through between them
+## (M20) "morning", "afternoon" or "evening".
+func time_word() -> String:
+	var key := time_key()
+	if absf(fposmod(hour - float(HOURS[key]) + 12.0, 24.0) - 12.0) < 0.5:
+		return name_of(key).to_lower()
+	if hour >= 7.0 and hour < 11.5:
+		return "morning"
+	if hour >= 12.5 and hour < 18.0:
+		return "afternoon"
+	if hour >= 18.0 and hour < 21.0:
+		return "evening"
+	return name_of(key).to_lower()
 
 
 static func name_of(key: StringName) -> String:
@@ -163,8 +195,12 @@ static func name_of(key: StringName) -> String:
 
 
 func to_dict() -> Dictionary:
-	return {"seed": seed, "landscape": String(landscape), "terrain": String(terrain),
+	var d := {"seed": seed, "landscape": String(landscape), "terrain": String(terrain),
 		"weather": String(weather), "hour": hour, "intensity": intensity}
+	# Only when set (M20), so every pick from before reads and hashes the same.
+	if sky != 0:
+		d["sky"] = sky
+	return d
 
 
 ## Every value checked, as [method MatchRules.from_dict] checks its own: a key this build does not
@@ -185,4 +221,5 @@ static func from_dict(d: Dictionary) -> WorldPick:
 	pick.hour = fposmod(h, 24.0) if is_finite(h) else 12.0
 	var i := float(d.get("intensity", INTENSITY_DEFAULT))
 	pick.intensity = clampf(i, 0.0, 1.0) if is_finite(i) else INTENSITY_DEFAULT
+	pick.sky = int(d.get("sky", 0))
 	return pick

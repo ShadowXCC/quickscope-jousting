@@ -99,9 +99,32 @@ func _on_local_rider_assigned(rider: Rider, p_slot: int) -> void:
 func _on_round_started(number: int) -> void:
 	# The first round calls the knights riding against you, by name (M19, decided at Start M19:
 	# the herald names them at the start, and nothing on the HUD after that).
-	var call := knight_call() if number == 1 else ""
+	var call := ""
+	if number == 1:
+		# A tourney match is called by its round (M20): "SEMI-FINAL — SER N0SC0PE", with no card.
+		call = tourney_call()
+		if call == "":
+			call = knight_call()
 	say(call if call != "" else "ROUND %d — TO THE LISTS" % number, SoundBank.HORN_SHORT,
 		Weight.PHASE)
+
+
+## "SEMI-FINAL — SER N0SC0PE": the tourney round, then who rides across from this view's rider, by
+## short name. Empty outside a tourney.
+func tourney_call() -> String:
+	if _sim == null or _sim.rules == null or _sim.rules.call == "":
+		return ""
+	var round_name := Lines.line("tourney_rounds", _sim.rules.call, _sim.rules.call).to_upper()
+	var across: Array[String] = []
+	for target: int in SeatTable.TARGETS:
+		if _rider != null and Hitboxes.lane_of_target(target) == _mine():
+			continue
+		if _sim.seats.peer_of(target) != MatchSim.BOT_PEER_ID:
+			continue
+		var k := _sim.rules.knight_for(target)
+		if k != null and Hitboxes.seat_of_target(target) == Hitboxes.SEAT_PRIMARY:
+			across.append(k.short_name().to_upper())
+	return "%s — %s" % [round_name, across[0] if not across.is_empty() else "TO THE LISTS"]
 
 
 ## "SER N0SC0PE THE BOLD — KNIGHT, RUSHER": the knights in the chairs across from this view's

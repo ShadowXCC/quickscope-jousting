@@ -23,6 +23,8 @@ signal swapped(pick: WorldPick)
 const FADE_OUT := 0.25
 const FADE_IN := 0.5
 const FIRST_WAIT := 3.0
+## How long a new sky takes to ease in over the same ground (M20).
+const EASE_SEC := 3.0
 
 enum State { IDLE, DARKENING, COMPUTING, LIFTING }
 
@@ -34,6 +36,10 @@ var shown: WorldPick = null
 ## Milliseconds the last swap spent computing on its worker, and stopping the frame to adopt.
 var compute_ms := 0.0
 var adopt_ms := 0.0
+## Worlds computed, and skies eased in over one already up (M20): a tourney rides every match on
+## one ground, so tools/tourney_check.sh holds it to one of the first and none after.
+var computed := 0
+var eased := 0
 
 var _veil: ColorRect
 var _alpha := 1.0
@@ -71,18 +77,43 @@ func want(pick: WorldPick) -> void:
 		# the storm at the same tick (tools/weather_check.sh).
 		print("[weather] %s" % Atmosphere.of(pick).describe())
 		if Atmosphere.of(pick).lightning:
-			print("[weather] lightning %s" % Lightning.digest(pick.seed, 40,
+			print("[weather] lightning %s" % Lightning.digest(pick.storm_seed(), 40,
 				int(ProjectSettings.get_setting("netfox/time/tickrate", 60))))
 	if not Vista.available():
 		# Nothing to draw, but the sound still follows the world (M18): a headless peer's cue log is
 		# how the weather's beds are checked.
 		if shown == null or not shown.equals(pick):
+			# Counted as a window would count it (M20), so a headless check can hold a tourney to one
+			# ground: a new ground is a world computed, the same one under a new sky is eased.
+			if shown != null and shown.same_ground(pick):
+				eased += 1
+				print("[world] eased: %s · on the same ground" % pick.describe())
+			else:
+				computed += 1
 			shown = pick
 			swapped.emit(pick)
 		return
 	if (shown != null and shown.equals(pick)) or (_want != null and _want.equals(pick)):
 		return
+	# [b]The same ground under a new sky is eased, not rebuilt[/b] (M20, decided at planning): a
+	# tourney's venue stands for every match, and only the weather and the hour move. Nothing is
+	# computed and the veil stays up - the bracket page is over the arena while it happens.
+	if shown != null and _want == null and _state == State.IDLE and shown.same_ground(pick):
+		_ease(pick)
+		return
 	_want = pick
+
+
+func _ease(pick: WorldPick) -> void:
+	var weather := arena.weather() if arena != null else null
+	if weather != null:
+		weather.transition_to(pick, EASE_SEC)
+	elif arena != null and arena.daylight() != null:
+		arena.daylight().apply(pick)
+	shown = pick
+	eased += 1
+	print("[world] eased: %s · on the same ground" % pick.describe())
+	swapped.emit(pick)
 
 
 ## Whether a swap is under way or waiting.
@@ -142,6 +173,7 @@ func _finish() -> void:
 	compute_ms = built.millis
 	adopt_ms = arena.vista().adopt_ms if arena.vista() != null else 0.0
 	shown = built.plan.pick
+	computed += 1
 	if _want != null and _want.equals(shown):
 		_want = null
 	print("[world] up: %s · computed %.0f ms off the frame · adopted in %.0f ms" % [
