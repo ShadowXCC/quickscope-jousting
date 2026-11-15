@@ -49,11 +49,13 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Discord | **Rich Presence, always on, presence only** (decided at v0.13.6). Ported from nOSS's D186: the Discord Social SDK is loaded at runtime by `qsj_native` and `Connect()` is never called, so there is no login and no token - the Discord app already running on the machine publishes what it is handed. A missing extension or a missing library means presence is off and nothing else changes. Shows the screen, or in a match the mode, team size, round, score (this player's side first), party size and match time; **never** an address, a peer's name or a camo. No in-game switch, by choice; off when headless, in harness scenes, and with `--no-discord`. **Linux floor (v0.18.4):** the extension is built with Godot's own Linux SDK and asks for glibc 2.28, as Godot does; status itself needs 2.29, because Discord's library does. **A knight may be named from M19** (planned at v0.18.5): "Duel 1v1 vs Ser N0sc0pe". The 128 knights are characters shipped with the game, not people; a person's name is still never shown |
 | Arena | **One arena, data-driven** lane length / tilt height / gaps / obstacles |
 | World | **A world rolled per match around the one arena** (decided at v0.16.3, built M17-M18, v0.17.0-v0.18.0). The lists are unchanged; what surrounds them comes from a seed: one of four landscapes, one of three terrains, landmarks that suit the landscape, faceted mountains several km out, and a shader sky. Weather (Clear / Rain / Storm / Snow) and time (Dawn / Noon / Dusk / Night) are rolled with it and **fixed for the match**. Random by default; the host may pin any of the four. **Look and sound only**: the one simulation change is a larger flat field, the same size in every world. See [The wider world, weather and time](#the-wider-world-weather-and-time-m17-m18) |
-| Menus | **Full-screen pages over a live joust** (decided at v0.13.7, built M14-M16; M14 built at v0.14.0). nOSS's page framework ported across; flavour names with plain subtitles (RIDE ALONE / THE LISTS / TRAINING YARD / THE ARMORY / THE TINKERER / RAGE QUIT); two bots jousting behind every page; a skippable intro sting; pixel fonts, surface textures, button glyphs and a menu music loop all **generated from numbers in this repo**, extending M12's decision to the UI. Single player: Duel and Tourney live (the Tourney from v0.20.0), Story locked. Online Casual and Online Comp locked until matchmaking (Casual Joust added at v0.16.1). **The lobby room for online and couch play is a page over the arena** (decided at Start M15, built at v0.15.0), not a menu screen the session crosses out of: no scene change between room and match, and the `tests/net` harnesses never meet it. **The Armory reworked at M16** (v0.16.0): one turning rider showcase, unlocks on, knighthood (honorifics and earned titles), up to eight profiles, a profile picked per seat on Squire Up. The flow is [UI_FLOW.md](UI_FLOW.md) |
+| Menus | **Full-screen pages over a live joust** (decided at v0.13.7, built M14-M16; M14 built at v0.14.0). nOSS's page framework ported across; flavour names with plain subtitles (RIDE ALONE / THE LISTS / TRAINING YARD / THE ARMORY / THE TINKERER / RAGE QUIT); two bots jousting behind every page; a skippable intro sting; pixel fonts, surface textures, button glyphs and a menu music loop all **generated from numbers in this repo**, extending M12's decision to the UI. Single player: Duel and Tourney live (the Tourney from v0.20.0); THE LONG ROAD (planned at v0.20.1) opens at M21, and Story gets its own locked tile. Online Casual and Online Comp locked until matchmaking (Casual Joust added at v0.16.1). **The lobby room for online and couch play is a page over the arena** (decided at Start M15, built at v0.15.0), not a menu screen the session crosses out of: no scene change between room and match, and the `tests/net` harnesses never meet it. **The Armory reworked at M16** (v0.16.0): one turning rider showcase, unlocks on, knighthood (honorifics and earned titles), up to eight profiles, a profile picked per seat on Squire Up. The flow is [UI_FLOW.md](UI_FLOW.md) |
 | Offline sessions | **Closed** (decided at v0.13.7, built M14). Duel, Practice, couch play and the attract mode bind to loopback and take no peers: no port on the LAN, no firewall prompt. Only an online host listens. Pausing still keys off peers (`NetClock.is_solo()`), not the port |
-| Bots | **128 built-in knights** (decided at v0.18.5, built M19). Every bot that shoots is a named knight - full mashup, "Ser N0sc0pe the Bold" - with a heraldic device in a muted tone of its lane colour and any camo. The roster is generated from numbers in this repo and committed, so it is **the same on every install and fixed for ever**: name, epithet, device, tier and style. Knights ride wherever a bot does: Duel, the Training Yard, lobby and couch chairs, and the attract joust. Each profile keeps a record against each knight. See [The field and the tourney](#the-field-and-the-tourney-m19-m20) |
+| Bots | **128 built-in knights** (decided at v0.18.5, built M19). Every bot that shoots is a named knight - full mashup, "Ser N0sc0pe the Bold" - with a heraldic device in a muted tone of its lane colour and any camo. The roster is generated from numbers in this repo and committed, so it is **the same on every install and fixed for ever**: name, epithet, device, tier and style. Knights ride wherever a bot does: Duel, the Training Yard, lobby and couch chairs, and the attract joust. Each profile keeps a record against each knight. See [The field and the tourney](#the-field-and-the-tourney-m19-m20). **One exception, amended at v0.20.1:** a Long Road partner rides at the road's tier under their own name, for that run only, and keeps their fixed tier everywhere else |
 | Tourney | **Single elimination against the field** (decided at v0.18.5, built at v0.20.0). 4 to 32 entrants, best of 3, a ramp of tiers shifted by a grade, the bots' own matches rolled rather than ridden, and a loss puts you out. One venue for the whole tourney, a season, and a day that goes by from dawn to night. Saved between matches. **Multiplayer later**: one match at a time while everyone watches, bots filling the empty places |
 | Crowd | **Heard and seen, but not in Duel or practice** (decided at v0.18.5, built at v0.20.0). Generated stands and spectators, and cheers, gasps and groans. Fullest in a tourney and loudest in its final; also online, on the couch and behind the menus. Duel and the Training Yard have no stands and no crowd sound at all; the herald stays everywhere |
+| Long Road | **A long roguelike road to the capital, then ride on until you fall** (decided at v0.20.1, to be built M21-M22). About seven stretches of jousts, shops, inns, events and games of chance, each ending at a town that is a checkpoint. Then the King's Champion, then a ride-on with no checkpoints. Every death costs a life; out of lives falls back to the last town while fall-backs last. A blended ramp of tiers and styles over four grades; days, four seasons, weather fronts and drifting lands. Crowns, gear, one-use items and curses; roguelite unlocks and kits beside the usual camos, titles and a trophy. 1v1 or 2v2, with a knight or a couch second. See [The Long Road](#the-long-road-m21-m22) |
+| Lives and wounds | **Only on the Long Road** (decided at v0.20.1). Everywhere else a round starts clean and nobody has lives. On the Long Road a living rider's wounds and the horse's lameness carry from round to round and joust to joust until mended; a death clears them. Opponents' wounds carry within their joust only |
 
 ---
 
@@ -1340,6 +1342,8 @@ The camo shader reads a mask channel baked into the models marking paintable sur
 
 What the seam does not promise is streaming, or a world that scrolls. A match's world is built around the lists, and how the endless mode chains places together is its own design.
 
+**That mode is designed now (v0.20.1): [The Long Road](#the-long-road-m21-m22).** It chains places as a fresh spot beside the road for every joust, built behind a page, rather than a world that scrolls.
+
 **Decided at Start M17 (built at v0.17.0):**
 
 - **The field reaches 100 m past each rail and each end of the lane** (`ArenaLayout.ground_margin`, 20 m until now): 224 m by 900 m, solid, in every world. The towers, the pavilions and the near wood stand on it; the land eases up from its edge, more slowly the higher this world's hills are.
@@ -1645,6 +1649,278 @@ What the seam does not promise is streaming, or a world that scrolls. A match's 
   reading column from the scroll area, whose minimum width includes those margins; in a 64 px
   headless window the two chased each other until the message queue ran out. Found by a headless
   tourney run, not by any check of the menus.
+
+### The Long Road (M21-M22)
+
+**Why.** Ride Alone's middle tile has been locked since M14, labelled THE LONG RIDE and "Story mode". M17-M18 built the endless seam for it: a road, a continuous clock, eased skies and blendable lands. No match has called any of it since. The brief (TODO.md) asks for "an endless (not really endless, just long), procedurally generated rougelike gamemode where the player goes on a journey down a road where they get challenged/challenge people on the journey", with:
+- shops, upgrades and powerups, and events;
+- checkpoints;
+- tiers and styles stepping up "blended together, so its not just X amount of easy in a row";
+- time and weather that "change/progress to give more variability and some continuity between the matches".
+
+M21 builds the road. M22 builds the purse.
+
+**Decided at planning (v0.20.1, 2026-11-15), before any of it was built.** Asked as 89 questions over 23 rounds, the last two prompted by comments on the written plan. Where an answer was typed rather than picked, it is quoted. The user changed course four times during the session, and the later word stands in each case:
+1. **"A knight seeks to join"** was passed over, then put back: "I have changed my mind, add the "A knight seeks to join" that turns a 1v1 into a 2v2 run."
+2. **Games of chance** were added mid-session: "simple, roadside/in-town gambling/games of chance type events for players to wager crowns. These should be themed to the half sincere medieval, half quickscoping modern."
+3. **The tile's subtitle** came from a plan comment.
+4. **A couch player may take the joining knight's seat**, also from a plan comment.
+
+**The road (M21):**
+
+- **The tile becomes THE LONG ROAD, "Ride till you die'd".** The subtitle is the user's own, misspelling included.
+  - A new locked tile, **STORY** ("Story mode"), holds the place of TODO.md's other single-player idea: a goal and a princess, on a fixed path chosen on an FTL-style map.
+  - The Long Road deliberately leaves that map to it.
+- **Not endless: a destination, then a ride-on.**
+  - The road runs to **the capital**, a generated royal city. There you ride a best of 5 against **the King's Champion** before a full stand. Winning it banks the trophy.
+  - You may then **ride on** for score, but **past the capital there are no more checkpoints**. Your remaining lives are the whole of the rest of the run.
+  - A run to the capital is about **2-3 hours, over several sittings**: about 30-40 jousts.
+- **The road comes in stretches.**
+  - There are **about seven stretches** to the capital, each of 6-8 stops. **A town** ends each one: the checkpoint, with a smith, a stable, an inn and a tavern.
+  - **Before each town, its gate's boss.** This is the town's champion: a knight a tier above the stretch, best of 5, with one perk (M22) shown on the map.
+  - **A stretch is joust-heavy:** about 4-5 jousts, one shop or inn, and one or two events, then the gate and the town.
+- **One road, with forks.**
+  - A fork comes every 2-3 stops. It usually splits two ways, and now and then is a crossroads of three.
+  - You choose the next stop by its icon (joust, shop, inn, event, den).
+  - There is no branching map: that belongs to Story.
+- **You get challenged, and you challenge.**
+  - **Blockers** stand in the road. You ride them, or Bribe your way past (M22).
+  - **Offers** are optional, found at a fork: a tier harder, for a bigger purse and more renown.
+- **The joust's length is set by its stakes:**
+
+  | Joust | Format |
+  |---|---|
+  | Quick skirmish | Best of 1 |
+  | Most jousts | Best of 3 |
+  | Gate bosses, the King's Champion | Best of 5 |
+
+- **Every death costs a life.**
+  - 1v1: "Start 3, cap 9".
+  - 2v2: start 5, cap 12. One pool for the team, and either rider's death costs one.
+  - A life buys a body: **after a death, rider and horse come back fully fresh** next round.
+- **Wounds carry over.**
+  - A living rider's wounds (each −25% speed, +60% sway, +20% bolt time), and the horse's lameness (−20% speed a hit, to the −60% floor), stay from round to round and joust to joust. They go only when mended at an inn or with an item (M22), or when you die.
+  - So "replenish health" means mending.
+  - **Opponents' wounds carry too, but within their joust only.** A knight you wound stays wounded until they fall or the joust ends.
+- **After a lost joust you choose:** a rematch against the same opponent, or ride past and give up the purse.
+- **The pause menu** offers:
+  - **YIELD:** lose the joust, spend a life, ride past.
+  - **SAVE & QUIT:** back to the menus. On resume the joust restarts at 0-0.
+- **Checkpoints are fall-backs, and fall-backs are limited.**
+  - Out of lives, you go back to the last town exactly as you were when you reached it: lives, crowns, gear and rival. The road ahead is the same road, because it comes from the run's seed.
+  - **A run starts with one fall-back.** More are bought in towns (a Pardon, M22) or granted by events. With none left, the run is over.
+- **Autosaved after every stop**, one run per profile, so you can quit anywhere and resume at the stop you were on. Each town's snapshot is kept for the fall-back.
+- **Four grades shift the whole ramp**, as the tourney's do:
+  - Pilgrim's Way · Drover's Road · Knight's Road · King's Highway
+  - A harder grade starts higher, reaches Champions sooner and pays better.
+- **The ramp blends.** Each stop's tier is drawn from a spread that slides along the road (the tourney's model), with the odd one from just outside it.
+  - On the default grade, Pages and Squires come first.
+  - **Champions first appear around stretch 4**, and are common only in the last stretch and the ride-on.
+- **Styles phase in.** Early stops are mostly plain knights with the odd Rusher. Each stretch adds a style, and by the back half all four are in the mix.
+- **Who you meet:**
+  - **The 128 knights**, each at most once a run, so THE ROLL fills as you ride.
+  - **A rival.** The first knight to beat you in a joust you then ride past returns as a blocker one or two stretches later, a tier up, with a perk. There is one rival at a time.
+  - **Road folk**: highwaymen, a drunk squire and the like. They are a fixed cast of about 24-32, the same on every install and fixed for ever, like the knights. They are mostly low tiers with plain devices, and THE ROLL lists them in a section of their own.
+- **Each joust is a fresh spot beside the road**, and the road is drawn: this is where the M17 seam is finally used.
+- **The lands drift.** Each stretch heads from its land toward the next and blends across it, so Countryside slowly becomes Valley. Towns stand where lands meet.
+- **Days pass.**
+  - Each stop moves the clock on a few hours, with a day counter ("Day 4, dusk").
+  - About a quarter of stops fall at night, under the torches. An inn lets you sleep to morning.
+- **All four seasons, one year to the capital.**
+  - You leave in early summer and arrive in spring, about two stretches a season. The ride-on keeps turning the year.
+  - **Autumn and spring are new**: turned leaves and stubble, then blossom and fresh green, in the generated world's palettes.
+- **Weather moves in fronts.**
+  - It steps once per stop: clear, then rain, then storm, then back; in winter, into snow. Each step is weighted by the season, so a storm builds over several stops.
+  - It stays fixed during a joust (M18's rule holds), and there is no forecast.
+- **Between stops: the ride, then the map.**
+  1. **A ~5 s ride, skippable.** A camera alongside your horse cantering off down the road, the lists falling behind.
+  2. **The road map, a parchment strip**, like an illuminated manuscript. The road winds up the page, the stops are little painted glyphs, and your banner is the marker. The margins take the land's and the season's tint.
+  3. The next spot is built behind the map.
+- **What the map shows:**
+  - every stop's kind up to the next town;
+  - who an opponent is (tier, style, name) only for the next stop or two;
+  - more with a Scout's report (M22).
+- **The crowd goes "By place, growing with renown"**:
+  - none in the wilds;
+  - a few at roadside villages;
+  - a full stand at a town's gate and at the capital;
+  - more as your renown grows.
+- **Renown is the run's score.** It comes from wins, style, bosses and events, and is never spent. It ranks your runs, and it is what the ride-on is for.
+- **The HUD adds lives, and the wounds and lameness you rode in with.** Crowns and perks stay on the pages.
+- **The end of a run:**
+  1. an epitaph ("Felled by Ser N0sc0pe, Day 9, the Moor");
+  2. your road: towns, bosses, the rival, your best kill, renown;
+  3. unlocks and spoils (M22).
+- **Setup:**
+  - Team: 1v1 or 2v2, and the partner.
+  - Grade.
+  - Kit (from M22).
+  - **A road code**, shareable as the tourney code is.
+  - **Match rules**: the ammo rule and rounds a pass.
+- **A bot partner is a named knight who grows.**
+  - They start low and climb a tier at each town.
+  - **They ride at the road's tier, under their own name, device and camo, for that run only.** THE ROLL and every other mode keep their fixed tier. This is the one exception to M19's "fixed for ever", settled at planning.
+- **A couch second: "Shared lives, own purses, swap seats at towns".**
+  - Each player earns and spends their own crowns.
+  - A win's purse and clean-win bonus split evenly. Style bonuses go to whoever fired.
+  - The second earns an assist share for spotting and for the plate.
+- **The second seat can change hands.** In the user's words: "When a 1v1 match turns to a 2v2 match via the "A knight seeks to join" optionally let the bot be replaced by a 2nd local player. This should be an option at towns and right after getting it."
+  - **At any town the seat can go either way**: couch player to knight, or knight to couch player.
+    - This includes a run that started with a couch second.
+    - If that player leaves, a knight at the stretch's level takes the seat.
+  - **A replaced knight waits at the inn.** They stay with the run, keep climbing a tier a town, and take the seat back if the couch player leaves.
+  - **A couch player arriving mid-run brings a small stake**, about one joust's winnings. They ride in whatever rider gear was bought for that seat.
+  - **There is no other drop-in.** A 1v1 run becomes 2v2 only when a knight seeks to join.
+
+**The purse (M22):**
+
+- **The coin is crowns.**
+- **Crowns are earned by:**
+  - winning jousts (more for higher tiers and bosses);
+  - style: headshots, no-scopes, quickscopes and long kills, read off the herald's kill calls;
+  - clean wins;
+  - wagers, events and games.
+- **Upgrades come from four places:**
+  - town shops (the smith and the stable, stock rolled per town);
+  - road merchants (odder stock, higher prices);
+  - boss spoils (one of three, free);
+  - events.
+- **Gear lasts the run, one of each:**
+
+  | Gear | What it does |
+  |---|---|
+  | Bigger chamber | +1 round a pass |
+  | Quick bolt | A faster bolt cycle |
+  | Steady hands | Less sway, and wounds add less of it |
+  | Hair trigger | A wider quickscope snap window |
+  | Breastplate | The first torso hit each joust is only a graze |
+  | Great helm | Once, a headshot becomes a wound; then it breaks |
+  | Destrier | A faster horse that horse hits slow less |
+  | Buckler | A one-shot plate in 1v1, like the second's |
+  | Range-finder | A range readout in 1v1, like the one the second's glass gives the primary |
+  | Scout's report | The map names opponents further ahead |
+
+  Rider gear is bought per seat, a bot partner's included, from your purse. Horse gear covers the team.
+- **One-use items fire on their own when they apply.** There is no new button. A toggle on the map holds one back.
+
+  | Item | What it does |
+  |---|---|
+  | Mend | Heals a carried wound |
+  | Farrier | Heals the horse's lameness |
+  | Extra life | One more life |
+  | Field dressing | Mends a wound between rounds |
+  | Second wind | A would-be death knocks you from the saddle instead, and you remount next round with no life lost |
+  | Remount | **The "respawn second"**: a fallen second climbs back on a few seconds later, in the same round |
+  | Bribe | Waves a blocker through |
+  | Lucky charm | Rerolls a shop's stock or a boss's spoils |
+  | Pardon | One more fall-back |
+
+- **Some upgrades have a catch.** A few shop items trade one thing for another, such as Glass cannon: +1 round a pass, but any torso hit kills. Some events curse you; an inn or a shrine lifts it.
+- **Opponents carry perks too:**
+  - Gate bosses and your rival always carry one, shown on the map.
+  - From stretch 4, the odd ordinary knight carries one.
+  - In the ride-on, knights carry more the further you go, and outnumbered jousts get more common.
+- **Events are a short card with two or three choices.** Any choice that is a joust or a range is played for real.
+
+  | Event | What happens |
+  |---|---|
+  | Inn | Rest: mend, sleep to morning, buy a life. Also in every town |
+  | Shrine | Leave crowns or pray: a blessing, nothing, or now and then a curse |
+  | Toll bridge | Pay the toll, or joust the keeper |
+  | Wager | A knight offers a joust for stakes, and you bet on yourself |
+  | Ambush | You alone against a horse carrying two, for a rich purse |
+  | Trick-shot range | Hit marks at range for crowns, on the Training Yard's targets |
+  | Village tourney | A 4-entrant bracket, best of 1, for a prize |
+  | Roadside find | A chest or a dead knight's pack: crowns or an item, sometimes cursed. "Roadside find can sometimes be a trap for a suprise joust" |
+  | Rival's challenge | Your rival waits on the road |
+  | A knight seeks to join | Only in a 1v1 run, free, and you may decline (the offer can come again). They bring two lives into a shared pool and raise its cap to 2v2's 12. They grow a tier a town, like a setup partner, and a couch player may take their seat (above) |
+
+- **Games of chance**, half sincere medieval, half quickscope.
+  - Each is a short animated page: dice tumble, the wheel spins, the cups shuffle, the reliquary cracks open.
+  - They are found at **den** stops on the road, and as a game in every town's tavern.
+  - Stakes are capped, and the house keeps a small edge.
+
+  | Game | What it is |
+  |---|---|
+  | Crown & Scope | Crown & Anchor reskinned. Three dice with the faces Crown, Scope, Lance, Horse, Skull and Chalice; bet on a face, paid per die that shows it |
+  | Rota Fortunae | The medieval Wheel of Fortune, spun like a battle-pass prize: crowns, an item, a curse, or LOSE IT ALL |
+  | Thimblerig | A cutpurse hides a chambered round under one of three cups. He is quick, and possibly cheating |
+  | The Reliquary | A pardoner's sealed loot box, rarities Common, Blessed and LEGENDARY: crowns, an item or a road-only trinket |
+  | Heads or Headshots | A coin toss for **a life**. In the user's words, "the consequence of being wrong is losing a life (getting headshot). This should pay well and add +1 respawn for being right." |
+
+  **The dealer won't toss for your last life** ("No. You need that one."). At the life cap, a right call pays crowns instead of a life.
+- **Roguelite unlocks.** Milestones and feats unlock new upgrades into the pool and new **starting kits** for later runs. They include:
+  - reaching each town for the first time;
+  - reaching the capital;
+  - beating each kind of boss;
+  - feats such as a joust won without a round lost, or an ambush survived.
+
+  A kit is picked at setup. There is only Plain at first; later ones might be the Marksman (Steady hands), the Pilgrim (+1 life, fewer crowns) or the Pauper (no gear, more crowns).
+- **The usual rewards too:** Long Road camos and titles, and a Shelf trophy for each grade ridden to the capital. Every joust counts toward THE ROLL. It all counts in the practice column, as anything with a bot in a chair does.
+
+**Before M21: five rounds a pass (v0.20.2).** TODO.md asks for the base supply to go from three rounds to five.
+- `RifleTuning.ammo_cap` is three today. The Rules page's 1-6 rounds a pass is silently clamped to it.
+- Bigger chamber and Glass cannon need room above the base.
+- So the base goes to five everywhere and the cap to seven, as a patch of its own, with its own questions, before M21. Its main work is the drip thresholds, the Ambusher's held rounds, and re-baselining `bot_check` and `shot_check`.
+
+**How it is meant to be built.** This comes from a read of v0.20.0; the build sessions settle the rest.
+
+- **The road model is `scripts/road/`: plain data, no nodes**, as `scripts/tourney/` is.
+  - It holds the config, the run (stretches, stops, forks, the ramp, the sky plan of clock, season and fronts), the code, and the run's state: lives, carried condition, purses, gear per seat, items, fall-backs, renown, the rival and the knights met.
+  - Every roll comes from its own `rng_for(purpose, key)`, so a road code rebuilds the road and a fall-back meets the same road ahead.
+- **The director is a dormant node at a fixed path in every arena**, beside `TourneyDirector`.
+  - Its pages go over the live arena on `RoomScreen.stack`, in `scripts/ui/road/`.
+  - A round never forms under a page (`MatchSim.hold_start`). The next stop's rules and seats are set behind the map.
+- **The save is `user://progression.road.json`**, beside the progression file as the tourney's draft is. It holds one run per profile, written after every stop, with the last town's snapshot inside.
+- **Carried condition is a rule.** The rules carry each chair's condition into the round: wounds and horse hits as counts, so only numbers cross the wire, as with `chair_bots`.
+  - A mode flag stops `_apply_round_boundary` clearing a living rider. A death still clears.
+  - The sim stays the authority on condition. The director reads results and writes the next joust's rules.
+- **Lives are the director's**, counted from the deaths the sim reports. A last life lost mid-joust ends the joust, and the fall-back follows.
+- **Gear and perks (M22) are ids per chair in the rules**, read where the tuning is read.
+  - They are arguments to the rifle, rider and damage maths, never writes to the tuning resources, as the field of view is.
+  - A bot's perks take the same path.
+  - **New sim events:** Remount (a dead second reseated mid-round), and a perk that changes a hit's outcome (Breastplate, Great helm). Both must replay in the killcam and survive a host migration's snapshot.
+- **The partner's road tier** travels with their knight id, so a chair can be "this knight, at that tier".
+- **The world.**
+  - Long Road worlds build with `with_road = true`.
+  - **The road beside the lists runs through M20's +x stands** (stands at x ≈ 35-39 m, the road at 35-41 m). Which one moves is settled at Start M21. No match world has a road, so only road worlds' digests change.
+  - `WorldPick` gains a blend (two lands and a fraction), and `WorldSwap` and `ArenaBuilder` take a blended `LandscapeParams` instead of always loading a preset.
+  - Each joust is a full rebuild behind the ride and the map: about 1.2 s of veil on a Deck.
+- **Seasons are palettes.** Autumn and spring go in `LandscapeParams` beside the winter colours. Every joust builds a fresh world, so a season can be baked into the colours at compute rather than added as a fifth shader global. Winter keeps `qsj_snow`.
+- **Joust hours come from the hours already held to the 500 m read**: the four stops and the tourney's 09:00, 14:00, 16:30 and 19:15, never 19:42-20:30. Any new hour is measured as M20 measured its own.
+- **The ride is client-only, like the ceremony.** A rig alongside the person's horse moves down the road's points at a canter, with the gait driven by speed (M12). Nothing in the sim rides it.
+- **Road folk come from their own generator and file.**
+  - `tools/gen_roadfolk.gd` writes `resources/knights/roadfolk.json`, with ids that cannot be mistaken for "kNNN".
+  - The 128 are never regenerated.
+  - Asking whether an id is a knight or road folk stays a shape check.
+- **Records.**
+  - The `StatSheet` gains a `road` record by grade: furthest stretch, capital reached and best renown. Titles and camos are earned from the sheet as the tourney's are.
+  - Unlocks and kits are kept per profile.
+  - `progression.json` becomes version 5, with version 4 kept as `.v4`.
+- **The crowd** rule gains the road's levels (none, roadside, gate, capital) and a renown scale on the count.
+- **Smaller pieces:**
+  - **The pause menu** swaps in YIELD and SAVE & QUIT, as it does for a tourney.
+  - **The HUD** gets a lives row and the carried condition on the road.
+  - **Couch seats** move between local slots at towns the way the tourney's lineups do, addressed by profile id. RESUME asks for the devices again (Squire Up).
+  - **Discord:** "The Long Road · Day 4, the Moor · vs Ser N0sc0pe". A knight may be named; a person never is.
+
+**Known risks, carried into the milestones:**
+
+- **Carried condition breaks an assumption every system makes: that a round starts clean.** The killcam, the replay, a migration's snapshot, the stats and the bots' own sway all have to agree on a rider who starts wounded.
+- **Anything new on the match-startup path can shift netfox's timing (M8).** That includes carried condition and perks in the rules, so the shot check runs A/B.
+- **Remount and Second wind break "one death per seat per round"**, which the round flow and the stats rely on.
+- **A rebuild every joust on the Deck.** Adopting a world costs 77 ms there (twice the budget), behind the veil, at every stop. The Deck number from M20 is still owed.
+- **Autumn's reds and oranges sit near the lane colours.** Lane colour must stay the only saturated thing on screen (M12-M13), and a rider must still read at 500 m in every season.
+- **A run lives for weeks.** Its save must survive builds that come and go.
+- **Balance.** Every death costs a life, starting from three. Lives, prices and purses are tuned by riding pilot runs, not on paper.
+
+**Left for the build sessions** (Start M21 and Start M22), as numbers and names:
+- **The road:** how many stretches and stops exactly, the hours a stop, the grade bands and the default grade, which stops are skirmishes, and whether a gate boss can be ridden past.
+- **The purse:** purses, prices, renown weights, the house edge and the stake caps.
+- **What the purse sells:** the perk list for bots, the curses, the kits and unlocks.
+- **Names:** the camo and title names.
+- **Looks:** the trophy, the capital's look, and the map's art.
+- **Mechanics:** how the Buckler and a remounted second carry a plate, and how the road and the stands stop clashing.
 
 ---
 
@@ -2025,6 +2301,8 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M18** | ✅ **Done** (v0.18.0) — Time and weather - Dawn, Noon, Dusk and Night on a continuous clock, the sun across the lane; Clear, Rain, Storm and Snow. A moonlit night with glowing banners and torches that throw flickering shadows, and a winter scene. Lightning on a shared schedule; scope drops, sway, wet ground and weather-aware impacts; the new beds and thunder. Weather effects and Torch shadows settings, with reduced flashing reaching the lightning. The conditions shown in the room, Discord, pause and results. Smooth transitions for the endless seam. **Settled at Start M18:** fog thickened a little and capped; how hard it falls rolled per match; torches every 50 m down both rails; fixed hours; lightning every 20-40 s at any time; a struck tree burns, then smoulders; snow on every top; horse breath, hoof spray and torch embers | **A rider reads at 500 m in all 16 combinations, measured** by `tools/weather_check.sh`. Every weather and time builds. A rider at 500 m is rendered in each, and its lane colour clears a stated contrast floor against what is behind it. The lightning schedule is the same on two peers and in a killcam replay. The cue log carries the new beds, and the settings survive a restart (`menu_check`). The palette test passes for every preset. `tools/weather_shots.sh` shoots all 16, **and the shots are looked at**. `perf_check` gains a storm-at-night arm; the Deck number is still owed — verified: `tools/weather_check.sh`, five sections. **Every hour in every weather at every intensity builds** (48), none fogging past the cap; 28 torches, lit at dawn, dusk, night and in storms; 61 near strikes in 400 slots, none in the lane; a struck tree burns, smoulders and goes out; thunder plays once a landed strike and never in a replay; the endless seam's transition arrives. **Two real processes print the same lightning schedule.** Five real matches' cue logs carry their beds (birdsong at a clear dawn, crickets at night, rain, the storm, the snow's hush in place of the wind, the torches' crackle). **The far rider at 500 m keeps at least 70% of its clear-noon contrast in all 16 combinations at the heaviest fall** - worst 74% (a dawn storm, through the scope) and 82% (noon rain, at the hip); at night the glowing banner reads 1.7 to 5.7 times better than at noon. A storm at night ridden to a kill: **402 killcam frames, every one reading the replay's tick and drawing that tick's flash**, and no thunder replayed. `menu_check` walks the two new settings by pad and reads them back after a restart; the palette test reads every hour, weather and intensity. `tools/weather_shots.sh` shot all 16 from seven views, **and they were looked at**: they found white clouds on a black night, puddles like paper, white flames and torch views that framed no torch, none of which a check could see. `perf_check`: a storm at night costs 0.10 ms of GPU at one view and 0.18 at two on an RTX 3080. **The Deck number is still owed** - paid at v0.18.1 (Rendering & Deck budget) |
 | **M19** | ✅ **Done** (v0.19.0) — The field ([The field and the tourney](#the-field-and-the-tourney-m19-m20)) - six tiers (Page, Squire, Hedge Knight, Knight, Banneret, Champion) and four riding styles layered over them (Rusher, Marksman, Ambusher, Weaver); 128 built-in named knights with heraldic devices and camos, generated and committed. Named knights in every mode a bot rides; tier and style pickers and CHOOSE KNIGHT; a record against each knight per profile (`progression.json` version 3); the Armory's THE ROLL; Discord names a knight | **Every style rides like itself, measured** by `tools/field_check.sh`. The roster regenerates byte for byte, with unique names and devices. `bot_check`'s plain arms are unchanged from v0.18.4, and the six tiers never fall down the order. One real match per style: the Rusher rides fastest, at least half the Marksman's shots are past 400 m, at least 40% of the Ambusher's come in the turnaround, the Weaver spreads widest, and no style touches an accuracy column. Three processes at 80 ms / 5% print the same knights, and a SIGKILLed host's successor keeps them. A pad walk lands a Duel by tier and style and by CHOOSE KNIGHT, and a version 2 save migrates to 3. A rider with the boldest device still reads at 500 m (70% of clear noon). `tools/menu_shots.sh` shoots the pickers, THE ROLL and the banners, **and the shots are looked at** |
 | **M20** | ✅ **Done** (v0.20.0) — The tourney ([The field and the tourney](#the-field-and-the-tourney-m19-m20)) - Ride Alone's TOURNEY goes live: a setup page in three tabs; a single-elimination draw of 4 to 32 against the field on four grades; best of 3, with an optional best-of-5 final and third-place match; the bots' own matches rolled; one venue with a season and Through the day, the weather changed without a rebuild; the herald calling each match; the animated bracket page, your road and the ceremony; save and resume, YIELD and WITHDRAW; couch entrants; the tourney code; record, titles, camos and the trophy shelf. The crowd, heard and seen, everywhere but Duel and practice | **A tourney rides to its end in one arena, measured** by `tools/tourney_check.sh`. A code gives the same draw twice and in two processes; the ramp never falls over 1,000 draws per grade; the odds land within 3 points over 10,000 rolls. A 4-entrant tourney is ridden end to end: the ground never changes and no second world is computed, the weather and hour follow the plan, two storms do not share a bolt, and the save is written after every match. RESUME after a SIGKILL carries on at the same digest; WITHDRAW restarts 0-0, and YIELD gives a placing. A couch pair meet in a split duel, and a benched player earns nothing. **A rider reads at 500 m at every new hour in every weather.** No crowd in Duel or the Yard, louder in the final, the same on both peers. New models and sounds regenerate byte for byte; every `tests/net` check passes A/B against M19; the setup, the brackets at 4 to 32, scouting, your road, the ceremony and the shelf are shot **and looked at**. `perf_check` gains a tourney crowd arm; the Deck number is still owed |
+| **M21** | The Long Road, part one: the road ([The Long Road](#the-long-road-m21-m22)) - Ride Alone's THE LONG ROAD goes live, "Ride till you die'd", beside a locked STORY tile. A setup page (team, grade, road code, rules); about seven stretches of stops with forks, gate bosses and towns, to the capital and the King's Champion, then a ride-on with no checkpoints; blockers and offers; the blended ramp over four grades, styles phasing in; the 128, a rival and the road folk; lives, carried wounds, fall-backs and YIELD; days, four seasons (new autumn and spring palettes), weather fronts and drifting lands, with the road drawn; the ride and the parchment map; the crowd by place and renown; save after every stop; a bot partner at the road's tier or a couch second; the epitaph and your road. Starts from v0.20.2's five rounds a pass | **A stretch rides to its town, measured** by `tools/road_check.sh`. A road code gives the same road twice and in two processes; the ramp stays in its grade's spread over 1,000 roads, and styles arrive in order. A pilot rides a stretch to its town: wounds carry from round to round and joust to joust, every death costs one life and leaves rider and horse fresh, and an opponent's wounds end with their joust. Out of lives falls back to the town at its snapshot's digest, and the road ahead is the same; with no fall-back left the run ends. RESUME after a SIGKILL carries on at the same stop. Lands blend between stops, the road clears the stands, and **a rider reads at 500 m at every joust hour in every season and weather**; autumn and spring pass the palette test. A couch partner swaps seats at a town. Every `tests/net` check passes A/B against v0.20.2. `tools/road_shots.sh` shoots the setup, the map, the ride, the four seasons, a gate, a town, the capital and the epitaph, **and the shots are looked at**. `perf_check` gains a road arm |
+| **M22** | The Long Road, part two: the purse ([The Long Road](#the-long-road-m21-m22)) - crowns and how they are earned; the smith, the stable, the inn and the tavern, road merchants and boss spoils; ten pieces of gear and nine one-use items that fire on their own; curses; perks on bosses, rivals, the back half and the ride-on; ten events, played as cards or ridden for real, among them A knight seeks to join and the couch player who may take that seat; five games of chance; renown's rewards; roguelite unlocks and starting kits; Long Road camos, titles and a Shelf trophy | **Every item does what it says, measured** by `tools/purse_check.sh`. Each piece of gear and each item is ridden in the sim and read off the result: a Breastplate's first torso hit is a graze, a Great helm turns one headshot into a wound and breaks, Remount reseats a second mid-round and the killcam shows it, Bigger chamber chambers one more. Shops, events and games roll the same from a road code, the house edge holds over 10,000 plays, and Heads or Headshots refuses a last life. A pilot rides a stretch with a den, an event joust and a knight who joins, and a couch player takes that seat at the next town. Unlocks and kits outlive the run, and `progression.json` migrates to version 5. `tools/purse_shots.sh` shoots a shop, the cards, every game and the spoils, **and the shots are looked at** |
 
 M12 and M13 replace M11's CC0 packs rather than revising them, and deliberately inherit its instruments: the fit discipline, the four thresholds in `tools/pageant_report.gd` and the `--greybox` A/B all carry over unchanged, which is what makes the swap measurable rather than a matter of taste.
 
@@ -2033,6 +2311,11 @@ M17 and M18 split the world from its weather (settled at v0.16.3) for the same r
 **M20 is built (v0.20.0)**: its done-when is `tools/tourney_check.sh`, and the pages are shot by `tools/tourney_shots.sh`. Two things it measures differently from the row above: the ride runs a pilot (plain Champion bots in the person's chairs, `--tourney-pilot`), since nobody is at the keys; and the couch is ridden by bots in the people's own chairs (`--tourney-autoride`), which keeps them seated and credited - an idle rider against a knight once lasted fifteen passes at 140 m unshot, so waiting on a kill made the check a matter of luck. A whole couch tourney rides to its end that way, the pair's final a split duel, and each profile's record holds exactly the matches its lineups seated it in. What was settled at Start M20 is in [The field and the tourney](#the-field-and-the-tourney-m19-m20).
 
 M19 and M20 split the field from the tourney (settled at v0.18.5). The knights reach every mode, so they stand on their own and are checked on their own before a bracket is drawn from them. M19 carries the risk to the netcode: knight ids on the wire and styles under rollback. M20 carries most of the new pages, and the crowd. **M19 is built (v0.19.0)**: its done-when is `tools/field_check.sh`, with two changes to how it measures. The ladder is measured against a rider that keeps its line, since bots aim where a rider is and bot_check's square-wave strafe made one tier's cadence miss every head. "In the turnaround" became "at a back", once the horses have crossed. What was settled at Start M19 is in [The field and the tourney](#the-field-and-the-tourney-m19-m20).
+
+M21 and M22 split the road from the purse (settled at v0.20.1).
+- **M21 carries the risk:** carried condition in the sim, the world rebuilt and blended at every stop, and the new seasons, which must still read at 500 m.
+- **M22 is mostly pages and tuning** over the seams M21 leaves: per-chair perk ids in the rules, and the director's stops.
+- **First, v0.20.2:** a patch of its own takes the base supply from three rounds a pass to five and the cap to seven, as TODO.md asks, so the purse's chamber upgrades have room.
 
 M10's Steam transport was skipped rather than dropped: nothing in M11 depends on it, and the `NetTransport` seam it slots into is unchanged. Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerProgressionStore`, headless-capable `sim/`, and serializable `MatchState` seams built in from the start.
 

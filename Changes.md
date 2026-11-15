@@ -1,5 +1,51 @@
 # Changes
 
+## 0.20.1 - M21-M22 planned: the long road (2026-11-15)
+
+A design session, not a build. No code changed. What changed is the plan:
+- In `docs/DESIGN.md`: a new section, two new locked decisions, two amended ones, two milestone rows, and a pointer from the endless seam.
+- In `docs/UI_FLOW.md`: the Ride Alone tiles, the pause menu's YIELD and SAVE & QUIT, and a new §4.12 for the Long Road's pages.
+
+Asked as 89 questions over 23 rounds.
+
+**Why**
+- Ride Alone's middle tile has been locked since M14, and the endless seam M17-M18 built for it has never been used.
+
+**The road (M21)**
+- The tile becomes THE LONG ROAD: "Ride till you die'd". Story Mode gets a locked tile of its own.
+- A long road with forks, about seven stretches to the capital, each ending at a town that is a checkpoint, with a boss at its gate.
+- At the capital, the King's Champion. Then you may ride on for score, with no more checkpoints.
+- Some knights block the road and others offer a joust. Skirmishes are best of 1, most jousts best of 3, bosses best of 5.
+- Every death costs a life: 3 to start (cap 9), or 5 in 2v2 (cap 12).
+- Wounds and a lame horse carry over until mended. A death leaves you fresh.
+- Out of lives, you fall back to the last town while fall-backs last. You start with one.
+- Four grades, Pilgrim's Way to King's Highway, shift a blended ramp. Champions come in the back half, and styles phase in.
+- The 128 knights, a rival who returns stronger, and a fixed cast of road folk.
+- Each joust is a fresh spot beside the drawn road:
+  - lands drift from one to the next;
+  - days pass;
+  - the year turns, with new autumn and spring palettes;
+  - weather comes in fronts.
+- Between stops, a short ride down the road, then a parchment map.
+- A crowd by place that grows with renown, the run's score.
+- Saved after every stop. YIELD costs a life, and SAVE & QUIT goes back to the menus.
+- A bot partner rides at the road's tier, for that run only.
+- A couch second shares lives, keeps their own purse and can swap seats at towns.
+
+**The purse (M22)**
+- Crowns, from wins, style, clean wins, wagers, events and games.
+- Town smiths and stables, road merchants, and boss spoils.
+- Ten pieces of gear: Bigger chamber, Quick bolt, Steady hands, Hair trigger, Breastplate, Great helm, Destrier, Buckler, Range-finder, Scout's report.
+- One-use items that fire on their own: Mend, Farrier, Extra life, Field dressing, Second wind, Remount (the second climbs back on mid-round), Bribe, Lucky charm, Pardon.
+- Some items have a catch, and some events curse you.
+- Bosses, rivals and later knights carry perks too.
+- Events: inn, shrine, toll bridge, wager, ambush, trick-shot range, village tourney, roadside find (sometimes a trap), the rival, and a knight who seeks to join. A joining knight turns a 1v1 run into 2v2, and a couch player may take their seat.
+- Games of chance: Crown & Scope, Rota Fortunae, Thimblerig, The Reliquary, and Heads or Headshots, which stakes a life.
+- Roguelite unlocks and starting kits, plus Long Road camos, titles and a trophy.
+
+**First, v0.20.2**
+- Five rounds a pass, game-wide, and a cap of seven, as TODO.md asks.
+
 ## 0.20.0 - M20: the tourney (2026-11-15)
 
 Ride Alone's Tourney tile is open. Enter a single-elimination draw of 4
