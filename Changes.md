@@ -87,10 +87,23 @@ and one day, with a crowd watching.
 **Checks**
 - New: `tools/tourney_check.sh` (M20's done-when), with
   `tools/tourney_report.tscn` for the numbers and `--tourney-pilot`,
-  `--tourney-withdraw`, `--tourney-yield` and `--crowd` for the rides.
+  `--tourney-autoride`, `--tourney-withdraw`, `--tourney-yield` and
+  `--crowd` for the rides. The couch section rides a whole couch
+  tourney with bots in the people's own chairs: an idle rider against a
+  knight once lasted fifteen passes at 140 m unshot, so waiting for a
+  kill made the check depend on luck.
+- `tools/knight_check.sh` expects save version 4.
+- The whole suite passes (`QUICK=1 tools/run_tests.sh`): every net check
+  as at v0.19.0, the menu, knight, field and tourney checks.
+- The exported Linux build rides a tourney of 4 to its end from a code,
+  spoils and all.
 - New: `tools/tourney_shots.sh`, 27 pictures of a real tourney.
 - `tools/perf_check.sh` and `tools/deck_check.sh` gain a tourney final's
-  crowd, in a storm at night. The Deck number is still owed.
+  crowd, in a storm at night. Here it costs 4 to 7 draw calls over the
+  plain storm and no frame time: two views 1.19 ms mean, 2.52 ms p99,
+  against 1.21 / 2.48 without the crowd. Every command-line arm now has
+  the gallery's stands too, as the command line keeps the gallery. The
+  Deck number is still owed.
 - `tests/world/weather_check.gd --mode=hours` reads a rider at 500 m at
   the day's four new hours.
 - `menu_check` expects no crowd in the Duel and the Yard.
