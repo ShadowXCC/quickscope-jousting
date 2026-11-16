@@ -213,7 +213,7 @@ func _process(delta: float) -> void:
 	# percent a tick, so this needs no interpolating to look smooth.
 	_sway = rifle.sway_at(float(tick) / NetworkTime.tickrate,
 		rifle.total_sway_scale(rider.scope_time, mount.speed, rider.tuning,
-			tick, rider.wounds(), rider.graze_tick))
+			tick, rider.wounds(), rider.graze_tick, rider.mods, rider.separation_at(tick)))
 
 	# This camera does not draw the parts it is inside: the followed rider's own
 	# torso, and the banner of the horse under it. Done here rather than in the

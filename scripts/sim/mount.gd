@@ -96,6 +96,9 @@ var side := RailsPath.LANE_A
 ## the tick they landed on, so a restored mount has to answer "how degraded was
 ## this at tick N" the same way. See [Damage].
 var horse_hit_ticks := PackedInt32Array()
+## What this horse wears (M22): a Destrier's or a Courser's speed, how much a hit lames it. Set from
+## the rules on every peer ([method MatchSim.apply_gear]); never state, never sent.
+var horse_mods: Gear.Mods = Gear.NONE
 
 ## The team's rifle.
 ##
@@ -566,6 +569,7 @@ func advance(delta: float, tick: int) -> void:
 	# rides worse, which is docs/DESIGN.md's -25% max speed.
 	var driver := driver_at(tick)
 	var driver_wounds: int = driver.wounds_at(tick) if driver != null else 0
+	var weight: float = (driver as Rider).mods.drive_speed if driver is Rider else 1.0
 
 	_advance_lean(delta, drive)
 	if not turning:
@@ -573,7 +577,7 @@ func advance(delta: float, tick: int) -> void:
 	if turning:
 		_advance_turn(delta, tick, elapsed)
 	else:
-		_advance_speed(delta, drive, driver_wounds, horse_hits_at(tick))
+		_advance_speed(delta, drive, driver_wounds, horse_hits_at(tick), weight)
 		_advance_distance(delta)
 	apply_transform(tick)
 
@@ -606,7 +610,7 @@ func _advance_lateral(delta: float, drive: RiderInput, horse_hits: int) -> void:
 	var penalty := 1.0 - tuning.lean_lateral_penalty * lean_fraction
 	# A hit horse handles worse as well as running slower - docs/DESIGN.md has it
 	# degrade both, and this is where the weave pays for it.
-	var handling := tuning.handling_scale(horse_hits)
+	var handling := tuning.handling_scale(horse_hits, horse_mods.lame)
 	var strafe := drive.strafe if drive != null else 0.0
 	var target := clampf(strafe, -1.0, 1.0) * tuning.lateral_speed * penalty * handling
 
@@ -620,9 +624,12 @@ func _advance_lateral(delta: float, drive: RiderInput, horse_hits: int) -> void:
 	lateral = clamped
 
 
-func _advance_speed(delta: float, drive: RiderInput, wounds: int, horse_hits: int) -> void:
+func _advance_speed(delta: float, drive: RiderInput, wounds: int, horse_hits: int,
+		weight: float = 1.0) -> void:
 	var throttle := drive.throttle if drive != null else 0.0
-	var target := tuning.target_speed(throttle, tuning.speed_scale(wounds, horse_hits))
+	# The horse's gear and the driver's weight scale the whole band, after the damage does (M22).
+	var target := tuning.target_speed(throttle, tuning.speed_scale(wounds, horse_hits, horse_mods.lame)) \
+		* horse_mods.speed * weight
 	var rate := tuning.accel if target > speed else tuning.brake
 	speed = move_toward(speed, target, rate * delta)
 

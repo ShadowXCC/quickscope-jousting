@@ -123,9 +123,12 @@ func spend(tick: int) -> void:
 
 # --- The bolt ---
 
-## The bolt cycle in ticks, lengthened by a wound - docs/DESIGN.md's +20%.
-func bolt_ticks(wounds: int = 0) -> int:
+## The bolt cycle in ticks, lengthened by a wound - docs/DESIGN.md's +20% - and by the carrier's
+## gear (M22: Quick bolt, a Rusted bolt), passed in rather than written to the tuning.
+func bolt_ticks(wounds: int = 0, mods: Gear.Mods = null) -> int:
 	var scale := 1.0 + tuning.wound_bolt_bonus * float(maxi(0, wounds))
+	if mods != null:
+		scale *= mods.bolt
 	return maxi(1, roundi(tuning.bolt_cycle_seconds() * scale * NetworkTime.tickrate))
 
 
@@ -177,9 +180,9 @@ func spent_and_scoped(up: int, down: int) -> bool:
 ## Ticks still to wait, 0 if ready. Also 0 while spent and scoped, which is why
 ## nothing may read this alone to decide whether a shot may be taken - see
 ## [method can_fire].
-func bolt_remaining(tick: int, up: int, down: int, wounds: int = 0) -> int:
+func bolt_remaining(tick: int, up: int, down: int, wounds: int = 0, mods: Gear.Mods = null) -> int:
 	var start := cycle_start(up, down)
-	return 0 if start == NEVER else maxi(0, start + bolt_ticks(wounds) - tick)
+	return 0 if start == NEVER else maxi(0, start + bolt_ticks(wounds, mods) - tick)
 
 
 ## Whether the bolt is clear as of [param tick]. Pure in the tick and in the
@@ -199,9 +202,9 @@ func bolt_remaining(tick: int, up: int, down: int, wounds: int = 0) -> int:
 ## Says nothing about ammunition: whether there is a round to fire is a separate
 ## question, asked by [MatchSim] so that a harness measuring hit registration
 ## can suspend the economy without suspending the bolt.
-func can_fire(tick: int, up: int, down: int, wounds: int = 0) -> bool:
+func can_fire(tick: int, up: int, down: int, wounds: int = 0, mods: Gear.Mods = null) -> bool:
 	return not spent_and_scoped(up, down) \
-		and bolt_remaining(tick, up, down, wounds) <= 0
+		and bolt_remaining(tick, up, down, wounds, mods) <= 0
 
 
 ## Record a shot at the tick it was fired on.
@@ -226,9 +229,19 @@ func scope_blend(scope_time: float) -> float:
 	return clampf(scope_time / tuning.scope_in_seconds(), 0.0, 1.0)
 
 
-## The snap window: perfect accuracy, no cone and no sway.
-func in_snap_window(scope_time: float) -> bool:
-	return scope_time >= tuning.snap_start_seconds() and scope_time <= tuning.snap_end_seconds()
+## The snap window: perfect accuracy, no cone and no sway. [param mods] moves its edges (M22: Hair
+## trigger widens it, Long glass narrows it).
+func in_snap_window(scope_time: float, mods: Gear.Mods = null) -> bool:
+	return scope_time >= snap_start(mods) and scope_time <= snap_end(mods)
+
+
+## The snap window's edges in seconds, with the carrier's gear.
+func snap_start(mods: Gear.Mods = null) -> float:
+	return mods.snap_start(tuning) if mods != null else tuning.snap_start_seconds()
+
+
+func snap_end(mods: Gear.Mods = null) -> float:
+	return mods.snap_end(tuning) if mods != null else tuning.snap_end_seconds()
 
 
 ## Cone half-angle in degrees for a given scope state.
@@ -237,10 +250,10 @@ func in_snap_window(scope_time: float) -> bool:
 ## from the start of the snap window on. Past the window the cone stays zero and
 ## [method sway_scale] takes over - that is the difference docs/DESIGN.md draws
 ## between a shot that is inaccurate and one that is accurate but unsteady.
-func cone_deg(scope_time: float) -> float:
+func cone_deg(scope_time: float, mods: Gear.Mods = null) -> float:
 	if scope_time <= 0.0:
 		return tuning.hipfire_cone_deg
-	var start := tuning.snap_start_seconds()
+	var start := snap_start(mods)
 	if start <= 0.0 or scope_time >= start:
 		return 0.0
 	return tuning.hipfire_cone_deg * (1.0 - scope_time / start)
@@ -248,13 +261,14 @@ func cone_deg(scope_time: float) -> float:
 
 ## Sway strength, 0 to 1: nothing at the hip, nothing through the snap window,
 ## then ramping in over [member RifleTuning.sway_ramp_ms].
-func sway_scale(scope_time: float) -> float:
-	if scope_time <= tuning.snap_end_seconds():
+func sway_scale(scope_time: float, mods: Gear.Mods = null) -> float:
+	var end := snap_end(mods)
+	if scope_time <= end:
 		return 0.0
 	var ramp := tuning.sway_ramp_ms * 0.001
 	if ramp <= 0.0:
 		return 1.0
-	return clampf((scope_time - tuning.snap_end_seconds()) / ramp, 0.0, 1.0)
+	return clampf((scope_time - end) / ramp, 0.0, 1.0)
 
 
 ## How much of the sway amplitude this speed earns. Braking is worth about a
@@ -361,10 +375,10 @@ func direction_of(heading_yaw: float, aim_yaw: float, aim_pitch: float, offset: 
 func line_for(heading: float, pose: Transform3D, tick: int,
 		aim_yaw: float, aim_pitch: float, scope_time: float, speed: float,
 		rider_tuning: RiderTuning, wounds: int = 0, graze_tick: int = -1,
-		sight: Vector3 = Vector3.INF) -> Array:
+		sight: Vector3 = Vector3.INF, mods: Gear.Mods = null, separation: float = 0.0) -> Array:
 	var sway := sway_at(float(tick) / NetworkTime.tickrate,
-		total_sway_scale(scope_time, speed, rider_tuning, tick, wounds, graze_tick))
-	var cone := cone_deviation(tick, cone_deg(scope_time))
+		total_sway_scale(scope_time, speed, rider_tuning, tick, wounds, graze_tick, mods, separation))
+	var cone := cone_deviation(tick, cone_deg(scope_time, mods))
 	return [origin_of(pose, sight), direction_of(heading, aim_yaw, aim_pitch, sway + cone)]
 
 
@@ -374,7 +388,12 @@ func line_for(heading: float, pose: Transform3D, tick: int,
 ## from it, the camera sways the view by it, and the scope's ring is drawn from
 ## it. Three copies of this product would be three different accounts of how
 ## steady the rifle is, and the player would be able to tell.
+##
+## [param mods] and [param separation] are the carrier's gear (M22) and the pass being ridden, which
+## Long glass reads: arguments, so a chair without gear is the product it always was.
 func total_sway_scale(scope_time: float, speed: float, rider_tuning: RiderTuning,
-		tick: int, wounds: int = 0, graze_tick: int = -1) -> float:
-	return sway_scale(scope_time) * speed_factor(speed, rider_tuning) \
-		* tuning.condition_sway_scale(tick, wounds, graze_tick)
+		tick: int, wounds: int = 0, graze_tick: int = -1, mods: Gear.Mods = null,
+		separation: float = 0.0) -> float:
+	var scale := sway_scale(scope_time, mods) * speed_factor(speed, rider_tuning) \
+		* tuning.condition_sway_scale(tick, wounds, graze_tick, mods.wound_sway if mods != null else 1.0)
+	return scale * mods.sway_at(separation) if mods != null else scale

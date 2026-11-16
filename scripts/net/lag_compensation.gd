@@ -160,6 +160,9 @@ func resolve_live(shooter_lane: int, p_mounts: Dictionary, origin: Vector3, dir:
 				Hitboxes.consider_shield(best, origin, dir,
 					pose * Transform3D(Basis(), rider.seat_offset_at(tick)),
 					lane, seat, rider.shield_yaw, rider.shield_pitch)
+			if rider.buckler_up_at(tick):
+				Hitboxes.consider_buckler(best, origin, dir,
+					pose * Transform3D(Basis(), rider.seat_offset_at(tick)), lane, seat, rider.aim_yaw)
 			Hitboxes.consider_seat(best, origin, dir, pose, lane, seat,
 				rider.seat_offset_at(tick))
 
@@ -200,6 +203,9 @@ func _resolve_samples(origin: Vector3, dir: Vector3, samples: Dictionary,
 				Hitboxes.consider_shield(best, origin, dir,
 					pose * Transform3D(Basis(), seat_sample.seat_offset),
 					lane, seat, seat_sample.shield_yaw, seat_sample.shield_pitch)
+			if seat_sample.has_buckler:
+				Hitboxes.consider_buckler(best, origin, dir,
+					pose * Transform3D(Basis(), seat_sample.seat_offset), lane, seat, seat_sample.aim_yaw)
 			Hitboxes.consider_seat(best, origin, dir, pose, lane, seat,
 				seat_sample.seat_offset)
 

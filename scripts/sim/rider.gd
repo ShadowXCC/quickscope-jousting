@@ -114,6 +114,29 @@ var death_tick := -1
 ## boolean answers about now, which is a different question.
 var shield_broken_tick := -1
 
+## A Remount (M22, decided at Start M22: "a fallen second climbs back on a few seconds later, in the
+## same round"; the death still costs a life). The tick the fallen rider is back in the saddle, fresh
+## and with a whole plate, or -1. Derived on every peer from the kill and the rules, as the death is.
+var remount_tick := -1
+## A death after remounting: the second time down this round stays down.
+var final_death_tick := -1
+## The plate broken again after a remount.
+var shield_rebroken_tick := -1
+## Remounts spent this joust, and Field dressings: counted against what the rules say the chair holds.
+var remounts_used := 0
+var dressings_used := 0
+## The once-a-joust guards (M22): the tick the Great helm broke, the Breastplate took its graze and
+## Iron will held, or -1. Kept through the round boundaries of one joust, unlike the condition.
+var helm_tick := -1
+var breastplate_tick := -1
+var iron_will_tick := -1
+## Heavy plate's graze is once a round, so it goes with the condition.
+var heavy_tick := -1
+
+## What this chair rides with (M22): [constant Gear.NONE] for nothing. Set from the rules by the sim on
+## every peer ([method MatchSim.apply_gear]); never state, never sent.
+var mods: Gear.Mods = Gear.NONE
+
 ## Where this rider's input is filled in, by whichever peer is riding it. On its
 ## own node because netfox decides where to send input from the owner of the node
 ## holding the state - see [RiderInput] for what goes wrong otherwise.
@@ -242,25 +265,58 @@ func clear_condition() -> void:
 	graze_tick = -1
 	death_tick = -1
 	shield_broken_tick = -1
+	remount_tick = -1
+	final_death_tick = -1
+	shield_rebroken_tick = -1
+	heavy_tick = -1
+
+
+## Forget what a joust spent (M22): the helm, the breastplate, Iron will, the items. Round 1's.
+func clear_joust() -> void:
+	helm_tick = -1
+	breastplate_tick = -1
+	iron_will_tick = -1
+	remounts_used = 0
+	dressings_used = 0
 
 
 # --- Condition ---
 
-## Wounds this rider was carrying at [param tick].
+## Wounds this rider was carrying at [param tick]. Back on after a Remount (M22), only what landed
+## since.
 func wounds_at(tick: int) -> int:
+	if remount_tick >= 0 and tick >= remount_tick:
+		var since := 0
+		for at: int in wound_ticks:
+			if at >= remount_tick and at <= tick:
+				since += 1
+		return since
 	return Damage.count_by(wound_ticks, tick)
 
 
 func wounds() -> int:
+	if remount_tick >= 0:
+		return wounds_at(0x3FFFFFFF)
 	return wound_ticks.size()
 
 
 func is_alive_at(tick: int) -> bool:
-	return death_tick < 0 or tick < death_tick
+	if death_tick < 0 or tick < death_tick:
+		return true
+	# Down, and back on once the Remount lands (M22) until any second death.
+	return remount_tick >= 0 and tick >= remount_tick and (final_death_tick < 0 or tick < final_death_tick)
 
 
+## Alive as things stand, a Remount still to land counting as down.
 func is_alive() -> bool:
-	return death_tick < 0
+	if death_tick < 0:
+		return true
+	return remount_tick >= 0 and final_death_tick < 0 and NetworkTime.tick >= remount_tick
+
+
+## Whether this rider fell this round and is owed a Remount that has not landed by [param tick].
+func remounting_at(tick: int) -> bool:
+	return death_tick >= 0 and tick >= death_tick and remount_tick >= 0 and tick < remount_tick
 
 
 ## Hits the horse under this rider had taken by [param tick]. Kept here as well
@@ -290,10 +346,22 @@ func take_horse_hit(tick: int) -> void:
 func die(tick: int) -> void:
 	if death_tick < 0:
 		death_tick = tick
+	elif remount_tick >= 0 and tick >= remount_tick and final_death_tick < 0:
+		final_death_tick = tick
+
+
+## Back on [param delay] ticks after the death at [param tick] (M22). Only a first death, once.
+func remount(tick: int, delay: int) -> void:
+	if death_tick == tick and remount_tick < 0:
+		remount_tick = tick + maxi(1, delay)
+		remounts_used += 1
 
 
 func break_shield(tick: int) -> void:
-	if shield_broken_tick < 0:
+	if remount_tick >= 0 and tick >= remount_tick:
+		if shield_rebroken_tick < 0:
+			shield_rebroken_tick = tick
+	elif shield_broken_tick < 0:
 		shield_broken_tick = tick
 
 
@@ -321,9 +389,23 @@ func holds_shield_at(tick: int) -> bool:
 
 
 ## Whether the plate was still there at [param tick]. One shot stops it, and it
-## is then gone until the round ends (docs/DESIGN.md, "Shield lifecycle").
+## is then gone until the round ends (docs/DESIGN.md, "Shield lifecycle"). A
+## Remount (M22) comes back with a whole one.
 func shield_intact_at(tick: int) -> bool:
+	if remount_tick >= 0 and tick >= remount_tick:
+		return shield_rebroken_tick < 0 or tick < shield_rebroken_tick
 	return shield_broken_tick < 0 or tick < shield_broken_tick
+
+
+## Whether this rider's Buckler was up at [param tick] (M22, decided at Start M22): carried, whole, the
+## rifle in hand, and the scope down. "Quickscoping keeps you covered; hardscoping leaves you bare."
+##
+## [b]The scope is read off [member scope_time], as [method glass_up_at] reads it[/b]: what the rider
+## is doing at the tick this is asked about, which the hitbox history records at every tick.
+func buckler_up_at(tick: int) -> bool:
+	if not mods.has(Gear.BUCKLER) or not is_occupied() or not is_alive_at(tick):
+		return false
+	return holds_rifle_at(tick) and shield_intact_at(tick) and scope_time <= 0.0
 
 
 ## Whether the glass was up at [param tick]: the second's scope input, which is
@@ -357,7 +439,7 @@ var rifle: Rifle:
 func bolt_clear_at(tick: int) -> bool:
 	var r := rifle
 	return r != null and r.can_fire(tick, scope_up_tick, scope_down_tick,
-		wounds_at(tick))
+		wounds_at(tick), mods)
 
 
 ## Ticks this rider's bolt still has to run: 0 if it is home, and 0 as well if
@@ -366,7 +448,7 @@ func bolt_remaining_at(tick: int) -> int:
 	var r := rifle
 	if r == null:
 		return 0
-	return r.bolt_remaining(tick, scope_up_tick, scope_down_tick, wounds_at(tick))
+	return r.bolt_remaining(tick, scope_up_tick, scope_down_tick, wounds_at(tick), mods)
 
 
 ## A round is spent and this rider has not let the scope down to work the bolt.
@@ -544,7 +626,7 @@ func _advance_scope(delta: float, tick: int) -> void:
 	var wanted := input.scope
 	if wanted and holds_rifle_at(tick) and rifle != null \
 			and rifle.bolt_remaining(at, scope_up_tick, scope_down_tick,
-				wounds_at(tick)) > 0:
+				wounds_at(tick), mods) > 0:
 		wanted = false
 	if wanted:
 		if scope_down_tick >= scope_up_tick:
@@ -606,6 +688,24 @@ func pose_at(tick: int) -> Transform3D:
 	return mount.pose() * Transform3D(Basis(), seat_offset_at(tick))
 
 
+## The length of the pass being ridden at [param tick], for gear that reads the range (M22: Long
+## glass). 0 when there is no layout to ask.
+func separation_at(tick: int) -> float:
+	if mount == null or mount.rails == null or mount.rails.layout == null or flow == null:
+		return 0.0
+	return mount.rails.layout.separation_for_pass(flow.at(tick).pass_index)
+
+
+## Everything that decides how much this rider's aim wanders at [param tick], gear included: the one
+## product the sim, the camera and the scope's ring all read ([method Rifle.total_sway_scale]).
+func sway_scale_at(tick: int, at_scope_time: float) -> float:
+	var r := rifle
+	if r == null:
+		return 0.0
+	return r.total_sway_scale(at_scope_time, speed, tuning, tick, wounds_at(tick), graze_tick, mods,
+		separation_at(tick))
+
+
 func describe() -> String:
 	if not is_occupied():
 		return "%s empty" % Hitboxes.seat_name(seat)
@@ -616,5 +716,7 @@ func describe() -> String:
 		condition = " wounds %d" % wounds()
 	if seat == Hitboxes.SEAT_SECOND and shield_broken_tick >= 0:
 		condition += " plate gone"
+	if remount_tick >= 0:
+		condition += " remounted"
 	return "%s peer %d scope=%.0f ms%s" % [
 		Hitboxes.seat_name(seat), peer_id, scope_time * 1000.0, condition]

@@ -184,6 +184,12 @@ class SeatSnapshot extends RefCounted:
 	## rather than the flag this field held before M5, for the reason a wound is
 	## one: "was it there at tick N" has to have one answer.
 	var shield_broken_tick := -1
+	## The Long Road's (M22): a Remount, a second death, the plate broken again, the items spent and
+	## the once-a-joust guards. Ticks and counts, all -1 or 0 when nothing happened.
+	var gear := {}
+	const GEAR_TICKS := ["remount_tick", "final_death_tick", "shield_rebroken_tick", "helm_tick",
+		"breastplate_tick", "iron_will_tick", "heavy_tick"]
+	const GEAR_COUNTS := ["remounts_used", "dressings_used"]
 
 	## [param p_owner] is [code]{token, slot}[/code]; see
 	## [method MatchState.capture].
@@ -207,6 +213,13 @@ class SeatSnapshot extends RefCounted:
 		s.graze_tick = rider.graze_tick
 		s.death_tick = rider.death_tick
 		s.shield_broken_tick = rider.shield_broken_tick
+		# Only what happened, so a snapshot of a match without gear reads as it always did.
+		for field: String in GEAR_TICKS:
+			if int(rider.get(field)) >= 0:
+				s.gear[field] = int(rider.get(field))
+		for field: String in GEAR_COUNTS:
+			if int(rider.get(field)) > 0:
+				s.gear[field] = int(rider.get(field))
 		return s
 
 	## [param with_position] false leaves the aim and the plate where they are
@@ -233,6 +246,10 @@ class SeatSnapshot extends RefCounted:
 		rider.graze_tick = graze_tick
 		rider.death_tick = death_tick
 		rider.shield_broken_tick = shield_broken_tick
+		for field: String in GEAR_TICKS:
+			rider.set(field, int(gear.get(field, -1)))
+		for field: String in GEAR_COUNTS:
+			rider.set(field, int(gear.get(field, 0)))
 
 
 	func rebase(offset: int) -> void:
@@ -244,9 +261,12 @@ class SeatSnapshot extends RefCounted:
 		graze_tick = MatchState.shift_tick(graze_tick, offset)
 		death_tick = MatchState.shift_tick(death_tick, offset)
 		shield_broken_tick = MatchState.shift_tick(shield_broken_tick, offset)
+		for field: String in GEAR_TICKS:
+			if gear.has(field):
+				gear[field] = MatchState.shift_tick(int(gear[field]), offset)
 
 	func to_dict() -> Dictionary:
-		return {
+		var d := {
 			"seat": seat, "peer": peer_id, "token": token, "slot": slot,
 			"ay": aim_yaw, "ap": aim_pitch, "scope": scope_time,
 			"up": scope_up_tick, "down": scope_down_tick,
@@ -254,6 +274,9 @@ class SeatSnapshot extends RefCounted:
 			"wounds": wound_ticks, "graze": graze_tick, "death": death_tick,
 			"shield": shield_broken_tick,
 		}
+		if not gear.is_empty():
+			d["gear"] = gear.duplicate()
+		return d
 
 	static func from_dict(d: Dictionary) -> SeatSnapshot:
 		var s := SeatSnapshot.new()
@@ -278,6 +301,11 @@ class SeatSnapshot extends RefCounted:
 		s.graze_tick = int(d.get("graze", -1))
 		s.death_tick = int(d.get("death", -1))
 		s.shield_broken_tick = int(d.get("shield", -1))
+		var g: Variant = d.get("gear", {})
+		if g is Dictionary:
+			for field: String in GEAR_TICKS + GEAR_COUNTS:
+				if (g as Dictionary).has(field):
+					s.gear[field] = int((g as Dictionary)[field])
 		return s
 
 

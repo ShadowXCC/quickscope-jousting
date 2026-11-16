@@ -522,6 +522,7 @@ func _ready() -> void:
 	lag = LagCompensation.create(rails, world, rifle_tuning)
 	_apply_practice_range()
 	_spawn_mounts()
+	apply_gear()
 
 	migration = HostMigration.new()
 	migration.sim = self
@@ -1101,6 +1102,7 @@ func _rpc_rules(data: Dictionary, where: Dictionary = {}) -> void:
 			world_pick = pick
 	rules = MatchRules.from_dict(data)
 	_economy.rules = rules
+	apply_gear()
 	# [b]The dummies are part of what a shot is resolved against, so they have to
 	# arrive with the rules and not after them.[/b] A client that built its shot
 	# path before the host told it what match this was would predict against an
@@ -1474,9 +1476,13 @@ func _apply_round_boundary() -> void:
 	_place_riders(0)
 	for lane: int in LANES:
 		var mount := mounts[lane] as Mount
+		if entry.round_number <= 1:
+			# A new joust: the once-a-joust gear is whole again (M22).
+			for rider: Rider in mount.seats():
+				rider.clear_joust()
 		if rules.carry and entry.round_number > 1:
 			# The Long Road (M21): the living keep their wounds and the horse its hits.
-			carry_condition(mount)
+			carry_condition(mount, rules)
 			continue
 		# Wounds, the horse's degrade, the bodies and both plates. A fresh plate
 		# every round is docs/DESIGN.md's "one per round, restored at round
@@ -1499,12 +1505,31 @@ func _apply_round_boundary() -> void:
 ##
 ## [b]Derived, like the boundary itself[/b]: every peer holds the same ticks, so every peer keeps
 ## the same wounds without a message. Static on the mount, for the unit test.
-static func carry_condition(mount: Mount) -> void:
+##
+## [b]M22:[/b] a rider back on after a Remount keeps only what landed since; Heavy plate's graze is a
+## round's; and a Field dressing in the chair ([param rules]) mends one wound a living rider carries.
+static func carry_condition(mount: Mount, rules: MatchRules = null) -> void:
 	var fell := false
 	for rider: Rider in mount.seats():
-		if rider.is_alive():
+		if rider.is_alive_at(0x3FFFFFFF):
+			if rider.remount_tick >= 0:
+				var kept := PackedInt32Array()
+				for at: int in rider.wound_ticks:
+					if at >= rider.remount_tick:
+						kept.append(at)
+				rider.wound_ticks = kept
+				rider.death_tick = -1
+				rider.remount_tick = -1
+				rider.final_death_tick = -1
+				rider.shield_rebroken_tick = -1
 			rider.graze_tick = -1
 			rider.shield_broken_tick = -1
+			rider.heavy_tick = -1
+			if rules != null and not rider.wound_ticks.is_empty() \
+					and rider.dressings_used < rules.dressings_for(rider.target_id()):
+				rider.wound_ticks.remove_at(rider.wound_ticks.size() - 1)
+				rider.dressings_used += 1
+				print("[sim] field dressing on %s" % rider.describe())
 		else:
 			fell = true
 			rider.clear_condition()
@@ -1542,15 +1567,18 @@ func _apply_pass_supply() -> void:
 	# by the host that has since died. See RoundFlow.Entry.inherited.
 	if entry.inherited:
 		return
-	var supply: Array = rules.pass_start_supply(entry.pass_index)
-	var rounds := int(supply[0])
-	var replace := bool(supply[1])
-	if rounds <= 0 and not replace:
-		return
 	for lane: int in LANES:
-		(mounts[lane] as Mount).rifle.chamber(entry.tick, rounds, chamber_size(), replace)
-	print("[sim] pass %d: %d round(s) %s" % [
-		entry.pass_index + 1, rounds, "in the chamber" if replace else "handed over"])
+		var bonus := chamber_bonus(lane, entry.tick)
+		var supply: Array = rules.pass_start_supply(entry.pass_index, bonus)
+		var rounds := int(supply[0])
+		var replace := bool(supply[1])
+		if rounds <= 0 and not replace:
+			continue
+		(mounts[lane] as Mount).rifle.chamber(entry.tick, rounds, chamber_size(lane, entry.tick), replace)
+		if lane == RailsPath.LANE_A or bonus > 0:
+			print("[sim] pass %d: %d round(s) %s%s" % [entry.pass_index + 1, rounds,
+				"in the chamber" if replace else "handed over",
+				" (lane %s, +%d)" % [RailsPath.lane_name(lane), bonus] if bonus > 0 else ""])
 
 
 func _place_riders(pass_index: int) -> void:
@@ -1718,7 +1746,7 @@ func _rpc_chamber(tick: int, rounds: int) -> void:
 func _apply_chamber(tick: int, rounds: int) -> void:
 	_mark_dirty()
 	for lane: int in LANES:
-		(mounts[lane] as Mount).rifle.chamber(tick, rounds, chamber_size())
+		(mounts[lane] as Mount).rifle.chamber(tick, rounds, chamber_size(lane, tick))
 	rounds_chambered.emit(tick, rounds)
 
 
@@ -2088,7 +2116,8 @@ func fire(rider: Rider) -> bool:
 	# rifle; a reseated survivor would have made it a live origin mismatch.
 	var line := mount.rifle.line_for(mount.heading, mount.pose(), tick,
 		rider.aim_yaw, rider.aim_pitch, rider.scope_time, mount.speed, tuning,
-		rider.wounds_at(tick), rider.graze_tick, rider.sight_offset_at(tick))
+		rider.wounds_at(tick), rider.graze_tick, rider.sight_offset_at(tick), rider.mods,
+		rider.separation_at(tick))
 	var origin: Vector3 = line[0]
 	var dir: Vector3 = line[1]
 
@@ -2164,10 +2193,24 @@ func ammo_is_free() -> bool:
 ## [method MatchRules.full_chamber]). Every award is capped here rather than at
 ## [member RifleTuning.ammo_cap], which is the ceiling the Long Road's gear may raise a chair to.
 ## The HUD draws this many pips.
-func chamber_size() -> int:
+##
+## [param lane] (M22): that lane's, with the chamber gear of whoever holds its rifle at [param tick]
+## (now, when -1). With no lane, the plain size every chair without gear has.
+func chamber_size(lane: int = -1, tick: int = -1) -> int:
 	var cap := rifle_tuning.ammo_cap if rifle_tuning != null else MatchRules.ROUNDS_MAX
 	var marks := rifle_tuning.chamber_thresholds_m.size() if rifle_tuning != null else 0
-	return (rules if rules != null else MatchRules.new()).full_chamber(marks, cap)
+	return (rules if rules != null else MatchRules.new()).full_chamber(marks, cap,
+		chamber_bonus(lane, tick) if lane >= 0 else 0)
+
+
+## The chamber gear of whoever holds lane [param lane]'s rifle at [param tick] (M22): the rifle is
+## the horse's, so its chamber is the carrier's.
+func chamber_bonus(lane: int, tick: int = -1) -> int:
+	var mount: Mount = mounts.get(lane)
+	if mount == null:
+		return 0
+	var carrier := mount.carrier_at(tick if tick >= 0 else NetworkTime.tick) as Rider
+	return carrier.mods.chamber if carrier != null else 0
 
 
 ## The tick of the state this peer was looking at when it fired: the newest
@@ -2447,7 +2490,7 @@ func _resolve_authoritatively(shooter: int, fire_tick: int, view_tick: int,
 	# landing has to be derived from the condition the shooter really had then.
 	var dir: Vector3 = rifle.line_for(sample.heading, sample.pose(rails, shooter_lane), tick,
 		aim.x, aim.y, scope, speed, tuning, sample.wounds_of(shooter_seat),
-		sample.graze_tick_of(shooter_seat), shooter_sight)[1]
+		sample.graze_tick_of(shooter_seat), shooter_sight, rider.mods, rider.separation_at(tick))[1]
 
 	var resolution := lag.resolve_at(shooter_lane, tick, view_tick, origin, dir,
 		barrier_length_at(tick))
@@ -2498,7 +2541,22 @@ func _outcome_for(hit: Hitboxes.Hit) -> int:
 	var target := rider_for_target(Hitboxes.target_id(hit.lane, hit.seat))
 	if target == null:
 		return Damage.OUTCOME_NONE
-	return Damage.outcome(hit.zone, target.wounds(), target.is_alive())
+	return Damage.outcome_with(hit.zone, target.wounds(), target.is_alive(), guard_of(target))
+
+
+## What [param rider]'s gear can still turn as things stand (M22): a guard for each piece it carries
+## that has not been spent this joust (Heavy plate: this round).
+static func guard_of(rider: Rider) -> Damage.Guard:
+	var m := rider.mods
+	if m.is_plain():
+		return null
+	var g := Damage.Guard.new()
+	g.helm = m.has(Gear.GREAT_HELM) and rider.helm_tick < 0
+	g.breastplate = m.has(Gear.BREASTPLATE) and rider.breastplate_tick < 0
+	g.heavy = m.has(Gear.HEAVY_PLATE) and rider.heavy_tick < 0
+	g.iron_will = m.has(Gear.IRON_WILL) and rider.iron_will_tick < 0
+	g.glass = m.has(Gear.GLASS_CANNON)
+	return g
 
 
 ## Tell the shooter its shot did not happen. Only the shooter: nobody else has
@@ -2647,8 +2705,59 @@ func _apply_damage(shot: Dictionary) -> void:
 			target.take_wound(tick)
 			target.die(tick)
 			kills_applied += 1
+			_remount_if_owed(target, tick)
+			# A team wiped while its second was still getting up stays wiped: that Remount never lands.
+			for other: Rider in mount.seats():
+				if other != target and other.remounting_at(tick):
+					other.remount_tick = -1
+					other.remounts_used = maxi(0, other.remounts_used - 1)
+		# The gear's (M22): the hit lands as what the gear turned it into, and the guard is spent.
+		Damage.OUTCOME_HELM:
+			target.take_wound(tick)
+			if target.helm_tick < 0:
+				target.helm_tick = tick
+		Damage.OUTCOME_IRON_WILL:
+			target.take_wound(tick)
+			if target.iron_will_tick < 0:
+				target.iron_will_tick = tick
+		Damage.OUTCOME_BREASTPLATE:
+			target.take_graze(tick)
+			if target.breastplate_tick < 0:
+				target.breastplate_tick = tick
+		Damage.OUTCOME_HEAVY:
+			target.take_graze(tick)
+			if target.heavy_tick < 0:
+				target.heavy_tick = tick
 	print("[shot] %s on %s at tick %d" % [
 		Damage.outcome_name(result), _name_target(lane, seat), tick])
+
+
+## A Remount (M22, decided at Start M22): a second who falls while the primary rides on climbs back
+## on [constant Gear.REMOUNT_SECONDS] later, fresh, with a whole plate, if the chair holds one it has
+## not spent this joust. Derived from the kill and the rules on every peer, as the death is, so it
+## needs no message. The death has still happened: the life it costs is the road's to count.
+func _remount_if_owed(target: Rider, tick: int) -> void:
+	if target.seat != Hitboxes.SEAT_SECOND or rules == null:
+		return
+	if target.remounts_used >= rules.remounts_for(target.target_id()) or target.remount_tick >= 0:
+		return
+	var primary := target.mount.occupant(Hitboxes.SEAT_PRIMARY) as Rider if target.mount != null else null
+	if primary == null or not primary.is_alive_at(tick):
+		return
+	target.remount(tick, roundi(Gear.REMOUNT_SECONDS * NetworkTime.tickrate))
+	print("[shot] %s remounts at tick %d" % [_name_target(target.lane, target.seat), target.remount_tick])
+
+
+## Put each chair's gear and each horse's on the riders (M22): every peer, whenever the rules change.
+## Never state and never sent - every peer derives the same mods from the same rules.
+func apply_gear() -> void:
+	for lane: int in LANES:
+		var mount: Mount = mounts.get(lane)
+		if mount == null:
+			continue
+		mount.horse_mods = rules.horse_gear_for(lane) if rules != null else Gear.NONE
+		for rider: Rider in mount.seats():
+			rider.mods = rules.gear_for(rider.target_id()) if rules != null else Gear.NONE
 
 
 ## A target in the form the logs and the divergence report read.
@@ -2804,6 +2913,7 @@ func set_rules(new_rules: MatchRules) -> void:
 	if rules.chair_bots.is_empty():
 		rules.chair_bots = kept.duplicate()
 	_economy.rules = rules
+	apply_gear()
 	_apply_practice_range()
 	# A pinned world row is honoured at once, so the room's arena shows what will be ridden; the
 	# rows still Random keep what they rolled (M17).

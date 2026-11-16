@@ -32,11 +32,36 @@ const OUTCOME_WOUND := 3
 const OUTCOME_KILL := 4
 ## The second's shield ate it and is gone for the round (M5).
 const OUTCOME_SHIELD := 5
+## The Long Road's gear turning a hit (M22, docs/DESIGN.md "a perk that changes a hit's outcome"):
+## outcomes of their own rather than a graze or a wound with a note, so every peer applies the same
+## change to the same guard and a killcam or a migration's snapshot carries it as it carries a wound.
+## A headshot the Great helm turned: a wound, and the helm is gone.
+const OUTCOME_HELM := 6
+## A torso hit the Breastplate turned (once a joust): a graze.
+const OUTCOME_BREASTPLATE := 7
+## A torso hit Heavy plate turned (once a round): a graze.
+const OUTCOME_HEAVY := 8
+## A killing hit Iron will held (once a joust, a boss's): a wound.
+const OUTCOME_IRON_WILL := 9
 
 const OUTCOME_NAMES := {
 	OUTCOME_NONE: "none", OUTCOME_HORSE: "horse", OUTCOME_GRAZE: "graze",
 	OUTCOME_WOUND: "wound", OUTCOME_KILL: "kill", OUTCOME_SHIELD: "shield",
+	OUTCOME_HELM: "helm", OUTCOME_BREASTPLATE: "breastplate", OUTCOME_HEAVY: "heavy plate",
+	OUTCOME_IRON_WILL: "iron will",
 }
+
+## What a rider's gear still has to give at the moment a hit lands (M22): each guard true while it
+## can still turn one. Built by the sim from the rider's mods and its once-a-joust ticks.
+class Guard extends RefCounted:
+	var helm := false
+	var breastplate := false
+	var heavy := false
+	var iron_will := false
+	var glass := false
+
+	func any() -> bool:
+		return helm or breastplate or heavy or iron_will or glass
 
 
 ## What a hit in [param zone] does to a rider already carrying [param wounds].
@@ -59,6 +84,42 @@ static func outcome(zone: int, wounds: int, alive: bool) -> int:
 		Hitboxes.ZONE_SHIELD:
 			return OUTCOME_SHIELD
 	return OUTCOME_NONE
+
+
+## [method outcome], with what the rider's gear still has to give (M22). The order is the decision:
+## the helm turns a headshot first; on the torso the Breastplate, then Heavy plate, take the hit as a
+## graze before Glass cannon can make it lethal; and Iron will holds whatever would still kill.
+static func outcome_with(zone: int, wounds: int, alive: bool, guard: Guard) -> int:
+	if guard == null or not guard.any():
+		return outcome(zone, wounds, alive)
+	if not alive:
+		return OUTCOME_NONE
+	var result := outcome(zone, wounds, alive)
+	match zone:
+		Hitboxes.ZONE_HEAD:
+			if guard.helm:
+				return OUTCOME_HELM
+		Hitboxes.ZONE_TORSO:
+			if guard.breastplate:
+				return OUTCOME_BREASTPLATE
+			if guard.heavy:
+				return OUTCOME_HEAVY
+			if guard.glass:
+				result = OUTCOME_KILL
+	if result == OUTCOME_KILL and guard.iron_will:
+		return OUTCOME_IRON_WILL
+	return result
+
+
+## Whether an outcome hurt the rider the way a wound does: a wound, or one of the gear's that ends as
+## one (M22).
+static func is_wound(result: int) -> bool:
+	return result == OUTCOME_WOUND or result == OUTCOME_HELM or result == OUTCOME_IRON_WILL
+
+
+## Whether an outcome was a graze, the gear's included.
+static func is_graze(result: int) -> bool:
+	return result == OUTCOME_GRAZE or result == OUTCOME_BREASTPLATE or result == OUTCOME_HEAVY
 
 
 static func outcome_name(result: int) -> String:

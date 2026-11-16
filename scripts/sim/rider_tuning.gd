@@ -94,15 +94,18 @@ func target_speed(throttle: float, scale: float = 1.0) -> float:
 ## The two penalties multiply rather than add: they are different things being
 ## damaged, and adding them lets a wound and three horse hits reach zero, which
 ## would be a horse that has died of a limp.
-func speed_scale(wounds: int, horse_hits: int) -> float:
+##
+## [param lame] scales what each horse hit costs (M22: a Destrier 0.6, a Courser 2, a Warhorse 0).
+func speed_scale(wounds: int, horse_hits: int, lame: float = 1.0) -> float:
 	var rider_scale := maxf(0.0, 1.0 - wound_speed_penalty * float(maxi(0, wounds)))
-	return rider_scale * horse_scale(horse_hits)
+	return rider_scale * horse_scale(horse_hits, lame)
 
 
 ## What hits on the horse cost, as a multiplier, floored so the horse is always
 ## rideable.
-func horse_scale(horse_hits: int) -> float:
-	var lost := minf(horse_speed_penalty * float(maxi(0, horse_hits)), horse_penalty_floor)
+func horse_scale(horse_hits: int, lame: float = 1.0) -> float:
+	var lost := minf(horse_speed_penalty * maxf(0.0, lame) * float(maxi(0, horse_hits)),
+		horse_penalty_floor)
 	return maxf(0.0, 1.0 - lost)
 
 
@@ -112,8 +115,8 @@ func horse_scale(horse_hits: int) -> float:
 ## for it, so this is that number applied twice rather than a second dial.
 ## Inventing an unspecified number is exactly how M2's sway ramp came to be
 ## wrong, and the right time to split them is after a playtest asks for it.
-func handling_scale(horse_hits: int) -> float:
-	return horse_scale(horse_hits)
+func handling_scale(horse_hits: int, lame: float = 1.0) -> float:
+	return horse_scale(horse_hits, lame)
 
 
 ## How fast the second's plate swings, in radians per second, with a wound

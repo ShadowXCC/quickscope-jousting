@@ -212,6 +212,32 @@ static func shield_plate(pose: Transform3D, yaw: float, pitch: float) -> Array:
 	return [pose.basis, pivot + pose.basis * (swing * Vector3(0.0, 0.0, -SHIELD_REACH))]
 
 
+## The Buckler (M22, decided at Start M22): a round plate on the off arm, held across the chest
+## toward whoever it is facing while the rifle is down, stopping one shot a round. Seat-local, like
+## the second's plate, and like it the plate moves and does not turn: it rides the rider's aim yaw
+## through the arc, its face held flat to what is coming. The chest's reachable band (above the
+## horse's neck, [constant CHEST_POINT]) is what it covers; the head stays bare above it.
+const BUCKLER_PIVOT := Vector3(-0.08, 2.32, 0.0)
+const BUCKLER_REACH := 0.40
+const BUCKLER_HALF := Vector3(0.27, 0.27, 0.03)
+
+
+## The Buckler's basis and centre, in world space, for a seat at [param pose] aiming [param yaw].
+static func buckler_plate(pose: Transform3D, yaw: float) -> Array:
+	var swing := Basis.from_euler(Vector3(0.0, clampf(yaw, -SHIELD_ARC, SHIELD_ARC), 0.0))
+	var pivot := pose * BUCKLER_PIVOT
+	return [pose.basis, pivot + pose.basis * (swing * Vector3(0.0, 0.0, -BUCKLER_REACH))]
+
+
+## Keep a hit on a Buckler in [param best] (M22): a plate like the second's, so a shot on it is
+## [constant ZONE_SHIELD] and costs the rider the plate for the round.
+static func consider_buckler(best: Hit, origin: Vector3, dir: Vector3, pose: Transform3D,
+		lane: int, seat: int, yaw: float) -> void:
+	var plate := buckler_plate(pose, yaw)
+	consider(best, RayMath.ray_obb(origin, dir, plate[0] as Basis, plate[1] as Vector3, BUCKLER_HALF),
+		ZONE_SHIELD, lane, seat)
+
+
 ## The banner has no hitbox. It is a spotting aid (docs/DESIGN.md, "Spotting at
 ## range"), and cloth on a pole stops nothing, so shooting it has to pass
 ## through to whatever is behind.

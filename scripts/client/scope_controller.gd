@@ -121,8 +121,9 @@ func _error_radius(rider: Rider, fov_degrees: float) -> float:
 	# The same product the shot line and the camera use, so a wounded rider's
 	# ring tells the truth about the wider sway rather than flattering it.
 	var sway_degrees := rifle.total_sway_scale(rider.scope_time, rider.speed, rider.tuning,
-		NetworkTime.tick, rider.wounds(), rider.graze_tick) * rifle.tuning.sway_amp_deg
-	return _ring_radius(maxf(rifle.cone_deg(rider.scope_time), sway_degrees), fov_degrees)
+		NetworkTime.tick, rider.wounds(), rider.graze_tick, rider.mods,
+		rider.separation_at(NetworkTime.tick)) * rifle.tuning.sway_amp_deg
+	return _ring_radius(maxf(rifle.cone_deg(rider.scope_time, rider.mods), sway_degrees), fov_degrees)
 
 
 ## A half-angle as a radius in fractions of screen height.

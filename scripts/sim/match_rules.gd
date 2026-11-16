@@ -221,6 +221,17 @@ var carried_horse := {}
 ## No more than this is ever carried: a second wound kills, and the horse stops slowing at its floor.
 const CARRY_MAX := 3
 
+## The Long Road's gear and perks (M22, docs/DESIGN.md "Gear and perks are ids per chair in the
+## rules"): target id -> the [Gear] ids that chair rides with, a bot's perks and a person's gear,
+## curses and trinkets alike. Read where the tuning is read, as arguments ([Gear.Mods]).
+var gear := {}
+## Lane -> the horse's [Gear] ids: Destrier, Courser, a boss's Warhorse.
+var horse_gear := {}
+## One-use items that fire in the lists (M22): target id -> how many the chair holds. A Remount puts
+## a fallen second back on in the same round; a Field dressing mends a wound between rounds.
+var remounts := {}
+var dressings := {}
+
 
 static func of(mode: AmmoMode, rounds: int = STANDARD_ROUNDS, wins: int = 3, team: int = 1,
 		bot: String = "mobile", with_range: bool = false,
@@ -397,19 +408,24 @@ func drips() -> bool:
 ## Returns [code][rounds, replace][/code].
 ##
 ## What a rider may hold at most is [method full_chamber]'s, not this.
-func pass_start_supply(_pass_index: int) -> Array:
+##
+## [param bonus] is a chair's chamber gear (M22: Bigger chamber, Glass cannon, a boss's Twin
+## chamber): "+1 round a pass" under every rule, so under the drips it is handed over at the pass
+## start, on top of what the marks award.
+func pass_start_supply(_pass_index: int, bonus: int = 0) -> Array:
+	var extra := maxi(0, bonus)
 	match ammo_mode:
 		AmmoMode.FIXED_PER_PASS:
 			# Replaces, because "every pass starts with three" is the rule. Were
 			# it to add, holding fire would bank rounds and this would be the
 			# carrying drip with extra steps.
-			return [rounds_per_pass, true]
+			return [rounds_per_pass + extra, true]
 		AmmoMode.DRIP_STRICT:
-			return [0, true]
+			return [extra, true]
 		_:
 			# Carries: the pass start takes nothing away and gives nothing, and
 			# the thresholds do all the work.
-			return [0, false]
+			return [extra, false]
 
 
 ## The most a rider holds under these rules, before any gear (v0.20.2): what a full pass hands out.
@@ -420,9 +436,12 @@ func pass_start_supply(_pass_index: int) -> Array:
 ## base, and a rider without that gear should not reach it: under the carrying drip, holding fire
 ## banks rounds up to a full chamber and no further, as it did when the cap and a full pass were
 ## both three. It is also how many pips the HUD draws, so no pip is always empty.
-func full_chamber(thresholds: int, cap: int) -> int:
+##
+## [param bonus] is a chair's chamber gear (M22), "an argument to [code]full_chamber[/code] per
+## chair, never a write to the tuning" (decided at v0.20.2).
+func full_chamber(thresholds: int, cap: int, bonus: int = 0) -> int:
 	var full := rounds_per_pass if ammo_mode == AmmoMode.FIXED_PER_PASS else thresholds
-	return clampi(full, 0, cap)
+	return clampi(full + maxi(0, bonus), 0, cap)
 
 
 func to_dict() -> Dictionary:
@@ -462,6 +481,15 @@ func to_dict() -> Dictionary:
 		d["carried"] = carried.duplicate()
 	if not carried_horse.is_empty():
 		d["carried_horse"] = carried_horse.duplicate()
+	# The purse's (M22), only when set.
+	if not gear.is_empty():
+		d["gear"] = gear.duplicate(true)
+	if not horse_gear.is_empty():
+		d["horse_gear"] = horse_gear.duplicate(true)
+	if not remounts.is_empty():
+		d["remounts"] = remounts.duplicate()
+	if not dressings.is_empty():
+		d["dressings"] = dressings.duplicate()
 	return d
 
 
@@ -535,7 +563,50 @@ static func from_dict(d: Dictionary) -> MatchRules:
 			var n := clampi(int((lame as Dictionary)[lane]), 0, CARRY_MAX)
 			if (int(lane) == RailsPath.LANE_A or int(lane) == RailsPath.LANE_B) and n > 0:
 				rules.carried_horse[int(lane)] = n
+	# The purse's (M22), each id checked against what this build knows.
+	var worn: Variant = d.get("gear", {})
+	if worn is Dictionary:
+		for target: Variant in worn:
+			var ids := Gear.clean((worn as Dictionary)[target])
+			if SeatTable.TARGETS.has(int(target)) and not ids.is_empty():
+				rules.gear[int(target)] = ids
+	var shod: Variant = d.get("horse_gear", {})
+	if shod is Dictionary:
+		for lane: Variant in shod:
+			var ids := Gear.clean((shod as Dictionary)[lane], true)
+			if (int(lane) == RailsPath.LANE_A or int(lane) == RailsPath.LANE_B) and not ids.is_empty():
+				rules.horse_gear[int(lane)] = ids
+	for pair: Array in [["remounts", rules.remounts], ["dressings", rules.dressings]]:
+		var held: Variant = d.get(pair[0], {})
+		if held is Dictionary:
+			for target: Variant in held:
+				var n := clampi(int((held as Dictionary)[target]), 0, ITEMS_MAX)
+				if SeatTable.TARGETS.has(int(target)) and n > 0:
+					(pair[1] as Dictionary)[int(target)] = n
 	return rules
+
+
+## No chair holds more of one item than this.
+const ITEMS_MAX := 9
+
+
+## What [param target]'s chair rides with (M22): [constant Gear.NONE] for a chair with nothing.
+func gear_for(target: int) -> Gear.Mods:
+	var ids: Variant = gear.get(target, [])
+	return Gear.rider_mods(ids as Array) if ids is Array and not (ids as Array).is_empty() else Gear.NONE
+
+
+func horse_gear_for(lane: int) -> Gear.Mods:
+	var ids: Variant = horse_gear.get(lane, [])
+	return Gear.horse_mods(ids as Array) if ids is Array and not (ids as Array).is_empty() else Gear.NONE
+
+
+func remounts_for(target: int) -> int:
+	return int(remounts.get(target, 0))
+
+
+func dressings_for(target: int) -> int:
+	return int(dressings.get(target, 0))
 
 
 ## The wounds [param target] brings into round 1 (M21).

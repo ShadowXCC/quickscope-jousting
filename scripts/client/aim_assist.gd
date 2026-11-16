@@ -59,7 +59,7 @@ func adjust(rider: Rider, mounts: Dictionary, aim: Vector2, aim_delta: Vector2, 
 
 	# Then pull, bounded by how far there is left to go, so it settles on the
 	# target instead of oscillating across it.
-	var boost := tuning.magnetism_window_boost if rider.rifle.in_snap_window(rider.scope_time) else 1.0
+	var boost := tuning.magnetism_window_boost if rider.rifle.in_snap_window(rider.scope_time, rider.mods) else 1.0
 	var step := deg_to_rad(tuning.magnetism_pull_deg) * boost * closeness * delta
 	return adjusted + away.limit_length(step)
 

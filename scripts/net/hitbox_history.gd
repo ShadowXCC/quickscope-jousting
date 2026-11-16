@@ -130,12 +130,15 @@ class SeatSample extends RefCounted:
 	var has_shield := false
 	var shield_yaw := 0.0
 	var shield_pitch := 0.0
+	## A Buckler up (M22): the rifle down and the plate whole. It rides [member aim_yaw].
+	var has_buckler := false
 
 	func copy_from(rider: Rider, at_tick: int) -> void:
 		if rider == null:
 			occupied = false
 			alive = false
 			has_shield = false
+			has_buckler = false
 			return
 		occupied = rider.is_occupied()
 		alive = rider.is_alive_at(at_tick)
@@ -147,6 +150,7 @@ class SeatSample extends RefCounted:
 		seat_offset = rider.seat_offset_at(at_tick)
 		sight_offset = rider.sight_offset_at(at_tick)
 		has_shield = rider.holds_shield_at(at_tick)
+		has_buckler = rider.buckler_up_at(at_tick)
 		shield_yaw = rider.shield_yaw
 		shield_pitch = rider.shield_pitch
 

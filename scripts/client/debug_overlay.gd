@@ -98,15 +98,16 @@ func _lines() -> PackedStringArray:
 	if me != null:
 		# The accuracy curve, as the three numbers it actually comes down to.
 		var state := "HIP"
-		if me.rifle.in_snap_window(me.scope_time):
+		if me.rifle.in_snap_window(me.scope_time, me.mods):
 			state = "SNAP"
 		elif me.scope_time > 0.0:
 			state = "SCOPED"
 		lines.append("rifle: %s  cone %.2f deg  sway %.0f%%  bolt %d ticks%s  ammo %d  shots %d" % [
 			state,
-			me.rifle.cone_deg(me.scope_time),
+			me.rifle.cone_deg(me.scope_time, me.mods),
 			me.rifle.total_sway_scale(me.scope_time, me.speed, me.tuning,
-				NetworkTime.tick, me.wounds(), me.graze_tick) * 100.0,
+				NetworkTime.tick, me.wounds(), me.graze_tick, me.mods,
+				me.separation_at(NetworkTime.tick)) * 100.0,
 			me.bolt_remaining_at(NetworkTime.tick),
 			# 0 ticks and a spent chamber are not the same thing: the cycle has
 			# not started, and will not until the scope comes down.

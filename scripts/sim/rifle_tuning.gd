@@ -192,8 +192,10 @@ func rewind_window_seconds() -> float:
 ## A pure function of the tick and the ticks the damage landed on, which is what
 ## lets the shooter and the host derive the same shot line for a shot fired
 ## around the moment a hit landed. See [Damage].
-func condition_sway_scale(tick: int, wounds: int, graze_tick: int) -> float:
-	var scale := 1.0 + wound_sway_bonus * float(maxi(0, wounds))
+##
+## [param wound_share] is how much of the wound bonus applies (M22: Steady hands halves it).
+func condition_sway_scale(tick: int, wounds: int, graze_tick: int, wound_share: float = 1.0) -> float:
+	var scale := 1.0 + wound_sway_bonus * wound_share * float(maxi(0, wounds))
 	if graze_tick >= 0 and tick >= graze_tick:
 		var decay := maxf(1.0, graze_decay_ms * 0.001 * NetworkTime.tickrate)
 		var fade := clampf(1.0 - float(tick - graze_tick) / decay, 0.0, 1.0)
