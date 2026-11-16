@@ -680,9 +680,11 @@ func _prepare(stop: Road.Stop) -> void:
 	_falling = false
 	_fall_left = -1.0
 	_felled_by = ""
-	print("[road] joust %s · %s · %s · bo%d · carries %s · gear %s · perks %s" % [stop.key, stop.kind,
-		versus_line(), stop.wins * 2 - 1, JSON.stringify({"wounds": run.wounds, "horse": run.horse}),
-		JSON.stringify(rules.gear), JSON.stringify(rules.horse_gear)])
+	# M21's line, exactly as tools/road_check.sh reads it; the purse's on a line of its own.
+	print("[road] joust %s · %s · %s · bo%d · carries %s" % [stop.key, stop.kind, versus_line(),
+		stop.wins * 2 - 1, JSON.stringify({"wounds": run.wounds, "horse": run.horse})])
+	print("[road] dressed %s · gear %s · horses %s" % [stop.key, JSON.stringify(rules.gear),
+		JSON.stringify(rules.horse_gear)])
 
 
 ## The pages come down and the people on the line are ready.
@@ -844,10 +846,9 @@ func _on_match_ended(winner_lane: int, wins: Dictionary) -> void:
 	for player in run.profiles.size():
 		if _profile(player) != null:
 			RoadRecord.note_feat(_sheet(player), "folk", _profile(player).folk_met())
-	print("[road] result %s · %s %d-%d · renown +%d = %d · carries %s · lives %d · %s" % [
+	print("[road] result %s · %s %d-%d · renown +%d = %d · carries %s · lives %d" % [
 		stop.key if stop != null else "?", "won" if won else "lost", score[0], score[1], earned,
-		run.renown, JSON.stringify({"wounds": run.wounds, "horse": run.horse}), run.lives,
-		run.pack.crowns_line()])
+		run.renown, JSON.stringify({"wounds": run.wounds, "horse": run.horse}), run.lives])
 	if not won and _felled_by == "":
 		var ids := run.opponents(stop.key) if stop != null else []
 		_felled_by = Roster.base_of(String(ids[0])) if not ids.is_empty() else ""

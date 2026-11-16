@@ -135,8 +135,9 @@ game = first(r"^\[road\] game ")
 say(bool(game), "the den dealt: %s" % (game[len("[road] game "):] if game else "nothing"))
 bout = first(r"^\[road\] bout over")
 say(bool(bout) and bool(first(r"^\[road\] bout 0\.\d+\.\d+#wager")), "an event joust: %s" % (bout.split(" · ")[1] if bout else "none ridden"))
-gate = first(r"^\[road\] joust 0\.\d+\.0 · gate")
-perk = re.search(r"gear (\{.*\}) · perks", gate)
+gate_key = re.search(r"^\[road\] joust (0\.\d+\.0) · gate", first(r"^\[road\] joust 0\.\d+\.0 · gate"))
+gate = first(r"^\[road\] dressed %s " % re.escape(gate_key.group(1))) if gate_key else ""
+perk = re.search(r"gear (\{.*\}) · horses", gate)
 say(bool(perk) and perk.group(1) != "{}", "the gate's boss carried a perk: %s" % (perk.group(1) if perk else "none"))
 spoils = first(r"^\[road\] spoils: took ")
 say(bool(spoils), "the gate's spoils: %s" % (spoils[len("[road] spoils: "):] if spoils else "none taken"))
@@ -174,8 +175,8 @@ else
 	echo "-- kit: the Marksman sets off with Steady hands, the Pilgrim with a life more --"
 	# Only the setting off and the first joust are read, so each ride is cut short.
 	ride kit 90 kit "--road=$CODE" --road-pilot=knight --road-kit=marksman --road-unlock-all
-	g="$(grep -m1 "^\[road\] joust " "$OUT/kit.log")"
-	[[ "$g" == *'"0":["steady"]'* ]] && note "ok   the Marksman's first joust rides with ${g##* · gear }" \
+	g="$(grep -m1 "^\[road\] dressed " "$OUT/kit.log")"
+	[[ "$g" == *'"0":["steady"]'* ]] && note "ok   the Marksman's first joust rides with ${g#* · gear }" \
 		|| bad "the Marksman rode without Steady hands: $g"
 	ride pilgrim 40 pilgrim "--road=$CODE" --road-kit=pilgrim --road-unlock-all
 	p="$(grep -m1 "· digest " "$OUT/pilgrim.log")"
