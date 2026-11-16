@@ -1935,6 +1935,36 @@ M21 builds the road. M22 builds the purse.
 - **Looks:** the trophy, the capital's look, and the map's art.
 - **Mechanics:** how the Buckler and a remounted second carry a plate, and how the road and the stands stop clashing.
 
+**Settled at Start M21 (2026-11-15).** Twenty questions in five rounds. Every answer was the recommended option except two, marked *.
+- **The road's shape.** Seven stretches. The seventh ends at the capital, with the King's Champion in place of a gate boss, so there are six towns and the capital. That comes to about 35 jousts.
+- **M21 rolls the whole road.** Shops, events and dens are rolled now, so a road code and a saved run ride the same road once M22 lands. Until then those stops show on the map and are shut ("The cart is gone."); they only pass time. Inns work.
+- **An inn in M21 mends and sleeps, free.** It heals every carried wound and the horse's lameness, and sleeps you to morning. No lives are bought until M22 prices them.
+- **A gate cannot be ridden past.** A lost gate, or the King's Champion, offers only REMATCH. YIELD at a gate spends a life and rides it again.
+- **The grades:**
+
+  | Grade | Starts with | Champions from | Last stretch |
+  |---|---|---|---|
+  | Pilgrim's Way | Pages | stretch 6 | Knights to Champions |
+  | **Drover's Road** (default) | Pages and Squires | stretch 4 | Bannerets to Champions |
+  | Knight's Road | Squires and Hedge Knights | stretch 3 | mostly Champions |
+  | King's Highway | Hedge Knights and Knights | stretch 2 | Champions |
+
+  Gate bosses ride a tier above their stretch, and the King's Champion is always a Champion. The ride-on is Bannerets and Champions, with Champions commoner the further you go.
+- **Road folk ride the skirmishes**, best of 1. Knights ride best of 3; gates and the capital best of 5.
+- **A bot partner starts at the grade's start:** a Page on Pilgrim's Way and Drover's Road, a Squire on Knight's Road, a Hedge Knight on King's Highway. They climb a tier a town, up to Champion.
+- **In a 2v2, a death freshens the fallen rider and the horse.** The survivor keeps their own carried wound.
+- **The road moves out past the stands**, to x 45-51 m. Both stands stay where every other mode has them.
+- **Snow lies all winter.** Through the winter stretches the ground is white whatever the weather; snowfall is weather on top.
+- **Mixed woods.** In autumn the broadleaf trees turn muted rust, ochre and brown, some go bare, pines stay green, and the fields are stubble. In spring the green is fresh, and a few trees carry pale white blossom. All of it stays under the scenery ceiling.
+- **The capital is a walled city on a hill**, the hero landmark: curtain walls, towers, a keep, and roofs packed inside. A town's gate is the same kind of landmark, smaller.
+- **Road folk are named as the knights are, half medieval and half quickscope**: a plain name and a trade, such as "Black T0m, Highwayman", with no Ser or Dame. They are **provisional until M22**, then locked as the roster was at M20.
+- **Past the capital, met knights return**, those met least first. Before it, each knight rides you at most once a run.
+- **Renown in M21** comes from wins, by the opponent's tier. Offers pay half again, and gates, the rival and the King's Champion pay more. Headshots, no-scopes, quickscopes and long kills add a little each, and a clean win adds a bonus.
+- **Best runs are kept from M21:** a road record per grade (furthest stretch, capital reached, best renown), so `progression.json` becomes version 5 now, with version 4 kept as `.v4`.
+- **\* Out of lives before the first town ends the run.** There is no fall-back to the road's start.
+- **\* A rematch is the same joust:** the same spot and the same sky.
+- **The clock moves about four hours a stop** (two to six), and the capital comes around Day 9. An inn sleeps you to the next dawn.
+
 ---
 
 ## Project Structure
