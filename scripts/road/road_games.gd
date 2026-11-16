@@ -14,7 +14,8 @@ class_name RoadGames
 ## - Thimblerig: skill, with a cheat (decided at Start M22). A real shuffle that quickens with the
 ##   stake, paying 2x; the cutpurse palms the round more often as the stake grows. A sharp eye beats
 ##   him at small stakes; an eye that tracks the round six times in ten loses about 4% at the middle.
-## - The Reliquary: a pardoner's sealed box at a fixed price; Common, Blessed or LEGENDARY.
+## - The Reliquary: a pardoner's sealed box; Common, Blessed or LEGENDARY. About 5%, counting what it
+##   holds at what a shop would ask.
 ## - Heads or Headshots: a fair coin (decided at Start M22), for a life. Lives break even; the crowns
 ##   for a right call are the reward. The dealer will not toss for your last life.
 
@@ -57,10 +58,11 @@ const SWAP_QUICK := 0.2
 const LOADED_CHEAT := 0.6
 
 # --- The Reliquary ---
-const BOX := 60
-const BOX_STEP := 10
-const BLESSED_AT := 0.70
-const LEGENDARY_AT := 0.95
+## A box costs this at the first stretch, rising as prices do; what it holds rises with them, so the
+## house's edge (about 5%, counting an item or a trinket at what a shop would ask) holds all road.
+const BOX := 75
+const BLESSED_AT := 0.78
+const LEGENDARY_AT := 0.97
 
 # --- Heads or Headshots ---
 const HEADS_PAY := 30
@@ -153,7 +155,7 @@ static func thimblerig_return(shuffled: Dictionary, pick: int, stake: int) -> in
 # --- The Reliquary ---
 
 static func box_price(s: int) -> int:
-	return BOX + BOX_STEP * clampi(s, 0, 12)
+	return RoadPurse.inflate(BOX, s)
 
 
 static func rarity(r: RandomNumberGenerator) -> StringName:
@@ -189,7 +191,7 @@ static func open_box(r: RandomNumberGenerator, rarity: StringName, price: int, h
 					RoadGoods.FIELD_DRESSING]
 				out.item = String(good[r.randi_range(0, good.size() - 1)])
 			else:
-				out.crowns = roundi(float(price) * r.randf_range(1.6, 2.2))
+				out.crowns = roundi(float(price) * r.randf_range(1.2, 1.6))
 		_:
 			var x := r.randf()
 			if x < 0.25 and not trinkets.is_empty():
@@ -199,17 +201,18 @@ static func open_box(r: RandomNumberGenerator, rarity: StringName, price: int, h
 					RoadGoods.BRIBE]
 				out.item = String(cheap[r.randi_range(0, cheap.size() - 1)])
 			else:
-				out.crowns = roundi(float(price) * r.randf_range(0.3, 0.8))
+				out.crowns = roundi(float(price) * r.randf_range(0.2, 0.5))
 	return out
 
 
-## A box's worth in crowns, for the house edge: items and trinkets at half what a shop would ask.
+## A box's worth in crowns, for the house edge: an item or a trinket at what a shop would ask for it
+## on stretch [param s] (a trinket's is nominal: none are sold).
 static func box_worth(box: Dictionary, s: int) -> int:
 	var worth := int(box.get("crowns", 0))
 	if str(box.get("item", "")) != "":
-		worth += RoadGoods.price(box.item, s) / 2
+		worth += RoadGoods.price(box.item, s)
 	if str(box.get("trinket", "")) != "":
-		worth += int(RoadGoods.entry(box.trinket).get("price", 0)) / 2
+		worth += RoadGoods.price(box.trinket, s)
 	return worth
 
 
