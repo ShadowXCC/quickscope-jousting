@@ -27,6 +27,12 @@ class_name Atmosphere
 ## The gameplay fog (Daylight's since M17, M1's density), and how far weather may thicken it.
 const FOG_BASE := 0.0012
 const FOG_CAP := 0.0018
+## How much of rain's and snow's thickening of the fog stays by day (v0.21.0, decided at M21: "lift
+## heavy noon weather"). Measured over the Long Road's 88 worlds, heavy rain and snow at noon left a
+## rider at 500 m 67-69% of its clear-noon read, under the 70% floor; at night the banners' glow
+## carries it, so the night keeps all of it.
+const DAY_RAIN_FOG := 0.4
+const DAY_SNOW_FOG := 0.6
 
 ## Noon's sky, which is M13's sky kept: a little more colour than the ground, and still under
 ## [constant DressingSpec.SKY_CEILING]. Held there by tests/client/dressing_palette_test.gd.
@@ -304,7 +310,7 @@ func _overcast() -> void:
 			wind = 0.40 + 0.15 * intensity
 			wet = 1.0
 			precipitation = intensity
-			fog_density = FOG_BASE * (1.0 + 0.25 * intensity)
+			fog_density = FOG_BASE * (1.0 + 0.25 * intensity * lerpf(DAY_RAIN_FOG, 1.0, moon))
 		&"storm":
 			gloom = 0.82 + 0.12 * intensity
 			cloud_cover = 0.97
@@ -322,7 +328,7 @@ func _overcast() -> void:
 			snow = 1.0
 			precipitation = intensity
 			snowing = true
-			fog_density = FOG_BASE * (1.0 + 0.50 * intensity)
+			fog_density = FOG_BASE * (1.0 + 0.50 * intensity * lerpf(DAY_SNOW_FOG, 1.0, moon))
 		_:
 			wind = 0.2
 	fog_density = minf(fog_density, FOG_CAP)

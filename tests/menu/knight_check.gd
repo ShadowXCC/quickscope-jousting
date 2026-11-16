@@ -512,11 +512,16 @@ class Driver extends MenuCheck.Driver:
 		var page := armory()
 		var met_line := page.body.get_node_or_null("Met") as Label
 		check(met_line != null and met_line.text.begins_with("1 of 128"), "THE ROLL says %s" % (met_line.text if met_line else "nothing"))
-		var all: Array = page.body.get_children().filter(func(c: Node) -> bool: return c.has_meta(&"knight"))
+		# The 128, and from M21 the road folk under them in a section of their own.
+		var roll_rows: Array = page.body.get_children().filter(func(c: Node) -> bool: return c.has_meta(&"knight"))
+		var all := roll_rows.filter(func(c: Node) -> bool: return Roster.is_id(String(c.get_meta(&"knight"))))
+		var folk := roll_rows.filter(func(c: Node) -> bool: return Roster.is_folk_id(String(c.get_meta(&"knight"))))
 		var hidden := all.filter(func(c: Node) -> bool:
 			return (c as Button).accessibility_name.begins_with(KnightCard.HIDDEN_NAME))
 		check(all.size() == Roster.SIZE and hidden.size() == Roster.SIZE - 1,
 			"all 128 are listed, 127 of them hidden (%d, %d)" % [all.size(), hidden.size()])
+		check(folk.size() == Roster.folk().size() and page.body.get_node_or_null("RoadFolk") != null,
+			"the road folk are listed apart, under their own heading (%d)" % folk.size())
 		var mine := all.filter(func(c: Node) -> bool: return String(c.get_meta(&"knight")) == first)
 		if mine.size() == 1:
 			# Focused directly: a Banneret is ninety rows down, past walk_to's patience, and the

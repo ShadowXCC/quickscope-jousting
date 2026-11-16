@@ -38,6 +38,11 @@ stops are on the map and shut. Asked as 21 questions in six rounds.
 - The crowd: none in the wilds, a few at a village, a full stand at a gate and the capital, more
   as your renown grows.
 
+**Weather, everywhere**
+- Heavy rain and snow thicken the fog less by day: rain by 10% (was 25%), snow by 30% (was 50%).
+  Nights are as they were. Two of the road's 88 worlds read just under the 70% floor at noon in
+  the heaviest fall (67% and 69%); they read 77% and 81% now. Asked, and chosen over leaving it.
+
 **Pages**
 - Setup, the parchment map, a stop, a loss, a town, fallen, the capital and its ceremony, your
   road and the epitaph, the spoils. The ride between stops: 5 s down the road, any press skips.
@@ -50,6 +55,10 @@ stops are on the map and shut. Asked as 21 questions in six rounds.
 - New: `tools/road_check.sh` (M21's done-when), `tools/road_shots.sh` (33 pictures, looked at),
   `tools/road_report.tscn`, a road mode in the weather check, a road arm in `perf_check` and
   `deck_check`. `menu_check` walks the tile, the setup, the map and SAVE & QUIT.
+- `knight_check` reads the save as version 5, and `field_check`'s THE ROLL counts the 128 and the
+  road folk apart.
+- Every `tests/net` check passes A/B against 0.20.2: 23 checks on each tree, the full latency
+  sweep, the clamp and the proxy, with the shot counts within one hit of each other.
 
 ## 0.20.2 - five rounds a pass (2026-11-15)
 
