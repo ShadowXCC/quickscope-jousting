@@ -57,6 +57,8 @@ stops are on the map and shut. Asked as 21 questions in six rounds.
   `deck_check`. `menu_check` walks the tile, the setup, the map and SAVE & QUIT.
 - `knight_check` reads the save as version 5, and `field_check`'s THE ROLL counts the 128 and the
   road folk apart.
+- `perf_check`'s road arm, at the capital: 0.84 ms a frame and 233 draw calls on this machine (the
+  plain one-view arm: 0.64 ms, 186). The Deck number is still owed.
 - Every `tests/net` check passes A/B against 0.20.2: 23 checks on each tree, the full latency
   sweep, the clamp and the proxy, with the shot counts within one hit of each other.
 
