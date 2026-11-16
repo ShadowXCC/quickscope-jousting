@@ -415,7 +415,8 @@ func _refresh_condition() -> void:
 		parts.append("WOUNDED" if wounds == 1 else "WOUNDED ×%d" % wounds)
 	var horse := _rider.horse_hits()
 	if horse > 0:
-		parts.append("HORSE %d%%" % roundi((_rider.tuning.speed_scale(0, horse) - 1.0) * 100.0))
+		var lame := _rider.mount.horse_mods.lame if _rider.mount != null else 1.0
+		parts.append("HORSE %d%%" % roundi((_rider.tuning.speed_scale(0, horse, lame) - 1.0) * 100.0))
 	_condition_label.text = "  ·  ".join(parts)
 
 
@@ -573,7 +574,9 @@ func _rebuild_pips() -> void:
 		pip.queue_free()
 	_pips.clear()
 	# A full chamber, not the cap (v0.20.2): seven pips with two never lit would read as two short.
-	var cap := sim.chamber_size() if sim != null else MatchRules.STANDARD_ROUNDS
+	# M22: this rider's lane's, with the carrier's chamber gear.
+	var cap := (sim.chamber_size(_rider.lane) if _rider != null else sim.chamber_size()) if sim != null \
+		else MatchRules.STANDARD_ROUNDS
 	for i in cap:
 		var pip := ColorRect.new()
 		pip.custom_minimum_size = PIP_SIZE * ui_scale

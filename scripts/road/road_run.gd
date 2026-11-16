@@ -19,7 +19,9 @@ class_name RoadRun
 ## fall-back fewer. Out of lives before the first town ends the run (decided at Start M21), and past
 ## the capital there are no more checkpoints.
 
-const VERSION := 1
+## 2 from M22: the pack (crowns, gear, items), a joining knight and a bout. A version 1 run (M21) reads
+## on with Plain's purse and nothing in the pack.
+const VERSION := 2
 ## [start, cap] by team size (decided at planning: "Start 3, cap 9"; 2v2 start 5, cap 12).
 const LIVES := {1: [3, 9], 2: [5, 12]}
 const FALLBACKS := 1
@@ -89,11 +91,20 @@ var felled_by := ""
 var capital_won := false
 var entered := false
 var noted := false
+## The purse (M22): crowns, gear, items, trinkets, curses, the kit and its pool.
+var pack := RoadPack.new()
+## A knight who sought to join a 1v1 run (M22, "A knight seeks to join"), the tier they joined at, and
+## the towns reached then: they climb one a town from it, as a setup partner does.
+var joined := ""
+var joined_rank := 0
+var joined_towns := 0
+## The bout being ridden at an event (M22): a spec from [RoadEvents], or empty.
+var bout := {}
 
 
 # --- Setting off ---
 
-static func start(p_road: Road) -> RoadRun:
+static func start(p_road: Road, kit: StringName = RoadUnlocks.PLAIN, pool: Array = []) -> RoadRun:
 	var run := RoadRun.new()
 	run.road = p_road
 	var pair: Array = LIVES.get(p_road.config.teams, LIVES[1])
@@ -101,6 +112,15 @@ static func start(p_road: Road) -> RoadRun:
 	run.cap = int(pair[1])
 	run.seat = "couch" if p_road.config.is_teams() \
 		and p_road.config.partner == RoadConfig.PARTNER_COUCH else "knight"
+	# The kit (M22, decided at Start M22): its lives, and with the Pilgrim's its cap; its purse, gear
+	# and trinkets are the pack's.
+	run.pack = RoadPack.start(kit, pool)
+	var k := RoadUnlocks.kit(run.pack.kit)
+	var more := int(k.get("lives", 0))
+	run.lives = maxi(1, run.lives + more)
+	if bool(k.get("cap", false)):
+		run.cap += more
+	run.pack.seat_people(run.people(), 0)
 	run.reveal()
 	return run
 
@@ -141,6 +161,16 @@ func current() -> Road.Stretch:
 	return road.stretch(stretch)
 
 
+## Riders a team: 2 in a 2v2 run, or once a knight has joined a 1v1 (M22).
+func teams() -> int:
+	return 2 if road.config.is_teams() or joined != "" else 1
+
+
+## The knight beside you: the road's partner in a 2v2 run, or the one who joined.
+func partner_id() -> String:
+	return road.partner_id if road.config.is_teams() else joined
+
+
 ## The options at this step, with the rival standing in where they wait.
 func options() -> Array:
 	return options_at(stretch, step)
@@ -172,6 +202,8 @@ func _rival_stop(main: Road.Stop) -> Road.Stop:
 
 ## The stop called [param key] as it stands for this run: the road's, or the rival's.
 func stop_of(key: String) -> Road.Stop:
+	if not bout.is_empty() and key == String(bout.get("key", "")):
+		return bout_stop()
 	var base := road.stop(key)
 	if base == null:
 		return null
@@ -201,16 +233,30 @@ func arrival_pick() -> WorldPick:
 
 ## Name the opponents of every joust at this step and the next (docs/UI_FLOW.md §4.12: "the next
 ## one or two stops also name their opponent").
+##
+## [b]M22:[/b] a Scout's report names everyone to the next town ("the map names opponents further
+## ahead"), and the Crow feather one stop more.
 func reveal() -> void:
 	for option: Road.Stop in options():
 		_assign(option)
+	var ahead := 1 + scouting()
 	var s := stretch
-	var i := step + 1
-	if i >= road.stretch(s).steps.size():
-		s += 1
-		i = 0
-	for option: Road.Stop in options_at(s, i):
-		_assign(option)
+	var i := step
+	for _n in ahead:
+		i += 1
+		if i >= road.stretch(s).steps.size():
+			s += 1
+			i = 0
+		for option: Road.Stop in options_at(s, i):
+			_assign(option)
+
+
+## How many stops past the next the map names: to the town with a Scout's report, one more with the
+## Crow feather.
+func scouting() -> int:
+	if pack.team.has(String(RoadGoods.SCOUT)):
+		return maxi(1, current().steps.size() - step - 1)
+	return 1 if pack.trinkets.has(String(RoadGoods.CROW_FEATHER)) else 0
 
 
 func opponents(key: String) -> Array:
@@ -222,13 +268,13 @@ func _assign(stop: Road.Stop) -> void:
 		return
 	var rng := road.rng_for("opponent", stop.key)
 	var ids: Array = []
-	if stop.kind == Road.RIVAL:
+	if stop.kind == Road.RIVAL or (stop.kind == Road.BOUT and bool(bout.get("rival", false))):
 		var own := Roster.knight(String(rival.id))
 		var rank := int(rival.rank)
 		var own_rank := BotDifficulty.rank_of(own.tier) if own != null else rank
 		ids.append(Roster.ranked(String(rival.id), BotDifficulty.DUEL_KEYS[rank]) if rank > own_rank \
 			else String(rival.id))
-	while ids.size() < road.config.teams:
+	while ids.size() < riders_against(stop):
 		var id := _draw(stop, rng, ids)
 		if id == "":
 			break
@@ -240,7 +286,7 @@ func _assign(stop: Road.Stop) -> void:
 ## nearest that fits when none is left; past the capital, the least met.
 func _draw(stop: Road.Stop, rng: RandomNumberGenerator, taken: Array) -> String:
 	var busy := _busy(taken)
-	if stop.kind == Road.SKIRMISH:
+	if stop.is_folk():
 		for step_off in [0, 1, -1, 2, -2]:
 			var r: int = stop.rank + int(step_off)
 			if r < 0 or r >= BotDifficulty.ORDER.size():
@@ -274,7 +320,7 @@ func _least_met(pool: Array, busy: Dictionary, taken: Array) -> String:
 	var best := ""
 	var fewest := 1 << 30
 	for k: Knight in pool:
-		if taken.has(k.id) or k.id == road.partner_id or _named_ahead(k.id):
+		if taken.has(k.id) or k.id == partner_id() or _named_ahead(k.id):
 			continue
 		var n := int(met.get(k.id, 0))
 		if n < fewest or (n == fewest and k.id < best):
@@ -294,11 +340,41 @@ func _busy(taken: Array) -> Dictionary:
 			out[Roster.base_of(String(id))] = true
 	for id: Variant in taken:
 		out[Roster.base_of(String(id))] = true
+	if partner_id() != "":
+		out[partner_id()] = true
 	if road.partner_id != "":
 		out[road.partner_id] = true
 	if not rival.is_empty():
 		out[String(rival.id)] = true
 	return out
+
+
+## Everyone a draw steps round, for a joining knight's draw.
+func busy_ids() -> Dictionary:
+	return _busy([])
+
+
+## How many ride against [param stop]: the team's size, or two against one in a 1v1 run's ambush and
+## the ride-on's outnumbered jousts (decided at planning).
+func riders_against(stop: Road.Stop) -> int:
+	if stop.kind == Road.BOUT and bool(bout.get("range", false)):
+		return 0
+	if teams() == 1 and outnumbered(stop):
+		return 2
+	return teams()
+
+
+## Whether [param stop] puts two against your one: an ambush in a 1v1 run, or, past the capital,
+## more often the further you go (decided at planning: "outnumbered jousts get more common").
+func outnumbered(stop: Road.Stop) -> bool:
+	if teams() > 1:
+		return false
+	if stop.kind == Road.BOUT:
+		return bool(bout.get("outnumbered", false))
+	if stop.stretch < Road.STRETCHES or (stop.kind != Road.JOUST and stop.kind != Road.OFFER):
+		return false
+	var chance := minf(0.4, 0.1 * float(stop.stretch - Road.STRETCHES + 1))
+	return road.rng_for("outnumbered", stop.key).randf() < chance
 
 
 func _named_ahead(id: String) -> bool:
@@ -309,16 +385,20 @@ func _named_ahead(id: String) -> bool:
 	return false
 
 
-## The knight riding beside you, at the road's tier: "k042@squire".
+## The knight riding beside you, at the road's tier: "k042@squire". One who joined climbs from the
+## tier they joined at, a tier a town (M22).
 func partner_key() -> String:
-	if road.partner_id == "":
+	var id := partner_id()
+	if id == "":
 		return ""
-	return Roster.ranked(road.partner_id, BotDifficulty.DUEL_KEYS[road.partner_rank(towns_reached)])
+	var rank := road.partner_rank(towns_reached) if road.config.is_teams() \
+		else mini(joined_rank + towns_reached - joined_towns, BotDifficulty.ORDER.size() - 1)
+	return Roster.ranked(id, BotDifficulty.DUEL_KEYS[clampi(rank, 0, BotDifficulty.ORDER.size() - 1)])
 
 
 ## How many people at this machine ride now: two when a couch player holds the second seat.
 func people() -> int:
-	return 2 if road.config.is_teams() and seat == "couch" else 1
+	return 2 if teams() > 1 and seat == "couch" else 1
 
 
 ## The local players who ride, in the order the sim seats them.
@@ -381,14 +461,27 @@ func _clock_after(hours: float) -> float:
 ## null).
 func rules_for(stop: Road.Stop, at: WorldPick = null) -> MatchRules:
 	var c := road.config
-	var rules := MatchRules.of(c.ammo as MatchRules.AmmoMode, c.rounds, stop.wins, c.teams, "knight")
+	var against := riders_against(stop)
+	var size := maxi(teams(), against)
+	var rules := MatchRules.of(c.ammo as MatchRules.AmmoMode, c.rounds, stop.wins, size, "knight")
 	var ids := opponents(stop.key)
+	var b_primary := Hitboxes.target_id(RailsPath.LANE_B, Hitboxes.SEAT_PRIMARY)
+	var b_second := Hitboxes.target_id(RailsPath.LANE_B, Hitboxes.SEAT_SECOND)
+	var a_second := Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_SECOND)
 	if ids.size() > 0:
-		rules.chair_bots[Hitboxes.target_id(RailsPath.LANE_B, Hitboxes.SEAT_PRIMARY)] = String(ids[0])
-	if c.is_teams() and ids.size() > 1:
-		rules.chair_bots[Hitboxes.target_id(RailsPath.LANE_B, Hitboxes.SEAT_SECOND)] = String(ids[1])
-	if c.is_teams() and seat == "knight" and road.partner_id != "":
-		rules.chair_bots[Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_SECOND)] = partner_key()
+		rules.chair_bots[b_primary] = String(ids[0])
+	if size > 1 and ids.size() > 1:
+		rules.chair_bots[b_second] = String(ids[1])
+	if teams() > 1 and seat == "knight" and partner_id() != "":
+		rules.chair_bots[a_second] = partner_key()
+	# The range (M22): the Training Yard's dummies along the line, a dummy riding the far lane, and five
+	# rounds for one pass.
+	if stop.kind == Road.BOUT and bool(bout.get("range", false)):
+		rules.practice_range = true
+		rules.ammo_mode = MatchRules.AmmoMode.FIXED_PER_PASS
+		rules.rounds_per_pass = RoadEvents.RANGE_ROUNDS
+		rules.chair_bots[b_primary] = "dummy"
+	_dress(rules, stop)
 	var pick := at if at != null else pick_here()
 	rules.pin = pick.to_dict()
 	rules.crowd = crowd_for(pick)
@@ -405,6 +498,386 @@ func rules_for(stop: Road.Stop, at: WorldPick = null) -> MatchRules:
 	if horse > 0:
 		rules.carried_horse[RailsPath.LANE_A] = horse
 	return rules
+
+
+## Put the purse into [param rules] (M22): the people's gear, curses and trinkets on lane A's chairs and
+## horse, the items that fire in the lists, and the opponents' perks on lane B.
+func _dress(rules: MatchRules, stop: Road.Stop) -> void:
+	var a_primary := Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_PRIMARY)
+	var a_second := Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_SECOND)
+	for pair: Array in [[a_primary, PRIMARY], [a_second, SECOND]]:
+		if pair[1] == SECOND and teams() < 2:
+			continue
+		var ids := Gear.clean(pack.chair_ids(String(pair[1])))
+		if not ids.is_empty():
+			rules.gear[int(pair[0])] = ids
+		# A Field dressing in the pack is there for either rider (decided here: the pack is the
+		# team's; the sim counts each chair's own, and what they spent comes off the pack after).
+		if pack.armed(RoadGoods.FIELD_DRESSING):
+			rules.dressings[int(pair[0])] = pack.count(RoadGoods.FIELD_DRESSING)
+	if teams() > 1 and pack.armed(RoadGoods.REMOUNT):
+		rules.remounts[a_second] = pack.count(RoadGoods.REMOUNT)
+	var shod := Gear.clean(pack.horse_ids(), true)
+	if not shod.is_empty():
+		rules.horse_gear[RailsPath.LANE_A] = shod
+	var perks := perks_of(stop)
+	for target: Variant in perks:
+		if int(target) == RailsPath.LANE_B + 100:
+			var ids := Gear.clean(perks[target], true)
+			if not ids.is_empty():
+				rules.horse_gear[RailsPath.LANE_B] = ids
+			continue
+		var ids := Gear.clean(perks[target])
+		if not ids.is_empty():
+			rules.gear[int(target)] = ids
+
+
+# --- Perks (M22) ---
+
+## The perks a boss carries: the gear, plus three for bosses only (decided at Start M22).
+const PERKS_BOSS: Array[StringName] = [Gear.CHAMBER, Gear.QUICK_BOLT, Gear.STEADY, Gear.HAIR_TRIGGER,
+	Gear.BREASTPLATE, Gear.GREAT_HELM, Gear.BUCKLER, Gear.DESTRIER, Gear.IRON_WILL,
+	Gear.TWIN_CHAMBER, Gear.WARHORSE]
+## The perks an ordinary knight may carry: the gear alone.
+const PERKS: Array[StringName] = [Gear.CHAMBER, Gear.QUICK_BOLT, Gear.STEADY, Gear.HAIR_TRIGGER,
+	Gear.BREASTPLATE, Gear.GREAT_HELM, Gear.BUCKLER, Gear.DESTRIER]
+## A lane-B horse's perks are keyed here, beside the chairs' target ids.
+const HORSE_KEY := RailsPath.LANE_B + 100
+
+
+## Who carries what at [param stop]: target id -> perk ids, and [constant HORSE_KEY] for the horse's
+## (decided at planning: gate bosses and your rival always carry one, shown on the map; from stretch 4
+## the odd ordinary knight; in the ride-on more, and more often). Rolled from the road's seed, so the
+## map can show it and a fall-back meets the same. Marked (a curse) gives everyone one.
+func perks_of(stop: Road.Stop) -> Dictionary:
+	if stop == null or not stop.is_joust() or stop.is_folk():
+		return {}
+	var range_bout := stop.kind == Road.BOUT and bool(bout.get("range", false))
+	if range_bout:
+		return {}
+	var rng := road.rng_for("perk", stop.key if stop.kind != Road.RIVAL else "rival|" + String(rival.get("id", "")))
+	var n := 0
+	var boss := false
+	match stop.kind:
+		Road.GATE, Road.RIVAL:
+			n = 1
+			boss = true
+		Road.CAPITAL:
+			n = 2
+			boss = true
+		Road.BOUT:
+			boss = bool(bout.get("rival", false))
+			n = 1 if boss or bool(bout.get("perked", false)) else 0
+		_:
+			if stop.stretch >= Road.STRETCHES:
+				var deep := float(stop.stretch - Road.STRETCHES)
+				n = (1 if rng.randf() < minf(0.9, 0.4 + 0.1 * deep) else 0) \
+					+ (1 if rng.randf() < minf(0.6, 0.1 * (deep + 1.0)) else 0)
+			elif stop.stretch >= 3:
+				n = 1 if rng.randf() < 0.15 + 0.05 * float(stop.stretch - 3) else 0
+	if pack.curses.has(String(RoadGoods.MARKED)):
+		n = maxi(n, 1)
+	var out := {}
+	var b_primary := Hitboxes.target_id(RailsPath.LANE_B, Hitboxes.SEAT_PRIMARY)
+	var chairs: Array[int] = [b_primary]
+	# The ambush in a 2v2 run is a pair who both carry perks (decided at Start M22).
+	if stop.kind == Road.BOUT and bool(bout.get("perked", false)):
+		chairs.append(Hitboxes.target_id(RailsPath.LANE_B, Hitboxes.SEAT_SECOND))
+	var list := PERKS_BOSS if boss else PERKS
+	for chair: int in chairs:
+		var picks: Array[StringName] = []
+		for _i in n:
+			var options: Array[StringName] = []
+			for id: StringName in list:
+				if not picks.has(id) and not (id == Gear.BUCKLER and riders_against(stop) > 1):
+					options.append(id)
+			if options.is_empty():
+				break
+			picks.append(options[rng.randi_range(0, options.size() - 1)])
+		for id: StringName in picks:
+			if Gear.is_horse_id(id):
+				(out.get_or_add(HORSE_KEY, []) as Array).append(String(id))
+			else:
+				(out.get_or_add(chair, []) as Array).append(String(id))
+	return out
+
+
+## The perks [param stop]'s riders carry, as the map and the herald name them: ["Great helm"].
+func perk_names(stop: Road.Stop) -> PackedStringArray:
+	var names := PackedStringArray()
+	var perks := perks_of(stop)
+	for key: Variant in perks:
+		for id: Variant in perks[key]:
+			var n := RoadGoods.name_of(id) if RoadGoods.has(id) else Lines.line("road_goods", str(id),
+				str(id).capitalize())
+			if not names.has(n):
+				names.append(n)
+	return names
+
+
+# --- The purse's stops (M22) ---
+
+## Whether [param id] can be had on this run: in its pool, for its team size, and not gear for a
+## Pauper.
+func sells(id: StringName) -> bool:
+	var e := RoadGoods.entry(id)
+	if e.is_empty() or not RoadUnlocks.in_pool(id, pack.pool):
+		return false
+	if bool(e.get("solo", false)) and teams() > 1:
+		return false
+	if bool(e.get("pair", false)) and teams() < 2:
+		return false
+	if bool(RoadUnlocks.kit(pack.kit).get("no_gear", false)):
+		var kind := RoadGoods.kind_of(id)
+		if kind == RoadGoods.GEAR or kind == RoadGoods.HORSE or kind == RoadGoods.TEAM:
+			return false
+	return true
+
+
+## A shop's stock at [param key] (a stop, or a town's smith or stable): rolled from the road's seed and
+## the pool, rolled again for each Lucky charm spent there. [param shop] is the smith, the stable, or
+## empty for a merchant's cart (odder stock: anything any shop sells).
+func stock(key: String, shop: StringName) -> Array[StringName]:
+	var place := pack.place(key)
+	var rerolls := int(place.get("rerolls", 0))
+	var rng := road.rng_for("stock", "%s|%d" % [key, rerolls])
+	var sold: Array[StringName] = []
+	for id: StringName in RoadGoods.sold_at(shop):
+		if sells(id):
+			sold.append(id)
+	var n := 4 if shop == RoadGoods.SMITH or shop == RoadGoods.NOWHERE else 3
+	var out: Array[StringName] = []
+	while out.size() < n and not sold.is_empty():
+		var i := rng.randi_range(0, sold.size() - 1)
+		out.append(sold[i])
+		sold.remove_at(i)
+	return out
+
+
+## What [param id] costs at [param key]'s shop.
+func price_at(key: String, id: StringName, merchant: bool) -> int:
+	return RoadGoods.price(id, stretch, merchant)
+
+
+## Buy [param id] at [param key] for [param seat], from [param player]'s purse. False if it cannot be
+## had (owned, unaffordable, sold out here).
+func buy(key: String, id: StringName, player: int, seat_key: String = PRIMARY, merchant := false) -> bool:
+	var place := pack.place(key)
+	var bought: Array = place.get_or_add("bought", [])
+	var kind := RoadGoods.kind_of(id)
+	if kind != RoadGoods.ITEM and pack.owns(id, seat_key):
+		return false
+	if kind == RoadGoods.ITEM and bought.has("%s" % id):
+		return false
+	var cost := price_at(key, id, merchant)
+	if not pack.pay(player, cost):
+		return false
+	pack.give(id, seat_key)
+	if kind != RoadGoods.GEAR:
+		bought.append(String(id))
+	else:
+		bought.append("%s@%s" % [id, seat_key])
+	# A Pardon is a fall-back at once; nothing else to wait for.
+	if id == RoadGoods.PARDON:
+		pack.spend(id)
+		fallbacks += 1
+	return true
+
+
+## REROLL at a shop or a boss's spoils: a Lucky charm spent, and the stock rolled again.
+func reroll(key: String) -> bool:
+	if pack.count(RoadGoods.LUCKY_CHARM) <= 0:
+		return false
+	pack.spend(RoadGoods.LUCKY_CHARM)
+	var place := pack.place(key)
+	place["rerolls"] = int(place.get("rerolls", 0)) + 1
+	return true
+
+
+## A boss's spoils (decided at planning: "one of three, free"): three pieces the run does not own.
+func spoils_offer(key: String) -> Array[StringName]:
+	var place := pack.place(key)
+	var rerolls := int(place.get("rerolls", 0))
+	var rng := road.rng_for("spoils", "%s|%d" % [key, rerolls])
+	var open: Array[StringName] = []
+	for id: StringName in RoadGoods.sold_at(RoadGoods.NOWHERE):
+		if sells(id) and id != RoadGoods.PARDON and not pack.owns(id):
+			open.append(id)
+	var out: Array[StringName] = []
+	while out.size() < 3 and not open.is_empty():
+		var i := rng.randi_range(0, open.size() - 1)
+		out.append(open[i])
+		open.remove_at(i)
+	return out
+
+
+func take_spoil(key: String, id: StringName, seat_key: String = PRIMARY) -> void:
+	var place := pack.place(key)
+	if place.has("taken"):
+		return
+	place["taken"] = String(id)
+	pack.give(id, seat_key)
+
+
+## The inn's prices at this stretch.
+func life_price() -> int:
+	return RoadPurse.inflate(RoadPurse.INN_LIFE, stretch)
+
+
+func lift_price() -> int:
+	return RoadPurse.inflate(RoadPurse.INN_LIFT, stretch)
+
+
+func buy_life(player: int) -> bool:
+	if lives >= cap or not pack.pay(player, life_price()):
+		return false
+	lives += 1
+	return true
+
+
+func buy_lift(player: int) -> String:
+	if not pack.is_cursed() or not pack.pay(player, lift_price()):
+		return ""
+	return pack.lift_curse()
+
+
+## Whether a Bribe can wave [param stop] through: a blocker, with one in the pack.
+func can_bribe(stop: Road.Stop) -> bool:
+	return stop != null and Road.BLOCKERS.has(stop.kind) and pack.count(RoadGoods.BRIBE) > 0
+
+
+## BRIBE (M22): the blocker waves you through - no purse, no renown, and nobody met.
+func bribe() -> void:
+	var stop := here_stop()
+	if not can_bribe(stop):
+		return
+	pack.spend(RoadGoods.BRIBE)
+	log.append({"key": stop.key, "kind": String(stop.kind), "opponents": opponents(stop.key).duplicate(),
+		"won": false, "bribed": true, "score": [0, 0], "day": day(), "renown": 0})
+	if stop.kind == Road.RIVAL:
+		# A rival bribed off the road waits again, further on.
+		_set_rival(String(rival.id), stop)
+	advance()
+
+
+## The items that fire on their own at the map (decided at planning: "one-use items fire on their own
+## when they apply"; the map's toggle holds one back): Mend, Farrier, an Extra life. Returns what
+## happened, a line each.
+func fire_map_items() -> PackedStringArray:
+	var out := PackedStringArray()
+	for key: String in [PRIMARY, SECOND]:
+		if int(wounds[key]) > 0 and pack.armed(RoadGoods.MEND):
+			pack.spend(RoadGoods.MEND)
+			wounds[key] = int(wounds[key]) - 1
+			out.append(Lines.line("road", "item_mend", "Mend: a wound closes."))
+	if horse > 0 and pack.armed(RoadGoods.FARRIER):
+		pack.spend(RoadGoods.FARRIER)
+		horse = 0
+		out.append(Lines.line("road", "item_farrier", "Farrier: the horse is sound."))
+	while lives < cap and pack.armed(RoadGoods.EXTRA_LIFE):
+		pack.spend(RoadGoods.EXTRA_LIFE)
+		lives += 1
+		out.append(Lines.line("road", "item_life", "Extra life: LIVES %d.") % lives)
+	return out
+
+
+## A death in the lists (M22): a Second wind or the Phoenix feather saves the life ("a would-be death
+## knocks you from the saddle instead"); Blood money makes it cost two. Returns "second_wind",
+## "phoenix", or "" when a life (or two) went.
+func take_death() -> String:
+	if pack.armed(RoadGoods.SECOND_WIND):
+		pack.spend(RoadGoods.SECOND_WIND)
+		return "second_wind"
+	if pack.trinkets.has(String(RoadGoods.PHOENIX_FEATHER)) and pack.phoenix:
+		pack.phoenix = false
+		return "phoenix"
+	lose_life()
+	if pack.team.has(String(RoadGoods.BLOOD_MONEY)):
+		lose_life()
+	return ""
+
+
+## A knight joins a 1v1 run (M22, "A knight seeks to join"): two lives into the pool, its cap raised to
+## 2v2's, and the road ahead redrawn for a pair.
+func join(id: String, rank: int) -> void:
+	if id == "" or teams() > 1:
+		return
+	joined = id
+	joined_rank = clampi(rank, 0, BotDifficulty.ORDER.size() - 1)
+	joined_towns = towns_reached
+	var pair: Array = LIVES[2]
+	cap = int(pair[1])
+	lives = mini(lives + 2, cap)
+	seat = "knight"
+	# Who rides the stops ahead was drawn for one; draw them again for two.
+	for key: Variant in assigned.keys():
+		if String(key) != here:
+			assigned.erase(key)
+	reveal()
+
+
+# --- Bouts (M22) ---
+
+## The bout being ridden as a stop: its key, tier, style and length, at the event's place on the road.
+func bout_stop() -> Road.Stop:
+	if bout.is_empty():
+		return null
+	var at := here_stop()
+	var stop := Road.Stop.new()
+	stop.key = String(bout.key)
+	stop.stretch = at.stretch if at != null else stretch
+	stop.step = at.step if at != null else step
+	stop.kind = Road.BOUT
+	stop.rank = clampi(int(bout.get("rank", 0)), 0, BotDifficulty.ORDER.size() - 1)
+	stop.style = int(bout.get("style", BotStyle.Style.PLAIN))
+	stop.wins = clampi(int(bout.get("wins", 1)), 1, 3)
+	stop.folk = bool(bout.get("folk", false))
+	return stop
+
+
+## The stop the lists ride now: the bout, or the stop itself.
+func riding_stop() -> Road.Stop:
+	return bout_stop() if not bout.is_empty() else here_stop()
+
+
+func begin_bout(spec: Dictionary) -> Road.Stop:
+	bout = spec.duplicate(true)
+	var stop := bout_stop()
+	_assign(stop)
+	return stop
+
+
+## A bout is over: what it did to the run's condition, who was met, its renown. Returns the renown.
+func record_bout(won: bool, score: Array, condition: Dictionary, style: Dictionary = {}) -> int:
+	var stop := bout_stop()
+	if stop == null:
+		return 0
+	wounds[PRIMARY] = int(condition.get(PRIMARY, 0))
+	wounds[SECOND] = int(condition.get(SECOND, 0))
+	horse = int(condition.get("horse", 0))
+	var ids := opponents(stop.key)
+	for id: Variant in ids:
+		var base := Roster.base_of(String(id))
+		met[base] = int(met.get(base, 0)) + 1
+	var earned := 0
+	if won and not bool(bout.get("range", false)):
+		earned = roundi(float(RENOWN_TIER[stop.rank]) * 0.8)
+		for k: String in RENOWN_STYLE:
+			earned += int(style.get(k, 0)) * int(RENOWN_STYLE[k])
+		earned = _trinket_renown(earned, style)
+		renown += earned
+		if bool(bout.get("rival", false)):
+			rival = {}
+	log.append({"key": stop.key, "kind": "bout", "event": String(bout.get("event", "")),
+		"opponents": ids.duplicate(), "won": won, "score": [int(score[0]), int(score[1])],
+		"day": day(), "renown": earned, "kills": int(style.get("kills", 0))})
+	return earned
+
+
+func end_bout() -> void:
+	if not bout.is_empty():
+		assigned.erase(String(bout.key))
+	bout = {}
 
 
 ## Who watches (decided at planning, "by place, growing with renown"): nobody in the wilds, a few
@@ -462,7 +935,7 @@ func record_joust(won: bool, score: Array, condition: Dictionary, style: Diction
 		met[base] = int(met.get(base, 0)) + 1
 	var earned := 0
 	if won:
-		earned = renown_for(stop, score, style)
+		earned = _trinket_renown(renown_for(stop, score, style), style)
 		renown += earned
 		if stop.kind == Road.RIVAL:
 			rival = {}
@@ -475,6 +948,16 @@ func record_joust(won: bool, score: Array, condition: Dictionary, style: Diction
 		"renown": earned, "rematch": rematches, "yield": yielded,
 		"kills": int(style.get("kills", 0))})
 	return earned
+
+
+## Renown with the trinkets' (M22): a Spent casing's +2 a kill, the Airhorn reliquary's +25%.
+func _trinket_renown(base: int, style: Dictionary) -> int:
+	var n := base
+	if pack.trinkets.has(String(RoadGoods.SPENT_CASING)):
+		n += 2 * int(style.get("kills", 0))
+	if pack.trinkets.has(String(RoadGoods.AIRHORN)):
+		n = roundi(float(n) * 1.25)
+	return n
 
 
 ## What winning [param stop] is worth.
@@ -578,6 +1061,8 @@ func advance() -> void:
 func arrive_town() -> void:
 	towns_reached += 1
 	phase = "town"
+	# The Phoenix feather's second wind comes back at each town (M22).
+	pack.phoenix = true
 	snapshot = _state()
 
 
@@ -692,7 +1177,9 @@ func _state() -> Dictionary:
 		"lives": lives, "cap": cap, "fallbacks": fallbacks, "wounds": wounds.duplicate(),
 		"horse": horse, "renown": renown, "rival": rival.duplicate(), "met": met.duplicate(),
 		"assigned": assigned.duplicate(true), "seat": seat, "swapped": swapped,
-		"towns": towns_reached, "capital_won": capital_won}
+		"towns": towns_reached, "capital_won": capital_won, "pack": pack.to_dict(),
+		"joined": joined, "joined_rank": joined_rank, "joined_towns": joined_towns,
+		"bout": bout.duplicate(true)}
 
 
 func _restore(d: Dictionary) -> void:
@@ -737,6 +1224,15 @@ func _restore(d: Dictionary) -> void:
 	swapped = bool(d.get("swapped", false))
 	towns_reached = maxi(0, int(d.get("towns", 0)))
 	capital_won = bool(d.get("capital_won", false))
+	var pk: Variant = d.get("pack", {})
+	pack = RoadPack.from_dict(pk as Dictionary) if pk is Dictionary and not (pk as Dictionary).is_empty() \
+		else RoadPack.start(RoadUnlocks.PLAIN, [])
+	var j := str(d.get("joined", ""))
+	joined = j if Roster.is_id(j) else ""
+	joined_rank = clampi(int(d.get("joined_rank", 0)), 0, BotDifficulty.ORDER.size() - 1)
+	joined_towns = maxi(0, int(d.get("joined_towns", 0)))
+	var bt: Variant = d.get("bout", {})
+	bout = (bt as Dictionary).duplicate(true) if bt is Dictionary else {}
 
 
 func to_dict() -> Dictionary:
@@ -763,7 +1259,9 @@ func to_dict() -> Dictionary:
 ## build that rolls it differently) still loads and rides on from where it was, with a warning:
 ## a run lives for weeks, across builds (docs/DESIGN.md "Known risks").
 static func from_dict(d: Dictionary) -> RoadRun:
-	if int(d.get("version", 0)) != VERSION:
+	# Version 1 is M21's: it reads on with an empty pack (M22).
+	var v := int(d.get("version", 0))
+	if v != VERSION and v != 1:
 		return null
 	var r := Road.from_code(str(d.get("code", "")))
 	if r == null:
@@ -799,6 +1297,7 @@ static func from_dict(d: Dictionary) -> RoadRun:
 	if run.here != "" and run.stop_of(run.here) == null:
 		run.here = ""
 		run.phase = "map"
+	run.pack.seat_people(run.profiles.size(), 0)
 	return run
 
 
@@ -832,5 +1331,7 @@ func snapshot_digest() -> String:
 
 
 func describe() -> String:
-	return "%s · stretch %d step %d · %s · lives %d · fall-backs %d · renown %d" % [
-		road.describe(), stretch + 1, step + 1, phase, lives, fallbacks, renown]
+	return "%s · stretch %d step %d · %s · lives %d · fall-backs %d · renown %d · crowns %s · kit %s" % [
+		road.describe(), stretch + 1, step + 1, phase, lives, fallbacks, renown,
+		"/".join(PackedStringArray(Array(pack.purses).map(func(c: int) -> String: return str(c)))),
+		pack.kit]

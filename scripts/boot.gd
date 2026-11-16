@@ -598,7 +598,14 @@ func _start_road_flag() -> bool:
 		if r == null:
 			push_error("[boot] --road=%s does not read as a code" % _road_flag)
 		else:
-			run = RoadRun.start(r)
+			# The kit and the pool (M22): a harness may name either; otherwise Plain, and what seat 1's
+			# record has unlocked.
+			var sheet := _store.sheet_for(_store.seated(0).id)
+			var pool: Array = Array(RoadUnlocks.unlocked(sheet))
+			if RoadDirector.unlock_all:
+				pool = RoadUnlocks.TABLE.map(func(e: Dictionary) -> String: return String(e.id))
+			run = RoadRun.start(r, RoadDirector.start_kit, pool)
+			RoadDirector.give_harness(run)
 			if RoadDirector.start_at != "":
 				var at := RoadDirector.start_at.split(".")
 				run.place_at(at[0].to_int(), -1 if at.size() < 2 or at[1] == "last" else at[1].to_int())

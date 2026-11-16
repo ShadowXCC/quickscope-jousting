@@ -11,8 +11,10 @@ class_name RoadCode
 ## alike, eleven of payload in base 31 and a check. The check is salted, so a tourney code typed
 ## where a road code goes almost never reads (and a road code never reads as a tourney).
 ##
-## [b]The kit row is held now[/b] for M22, with room for eight kits, so an M21 code is the same road
-## once kits exist. The partner row holds rolled, the couch, and each of the 128 by id.
+## [b]The code does not carry the kit[/b] (decided at Start M22: a code rides the road, and the kit is
+## the rider's own pick at setup). M21 held a kit row for it; the row stays, always Plain, so every
+## code reads the same road it always did. The partner row holds rolled, the couch, and each of the
+## 128 by id.
 
 const ALPHABET := TourneyCode.ALPHABET
 const BASE := TourneyCode.BASE
@@ -71,9 +73,9 @@ static func decode(code: String) -> Array:
 	c.grade = RoadConfig.GRADES[picks[2]]
 	c.ammo = RoadConfig.AMMOS[picks[3]]
 	c.rounds = picks[4] + RoadConfig.ROUNDS_MIN
-	if picks[5] >= RoadConfig.KITS.size():
+	# The kit row is always Plain (decided at Start M22); anything else is not a code this game wrote.
+	if picks[5] != 0:
 		return []
-	c.kit = RoadConfig.KITS[picks[5]]
 	return [c, seed_value]
 
 
@@ -97,7 +99,7 @@ static func _rows(c: RoadConfig) -> Array:
 		[maxi(0, RoadConfig.AMMOS.find(c.ammo)), RoadConfig.AMMOS.size()],
 		[clampi(c.rounds, RoadConfig.ROUNDS_MIN, RoadConfig.ROUNDS_MAX) - RoadConfig.ROUNDS_MIN,
 			RoadConfig.ROUNDS_MAX - RoadConfig.ROUNDS_MIN + 1],
-		[maxi(0, RoadConfig.KITS.find(c.kit)), RoadConfig.KIT_ROOM],
+		[0, RoadConfig.KIT_ROOM],
 	]
 
 

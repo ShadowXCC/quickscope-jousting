@@ -14,9 +14,9 @@ const AMMOS: Array[int] = [MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.AmmoMo
 	MatchRules.AmmoMode.DRIP_STRICT]
 const ROUNDS_MIN := 1
 const ROUNDS_MAX := MatchRules.ROUNDS_MAX
-## The kit row arrives with M22's purse; until then every road rides Plain. Its place in the code
-## is held now, so an M21 code reads the same road once kits exist.
-const KITS: Array[StringName] = [&"plain"]
+## The starting kits (M22, decided at Start M22). The setup page offers the ones a profile has
+## unlocked ([RoadUnlocks]); the code does not carry the kit, but keeps M21's row for it, always Plain.
+const KITS: Array[StringName] = [&"plain", &"marksman", &"pilgrim", &"pauper", &"gambler"]
 const KIT_ROOM := 8
 
 ## The partner row in a 2v2: "rolled" (a knight drawn from the road's seed), a knight's id

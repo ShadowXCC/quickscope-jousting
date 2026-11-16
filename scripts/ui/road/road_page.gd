@@ -21,12 +21,15 @@ static func numbers_line(r: RoadRun) -> String:
 	var parts := PackedStringArray([Lines.line("road", "lives", "LIVES %d") % r.lives,
 		Lines.line("road", "fallbacks", "FALL-BACKS %d") % r.fallbacks if not r.is_ride_on() \
 			else Lines.line("road", "no_checkpoints", "NO CHECKPOINTS"),
-		Lines.line("road", "renown", "RENOWN %d") % r.renown])
+		Lines.line("road", "renown", "RENOWN %d") % r.renown, r.pack.crowns_line()])
 	var wounds := int(r.wounds[RoadRun.PRIMARY]) + int(r.wounds[RoadRun.SECOND])
 	if wounds > 0:
 		parts.append("WOUNDED" if wounds == 1 else "WOUNDED ×%d" % wounds)
 	if r.horse > 0:
-		parts.append("HORSE %d%%" % roundi((RiderTuning.new().speed_scale(0, r.horse) - 1.0) * 100.0))
+		var lame := Gear.horse_mods(r.pack.horse_ids()).lame
+		parts.append("HORSE %d%%" % roundi((RiderTuning.new().speed_scale(0, r.horse, lame) - 1.0) * 100.0))
+	if r.pack.is_cursed():
+		parts.append(Lines.line("road", "cursed_tag", "CURSED"))
 	return " · ".join(parts)
 
 

@@ -377,7 +377,11 @@ static func road_setup() -> RoadSetupPage:
 			r = Road.from_code(p.code)
 		if r == null:
 			r = Road.roll(config, Road.fresh_seed())
-		var run := RoadRun.start(r)
+		# The kit is the rider's own pick (decided at Start M22: the code does not carry it), and the
+		# pool is what their record has unlocked, frozen for the run.
+		var sheet := store.sheet_for(store.seated(0).id) if store != null else StatSheet.new()
+		var kit := config.kit if RoadUnlocks.kits_for(sheet).has(config.kit) else RoadUnlocks.PLAIN
+		var run := RoadRun.start(r, kit, Array(RoadUnlocks.unlocked(sheet)))
 		if run.people() > p.devices().size():
 			p.say(Lines.line("road", "needs_second", "This road has a second player. Claim a device to ride on."))
 			return

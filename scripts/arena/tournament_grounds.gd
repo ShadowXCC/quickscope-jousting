@@ -385,6 +385,12 @@ func _on_announced(line: String, sting: StringName, _weight: int, view: PlayerVi
 		_mixer.play_flat(sting, AudioMixer.HERALD)
 
 
+## A line on every player's HUD, with the horn (M22: the Long Road's SECOND WIND and REMOUNT).
+func herald_say(line: String) -> void:
+	for herald: Herald in _heralds:
+		herald.say(line, SoundBank.HORN_SHORT, Herald.Weight.KILL)
+
+
 ## A chair claimed by [constant MatchSim.BOT_PEER_ID] needs something filling in
 ## its input, and that something is host-side. Wired from the assignment signal
 ## rather than from [method _fill_practice_lane] so that it also covers a chair
@@ -877,6 +883,9 @@ func _open_settings() -> void:
 ## "Sir Aldric earned Woodland", "Sir Aldric earned the title Noscope Paladin".
 func _spoils() -> Array:
 	var out: Array = []
+	# The Long Road's purse and renown for the joust (M22), first.
+	if _road != null and _road.active:
+		out.append_array(Array(_road.results_lines()))
 	if _stats == null or _store == null:
 		return out
 	for slot in range(mini(_sim.local_players, ProgressionStore.SLOTS)):

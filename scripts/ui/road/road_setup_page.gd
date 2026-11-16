@@ -6,7 +6,10 @@ class_name RoadSetupPage
 ## Team, the partner in a 2v2 (rolled, CHOOSE KNIGHT, or the couch), the grade with a note saying
 ## where it starts and how soon Champions come, the ammo rule and rounds a pass, and a road code. A
 ## code sets every row and rolls the same road. A second player claims a device here and rides as
-## your second. The kit row arrives with M22.
+## your second.
+##
+## [b]The kit (M22)[/b]: Plain, and any kit this profile has unlocked, each with its line. It is the
+## rider's own pick and not the code's (decided at Start M22), so a typed code leaves it as it was.
 
 var config := RoadConfig.new()
 ## A code typed in, or empty for a fresh road.
@@ -55,6 +58,7 @@ func _setup_rows() -> void:
 		config.grade = StringName(v)
 		say(RoadConfig.grade_help(config.grade))
 		_changed(), "Where the road starts, and how soon Champions come"))
+	_kit_row()
 	var modes := []
 	for mode: int in RoadConfig.AMMOS:
 		modes.append([mode, MatchRules.mode_name(mode)])
@@ -78,6 +82,28 @@ func _setup_rows() -> void:
 	roster.changed.connect(_on_roster)
 	if not _devices.is_empty():
 		roster.seat.call_deferred(_devices)
+
+
+## The kits this profile may set off with (M22), and a line for a locked one's way in.
+func _kit_row() -> void:
+	var sheet := profile.stats if profile != null else StatSheet.new()
+	var have := RoadUnlocks.kits_for(sheet)
+	if not have.has(config.kit):
+		config.kit = RoadUnlocks.PLAIN
+	var items := []
+	for k: StringName in have:
+		items.append([String(k), RoadUnlocks.kit_name(k)])
+	var row := UiKit.spinner("Kit", items, String(config.kit), func(v: String) -> void:
+		config.kit = StringName(v)
+		say(RoadUnlocks.kit_help(config.kit))
+		var st := stack()
+		if st != null:
+			st.sound.move(), "What you set off with")
+	row.name = "Kit"
+	add_row(row)
+	if have.size() < RoadConfig.KITS.size():
+		add_text(Lines.line("road", "kits_locked", "%d of %d kits · more unlock as you ride") % [
+			have.size(), RoadConfig.KITS.size()], &"Crumb").name = "KitsLocked"
 
 
 func _partner_items() -> Array:
@@ -125,7 +151,9 @@ func _take_code(text: String) -> void:
 		say(Lines.line("tourney", "bad_code", "That code does not read. Check it and try again."))
 		return
 	code = clean
+	var kit := config.kit
 	config = read[0] as RoadConfig
+	config.kit = kit
 	say(Lines.line("tourney", "good_code", "Code read: %s.") % config.describe())
 
 

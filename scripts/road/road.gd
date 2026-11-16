@@ -41,10 +41,16 @@ const SHOP := &"shop"
 const EVENT := &"event"
 const DEN := &"den"
 const TOWN := &"town"
+## An event's joust (M22): the toll keeper, a wager, an ambush, the village green, the range. Never on
+## the road itself; [method RoadRun.bout_stop] makes one for the bout being ridden.
+const BOUT := &"bout"
 ## The kinds that are ridden in the lists.
-const JOUSTS: Array[StringName] = [JOUST, SKIRMISH, OFFER, GATE, CAPITAL, RIVAL]
-## Shut until M22 (decided at Start M21): on the map, and they pass time.
-const SHUT: Array[StringName] = [SHOP, EVENT, DEN]
+const JOUSTS: Array[StringName] = [JOUST, SKIRMISH, OFFER, GATE, CAPITAL, RIVAL, BOUT]
+## Shut stops: none since M22 opened the shops, events and dens (they were shut through M21).
+const SHUT: Array[StringName] = []
+## The stops a Bribe waves through (decided at planning: "Blockers stand in the road. You ride them, or
+## Bribe your way past"): a blocker, a road folk's, the rival. Not a gate, the capital or an offer.
+const BLOCKERS: Array[StringName] = [JOUST, SKIRMISH, RIVAL]
 
 ## Each grade's ramp, by stretch: [lowest rank, highest rank, centre], on [constant BotDifficulty.ORDER]
 ## (0 Page .. 5 Champion). Decided at Start M21 (the grades table in docs/DESIGN.md).
@@ -123,12 +129,14 @@ class Stop extends RefCounted:
 	var style := BotStyle.Style.PLAIN
 	## Round wins that take it: 1, 2 or 3.
 	var wins := 2
+	## A bout against road folk (M22): a toll keeper, a trap's highwaymen.
+	var folk := false
 
 	func is_joust() -> bool:
 		return Road.JOUSTS.has(kind)
 
 	func is_folk() -> bool:
-		return kind == Road.SKIRMISH
+		return kind == Road.SKIRMISH or folk
 
 
 ## A stretch: its steps, and the town (or the capital) at its end.

@@ -11,6 +11,10 @@ static var auto_option := 0
 ## Called with the option index to ride.
 var on_ride := Callable()
 var on_quit := Callable()
+## M22: BRIBE a blocker (with the option index), THE PACK, and what the pack's items just did.
+var on_bribe := Callable()
+var on_pack := Callable()
+var notes := PackedStringArray()
 var view: RoadMapView
 var _card: Label
 var _buttons: Array[Button] = []
@@ -34,6 +38,9 @@ func _build() -> void:
 	fill = view
 	_card = add_text("", &"Note")
 	_card.name = "Card"
+	for i in notes.size():
+		var n := add_text(notes[i], &"Crumb")
+		n.name = "Note%d" % i
 	var options := run.options()
 	if run.here != "":
 		var stop := run.here_stop()
@@ -48,6 +55,25 @@ func _build() -> void:
 		b.focus_entered.connect(func() -> void: _focus(index, stop))
 		add_action(b)
 		_buttons.append(b)
+	# BRIBE where a blocker stands and a Bribe is in the pack (decided at Start M22: a button).
+	for o in options.size():
+		var stop: Road.Stop = options[o]
+		if not run.can_bribe(stop):
+			continue
+		var index := stop.option
+		var labels := Lines.label("road_bribe")
+		var bribe := UiKit.button(labels[0] if options.size() == 1 else "%s · %s" % [labels[0],
+			RoadPage.kind_word(stop.kind)], func() -> void:
+				if on_bribe.is_valid():
+					on_bribe.call(index), labels[1] % run.pack.count(RoadGoods.BRIBE))
+		bribe.name = "Bribe%d" % o
+		add_action(bribe)
+	var pack_labels := Lines.label("road_pack")
+	var pack := UiKit.button(pack_labels[0], func() -> void:
+		if on_pack.is_valid():
+			on_pack.call(), pack_labels[1])
+	pack.name = "Pack"
+	add_action(pack)
 	if not options.is_empty():
 		_focus((options[0] as Road.Stop).option, options[0] as Road.Stop)
 
@@ -72,10 +98,15 @@ func card_line(stop: Road.Stop) -> String:
 			parts.append(" & ".join(names))
 		parts.append(RoadPage.tier_line(stop))
 		parts.append(Lines.line("road", "best_of", "best of %d") % (stop.wins * 2 - 1))
-	elif Road.SHUT.has(stop.kind):
-		parts.append(Lines.line("road_shut", String(stop.kind), "Shut."))
+		# The perks a boss carries are shown on the map (decided at planning); anyone's, once named.
+		if not ids.is_empty():
+			var perks := run.perk_names(stop)
+			if not perks.is_empty():
+				parts.append(", ".join(perks))
+		if run.outnumbered(stop):
+			parts.append(Lines.line("road", "outnumbered", "two to a horse"))
 	else:
-		parts.append(Lines.line("road", "inn_card", "Mend, and sleep to morning"))
+		parts.append(Lines.line("road_cards", String(stop.kind), ""))
 	return " — ".join(PackedStringArray([parts[0], " · ".join(parts.slice(1))])) \
 		if parts.size() > 1 else parts[0]
 

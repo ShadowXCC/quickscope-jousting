@@ -120,18 +120,25 @@ func _on_round_started(number: int) -> void:
 func road_call() -> String:
 	if _sim == null or _sim.rules == null or not MatchRules.ROAD_CALLS.has(_sim.rules.call):
 		return ""
+	var perk := ""
+	if _sim.rules.call == "road_rival":
+		# The rival's call names their perk (M22): "SER N0SC0PE AGAIN — GREAT HELM".
+		var ids: Variant = _sim.rules.gear.get(Hitboxes.target_id(RailsPath.LANE_B, Hitboxes.SEAT_PRIMARY), [])
+		if ids is Array and not (ids as Array).is_empty():
+			perk = RoadGoods.name_of((ids as Array)[0])
 	return road_line(_sim.rules.call, _across().front() if not _across().is_empty() else "",
-		_sim.rules.place)
+		_sim.rules.place, perk)
 
 
-## What the herald says for road call [param call] with [param who] across, at [param place]. Static,
-## for the test.
-static func road_line(call: String, who: String, place: String) -> String:
+## What the herald says for road call [param call] with [param who] across, at [param place], and a
+## [param perk] named (M22). Static, for the test.
+static func road_line(call: String, who: String, place: String, perk := "") -> String:
 	var line := Lines.line("road_calls", call, "%s")
 	var rider := who if who != "" else "A RIDER"
 	if call == "road_gate":
 		return (line % [place if place != "" else "THE TOWN", rider]).to_upper()
-	return (line % rider).to_upper()
+	var said := (line % rider).to_upper()
+	return said + " — " + perk.to_upper() if perk != "" else said
 
 
 ## Who rides across from this view's rider, by short name, primaries first.
@@ -271,6 +278,16 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 		Damage.OUTCOME_HORSE:
 			say("YOUR HORSE TOOK IT" if at_me else "THEIR HORSE TOOK IT",
 				&"", Weight.STRIKE)
+		# The Long Road's gear turning a hit (M22).
+		Damage.OUTCOME_HELM:
+			say("THE HELM HOLDS" if at_me else "THEIR HELM HOLDS", &"", Weight.STRIKE)
+		Damage.OUTCOME_BREASTPLATE, Damage.OUTCOME_HEAVY:
+			say("THE PLATE HOLDS" if at_me else "THEIR PLATE HOLDS", &"", Weight.STRIKE)
+		Damage.OUTCOME_IRON_WILL:
+			say("IRON WILL" if not at_me else "YOU STAND", &"", Weight.STRIKE)
+		Damage.OUTCOME_SHIELD:
+			if int(shot.get("seat", -1)) == Hitboxes.SEAT_PRIMARY:
+				say("THE BUCKLER HOLDS" if at_me else "THEIR BUCKLER HOLDS", &"", Weight.STRIKE)
 		Damage.OUTCOME_KILL:
 			_call_the_kill(shot, mine, at_me, lane)
 

@@ -9,6 +9,12 @@ class_name RoadRecord
 ## so it needs no bucket of its own.
 
 const FIELDS := ["runs", "furthest", "capital", "best"]
+## The feats across every grade (M22): what unlocks, titles and the purse's spoils read. Counted as
+## they happen, so a fall-back or a quit never takes one back. "hoh" is the best Heads or Headshots
+## streak and "renown" the best single run, both kept as bests; the rest are counts.
+const FEATS_KEY := "feats"
+const FEATS := ["gates", "rivals", "clean", "long", "ambushes", "games", "hoh", "fallen", "renown"]
+const BESTS := ["hoh", "renown"]
 
 
 static func note_set_off(sheet: StatSheet, grade: StringName) -> void:
@@ -25,6 +31,35 @@ static func note_finish(sheet: StatSheet, grade: StringName, towns: int, capital
 	if capital:
 		entry["capital"] = int(entry.get("capital", 0)) + 1
 	entry["best"] = maxi(int(entry.get("best", 0)), renown)
+
+
+## Count a feat for [param sheet] (M22): [param n] more, or for a best, at least [param n].
+static func note_feat(sheet: StatSheet, field: String, n: int = 1) -> void:
+	if sheet == null or not FEATS.has(field):
+		return
+	var feats: Dictionary = sheet.road.get(FEATS_KEY, {})
+	sheet.road[FEATS_KEY] = feats
+	if BESTS.has(field):
+		feats[field] = maxi(int(feats.get(field, 0)), n)
+	else:
+		feats[field] = int(feats.get(field, 0)) + n
+
+
+static func feat(sheet: StatSheet, field: String) -> int:
+	if sheet == null:
+		return 0
+	var feats: Variant = sheet.road.get(FEATS_KEY, {})
+	return int((feats as Dictionary).get(field, 0)) if feats is Dictionary else 0
+
+
+## The furthest stretch reached on any grade.
+static func best_furthest(sheet: StatSheet) -> int:
+	if sheet == null:
+		return 0
+	var best := 0
+	for grade: StringName in RoadConfig.GRADES:
+		best = maxi(best, furthest(sheet, grade))
+	return best
 
 
 static func runs(sheet: StatSheet, grade: StringName = &"") -> int:
@@ -56,7 +91,7 @@ static func _sum(sheet: StatSheet, field: String, grade: StringName) -> int:
 		return 0
 	var total := 0
 	for key: String in sheet.road:
-		if grade != &"" and StringName(key) != grade:
+		if key == FEATS_KEY or (grade != &"" and StringName(key) != grade):
 			continue
 		var entry: Variant = sheet.road[key]
 		if entry is Dictionary:
@@ -67,6 +102,15 @@ static func _sum(sheet: StatSheet, field: String, grade: StringName) -> int:
 ## The record off a file a person may have edited: known grades, known fields, whole positive counts.
 static func cleaned(data: Dictionary) -> Dictionary:
 	var out := {}
+	var feats: Variant = data.get(FEATS_KEY, null)
+	if feats is Dictionary:
+		var kept_feats := {}
+		for field: String in FEATS:
+			var n: Variant = (feats as Dictionary).get(field, 0)
+			if (n is int or n is float) and int(n) > 0:
+				kept_feats[field] = int(n)
+		if not kept_feats.is_empty():
+			out[FEATS_KEY] = kept_feats
 	for key: Variant in data:
 		if not RoadConfig.GRADES.has(StringName(str(key))) or not (data[key] is Dictionary):
 			continue

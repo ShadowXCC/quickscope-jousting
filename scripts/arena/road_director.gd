@@ -48,6 +48,19 @@ static var start_at := ""
 ## A second player who took the seat at a town and needs the arena again with their device (M21):
 ## the menus ride this on their way in.
 static var relaunch: RoadRun = null
+## Harness only (M22, tools/purse_check.sh): the kit a fresh run sets off with, every unlock in its
+## pool, pieces it sets off carrying (gear on the primary, items in the pack), and its crowns.
+static var start_kit: StringName = RoadUnlocks.PLAIN
+static var unlock_all := false
+static var start_give: Array = []
+static var start_crowns := -1
+## Harness only: the events the event stops hold, in order ("joins,wager"), and the choice an
+## unattended card makes for each event (event -> choice id); the game a den deals; BRIBE the first
+## blocker.
+static var force_events: Array = []
+static var event_choices := {}
+static var force_game := ""
+static var act_bribe := false
 
 ## How long an unattended run reads each page before pressing on.
 const AUTO_READ_SEC := 1.0
@@ -88,6 +101,13 @@ var _ceremony: RoadCeremony
 var _names: Array = []
 var _titles: Array = []
 var _before := {}
+## The purse (M22): crowns by person this joust, the range's hits, and what the last joust paid.
+var _crowns := {}
+var _hits := {}
+var _paid := PackedStringArray()
+var _bout_won := false
+## What the map's items did as it opened, for its page.
+var _fired := PackedStringArray()
 
 
 func _init() -> void:
@@ -158,6 +178,17 @@ func setup(p_grounds: Node, p_sim: MatchSim, p_room: Room, p_screen: RoomScreen,
 			_open_map()
 
 
+## Harness only: what a fresh run sets off carrying (M22).
+static func give_harness(r: RoadRun) -> void:
+	for id: Variant in start_give:
+		var key := StringName(str(id))
+		if RoadGoods.has(key):
+			r.pack.give(key, RoadPack.PRIMARY)
+	if start_crowns >= 0:
+		for i in r.pack.purses.size():
+			r.pack.purses[i] = start_crowns
+
+
 ## The rules the first joust of a session rides under, for whoever launches the arena: the map's
 ## stop's, so the world it is built in is the one under the map.
 static func first_rules(r: RoadRun) -> MatchRules:
@@ -191,7 +222,7 @@ static func _pilot_chairs(r: RoadRun, rules: MatchRules) -> void:
 	if tier == "":
 		return
 	rules.chair_bots[Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_PRIMARY)] = tier
-	if r.road.config.is_teams() and r.seat == "couch":
+	if r.teams() > 1 and r.seat == "couch":
 		rules.chair_bots[Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_SECOND)] = tier
 
 
@@ -202,6 +233,9 @@ func _process(delta: float) -> void:
 		_fall_left -= delta
 		if _fall_left < 0.0 and phase == Phase.RIDING:
 			_stop_fallen()
+	# The range (M22) is one pass: it ends as the pass does, or when the rounds are spent.
+	if phase == Phase.RIDING and bool(run.bout.get("range", false)) and _range_over():
+		_end_range()
 	if _act_left >= 0.0 and phase == Phase.RIDING \
 			and sim.flow.phase_at(NetworkTime.tick) != RoundFlow.PHASE_FORMING:
 		_act_left -= delta
@@ -232,12 +266,30 @@ func _auto_press(page: MenuPage) -> void:
 
 func _open_map() -> void:
 	phase = Phase.MAP
+	# A Scout's report bought since the last map names more of the road (M22).
+	run.reveal()
+	# Items that fire on their own when they apply (M22): Mend, Farrier, an Extra life.
+	_fired = run.fire_map_items()
+	for line in _fired:
+		print("[road] item · %s" % line)
+	if not _fired.is_empty():
+		_save()
 	var page := RoadMapPage.new()
 	page.run = run
 	page.people = people_names()
 	page.on_ride = _on_map_ride
 	page.on_quit = ask_save_and_quit
+	page.on_bribe = _on_map_bribe
+	page.on_pack = _open_pack
+	page.notes = _fired
 	_push(page)
+	if _auto and act_bribe:
+		for option: Road.Stop in run.options():
+			if run.can_bribe(option):
+				act_bribe = false
+				print("[road] harness: bribe")
+				_on_map_bribe.call_deferred(option.option)
+				break
 	# The next spot's world goes up behind the map (docs/UI_FLOW.md §4.12, "Behind it").
 	_preview()
 	print("[road] map · %s · %s · %s" % [_where(), run.conditions_line(), _options_line()])
@@ -276,22 +328,212 @@ func _on_map_ride(option: int) -> void:
 		_open_stop(stop)
 
 
-## A stop that is not a joust: an inn rests you, and the rest are shut until M22.
+## BRIBE on the map (M22, decided at Start M22: a button where it applies): the blocker at option
+## [param option] waves you through.
+func _on_map_bribe(option: int) -> void:
+	if phase != Phase.MAP:
+		return
+	var stop := run.here_stop()
+	if stop == null:
+		stop = run.choose(option)
+	if not run.can_bribe(stop):
+		return
+	print("[road] bribed past %s · %s" % [stop.key, versus_line()])
+	run.bribe()
+	_save()
+	_after_stop()
+
+
+## THE PACK, over the map (M22).
+func _open_pack() -> void:
+	var page := RoadPackPage.new()
+	page.run = run
+	page.people = people_names()
+	page.on_toggle = func(id: StringName) -> void:
+		run.pack.toggle_hold(id)
+		print("[road] %s %s" % [id, "held" if bool(run.pack.held.get(String(id), false)) else "armed"])
+		_save()
+	screen.stack.push(page)
+
+
+## A stop that is not a joust (M22): an inn, a merchant's cart, an event, a den.
 func _open_stop(stop: Road.Stop) -> void:
 	phase = Phase.STOP
-	var page := RoadStopPage.new()
+	var onward := func() -> void:
+		run.advance()
+		_save()
+		_after_stop()
+	match stop.kind:
+		Road.INN:
+			_open_inn(onward, false)
+		Road.SHOP:
+			_open_shop(stop.key, RoadGoods.NOWHERE, true, onward)
+		Road.EVENT:
+			_open_event(stop)
+		Road.DEN:
+			_open_game(stop.key, onward)
+		_:
+			var page := RoadStopPage.new()
+			page.run = run
+			page.stop = stop
+			page.people = people_names()
+			page.on_next = onward
+			_push(page)
+
+
+func _open_inn(then: Callable, in_town: bool) -> void:
+	var page := RoadInnPage.new()
 	page.run = run
-	page.stop = stop
 	page.people = people_names()
+	page.in_town = in_town
 	page.on_rest = func() -> void:
 		run.rest()
 		print("[road] rested · %s" % run.conditions_line())
 		_save()
+	page.on_life = func(player: int) -> bool:
+		var ok := run.buy_life(player)
+		if ok:
+			print("[road] bought a life · lives %d · %s" % [run.lives, run.pack.crowns_line()])
+			_save()
+		return ok
+	page.on_lift = func(player: int) -> String:
+		var gone := run.buy_lift(player)
+		if gone != "":
+			print("[road] lifted %s · %s" % [gone, run.pack.crowns_line()])
+			_save()
+		return gone
+	page.on_next = then
+	_push(page, "road_town" if in_town else "road_map")
+	if _auto:
+		# Unattended: rest, then on.
+		run.rest()
+
+
+func _open_shop(key: String, shop: StringName, merchant: bool, then: Callable) -> void:
+	var page := RoadShopPage.new()
+	page.run = run
+	page.people = people_names()
+	page.place_key = key
+	page.shop = shop
+	page.merchant = merchant
+	page.on_buy = func(id: StringName, player: int, seat_key: String) -> bool:
+		var ok := run.buy(key, id, player, seat_key, merchant)
+		print("[road] %s %s for %s at %s · %s" % ["bought" if ok else "could not buy", id, seat_key, key,
+			run.pack.crowns_line()])
+		if ok:
+			_save()
+		return ok
+	page.on_reroll = func() -> void:
+		if run.reroll(key):
+			print("[road] rerolled %s · %s" % [key, str(run.stock(key, shop))])
+			_save()
+	page.on_next = then
+	print("[road] shop %s · %s" % [key, str(run.stock(key, shop))])
+	_push(page, "road_town" if not merchant else "road_map")
+
+
+func _open_game(key: String, then: Callable) -> void:
+	var game := RoadGames.game_at(run, key)
+	var page := RoadGamePage.new()
+	page.run = run
+	page.people = people_names()
+	page.place_key = key
+	page.game = game
+	page.auto = _auto
+	page.on_play = func(params: Dictionary) -> Dictionary:
+		var res := RoadGames.play(run, key, game, int(params.get("player", 0)), params)
+		_after_game(res)
+		return res
+	page.on_pick = func(cup: int) -> Dictionary:
+		var res := RoadGames.pick(run, key, cup)
+		_after_game(res)
+		return res
+	page.on_next = then
+	print("[road] den %s · %s" % [key, game])
+	_push(page, "road_map")
+
+
+func _after_game(res: Dictionary) -> void:
+	print("[road] game %s · %s · net %+d · %s · lives %d · %s" % [res.get("game", "?"),
+		"won" if bool(res.get("won", false)) else ("waits" if bool(res.get("pending", false)) else "lost"),
+		int(res.get("net", 0)), " / ".join(PackedStringArray(res.get("lines", []))), run.lives,
+		run.pack.crowns_line()])
+	if bool(res.get("won", false)):
+		for player in run.profiles.size():
+			RoadRecord.note_feat(_sheet(player), "games")
+		if res.has("heads"):
+			for player in run.profiles.size():
+				RoadRecord.note_feat(_sheet(player), "hoh", run.pack.streak)
+		if store != null:
+			store.flush()
+	_save()
+
+
+## An event's card (M22). A choice that is a joust rides it; the rest say what happened.
+func _open_event(stop: Road.Stop, result := PackedStringArray()) -> void:
+	phase = Phase.STOP
+	var place := run.pack.place(stop.key)
+	if not place.has("event") and not force_events.is_empty():
+		place["event"] = str(force_events.pop_front())
+	var card := RoadEvents.card(run, stop)
+	if result.is_empty():
+		print("[road] event %s · %s · %s" % [stop.key, card.event, " / ".join(card.lines)])
+	var page := RoadEventPage.new()
+	page.run = run
+	page.stop = stop
+	page.card = card
+	page.result = result
+	page.people = people_names()
+	page.devices = NetClock.requested_devices.size()
+	page.auto_choice = str(event_choices.get(String(card.event), ""))
+	page.on_choose = func(choice: String, devices: Array) -> void:
+		var res := RoadEvents.choose(run, stop, choice, 0)
+		print("[road] chose %s · %s · %s" % [choice, " / ".join(PackedStringArray(res.lines)),
+			run.describe()])
+		_save()
+		if not (res.bout as Dictionary).is_empty():
+			_ride_bout(res.bout as Dictionary)
+			return
+		if choice == "take_seat":
+			_take_seat_with(devices if not devices.is_empty() else
+				[MenuMemory.menu_device, {"kind": InputDevice.Kind.PAD, "pad": 0}])
+			if not active:
+				return
+		_open_event(stop, PackedStringArray(res.lines))
 	page.on_next = func() -> void:
 		run.advance()
 		_save()
 		_after_stop()
 	_push(page)
+
+
+## Ride an event's bout (M22): the toll keeper, a wager, an ambush, the green, the range.
+func _ride_bout(spec: Dictionary) -> void:
+	var stop := run.begin_bout(spec)
+	_hits = {"hits": 0, "heads": 0, "long": 0}
+	print("[road] bout %s · %s · %s" % [stop.key, spec.get("tag", "?"), versus_line()])
+	_save()
+	_prepare(stop)
+	_ride_out()
+
+
+## A bout is over and its Reckoning read (M22): the event says what came of it, or the next bout rides.
+func _after_bout() -> void:
+	var stop := run.here_stop()
+	var spec := run.bout.duplicate()
+	var res := RoadEvents.after_bout(run, stop, spec, _bout_won, _hits, 0)
+	print("[road] bout over · %s · %s" % [" / ".join(PackedStringArray(res.lines)), run.describe()])
+	if _bout_won and bool(spec.get("ambush", false)):
+		for player in run.profiles.size():
+			RoadRecord.note_feat(_sheet(player), "ambushes")
+		if store != null:
+			store.flush()
+	run.end_bout()
+	_save()
+	if not (res.bout as Dictionary).is_empty():
+		_ride_bout(res.bout as Dictionary)
+		return
+	_open_event(stop, PackedStringArray(res.lines))
 
 
 ## A stop is behind you: to the town, or down the road to the map.
@@ -324,15 +566,32 @@ func _open_town(arriving: bool) -> void:
 	page.on_seat = _change_seat
 	page.on_take_seat = _take_seat_with
 	page.on_next = _leave_town
+	page.on_place = _open_town_place
 	_push(page, "road_town")
-	if _auto and act_swap and arriving and run.road.config.is_teams() and run.people() > 1:
+	if _auto and act_swap and arriving and run.teams() > 1 and run.people() > 1:
 		act_swap = false
 		_change_seat("swap")
 		page.rebuild_rows(page._body)
-	if _auto and act_take_seat and arriving and run.road.config.is_teams() and run.seat == "knight":
+	if _auto and act_take_seat and arriving and run.teams() > 1 and run.seat == "knight":
 		act_take_seat = false
 		print("[road] harness: a second player takes the seat")
 		_take_seat_with([MenuMemory.menu_device, {"kind": InputDevice.Kind.PAD, "pad": 0}])
+
+
+## A town's places (M22): the smith and the stable sell, the inn rests and sells a life, the tavern
+## deals a game. Each comes back to the town.
+func _open_town_place(place: String) -> void:
+	var back := func() -> void: _open_town(false)
+	var key := "town.%d.%s" % [run.stretch, place]
+	match place:
+		"smith":
+			_open_shop(key, RoadGoods.SMITH, false, back)
+		"stable":
+			_open_shop(key, RoadGoods.STABLE, false, back)
+		"inn":
+			_open_inn(back, true)
+		"tavern":
+			_open_game(key, back)
 
 
 func _leave_town() -> void:
@@ -367,6 +626,9 @@ func _take_seat_with(devices: Array) -> void:
 	run.swapped = false
 	if store != null and run.profiles.size() < 2:
 		run.profiles.append(store.seated(1).id)
+	# A couch player arriving mid-run brings a small stake (decided at planning: about one joust's
+	# winnings).
+	run.pack.seat_people(run.profiles.size(), RoadPurse.one_joust(run.road, run.stretch))
 	_save()
 	if NetClock.requested_devices.size() >= 2:
 		apply_lineup()
@@ -406,11 +668,14 @@ func _prepare(stop: Road.Stop) -> void:
 	sim.restart_match()
 	_counted.clear()
 	_style = {"kills": 0, "headshots": 0, "noscopes": 0, "quickscopes": 0, "long": 0}
+	_crowns = {}
+	_paid = PackedStringArray()
 	_falling = false
 	_fall_left = -1.0
 	_felled_by = ""
-	print("[road] joust %s · %s · %s · bo%d · carries %s" % [stop.key, stop.kind, versus_line(),
-		stop.wins * 2 - 1, JSON.stringify({"wounds": run.wounds, "horse": run.horse})])
+	print("[road] joust %s · %s · %s · bo%d · carries %s · gear %s · perks %s" % [stop.key, stop.kind,
+		versus_line(), stop.wins * 2 - 1, JSON.stringify({"wounds": run.wounds, "horse": run.horse}),
+		JSON.stringify(rules.gear), JSON.stringify(rules.horse_gear)])
 
 
 ## The pages come down and the people on the line are ready.
@@ -455,7 +720,17 @@ func _condition_line() -> String:
 func _on_shot(shot: Dictionary) -> void:
 	if not active or phase != Phase.RIDING or shot.get("reject", "") != "":
 		return
-	if int(shot.get("damage", Damage.OUTCOME_NONE)) != Damage.OUTCOME_KILL or int(shot.get("dummy", -1)) >= 0:
+	var outcome := int(shot.get("damage", Damage.OUTCOME_NONE))
+	if bool(run.bout.get("range", false)):
+		_range_shot(shot)
+		return
+	# A plate the second held up for the primary: the second's assist (decided at planning).
+	if outcome == Damage.OUTCOME_SHIELD and int(shot.get("target", -1)) == RailsPath.LANE_A:
+		var plate_holder := Hitboxes.target_id(RailsPath.LANE_A, int(shot.get("seat", 0)))
+		var holder := _player_of(plate_holder)
+		if holder >= 0 and Hitboxes.seat_of_target(plate_holder) == Hitboxes.SEAT_SECOND:
+			_crowns[holder] = int(_crowns.get(holder, 0)) + RoadPurse.PLATE
+	if outcome != Damage.OUTCOME_KILL or int(shot.get("dummy", -1)) >= 0:
 		return
 	var key := Vector2i(int(shot.get("shooter", -1)), int(shot.get("requested", 0)))
 	if _counted.has(key):
@@ -465,9 +740,16 @@ func _on_shot(shot: Dictionary) -> void:
 	var victim_lane := int(shot.get("target", -1))
 	if victim_lane == RailsPath.LANE_A:
 		deaths += 1
-		run.lose_life()
+		# A Second wind or the Phoenix feather saves the life; Blood money makes it cost two (M22).
+		var saved := run.take_death()
 		var who := sim.rules.bot_key_for(shooter) if sim.rules != null else ""
-		print("[road] death · lives %d · by %s" % [run.lives, who])
+		print("[road] death · lives %d · by %s%s" % [run.lives, who, " · saved by %s" % saved if saved != "" else ""])
+		if saved != "":
+			_herald(Lines.line("road_calls", saved, "SECOND WIND"))
+		var fallen := sim.rider_for_target(Hitboxes.target_id(RailsPath.LANE_A, int(shot.get("seat", 0))))
+		if fallen != null and fallen.remount_tick >= 0:
+			print("[road] remount owed at tick %d" % fallen.remount_tick)
+			_herald(Lines.line("road_calls", "remount", "REMOUNT"))
 		if run.is_out_of_lives() and not _falling:
 			_falling = true
 			_felled_by = Roster.base_of(who) if Roster.is_key(who) else ""
@@ -479,15 +761,38 @@ func _on_shot(shot: Dictionary) -> void:
 	_style.kills = int(_style.kills) + 1
 	var scope := float(shot.get("scope", 0.0))
 	var tuning := sim.rifle_tuning
+	var kind := {}
 	if scope <= Herald.NO_SCOPE:
 		_style.noscopes = int(_style.noscopes) + 1
+		kind["noscopes"] = 1
 	elif tuning != null and scope >= tuning.snap_start_seconds() and scope <= tuning.snap_end_seconds():
 		_style.quickscopes = int(_style.quickscopes) + 1
+		kind["quickscopes"] = 1
 	elif int(shot.get("zone", 0)) == Hitboxes.ZONE_HEAD:
 		_style.headshots = int(_style.headshots) + 1
+		kind["headshots"] = 1
 	var range_m := float(shot.get("range", 0.0))
 	if range_m >= RoadRun.LONG_KILL_M:
 		_style.long = int(_style.long) + 1
+		kind["long"] = 1
+	if range_m >= RoadUnlocks.LONG_KILL_M:
+		for player in run.profiles.size():
+			RoadRecord.note_feat(_sheet(player), "long")
+	# Style to whoever fired (decided at planning); a bot partner's to the run's owner. The second
+	# earns an assist share of their primary's while they are up.
+	var style_crowns := RoadPurse.for_style(kind)
+	# The 360 relic: a no-scope kill pays triple (M22).
+	if kind.has("noscopes") and run.pack.trinkets.has(String(RoadGoods.RELIC_360)):
+		style_crowns *= 3
+	var fired_by := _player_of(shooter)
+	var payee := fired_by if fired_by >= 0 else 0
+	_crowns[payee] = int(_crowns.get(payee, 0)) + style_crowns
+	if fired_by >= 0 and Hitboxes.seat_of_target(shooter) == Hitboxes.SEAT_PRIMARY:
+		var second_target := Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_SECOND)
+		var second := _player_of(second_target)
+		var rider := sim.rider_for_target(second_target)
+		if second >= 0 and second != fired_by and rider != null and rider.is_alive():
+			_crowns[second] = int(_crowns.get(second, 0)) + roundi(float(style_crowns) * RoadPurse.ASSIST)
 	var victim := sim.rules.bot_key_for(Hitboxes.target_id(victim_lane, int(shot.get("seat", 0)))) \
 		if sim.rules != null else ""
 	run.note_kill(range_m, Herald.kill_line(shot, tuning, false, false),
@@ -517,13 +822,21 @@ func _on_match_ended(winner_lane: int, wins: Dictionary) -> void:
 	if not active or phase != Phase.RIDING:
 		return
 	_fall_left = -1.0
-	var stop := run.here_stop()
+	var stop := run.riding_stop()
 	var won := winner_lane == RailsPath.LANE_A
 	var score := [int(wins.get(RailsPath.LANE_A, 0)), int(wins.get(RailsPath.LANE_B, 0))]
-	var earned := run.record_joust(won, score, _carried_out(), _style)
-	print("[road] result %s · %s %d-%d · renown +%d = %d · carries %s · lives %d" % [
+	_settle_items()
+	var earned := 0
+	if not run.bout.is_empty():
+		_bout_won = won
+		earned = run.record_bout(won, score, _carried_out(), _style)
+	else:
+		earned = run.record_joust(won, score, _carried_out(), _style)
+	_pay(stop, won, score, earned)
+	print("[road] result %s · %s %d-%d · renown +%d = %d · carries %s · lives %d · %s" % [
 		stop.key if stop != null else "?", "won" if won else "lost", score[0], score[1], earned,
-		run.renown, JSON.stringify({"wounds": run.wounds, "horse": run.horse}), run.lives])
+		run.renown, JSON.stringify({"wounds": run.wounds, "horse": run.horse}), run.lives,
+		run.pack.crowns_line()])
 	if not won and _felled_by == "":
 		var ids := run.opponents(stop.key) if stop != null else []
 		_felled_by = Roster.base_of(String(ids[0])) if not ids.is_empty() else ""
@@ -555,13 +868,44 @@ func after_results() -> void:
 	if run.is_out_of_lives():
 		_fallen()
 		return
+	if not run.bout.is_empty():
+		_after_bout()
+		return
 	var last: Dictionary = run.log[run.log.size() - 1] if not run.log.is_empty() else {}
 	if bool(last.get("won", false)):
+		var stop := run.here_stop()
+		# A boss's spoils: one of three, free (decided at planning), after a gate or your rival.
+		if stop != null and (stop.kind == Road.GATE or stop.kind == Road.RIVAL):
+			_open_prize(stop.key + "#spoils")
+			return
 		run.advance()
 		_save()
 		_after_stop()
 	else:
 		_open_choice()
+
+
+func _open_prize(key: String) -> void:
+	phase = Phase.STOP
+	var page := RoadPrizePage.new()
+	page.run = run
+	page.people = people_names()
+	page.place_key = key
+	page.auto = _auto
+	page.on_take = func(id: StringName, seat_key: String) -> void:
+		run.take_spoil(key, id, seat_key)
+		print("[road] spoils: took %s for %s" % [id, seat_key])
+		_save()
+	page.on_reroll = func() -> void:
+		if run.reroll(key):
+			print("[road] spoils rerolled · %s" % str(run.spoils_offer(key)))
+			_save()
+	page.on_next = func() -> void:
+		run.advance()
+		_save()
+		_after_stop()
+	print("[road] spoils %s · %s" % [key, str(run.spoils_offer(key))])
+	_push(page)
 
 
 ## After a lost joust: REMATCH, or RIDE PAST and give it up (not at a gate).
@@ -594,10 +938,23 @@ func yield_joust() -> void:
 	_act_left = -1.0
 	if grounds != null and grounds.has_method(&"close_pause"):
 		grounds.call(&"close_pause")
-	var stop := run.here_stop()
+	var stop := run.riding_stop()
 	run.lose_life()
 	var wins := sim.round_wins
 	var score := [int(wins.get(RailsPath.LANE_A, 0)), stop.wins if stop != null else 1]
+	_settle_items()
+	if not run.bout.is_empty():
+		# A bout yielded is a bout lost; the event says what came of it.
+		_bout_won = false
+		run.record_bout(false, score, _carried_out(), _style)
+		sim.hold_start = true
+		sim.restart_match()
+		_save()
+		if run.is_out_of_lives():
+			_fallen()
+		else:
+			_after_bout()
+		return
 	run.record_joust(false, score, _carried_out(), _style, true)
 	print("[road] yields %s · lives %d" % [stop.key if stop != null else "?", run.lives])
 	sim.hold_start = true
@@ -620,10 +977,15 @@ func yield_joust() -> void:
 ## The last life went mid-joust: the joust ends here.
 func _stop_fallen() -> void:
 	_fall_left = -1.0
-	var stop := run.here_stop()
+	var stop := run.riding_stop()
 	var wins := sim.round_wins
 	var score := [int(wins.get(RailsPath.LANE_A, 0)), int(wins.get(RailsPath.LANE_B, 0))]
-	run.record_joust(false, score, _carried_out(), _style)
+	_settle_items()
+	if not run.bout.is_empty():
+		run.record_bout(false, score, _carried_out(), _style)
+		run.end_bout()
+	else:
+		run.record_joust(false, score, _carried_out(), _style)
 	sim.hold_start = true
 	sim.restart_match()
 	print("[road] out of lives mid-joust at %s" % (stop.key if stop != null else "?"))
@@ -840,6 +1202,9 @@ func _finish_record() -> void:
 	for player in run.profiles.size():
 		RoadRecord.note_finish(_sheet(player), run.road.config.grade, run.towns_reached,
 			run.capital_won, run.renown)
+		RoadRecord.note_feat(_sheet(player), "renown", run.renown)
+		if run.end_kind == "fallen":
+			RoadRecord.note_feat(_sheet(player), "fallen")
 	store.flush()
 
 
@@ -858,6 +1223,13 @@ func spoils_lines() -> PackedStringArray:
 		var who := String(people_names()[player])
 		var sheet := _profile(player).stats if _profile(player) != null else StatSheet.new()
 		out.append(Lines.line("road", "renown_line", "%s: %d renown") % [who, run.renown])
+		# What this run unlocked for the next (M22): anything the record now holds that the pool the
+		# run set off with did not.
+		if player == 0:
+			for id: StringName in RoadUnlocks.unlocked(store.sheet_for(_profile(player).id) if store != null \
+					and _profile(player) != null else sheet):
+				if not run.pack.pool.has(String(id)):
+					out.append(Lines.line("road", "unlocked", "Unlocked: %s") % RoadUnlocks.describe(id))
 		if RoadRecord.best_renown(sheet, run.road.config.grade) == run.renown and run.renown > 0:
 			out.append(Lines.line("road", "best_line", "A new best on %s") %
 				RoadConfig.grade_name(run.road.config.grade))
@@ -871,6 +1243,123 @@ func spoils_lines() -> PackedStringArray:
 					out.append(Lines.line("results", "earned_camo", "%s earned %s") % [who,
 						camo.display_name if camo != null else String(id)])
 	return out
+
+
+# --- The purse (M22) ---
+
+## Which person at this machine sits in [param target], or -1 for a bot or nobody.
+func _player_of(target: int) -> int:
+	if Hitboxes.lane_of_target(target) != RailsPath.LANE_A or pilot != "":
+		return -1
+	var chairs := run.targets()
+	var lineup := run.lineup()
+	var i := chairs.find(target)
+	return lineup[i] if i >= 0 and i < lineup.size() else -1
+
+
+## A joust is over: pay what it earned (decided at planning: a win's purse and clean-win bonus split
+## evenly; style to whoever fired; an assist share for the second). A bout's purse is its event's.
+func _pay(stop: Road.Stop, won: bool, score: Array, renown: int) -> void:
+	var people := maxi(1, run.profiles.size())
+	run.pack.seat_people(people)
+	var total := 0
+	if won and run.bout.is_empty() and stop != null:
+		var purse := RoadPurse.for_win(stop)
+		if score.size() >= 2 and int(score[1]) == 0:
+			purse += RoadPurse.CLEAN
+		for player in people:
+			total += run.pack.earn(player, purse / people)
+		for player in run.profiles.size():
+			if int(score[1]) == 0:
+				RoadRecord.note_feat(_sheet(player), "clean")
+			if stop.kind == Road.GATE:
+				RoadRecord.note_feat(_sheet(player), "gates")
+			if stop.kind == Road.RIVAL:
+				RoadRecord.note_feat(_sheet(player), "rivals")
+	elif won and bool(run.bout.get("rival", false)):
+		for player in run.profiles.size():
+			RoadRecord.note_feat(_sheet(player), "rivals")
+	for player: Variant in _crowns:
+		total += run.pack.earn(int(player), int(_crowns[player]))
+	if store != null:
+		store.flush()
+	_paid = PackedStringArray()
+	if total > 0:
+		_paid.append(Lines.line("road", "paid_line", "+%d crowns") % total)
+	if renown > 0:
+		_paid.append(Lines.line("road", "renown_gain", "+%d renown") % renown)
+	print("[road] paid %d · %s" % [total, run.pack.crowns_line()])
+
+
+## What the Reckoning says the joust paid: "+45 crowns · +30 renown".
+func results_lines() -> PackedStringArray:
+	return PackedStringArray([" · ".join(_paid)]) if active and not _paid.is_empty() else PackedStringArray()
+
+
+## What the lists spent from the pack (M22): Remounts and Field dressings the sim used, and a Great
+## helm that broke (it breaks for good: "once, a headshot becomes a wound; then it breaks").
+func _settle_items() -> void:
+	var mount := sim.mount_for_lane(RailsPath.LANE_A)
+	if mount == null:
+		return
+	var remounts := 0
+	var dressings := 0
+	for rider: Rider in mount.seats():
+		remounts += rider.remounts_used
+		dressings += rider.dressings_used
+		var seat_key := RoadPack.PRIMARY if rider.seat == Hitboxes.SEAT_PRIMARY else RoadPack.SECOND
+		if rider.helm_tick >= 0 and run.pack.has_gear(seat_key, Gear.GREAT_HELM):
+			run.pack.take_gear(seat_key, Gear.GREAT_HELM)
+			print("[road] the great helm on %s broke" % seat_key)
+	if remounts > 0:
+		print("[road] remounts spent %d" % run.pack.spend(RoadGoods.REMOUNT, remounts))
+	if dressings > 0:
+		print("[road] field dressings spent %d" % run.pack.spend(RoadGoods.FIELD_DRESSING, dressings))
+
+
+## The range (M22): a hit on a dummy, or on the dummy riding the far lane.
+func _range_shot(shot: Dictionary) -> void:
+	var zone := int(shot.get("zone", Hitboxes.ZONE_NONE))
+	var on_dummy := int(shot.get("dummy", -1)) >= 0
+	var on_rider := int(shot.get("target", -1)) == RailsPath.LANE_B
+	if not (on_dummy or on_rider) or zone == Hitboxes.ZONE_NONE or zone == Hitboxes.ZONE_WORLD:
+		return
+	_hits["hits"] = int(_hits.get("hits", 0)) + 1
+	if zone == Hitboxes.ZONE_HEAD:
+		_hits["heads"] = int(_hits.get("heads", 0)) + 1
+	if float(shot.get("range", 0.0)) >= RoadEvents.RANGE_LONG_M:
+		_hits["long"] = int(_hits.get("long", 0)) + 1
+	print("[road] range hit · %s · %.0f m · %s" % [Hitboxes.ZONE_NAMES.get(zone, "?"),
+		float(shot.get("range", 0.0)), JSON.stringify(_hits)])
+
+
+func _range_over() -> bool:
+	if sim == null or sim.flow == null:
+		return false
+	var p := sim.flow.phase_at(NetworkTime.tick)
+	if p == RoundFlow.PHASE_TURN or p == RoundFlow.PHASE_ROUND_END or p == RoundFlow.PHASE_MATCH_END:
+		return true
+	var rider := sim.rider_for_target(Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_PRIMARY))
+	return p != RoundFlow.PHASE_FORMING and rider != null and rider.rifle != null \
+		and not rider.rifle.has_round() and rider.bolt_remaining_at(NetworkTime.tick) <= 0 \
+		and sim.flow.armed_at(NetworkTime.tick)
+
+
+## The range's pass is over: no Reckoning, straight to what it paid.
+func _end_range() -> void:
+	_bout_won = true
+	run.record_bout(true, [1, 0], _carried_out(), {})
+	sim.hold_start = true
+	sim.restart_match()
+	phase = Phase.RESULTS
+	_save()
+	_after_bout()
+
+
+## A line on every player's HUD, with the herald's horn (M22: SECOND WIND, REMOUNT).
+func _herald(line: String) -> void:
+	if grounds != null and grounds.has_method(&"herald_say"):
+		grounds.call(&"herald_say", line)
 
 
 # --- Names, for the pages and the herald ---
