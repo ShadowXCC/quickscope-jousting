@@ -23,6 +23,11 @@ const RIVAL := &"rival"
 const JOINS := &"joins"
 const ALL: Array[StringName] = [SHRINE, TOLL, WAGER, AMBUSH, RANGE, VILLAGE, FIND, RIVAL, JOINS]
 
+## What an unattended run chooses at each card when no harness says otherwise: the way that leaves
+## the run as it was where there is one, so a check written before the purse measures what it did.
+const PASSIVE := {"shrine": "pass", "toll": "pay_toll", "wager": "decline", "ambush": "flee",
+	"range": "pass", "village": "pass", "find": "leave", "rival": "pass", "joins": "decline"}
+
 const WEIGHTS := {SHRINE: 14, TOLL: 12, WAGER: 12, AMBUSH: 8, RANGE: 12, VILLAGE: 8, FIND: 14,
 	RIVAL: 14, JOINS: 10}
 

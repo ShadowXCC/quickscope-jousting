@@ -61,6 +61,8 @@ static var force_events: Array = []
 static var event_choices := {}
 static var force_game := ""
 static var act_bribe := false
+## Harness only: an unattended run takes the first of a boss's spoils (otherwise it takes none).
+static var act_spoils := false
 
 ## How long an unattended run reads each page before pressing on.
 const AUTO_READ_SEC := 1.0
@@ -404,9 +406,6 @@ func _open_inn(then: Callable, in_town: bool) -> void:
 		return gone
 	page.on_next = then
 	_push(page, "road_town" if in_town else "road_map")
-	if _auto:
-		# Unattended: rest, then on.
-		run.rest()
 
 
 func _open_shop(key: String, shop: StringName, merchant: bool, then: Callable) -> void:
@@ -439,7 +438,9 @@ func _open_game(key: String, then: Callable) -> void:
 	page.people = people_names()
 	page.place_key = key
 	page.game = game
-	page.auto = _auto
+	# Unattended, a den is only played when a harness names its game (--road-game): otherwise an
+	# unattended run rides past, so M21's road check measures what it always did.
+	page.auto = _auto and RoadGames.forced != ""
 	page.on_play = func(params: Dictionary) -> Dictionary:
 		var res := RoadGames.play(run, key, game, int(params.get("player", 0)), params)
 		_after_game(res)
@@ -485,7 +486,7 @@ func _open_event(stop: Road.Stop, result := PackedStringArray()) -> void:
 	page.result = result
 	page.people = people_names()
 	page.devices = NetClock.requested_devices.size()
-	page.auto_choice = str(event_choices.get(String(card.event), ""))
+	page.auto_choice = str(event_choices.get(String(card.event), RoadEvents.PASSIVE.get(card.event, "")))
 	page.on_choose = func(choice: String, devices: Array) -> void:
 		var res := RoadEvents.choose(run, stop, choice, 0)
 		print("[road] chose %s · %s · %s" % [choice, " / ".join(PackedStringArray(res.lines)),
@@ -901,7 +902,7 @@ func _open_prize(key: String) -> void:
 	page.run = run
 	page.people = people_names()
 	page.place_key = key
-	page.auto = _auto
+	page.auto = _auto and act_spoils
 	page.on_take = func(id: StringName, seat_key: String) -> void:
 		run.take_spoil(key, id, seat_key)
 		print("[road] spoils: took %s for %s" % [id, seat_key])

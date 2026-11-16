@@ -80,6 +80,10 @@ func press_on() -> void:
 		return
 	# Unattended: the harness's choice, else the first one that can be made.
 	var want := auto_choice
+	# The harness's choice when it can be made; else the first that can.
+	for c: Dictionary in card.get("choices", []):
+		if String(c.id) == want and not bool(c.get("enabled", true)):
+			want = ""
 	if want == "":
 		for c: Dictionary in card.get("choices", []):
 			if bool(c.get("enabled", true)) and String(c.id) != "take_seat":

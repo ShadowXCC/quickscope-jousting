@@ -332,6 +332,9 @@ func _find(spec: String) -> void:
 ## kits outliving the run").
 func _unlocks(path: String) -> void:
 	var store := LocalProgressionStore.new(path)
+	if store.open() != OK:
+		_fail("%s would not open" % path)
+		return
 	var p := store.seated(0)
 	var sheet := store.sheet_for(p.id)
 	print("PURSE unlocked %s" % ",".join(PackedStringArray(Array(RoadUnlocks.unlocked(sheet)))))

@@ -123,6 +123,7 @@ class_name Boot
 ##   --road-choose=E:C,E:C   harness: an unattended card at event E makes choice C
 ##   --road-game=G           harness: every den and tavern deals game G
 ##   --road-bribe            harness: BRIBE the first blocker a Bribe can wave through
+##   --road-spoils           harness: an unattended run takes the first of a boss's spoils (else none)
 ##   --road-instant          harness: the den's table lands at once, with no animation
 ##
 ## And the handover M9's done-when kills a host mid-round to see. Four peers on
@@ -877,6 +878,8 @@ func _parse_args() -> String:
 			RoadGames.forced = arg.split("=", true, 1)[1].strip_edges().to_lower()
 		elif arg == "--road-bribe":
 			RoadDirector.act_bribe = true
+		elif arg == "--road-spoils":
+			RoadDirector.act_spoils = true
 		elif arg == "--road-instant":
 			RoadGameView.instant = true
 		elif arg.begins_with("--menu="):

@@ -113,7 +113,7 @@ else
 	echo "-- stretch: a pilot rides a stretch with a joining knight, a den and a wager ($CODE, forks $FORKS) --"
 	ride stretch 2400 stretch "--road=$CODE" --road-pilot=knight --road-lives=9 --road-stop-towns=1 \
 		"--road-option=$FORKS" --road-events=joins,wager --road-choose=joins:take_on,wager:wager_low \
-		--road-game=crown_scope --road-take-seat
+		--road-game=crown_scope --road-take-seat --road-spoils
 	python3 - "$OUT/stretch.log" <<'PY' || problems=$((problems + 1))
 import re, sys
 log = open(sys.argv[1]).read().splitlines()
