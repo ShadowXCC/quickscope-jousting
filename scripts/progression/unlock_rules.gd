@@ -29,6 +29,9 @@ func owns(camo: CamoDefinition, sheet: StatSheet) -> bool:
 	if camo.is_tourney():
 		# Won, not counted toward (M20): a tourney of that grade, at any size.
 		return TourneyRecord.won(sheet, 0, camo.unlock_tourney) > 0
+	if camo.is_road():
+		# Ridden to the capital on that grade (M22).
+		return RoadRecord.capitals(sheet, camo.unlock_road) > 0
 	return met(sheet, camo.unlock_bucket, camo.unlock_stat, camo.unlock_at, String(camo.id))
 
 
@@ -38,6 +41,8 @@ func requirement_of(camo: CamoDefinition, sheet: StatSheet) -> String:
 		return ""
 	if camo.is_tourney():
 		return "Win a %s" % TourneyConfig.grade_name(camo.unlock_tourney)
+	if camo.is_road():
+		return "Ride %s to the capital" % RoadConfig.grade_name(camo.unlock_road)
 	return requirement(have(sheet, camo.unlock_bucket, camo.unlock_stat), camo.unlock_at,
 		camo.unlock_stat, camo.unlock_bucket)
 

@@ -45,6 +45,15 @@ const PATHS := [
 	"res://resources/camos/rifle_silvered.tres",
 	"res://resources/camos/horse_gilt.tres",
 	"res://resources/camos/rifle_crowned.tres",
+	# The Long Road's (M22): a horse and a rifle for each grade ridden to the capital, gentlest first.
+	"res://resources/camos/horse_sackcloth.tres",
+	"res://resources/camos/rifle_pilgrims_staff.tres",
+	"res://resources/camos/horse_drovers_roan.tres",
+	"res://resources/camos/rifle_ox_horn.tres",
+	"res://resources/camos/horse_road_banner.tres",
+	"res://resources/camos/rifle_waystone.tres",
+	"res://resources/camos/horse_kingsroad.tres",
+	"res://resources/camos/rifle_regalia.tres",
 ]
 
 ## What each slot wears when nobody has chosen.

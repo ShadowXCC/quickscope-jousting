@@ -5,7 +5,7 @@ class_name RoadCeremony
 ## their feet, a trophy rises over the saddle, fanfare and airhorn, and the herald crowns you. Any
 ## press skips. Then RIDE ON or REST HERE.
 ##
-## The trophy is the tourney's tallest cup in gold until M22's Shelf trophy for the road.
+## The trophy is the key to the capital in the grade's metal (M22), which then stands on the Shelf.
 
 signal finished()
 
@@ -45,10 +45,11 @@ func stage(p_director: RoadDirector) -> void:
 	if director.screen != null:
 		director.screen.quiet = true
 	_overlay(true)
-	if _rider != null and CupArt.mesh_for(32) != null:
+	if _rider != null and KeyArt.mesh() != null:
+		# The key to the capital, in the grade's metal (M22, decided at Start M22).
 		_cup = MeshInstance3D.new()
 		_cup.name = "Trophy"
-		CupArt.dress(_cup, 32, &"kings", true, true)
+		KeyArt.dress(_cup, director.run.road.config.grade, true, true)
 		_cup.scale = Vector3.ONE * 2.6
 		_rider.add_child(_cup)
 		_cup.position = Vector3(0, CUP_FROM, 0)

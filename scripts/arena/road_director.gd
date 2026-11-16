@@ -833,6 +833,10 @@ func _on_match_ended(winner_lane: int, wins: Dictionary) -> void:
 	else:
 		earned = run.record_joust(won, score, _carried_out(), _style)
 	_pay(stop, won, score, earned)
+	# The road folk met, as a best, for Wayfarer (M22).
+	for player in run.profiles.size():
+		if _profile(player) != null:
+			RoadRecord.note_feat(_sheet(player), "folk", _profile(player).folk_met())
 	print("[road] result %s · %s %d-%d · renown +%d = %d · carries %s · lives %d · %s" % [
 		stop.key if stop != null else "?", "won" if won else "lost", score[0], score[1], earned,
 		run.renown, JSON.stringify({"wounds": run.wounds, "horse": run.horse}), run.lives,

@@ -419,6 +419,13 @@
 		"royal_champion": "Royal Champion",
 		"bracket_buster": "Bracket Buster",
 		"kings_champion": "King's Champion",
+		"roadworn": "Roadworn",
+		"died": "Die'd",
+		"long_ridden": "Long-Ridden",
+		"gatecrasher": "Gatecrasher",
+		"wayfarer": "Wayfarer",
+		"double_or_nothing": "Double or Nothing",
+		"ride_till_you_died": "Ride Till You Die'd",
 		"noscope_paladin": "Noscope Paladin",
 		"lord_of_the_lobby": "Lord of the Lobby",
 		"mlg_monarch": "MLG Monarch"
@@ -558,6 +565,9 @@
 	},
 
 	"road": {
+		"shelf_key": "The key · ridden %d",
+		"shelf_no_key": "Not yet ridden to the capital",
+		"shelf_key_help": "The key to the capital",
 		"crowns": "CROWNS %s",
 		"owned": "owned",
 		"bought": "bought",
@@ -872,6 +882,15 @@
 		"stable": "Horses and supplies",
 		"inn": "Rest, a life, a curse lifted",
 		"tavern": "A game of chance"
+	},
+	"road_title_needs": {
+		"towns": "%d/%d towns reached",
+		"fallen": "Be felled on the road (%d/%d)",
+		"capital": "%d/%d capitals reached",
+		"gates": "%d/%d gate bosses beaten",
+		"folk": "%d/%d road folk met",
+		"hoh": "Best Heads or Headshots streak %d/%d",
+		"renown": "Best run %d/%d renown"
 	},
 	"tourney_grades": {
 		"fair": "Village Fair",

@@ -67,6 +67,10 @@ enum Slot {HORSE, RIFLE}
 ## practice column, as the tourney does, and Champion knights wear them.
 @export var unlock_tourney: StringName = &""
 
+## The grade a Long Road camo is won for (M22, decided at Start M22: a horse and a rifle for each grade
+## ridden to the capital), or empty. Practice column, as the road is; no knight wears one.
+@export var unlock_road: StringName = &""
+
 
 ## How many palette entries the shader should band through, clamped to what it
 ## supports.
@@ -90,7 +94,12 @@ func padded_palette() -> PackedColorArray:
 
 ## Whether this is an always-owned camo.
 func is_starter() -> bool:
-	return unlock_tourney == &"" and (unlock_stat == &"" or unlock_at <= 0)
+	return unlock_tourney == &"" and unlock_road == &"" and (unlock_stat == &"" or unlock_at <= 0)
+
+
+## Whether this is won on the Long Road (M22).
+func is_road() -> bool:
+	return unlock_road != &""
 
 
 ## Whether this is won in a tourney (M20).
@@ -116,6 +125,9 @@ func validate() -> PackedStringArray:
 	if is_tourney():
 		if not TourneyConfig.GRADES.has(unlock_tourney):
 			faults.append("%s: won in a %s, which is not a grade" % [id, unlock_tourney])
+	elif is_road():
+		if not RoadConfig.GRADES.has(unlock_road):
+			faults.append("%s: won on %s, which is not a road's grade" % [id, unlock_road])
 	elif not is_starter():
 		if not StatSheet.KEYS.has(unlock_stat):
 			faults.append("%s: unlocks on %s, which is not a counter" % [id, unlock_stat])

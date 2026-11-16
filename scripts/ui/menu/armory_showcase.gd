@@ -88,7 +88,8 @@ var shelf: Node3D
 var _cups := {}
 var _focus_cup := ""
 const SHELF_CENTRE := Vector3(0.0, 1.25, 0.0)
-const SHELF_RADIUS := 1.62
+## Wide enough for the fifth column, the road's keys (M22).
+const SHELF_RADIUS := 1.85
 const SHELF_FROM := Vector3(0.0, 0.18, 1.0)
 const SHELF_ROW := 0.62
 const SHELF_STEP := 0.62
@@ -378,6 +379,10 @@ func show_shelf(won: PackedStringArray) -> void:
 	for key: Variant in _cups:
 		var cup: MeshInstance3D = _cups[key]
 		var grade := StringName(String(key).get_slice("/", 1))
+		if String(key).begins_with("key/"):
+			# The Long Road's (M22): the key to the capital, in the grade's metal.
+			KeyArt.dress(cup, grade, won.has(String(key)))
+			continue
 		CupArt.dress(cup, String(key).get_slice("/", 0).to_int(), grade, won.has(String(key)))
 	_apply_camera()
 
@@ -406,7 +411,7 @@ func _build_shelf() -> void:
 	for row in grades.size():
 		var y := float(row) * SHELF_ROW
 		var plank := _mesh(BoxMesh.new())
-		(plank.mesh as BoxMesh).size = Vector3(SHELF_STEP * 4.3, 0.05, 0.42)
+		(plank.mesh as BoxMesh).size = Vector3(SHELF_STEP * 5.3, 0.05, 0.42)
 		plank.position = Vector3(0.0, y - 0.025, 0.0)
 		plank.material_override = wood
 		shelf.add_child(plank)
@@ -414,12 +419,20 @@ func _build_shelf() -> void:
 			var key := TourneyRecord.key_of(TourneyConfig.SIZES[col], grades[row])
 			var cup := MeshInstance3D.new()
 			cup.name = "Cup_" + key.replace("/", "_")
-			cup.position = Vector3((float(col) - 1.5) * SHELF_STEP, y, 0.0)
+			cup.position = Vector3((float(col) - 2.0) * SHELF_STEP, y, 0.0)
 			cup.scale = Vector3.ONE * 1.25
 			shelf.add_child(cup)
 			_cups[key] = cup
+		# The road's key for the grade of the same rank, at the end of the row (M22).
+		var road_key := "key/%s" % RoadConfig.GRADES[row]
+		var key_mesh := MeshInstance3D.new()
+		key_mesh.name = "Key_" + String(RoadConfig.GRADES[row])
+		key_mesh.position = Vector3(2.0 * SHELF_STEP, y, 0.0)
+		key_mesh.scale = Vector3.ONE * 1.25
+		shelf.add_child(key_mesh)
+		_cups[road_key] = key_mesh
 	var back := _mesh(BoxMesh.new())
-	(back.mesh as BoxMesh).size = Vector3(SHELF_STEP * 4.4, SHELF_ROW * 4.0 + 0.1, 0.05)
+	(back.mesh as BoxMesh).size = Vector3(SHELF_STEP * 5.4, SHELF_ROW * 4.0 + 0.1, 0.05)
 	back.position = Vector3(0.0, SHELF_ROW * 1.5, -0.24)
 	back.material_override = MountView.flat(SHELF_WOOD.darkened(0.35))
 	shelf.add_child(back)

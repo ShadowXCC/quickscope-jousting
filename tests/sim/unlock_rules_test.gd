@@ -93,7 +93,7 @@ func test_every_camo_shipped_at_m16_counts_against_people_at_its_m8_threshold() 
 		&"horse_oxide": [&"horse_hits", 100], &"rifle_walnut": [&"kills", 50],
 		&"rifle_tundra": [&"noscopes", 10], &"rifle_brass": [&"matches_won", 25]}
 	for camo in CamoLibrary.all():
-		if camo.is_starter() or camo.is_tourney():
+		if camo.is_starter() or camo.is_tourney() or camo.is_road():
 			continue
 		assert_bool(wanted.has(camo.id)).override_failure_message("%s is new" % camo.id).is_true()
 		assert_str(String(camo.unlock_bucket)).is_equal(String(StatSheet.PEOPLE))
@@ -130,6 +130,10 @@ func test_every_shipped_criterion_names_a_real_counter() -> void:
 		if camo.is_tourney():
 			# Won in a grade (M20), not counted: the grade is what has to be real.
 			assert_bool(TourneyConfig.GRADES.has(camo.unlock_tourney)).is_true()
+			continue
+		if camo.is_road():
+			# Ridden to the capital on a grade (M22).
+			assert_bool(RoadConfig.GRADES.has(camo.unlock_road)).is_true()
 			continue
 		assert_bool(StatSheet.KEYS.has(camo.unlock_stat)).override_failure_message(
 			"%s wants %s, which is not a counter" % [camo.id, camo.unlock_stat]).is_true()

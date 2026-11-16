@@ -342,3 +342,28 @@ func test_an_event_card_resolves_and_a_bout_rides() -> void:
 	assert_bool(bool(after.done)).is_true()
 	run.end_bout()
 	assert_bool(run.bout.is_empty()).is_true()
+
+
+# --- Rewards: camos, titles, keys ---
+
+func test_a_capital_ridden_wins_its_grades_camos_key_and_titles() -> void:
+	var sheet := StatSheet.new()
+	var rules := UnlockRules.new()
+	var road_camos := CamoLibrary.all().filter(func(c: CamoDefinition) -> bool: return c.is_road())
+	assert_int(road_camos.size()).is_equal(8)
+	for camo: CamoDefinition in road_camos:
+		assert_array(Array(camo.validate())).is_empty()
+		assert_bool(rules.owns(camo, sheet)).is_false()
+	# No knight wears one: the locked roster was rolled before them.
+	for id: Variant in RosterMaker.camo_ids(CamoDefinition.Slot.HORSE) + RosterMaker.camo_ids(CamoDefinition.Slot.RIFLE):
+		assert_bool(CamoLibrary.by_id(StringName(str(id))).is_road()).is_false()
+	RoadRecord.note_finish(sheet, &"drover", 7, true, 3200)
+	RoadRecord.note_feat(sheet, "renown", 3200)
+	for camo: CamoDefinition in road_camos:
+		assert_bool(rules.owns(camo, sheet)).is_equal(camo.unlock_road == &"drover")
+	assert_array(Array(RoadRecord.keys(sheet))).is_equal(["key/drover"])
+	var titles := TitleBook.earned(sheet)
+	for id: StringName in [&"roadworn", &"long_ridden", &"ride_till_you_died"]:
+		assert_bool(titles.has(id)).override_failure_message(String(id)).is_true()
+	assert_bool(titles.has(&"gatecrasher")).is_false()
+	assert_bool(RoadUnlocks.kits_for(sheet).has(RoadUnlocks.PAUPER)).is_true()

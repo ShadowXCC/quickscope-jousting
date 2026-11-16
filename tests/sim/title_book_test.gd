@@ -22,6 +22,12 @@ func test_every_id_is_unique_and_every_criterion_is_real() -> void:
 			assert_array(["entered", "won", "feat"]).contains([String(entry.tourney)])
 			assert_int(int(entry.at)).is_greater(0)
 			continue
+		if entry.has("road"):
+			# The Long Road's (M22): a count or a best off the road record, held by purse_test.
+			assert_bool(RoadRecord.FEATS.has(String(entry.road)) or entry.road == "towns" \
+				or entry.road == "capital").override_failure_message("%s" % entry.id).is_true()
+			assert_int(int(entry.at)).is_greater(0)
+			continue
 		assert_bool(StatSheet.KEYS.has(entry.stat)).override_failure_message("%s" % entry.id).is_true()
 		assert_bool(StatSheet.BUCKETS.has(entry.bucket)).override_failure_message("%s" % entry.id).is_true()
 		assert_int(int(entry.at)).is_greater(0)

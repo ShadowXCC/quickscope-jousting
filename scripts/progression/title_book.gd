@@ -42,6 +42,14 @@ const TITLES := [
 	{"id": &"royal_champion", "tourney": "won", "grade": &"royal", "at": 1},
 	{"id": &"bracket_buster", "tourney": "won", "size": 32, "at": 1},
 	{"id": &"kings_champion", "tourney": "won", "grade": &"kings", "at": 1},
+	# The Long Road's (M22, decided at Start M22), off the road record's counts and bests.
+	{"id": &"roadworn", "road": "towns", "at": 1},
+	{"id": &"died", "road": "fallen", "at": 1},
+	{"id": &"long_ridden", "road": "capital", "at": 1},
+	{"id": &"gatecrasher", "road": "gates", "at": 10},
+	{"id": &"wayfarer", "road": "folk", "at": 30},
+	{"id": &"double_or_nothing", "road": "hoh", "at": 3},
+	{"id": &"ride_till_you_died", "road": "renown", "at": 3000},
 ]
 
 ## [b]Tourney Tryhard moved at M20[/b] (decided at planning): it meant 10 match wins against people
@@ -83,6 +91,8 @@ static func owns(id: StringName, sheet: StatSheet) -> bool:
 		if entry.has("kept") and TourneyRecord.feat(sheet, String(entry.kept)) > 0:
 			return true
 		return tourney_count(entry, sheet) >= int(entry.get("at", 1))
+	if entry.has("road"):
+		return RoadUnlocks.count(sheet, String(entry.road)) >= int(entry.get("at", 1))
 	return UnlockRules.met(sheet, entry.get("bucket", StatSheet.PEOPLE), entry.get("stat", &""),
 		int(entry.get("at", 0)), "title %s" % id)
 
@@ -111,6 +121,10 @@ static func requirement_of(id: StringName, sheet: StatSheet) -> String:
 		return ""
 	if entry.has("tourney"):
 		return tourney_requirement(entry, sheet)
+	if entry.has("road"):
+		var at := int(entry.get("at", 1))
+		return Lines.line("road_title_needs", String(entry.road), "%d/%d") % [
+			mini(RoadUnlocks.count(sheet, String(entry.road)), at), at]
 	var bucket: StringName = entry.get("bucket", StatSheet.PEOPLE)
 	var stat: StringName = entry.get("stat", &"")
 	return UnlockRules.requirement(UnlockRules.have(sheet, bucket, stat), int(entry.get("at", 0)), stat, bucket)

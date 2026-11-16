@@ -13,8 +13,10 @@ const FIELDS := ["runs", "furthest", "capital", "best"]
 ## they happen, so a fall-back or a quit never takes one back. "hoh" is the best Heads or Headshots
 ## streak and "renown" the best single run, both kept as bests; the rest are counts.
 const FEATS_KEY := "feats"
-const FEATS := ["gates", "rivals", "clean", "long", "ambushes", "games", "hoh", "fallen", "renown"]
-const BESTS := ["hoh", "renown"]
+const FEATS := ["gates", "rivals", "clean", "long", "ambushes", "games", "hoh", "fallen", "renown",
+	"folk"]
+## Kept as bests rather than counts: a streak, a run's renown, and the road folk met (for Wayfarer).
+const BESTS := ["hoh", "renown", "folk"]
 
 
 static func note_set_off(sheet: StatSheet, grade: StringName) -> void:
@@ -60,6 +62,15 @@ static func best_furthest(sheet: StatSheet) -> int:
 	for grade: StringName in RoadConfig.GRADES:
 		best = maxi(best, furthest(sheet, grade))
 	return best
+
+
+## The keys on the Shelf (M22): "key/drover" for each grade ridden to the capital.
+static func keys(sheet: StatSheet) -> PackedStringArray:
+	var out := PackedStringArray()
+	for grade: StringName in RoadConfig.GRADES:
+		if capitals(sheet, grade) > 0:
+			out.append("key/%s" % grade)
+	return out
 
 
 static func runs(sheet: StatSheet, grade: StringName = &"") -> int:

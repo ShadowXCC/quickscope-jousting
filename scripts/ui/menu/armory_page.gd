@@ -84,7 +84,8 @@ func _build_tab(name: String) -> void:
 		showcase.showing = name != "Record"
 		showcase.frame_on(ArmoryShowcase.Frame.WHOLE)
 		if name == "The Shelf":
-			showcase.show_shelf(TourneyRecord.cups(shown().stats) if shown() != null else PackedStringArray())
+			showcase.show_shelf(TourneyRecord.cups(shown().stats) + RoadRecord.keys(shown().stats) \
+				if shown() != null else PackedStringArray())
 		else:
 			showcase.hide_shelf()
 		# The profile's own rider, unless THE ROLL puts a knight on the stand (M19).
@@ -376,6 +377,18 @@ func _shelf_rows() -> void:
 			b.name = "Cup_" + key.replace("/", "_")
 			b.set_meta(&"cup", key)
 			add_row(b)
+	# The Long Road's keys (M22): one a grade ridden to the capital.
+	add_heading(Lines.title("long_road"))
+	for grade: StringName in RoadConfig.GRADES:
+		var key := "key/%s" % grade
+		var rode := RoadRecord.capitals(sheet, grade)
+		var line := Lines.line("road", "shelf_key", "The key · ridden %d") % rode if rode > 0 \
+			else Lines.line("road", "shelf_no_key", "Not yet ridden to the capital")
+		var b := UiKit.button("%s — %s" % [RoadConfig.grade_name(grade), line], func() -> void: pass,
+			Lines.line("road", "shelf_key_help", "The key to the capital"))
+		b.name = "Key_" + String(grade)
+		b.set_meta(&"cup", key)
+		add_row(b)
 
 
 static func _placing_word(placing: int, size: int) -> String:
