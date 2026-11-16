@@ -35,6 +35,8 @@ var _only := ""
 var _save := ""
 var _tick := 0
 var _scoped := 0.0
+## A probe, not the check: the road mode's worlds without their road (M21), to see what it costs.
+var _plain := false
 
 
 func _ready() -> void:
@@ -43,6 +45,8 @@ func _ready() -> void:
 			_mode = arg.split("=", true, 1)[1]
 		elif arg.begins_with("--only="):
 			_only = arg.split("=", true, 1)[1]
+		elif arg == "--plain":
+			_plain = true
 		elif arg.begins_with("--save="):
 			_save = arg.split("=", true, 1)[1]
 			DirAccess.make_dir_recursive_absolute(_save)
@@ -325,14 +329,15 @@ func _road_read() -> void:
 	var index := 0
 	var count := 0
 	for season: StringName in Road.SEASONS:
-		var kinds: Array[StringName] = [&"clear", &"snow"] if season == &"winter" \
-			else [&"clear", &"rain", &"storm"]
+		var kinds: Array[StringName] = [&"clear", &"rain", &"storm"]
+		if season == &"winter":
+			kinds = [&"clear", &"snow"]
 		for h: float in Road.JOUST_HOURS:
 			for kind: StringName in kinds:
 				var pick := _pick(kind, &"noon", index, 1.0, h)
 				index += 1
 				pick.season = season
-				pick.road = true
+				pick.road = not _plain
 				var name := "%s-%05.2f-%s" % [season, h, kind]
 				if _only != "" and not name.contains(_only):
 					continue

@@ -109,3 +109,16 @@ func test_the_range_is_always_named() -> void:
 	for metres: float in [0.0, 96.0, 311.4, 500.0]:
 		assert_str(Herald.kill_line(_shot(0.0, Hitboxes.ZONE_TORSO, metres), tuning,
 			false, false)).contains("%.0f m" % metres)
+
+
+func test_a_long_road_stop_is_called_for_what_it_is() -> void:
+	# M21 (docs/UI_FLOW.md §4.12): the stop's call, then the knight call follows.
+	assert_str(Herald.road_line("road_block", "SER N0SC0PE", "")).is_equal("SER N0SC0PE BLOCKS THE ROAD")
+	assert_str(Herald.road_line("road_offer", "SER N0SC0PE", "")).is_equal("SER N0SC0PE ACCEPTS")
+	assert_str(Herald.road_line("road_gate", "SER N0SC0PE", "Ashvale")) \
+		.is_equal("THE GATE OF ASHVALE — SER N0SC0PE")
+	assert_str(Herald.road_line("road_capital", "SER N0SC0PE", "")) \
+		.is_equal("THE KING'S CHAMPION — SER N0SC0PE")
+	assert_str(Herald.road_line("road_rival", "SER N0SC0PE", "")).is_equal("SER N0SC0PE AGAIN")
+	# A call the rules carry from a tourney is not a road's.
+	assert_bool(MatchRules.ROAD_CALLS.has("sf")).is_false()

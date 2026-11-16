@@ -1,5 +1,56 @@
 # Changes
 
+## 0.21.0 - M21, the Long Road: the road (2026-11-16)
+
+Ride Alone's THE LONG ROAD goes live: "Ride till you die'd". It is a long roguelike road of jousts
+to the capital and the King's Champion, then a ride-on with no checkpoints. STORY takes its place
+as the locked tile. The purse (crowns, gear, items, events and games) is M22; until then those
+stops are on the map and shut. Asked as 21 questions in six rounds.
+
+**The road**
+- Seven stretches of six to eight stops, each ending at a gate's boss (best of 5) and a town. The
+  seventh ends at the capital. A fork every two or three stops, now and then three ways.
+- Jousts best of 3, road folk skirmishes best of 1, offers a tier harder for more renown. A gate
+  and the capital cannot be ridden past.
+- Four grades: Pilgrim's Way, Drover's Road (default), Knight's Road, King's Highway. The ramp
+  blends; Champions come at stretch 6, 4, 3 or 2 by grade.
+- Knights' styles phase in: Rushers first, all four from stretch 4. The 30 road folk ride plain.
+- A rival: the first knight to beat you that you ride past comes back a stretch or two on, a
+  tier up.
+- About four hours a stop; Day 9 or so at the capital. Two stretches a season, from summer to a
+  spring capital. Weather moves in fronts. The lands drift from one to the next.
+
+**Lives and condition**
+- Lives: 3 (cap 9) in 1v1, 5 (cap 12) in 2v2. Every death costs one.
+- Wounds and a lame horse carry from round to round and joust to joust. A death freshens the
+  fallen rider and their horse. An opponent's wounds end with their joust.
+- Out of lives: back to the last town as you reached it, while fall-backs last (one to start).
+  Out of lives before the first town ends the run.
+- An inn mends you and sleeps you to dawn, free until M22.
+- YIELD spends a life; SAVE & QUIT restarts the joust at 0-0 on RESUME. Saved after every stop.
+
+**The world**
+- The road is drawn beside the lists, moved out past the stands to x 45-51 m.
+- Autumn: turned and bare broadleaf trees, stubble. Spring: fresh green and pale blossom. Snow
+  lies all winter. All of it under the scenery's ceiling (worst 0.333 of 0.35).
+- A gate's town and the capital are walled places in view of the lists, built from two new
+  generated parts (a wall and a tower). The capital stands on a hill.
+- The crowd: none in the wilds, a few at a village, a full stand at a gate and the capital, more
+  as your renown grows.
+
+**Pages**
+- Setup, the parchment map, a stop, a loss, a town, fallen, the capital and its ceremony, your
+  road and the epitaph, the spoils. The ride between stops: 5 s down the road, any press skips.
+- In a 2v2 the partner is a knight who climbs a tier a town, or the couch. At a town the couch
+  pair can swap, hand the seat to the knight, or take it back.
+- The herald calls each stop. The HUD shows lives. THE ROLL lists the road folk.
+- A road record per grade; progression.json is version 5, with version 4 kept as .v4.
+
+**Checks**
+- New: `tools/road_check.sh` (M21's done-when), `tools/road_shots.sh` (33 pictures, looked at),
+  `tools/road_report.tscn`, a road mode in the weather check, a road arm in `perf_check` and
+  `deck_check`. `menu_check` walks the tile, the setup, the map and SAVE & QUIT.
+
 ## 0.20.2 - five rounds a pass (2026-11-15)
 
 The base supply goes from three rounds a pass to five, game-wide, as

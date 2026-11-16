@@ -375,7 +375,7 @@ func _take_seat_with(devices: Array) -> void:
 	print("[road] second seat: couch · riding again with %d devices" % devices.size())
 	relaunch = run
 	MenuMemory.last_devices = devices
-	_leave()
+	_leave(true)
 
 
 func _open_capital() -> void:
@@ -734,10 +734,12 @@ func save_and_quit() -> void:
 	_leave()
 
 
-func _leave() -> void:
+## Back to the menus. [param relaunching] (a second player took the seat): to the menus even under
+## a harness, which rides the arena again from there.
+func _leave(relaunching := false) -> void:
 	_restore_seats()
 	active = false
-	if pilot != "" or autoride != "":
+	if (pilot != "" or autoride != "") and not relaunching:
 		_harness_over()
 		return
 	MenuMemory.leave_from(PackedStringArray(["ride_alone"]), "LongRoad")

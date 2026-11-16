@@ -33,6 +33,7 @@ func _build() -> void:
 	go.name = "Go"
 	go.set_meta(&"big", true)
 	add_action(go)
+	say(RoadConfig.grade_help(config.grade))
 
 
 func _setup_rows() -> void:
@@ -80,7 +81,7 @@ func _setup_rows() -> void:
 
 
 func _partner_items() -> Array:
-	var out := [[RoadConfig.PARTNER_ROLLED, "Rolled — a knight from the road"]]
+	var out := [[RoadConfig.PARTNER_ROLLED, "A rolled knight"]]
 	if Roster.has(config.partner):
 		out.append([config.partner, Roster.name_of(config.partner)])
 	out.append(["choose", Lines.label("choose_knight")[0]])

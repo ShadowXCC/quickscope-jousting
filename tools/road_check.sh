@@ -312,6 +312,10 @@ else
 		--mode=road --no-discord >"$OUT/read.log" 2>&1
 	grep -E "^WEATHER (read road|FAIL)" "$OUT/read.log" | sed 's/^WEATHER /   /'
 	grep -q "^WEATHER done" "$OUT/read.log" || bad "the read did not finish; see $OUT/read.log"
+	# A script error ends the read early and still says done: the count is what says it measured.
+	grep -qE "SCRIPT ERROR|Parse Error" "$OUT/read.log" && bad "the read hit a script error; see $OUT/read.log"
+	n="$(grep -m1 "^WEATHER read road combinations=" "$OUT/read.log" | sed 's/.*combinations=\([0-9]*\).*/\1/')"
+	[[ "${n:-0}" -ge 80 ]] || bad "the read measured ${n:-0} combinations, not all 88"
 	p="$(grep -m1 "^WEATHER problems=" "$OUT/read.log" | cut -d= -f2)"
 	[[ -z "$p" || "$p" == "0" ]] || problems=$((problems + p))
 fi

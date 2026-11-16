@@ -131,7 +131,9 @@ func _end() -> void:
 	if _ended:
 		return
 	_ended = true
-	var views: Array[PlayerView] = director.split.views() if director.split != null else []
+	var views: Array[PlayerView] = []
+	if director.split != null:
+		views = director.split.views()
 	for i in views.size():
 		views[i].give_back(_cameras[i] if i < _cameras.size() else null)
 		if views[i].hud() != null:
