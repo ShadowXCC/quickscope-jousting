@@ -133,6 +133,14 @@ verdict="$(tools/road_check.sh 2>&1 | tail -1 | grep -E "road check: (PASS|FAIL)
 echo "$verdict"
 [[ "$verdict" == *PASS* ]] || failed+=("road check")
 
+step "M22 purse check: every piece of gear in the sim, the house's edge, a stretch with the purse"
+# v0.22.0. About half an hour: the edges over 10,000 plays, one code's purse in two processes, the
+# gear and the purse as arithmetic, every piece of gear in the live sim, a piloted stretch with a
+# joining knight, a den, a wager and a gate's spoils, the unlocks read back, and two kits.
+verdict="$(tools/purse_check.sh 2>&1 | tail -1 | grep -E "purse check: (PASS|FAIL)")"
+echo "$verdict"
+[[ "$verdict" == *PASS* ]] || failed+=("purse check")
+
 step "M13 ground check: the ground is generated, placed, desaturated and bare"
 # M13's done-when, for the half a harness can answer. The other half is a
 # picture: tools/ground_shots.sh. It runs before the forge check because what it

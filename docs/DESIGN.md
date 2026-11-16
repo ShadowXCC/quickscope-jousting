@@ -1997,7 +1997,7 @@ M21 builds the road. M22 builds the purse.
 - **The Buckler is up only while unscoped.** It is a round plate on the off arm, covering the chest toward the opponent, lowered while scoped. It stops one shot a round. Quickscoping keeps you covered and hardscoping leaves you bare (TODO.md's "punish hardscopers").
 - **\* Perks are the gear, plus three for bosses only:** Iron will, Twin chamber (+2 rounds a pass) and Warhorse (horse hits do not slow it).
   - Iron will was offered as "a Second wind", but on a bot that saves nothing, because a bot has no lives.
-  - So it is built as a Remount of their own: once a joust, a boss knocked from the saddle climbs back on three seconds later, in the same round.
+  - So it is built as the boss catching a second wind in the saddle: once a joust, a hit that would kill them only wounds them. It was first planned as a Remount of their own, but a primary climbing back on mid-round would hand the rifle back and forth in a 2v2; a wound behaves the same in both.
 - **Four curses:**
 
   | Curse | What it does |
@@ -2058,6 +2058,97 @@ M21 builds the road. M22 builds the purse.
   - A code rides the road, and the kit is the rider's own pick at setup.
   - M21's kit row stays in the code, always Plain, so every code reads the same road.
 - **Gear is drawn.** The Buckler, the Great helm and the Breastplate are Forge parts on the figure, for you and for a bot that carries one.
+
+**Built at v0.22.0 (2026-11-16).** Where the build filled the plan in:
+- **Gear in the sim is `scripts/sim/gear.gd`.** A chair's ids travel in `MatchRules.gear` (target -> ids) and a horse's in `horse_gear` (lane -> ids), beside `remounts` and `dressings` (target -> count). Every one is left out of the rules' dictionary while empty, so every other mode's rules, digests and wire are unchanged. Each peer turns the ids into a `Gear.Mods`, and the rifle, the rider, the horse and `Damage` take it as an argument (`Rifle.bolt_ticks`, `total_sway_scale`, `in_snap_window`; `RiderTuning.speed_scale`). Nothing writes the tuning.
+
+  | Piece | What it is, in numbers |
+  |---|---|
+  | Bigger chamber, Glass cannon, Twin chamber | +1, +1, +2 rounds a pass, to the cap of 7. Under the drips the extra is handed over at the pass start |
+  | Quick bolt, Rusted bolt | The bolt ×0.75, ×1.25 |
+  | Steady hands, Palsy, Saint's finger | Sway ×0.75 (and a wound adds half its +60%), ×1.4, ×0.9 |
+  | Hair trigger, Long glass | The snap window's edges −20/+40 ms, +15/−25 ms. Long glass also eases sway to ×0.6 on a pass of 380 m or more, and to none at 200 m |
+  | Destrier, Courser, Warhorse, Lucky horseshoe | Top speed ×1.05 with each hit costing ×0.6; ×1.10 with each hit ×2; hits cost nothing; each hit ×0.9 |
+  | Heavy plate | The horse ×0.9 while its wearer drives |
+  | Remount | Back on 3 s after the fall |
+- **Gear that turns a hit is an outcome of its own** (`Damage.OUTCOME_HELM`, `_BREASTPLATE`, `_HEAVY`, `_IRON_WILL`), so every peer applies the same change to the same guard.
+  - The order is the decision: the helm takes a headshot first. On the torso the Breastplate, then Heavy plate, graze before Glass cannon can kill. Iron will holds whatever still would.
+  - The guards are spent by tick (`Rider.helm_tick` and the rest) and reset at round 1, so they last a joust; Heavy plate's resets each round.
+- **A Remount is three ticks on the rider**: the fall, the climb back on, and any second fall. `is_alive_at`, `wounds_at` and `shield_intact_at` read them, so a rewind asks about the right body.
+  - It is derived on every peer from the kill and the rules, and only lands while the primary rides on. A team wiped while its second was still getting up stays wiped.
+  - The migration snapshot carries the ticks and the counts, but only when one happened, so an M21 snapshot reads as it did.
+  - The killcam's ghost takes them through `Killcam.mark_seat`, which makes the killing shot the second fall rather than overwriting the first.
+- **The Buckler is a 0.54 m plate, 0.40 m in front of the chest at 2.32 m**, swung by the aim's yaw through ±60° (`Hitboxes.buckler_plate`). It is up while the rifle is in hand and the scope is down; the hitbox history records that at every tick, so the rewind agrees. It is drawn in the plate's lighter lane colour.
+- **The data is `scripts/road/`.** `RoadGoods` is the table and the prices; `RoadPurse` the economy; `RoadPack` the run's crowns, gear, items, trinkets, curses, kit and pool; and `RoadEvents`, `RoadGames` and `RoadUnlocks`. `RoadRun` is version 2 and reads a version 1 run (M21) on with Plain's purse. The pack is in every town's snapshot, so a fall-back puts the crowns and the gear back too.
+- **The economy:**
+
+  | | Crowns |
+  |---|---|
+  | A win, Page to Champion | 20, 30, 40, 55, 75, 100 |
+  | By stop | Skirmish ×0.6, offer ×1.5, gate ×2 + 60, rival ×2 + 40, the King's Champion ×2 + 300 |
+  | Style, to whoever fired | Headshot 5, no-scope 10, quickscope 4, long kill 5 |
+  | A clean win | 15 |
+  | A couch second's assist | A quarter of their primary's style while they are up, and 10 a plate |
+  | Setting off (Plain) | 40 |
+  | A life at the inn, a curse lifted | 120, 80 |
+  | Stakes | 5 to 25 + 15 a stretch (150 at most), three plays a visit |
+
+  Prices rise 8% a stretch, and a merchant's are ×1.3. A Knight pilot reached the first town having earned about 300 crowns in five jousts, a den and a wager.
+- **Shops:** a smith shows four of the rider's gear and items, a stable three of the horse's and the road's, and a merchant four of anything. Stock comes from the road's seed and the run's pool, and rolls again for each Lucky charm. A piece is bought once a place, a new horse replaces the old, and a Pardon is a fall-back at once. A boss's spoils come after a gate and after the rival.
+- **Perks:**
+  - A gate boss and the rival carry one from the bosses' list, and the King's Champion two.
+  - From stretch 4 an ordinary knight carries one 15% of the time, plus 5% a stretch.
+  - Past the capital, 40% plus 10% a stretch carry one and some carry two. Marked gives everyone one.
+  - A 1v1 run's ride-on jousts are two against one up to 40% of the time.
+  - A road folk's skirmish carries none.
+- **Events** are weighted per stop and fixed the first time a stop is reached. A rival's challenge needs a rival, a joining knight a 1v1 run, and an ambush stretch 2 or later.
+  - An event's joust is a bout: a stop of its own (`Road.BOUT`) keyed under the event, so a fall-back meets the same one.
+  - An unattended run takes the passive choice at a card and rides past a den and a boss's spoils, unless a harness says otherwise. So M21's road check measures what it always did.
+- **The games' house edges, measured over 10,000 plays** (`tools/purse_check.sh`):
+
+  | Game | Edge |
+  |---|---|
+  | Crown & Scope | About 4%. Three of a kind pays 10 to 1 |
+  | Rota Fortunae | About 5% on a stake of the whole purse, steeper on a heavier one. LOSE IT ALL is one wedge in twenty |
+  | Thimblerig | About 6% against an eye right six times in ten. He palms the round 12% of the time at the least stake and 30% at the cap |
+  | The Reliquary | About 4-7% at every stretch, counting an item or a trinket at what a shop would ask. The box costs 75 and rises with prices |
+  | Heads or Headshots | Fair: 50.5% heads |
+
+  The dealer refuses a last life.
+- **Unlocks**, read off the road record's new feats (`sheet.road["feats"]`):
+
+  | Unlock | Earned by |
+  |---|---|
+  | The Marksman kit | The first town |
+  | Remount | The second town |
+  | Great helm | A gate boss beaten |
+  | Glass cannon | Three clean wins |
+  | The Pilgrim kit | The third town |
+  | Heavy plate | The rival beaten |
+  | Courser | The fourth town |
+  | Long glass | A kill from 450 m |
+  | Blood money | An ambush survived |
+  | The Gambler kit | Five games won |
+  | LEGENDARY relics | The fifth town |
+  | The Pauper kit | The capital |
+
+  A town counts the moment it is reached. The feats need no new version: `progression.json` stays at 5.
+- **The road folk are locked from v0.22.0**, as the roster was at M20 (decided at Start M21: "provisional until M22"). `tools/gen_roadfolk.gd` must never write different folk.
+- **The art:** `great_helm`, `breastplate` (and `breastplate_crouched`) and `buckler` in `figures/`, and `road/key.tres`, all regenerated byte for byte by `forge_check`. The Breastplate is painted a shade lighter than the cuirass, and the Buckler in the plate's colour. The key stands at the end of each Shelf row, one a road grade, and rises in the capital's ceremony.
+- **What riding it and the shots found**, none of it visible to a unit test as first written:
+  - an unattended den or boss's spoils played once and never moved on;
+  - a bout's herald line named nobody;
+  - a second player taking a joined knight's seat relaunched the arena 1v1;
+  - a town reached only counted when the run ended;
+  - the killcam overwrote a remounted rider's first fall;
+  - Back on the pack did nothing;
+  - the Buckler and the Breastplate vanished into the body's colour;
+  - PLAY sat below the table, off the screen;
+  - the wheel's words were cut;
+  - the headshot's ring spilled off the felt;
+  - the horseshoe read as a C.
+
+  The Reliquary's first odds kept 26% at half-value and swung from −13% to 32% across stretches. A box priced and stocked with inflation holds about 5% everywhere.
 
 ---
 
@@ -2159,7 +2250,11 @@ scripts/
                                 #   slots, and the tokens that outlive a peer
                                 #   id (M5, rebuilt for M9)
     spyglass.gd                 # the second's range and lead readout. Added in M5
-    damage.gd                   # wound model
+    damage.gd                   # wound model; from M22 the gear's outcomes (helm,
+                                #   breastplate, heavy plate, iron will)
+    gear.gd                     # M22: the Long Road's gear, perks, curses and trinkets
+                                #   as Gear.Mods - arguments to the rifle, rider, horse
+                                #   and damage maths, never writes to the tuning
     hitboxes.gd                 # zone definitions
   ai/
     bot_rider.gd                # what fills a chair nobody is in: rides, and in M7
@@ -2266,6 +2361,11 @@ scripts/
     tourney/                    # M20: TourneySetupPage (three tabs), the draw,
                                 #   BracketView and its page, your road, the
                                 #   spoils, TourneyCeremony and its CeremonyRig
+    road/                       # M21: setup, the map and its parchment view, a stop,
+                                #   a town, the choice, fallen, the capital and its
+                                #   ceremony, the end, the spoils, the ride. M22: the
+                                #   shop, the inn, an event's card, the den's game and
+                                #   its animated table, a boss's spoils, the pack
     pause_menu.gd               # v0.13.1: the menu over a pass. Decides
                                 #   nothing - it collects a choice and emits
                                 #   it. PROCESS_MODE_ALWAYS, because offline the
@@ -2336,6 +2436,11 @@ scripts/
                                 #   endless mode can use it without a match -
                                 #   WorldPick, LandscapeParams, and from M18
                                 #   Atmosphere (the clock) and Lightning
+  road/                         # M21: data only, no nodes - RoadConfig, RoadCode, Road,
+                                #   RoadRun, RoadStore. M22: RoadGoods (the table and
+                                #   prices), RoadPurse (the economy), RoadPack (what a
+                                #   run carries), RoadEvents, RoadGames, RoadUnlocks.
+                                #   The director is scripts/arena/road_director.gd
   tourney/                      # M20: data only, no nodes - TourneyConfig,
                                 #   TourneyCode, TourneyOdds, DayPlan, Venue and
                                 #   Tourney (the draw, the bracket, the rolls,

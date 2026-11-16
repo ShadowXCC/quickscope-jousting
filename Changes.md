@@ -1,5 +1,62 @@
 # Changes
 
+## 0.22.0 - M22, the Long Road: the purse (2026-11-16)
+
+The Long Road gets its purse: crowns, shops, gear, items, events, games of chance, perks on the
+bosses, and roguelite kits and unlocks. The stops M21 left shut are open. Asked as 19 questions
+in five rounds.
+
+**Crowns**
+- Earned by wins (more for a higher tier, a gate, the rival and the King's Champion), style kills
+  and clean wins, the events and the den. On the couch each person has their own purse.
+- About a piece of gear a town: some 300 crowns by the first town, gear 140-240, items 50-150, a
+  life at the inn 120, a Pardon 300. Prices rise 8% a stretch.
+- The Reckoning says what each joust paid.
+
+**Gear, items, curses, trinkets**
+- Ten pieces of gear, one of each for the run: Bigger chamber, Quick bolt, Steady hands, Hair
+  trigger, Breastplate, Great helm, Destrier, Buckler and Range-finder (1v1), Scout's report.
+- Five catches: Glass cannon, Courser, Blood money, Long glass, Heavy plate.
+- Nine items in a pack, firing on their own: Mend, Farrier, Extra life, Field dressing, Second
+  wind, Remount, Pardon. Bribe and Lucky charm are buttons where they apply. The pack holds any back.
+- Remount: a fallen second is back on three seconds later, fresh, with a whole plate; the death
+  still costs a life. The killcam replays it.
+- The Buckler is a plate across the chest, up only while your scope is down.
+- Four curses (Palsy, Rusted bolt, Marked, Lean purse) lifted at an inn or a shrine; ten trinkets
+  from the Reliquary, three of them LEGENDARY.
+- The Great helm, the Breastplate and the Buckler are drawn on whoever carries them.
+
+**The road's stops**
+- The smith, the stable, the inn and the tavern in every town; merchants on the road; a boss's
+  spoils, one of three, after a gate or your rival.
+- Nine events, each a card: a shrine, a toll bridge, a wager, an ambush (two to a horse; a perked
+  pair in 2v2), a trick-shot range, a village tourney, a roadside find, your rival's challenge,
+  and a knight who seeks to join a 1v1 run (or a second player takes that seat).
+- Five games: Crown & Scope, Rota Fortunae (LOSE IT ALL takes the purse), Thimblerig (watch the
+  cups; he cheats more for more), the Reliquary, Heads or Headshots (a fair coin for a life; never
+  your last). The house keeps 4-7%.
+
+**Bosses carry perks**
+- Gate bosses and your rival one, the King's Champion two, from the gear and three of their own
+  (Iron will, Twin chamber, Warhorse). The odd knight from stretch 4; more in the ride-on, where a
+  1v1 run also meets two to a horse.
+
+**Kits and unlocks**
+- Kits: Marksman, Pilgrim, Pauper, Gambler, unlocked by towns, the capital and games won. The kit
+  is yours, not the code's.
+- The catches, the Great helm, Remount and the LEGENDARY relics unlock through towns, bosses and
+  feats, and join the next road.
+- Eight camos, a horse and a rifle a grade ridden to the capital; seven titles (Roadworn, Die'd,
+  Long-Ridden, Gatecrasher, Wayfarer, Double or Nothing, Ride Till You Die'd); and the key to the
+  capital on the Shelf, in the grade's metal, which also rises in the ceremony.
+
+**Checks**
+- New: `tools/purse_check.sh` (M22's done-when), `tools/purse_shots.sh` (37 pictures, looked at),
+  `tests/net/purse_check.tscn` (the gear in the live sim), `tests/sim/gear_test.gd`,
+  `tests/sim/purse_test.gd`. `tools/forge_shots.sh` takes `GEAR=` and `SOLO=`, and `KEY=1`.
+- A saved M21 run reads on. `progression.json` stays at version 5.
+- The 30 road folk are locked, as the 128 knights were at M20.
+
 ## 0.21.0 - M21, the Long Road: the road (2026-11-16)
 
 Ride Alone's THE LONG ROAD goes live: "Ride till you die'd". It is a long roguelike road of jousts
