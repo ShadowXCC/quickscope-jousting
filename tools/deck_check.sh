@@ -88,6 +88,7 @@ ARMS=(
 	"two-views-storm|0|${TWO[*]} ${STORM[*]}"
 	"two-views-storm-reduced|0|${TWO[*]} ${STORM[*]} --weather-fx=reduced"
 	"two-views-tourney|0|${TWO[*]} ${STORM[*]} --crowd=final"
+	"one-view-road|0|${ONE[*]} --road=2232-8WVR-937J --road-at=6.last --road-pilot=champion --ready"
 	"one-view-shipped|60|${ONE[*]} ${NOON[*]} --profile-shipped"
 	"two-views-shipped|60|${TWO[*]} ${NOON[*]} --profile-shipped"
 	"menu-shipped|60|MENU --profile-shipped"

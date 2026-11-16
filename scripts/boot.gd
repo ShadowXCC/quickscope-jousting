@@ -105,11 +105,14 @@ class_name Boot
 ##   --road-autoride=TIER    harness: plain bots of TIER ride the people's own chairs
 ##   --road-yield=N          harness: YIELD a few seconds into joust N
 ##   --road-swap             harness: swap the couch pair at the first town
+##   --road-take-seat        harness: the first pad takes the knight's seat at the first town
 ##   --road-lives=N          harness: a fresh run sets off with N lives
 ##   --road-stop-towns=N     harness: stop once N towns are reached
 ##   --road-option=N         harness: which way an unattended map rides at a fork
 ##   --road-carry=W,H        harness: a fresh run sets off with W wounds and H horse hits
 ##   --road-set-lives=N      harness: a resumed run, and its last town, have N lives
+##   --road-at=S.I           harness: a fresh run sets off at stretch S, step I (0-based; I may be
+##                           "last", the gate or the capital)
 ##
 ## And the handover M9's done-when kills a host mid-round to see. Four peers on
 ## one machine cannot all listen on one port, so a successor is told which one is
@@ -596,6 +599,9 @@ func _start_road_flag() -> bool:
 			push_error("[boot] --road=%s does not read as a code" % _road_flag)
 		else:
 			run = RoadRun.start(r)
+			if RoadDirector.start_at != "":
+				var at := RoadDirector.start_at.split(".")
+				run.place_at(at[0].to_int(), -1 if at.size() < 2 or at[1] == "last" else at[1].to_int())
 			run.profiles.append(_store.seated(0).id)
 			if run.people() > 1:
 				run.profiles.append(_store.seated(1).id)
@@ -816,6 +822,8 @@ func _parse_args() -> String:
 			RoadDirector.act_yield = int(arg.split("=", true, 1)[1])
 		elif arg == "--road-swap":
 			RoadDirector.act_swap = true
+		elif arg == "--road-take-seat":
+			RoadDirector.act_take_seat = true
 		elif arg.begins_with("--road-lives="):
 			RoadDirector.start_lives = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--road-stop-towns="):
@@ -823,6 +831,8 @@ func _parse_args() -> String:
 		elif arg.begins_with("--road-carry="):
 			var carry := arg.split("=", true, 1)[1].split(",")
 			RoadDirector.start_carry = [int(carry[0]), int(carry[1]) if carry.size() > 1 else 0]
+		elif arg.begins_with("--road-at="):
+			RoadDirector.start_at = arg.split("=", true, 1)[1].strip_edges()
 		elif arg.begins_with("--road-set-lives="):
 			RoadDirector.set_lives = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--road-option="):

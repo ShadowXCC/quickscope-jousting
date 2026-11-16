@@ -105,6 +105,20 @@ static func start(p_road: Road) -> RoadRun:
 	return run
 
 
+## Harness only (tools/road_shots.sh, tools/perf_check.sh): put a fresh run at stretch [param s],
+## step [param i] (-1 for its last: the gate, or the capital), as if ridden there - its towns
+## reached, the morning of a day further on, and who rides there named.
+func place_at(s: int, i: int) -> void:
+	stretch = maxi(0, s)
+	step = clampi(i if i >= 0 else current().steps.size() - 1, 0, current().steps.size() - 1)
+	towns_reached = mini(stretch, Road.STRETCHES - 1)
+	time = float(stretch + 1) * 24.0 + Road.DAWN
+	assigned.clear()
+	here = ""
+	phase = "map"
+	reveal()
+
+
 # --- Where and when ---
 
 func day() -> int:
@@ -320,9 +334,15 @@ func lineup() -> Array[int]:
 func targets() -> Array[int]:
 	var primary := Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_PRIMARY)
 	var second := Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_SECOND)
-	if people() == 1:
-		return [primary]
-	return [second, primary] if swapped else [primary, second]
+	# Built typed: a conditional's array literal is untyped, and the sim's seat_locals refused it
+	# (found riding road_check's couch section).
+	var out: Array[int] = [primary]
+	if people() > 1:
+		if swapped:
+			out.push_front(second)
+		else:
+			out.append(second)
+	return out
 
 
 # --- Riding it ---

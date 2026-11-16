@@ -417,6 +417,8 @@ func test_the_couch_pair_can_swap_chairs() -> void:
 	assert_array(run.targets()).contains_exactly([primary, second])
 	run.swapped = true
 	assert_array(run.targets()).contains_exactly([second, primary])
+	# Typed, or MatchSim.seat_locals refuses it at run time (found riding road_check's couch).
+	assert_int(run.targets().get_typed_builtin()).is_equal(TYPE_INT)
 	run.seat = "knight"
 	assert_int(run.people()).is_equal(1)
 	var stop := run.choose(0)

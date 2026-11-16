@@ -44,7 +44,7 @@ func _draw() -> void:
 	if run == null:
 		return
 	var whole := size
-	var margin := maxf(float(UiKit.px(14)), whole.x * 0.06)
+	var margin := maxf(float(UiKit.px(10)), minf(whole.x, whole.y) * 0.05)
 	_margins(whole, margin)
 	var inner := Rect2(Vector2(margin, margin), whole - Vector2(margin, margin) * 2.0)
 	draw_rect(inner, PAPER)
@@ -52,11 +52,11 @@ func _draw() -> void:
 	var st := run.current()
 	var steps := st.steps.size()
 	var rows := steps + (0 if st.is_ride_on() else 1)
-	var top := inner.position.y + float(UiKit.px(34))
-	var bottom := inner.end.y - float(UiKit.px(28))
+	var top := inner.position.y + float(UiKit.px(30))
+	var bottom := inner.end.y - float(UiKit.px(22))
 	var step_h := (bottom - top) / float(maxi(1, rows - 1))
 	var mid := inner.get_center().x
-	var sway := inner.size.x * 0.16
+	var sway := minf(inner.size.x * 0.07, float(UiKit.px(60)))
 	_positions.clear()
 	# Where each step stands: bottom first, the road winding as it climbs.
 	var centres: Array[Vector2] = []
@@ -64,7 +64,7 @@ func _draw() -> void:
 		var y := bottom - step_h * float(i)
 		var x := mid + sin(float(i) * 1.35 + float(run.road.seed % 7)) * sway
 		centres.append(Vector2(x, y))
-	var spread := minf(inner.size.x * 0.24, float(UiKit.px(120)))
+	var spread := minf(inner.size.x * 0.16, float(UiKit.px(90)))
 	var places: Array = []
 	for i in steps:
 		var options := run.options_at(run.stretch, i)
@@ -81,7 +81,7 @@ func _draw() -> void:
 			for b: Vector2 in to:
 				var ridden := i < run.step
 				_road_line(a, b, RIDDEN if ridden else ROAD)
-	var radius := clampf(step_h * 0.30, float(UiKit.px(9)), float(UiKit.px(20)))
+	var radius := clampf(step_h * 0.34, float(UiKit.px(8)), float(UiKit.px(18)))
 	var font := UiKit.gamer()
 	var small := maxi(8, UiKit.px(11))
 	for i in steps:
@@ -96,9 +96,11 @@ func _draw() -> void:
 			_glyph(at, radius, stop, behind, chosen == o)
 			if i == run.step and (run.here == "" and o == focused or stop.key == run.here):
 				draw_arc(at, radius + float(UiKit.px(4)), 0.0, TAU, 32, UiKit.NEON, float(UiKit.px(3)))
-			if now or (i == run.step + 1 and run.here == ""):
-				_caption(at + Vector2(radius + float(UiKit.px(6)), float(small) * 0.35), stop, font, small,
-					i == run.step)
+			# Who rides: the focused stop's, and the next step's when it does not fork.
+			var focused_here := i == run.step and (run.here == "" and o == focused or stop.key == run.here)
+			var next_single := i == run.step + 1 and options.size() == 1 and run.here == ""
+			if focused_here or next_single:
+				_caption(at, radius, inner, stop, font, small, focused_here)
 	if not st.is_ride_on():
 		var town_at: Vector2 = centres[rows - 1]
 		_town(town_at, radius * 1.3)
@@ -238,10 +240,20 @@ func _banner(at: Vector2, r: float) -> void:
 		MountView.colour_of(RailsPath.LANE_A))
 
 
-func _caption(at: Vector2, stop: Road.Stop, font: Font, px: int, now: bool) -> void:
+## A stop's caption beside its glyph: to its right, or to its left where the right would run off the
+## parchment (the first shots ran names off its edge).
+func _caption(at: Vector2, r: float, inner: Rect2, stop: Road.Stop, font: Font, px: int,
+		now: bool) -> void:
 	var text := RoadPage.kind_word(stop.kind)
 	var ids := run.opponents(stop.key)
 	if stop.is_joust() and not ids.is_empty():
 		text = "%s · %s" % [RoadPage.who_all(ids), RoadPage.tier_line(stop)]
-	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiKit.px(2), PAPER)
-	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, INK if now else FADED)
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var gap := r + float(UiKit.px(6))
+	var x := at.x + gap
+	if x + w > inner.end.x - float(UiKit.px(6)):
+		x = at.x - gap - w
+	x = maxf(x, inner.position.x + float(UiKit.px(4)))
+	var where := Vector2(x, at.y + float(px) * 0.35)
+	draw_string_outline(font, where, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiKit.px(3), PAPER)
+	draw_string(font, where, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, INK if now else FADED)

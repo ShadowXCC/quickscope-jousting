@@ -33,3 +33,7 @@ func _announce() -> void:
 			var won := body.get_node_or_null("Spoil%d" % i) as Control
 			if won != null:
 				s.fx.flash(won)
+
+
+func back() -> void:
+	press_on()

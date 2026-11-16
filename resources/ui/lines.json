@@ -569,7 +569,8 @@
 		"needs_second": "This road has a second player. Claim a device to ride on.",
 		"code_set": "Riding code %s: the rows are the code's.",
 		"discord_map": "The Long Road · Day %d, %s",
-		"discord_ride": "The Long Road · Day %d · %s"
+		"discord_ride": "The Long Road · Day %d · %s",
+		"roll_folk": "The road folk · %d of %d met"
 	},
 
 	"tourney_grades": {

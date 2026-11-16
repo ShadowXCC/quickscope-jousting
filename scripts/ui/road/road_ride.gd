@@ -62,8 +62,11 @@ func stage(p_director: RoadDirector) -> void:
 		_cameras.append(cam)
 		if view.hud() != null:
 			view.hud().visible = false
+		if view.scope() != null:
+			view.scope().visible = false
 	if director.screen != null:
 		director.screen.quiet = true
+	_overlay(true)
 	_place(0.0)
 	print("[road] the ride · %d points" % _points.size())
 
@@ -91,13 +94,26 @@ func _place(delta: float) -> void:
 	ahead.y = 0.0
 	ahead = ahead.normalized() if ahead.length() > 0.01 else Vector3.BACK
 	var at := a.lerp(b, clampf(left / maxf(0.01, a.distance_to(b)), 0.0, 1.0))
-	_horse.global_transform = Transform3D(Basis.looking_at(-ahead, Vector3.UP), at)
+	_horse.global_transform = Transform3D(Basis.looking_at(ahead, Vector3.UP), at)
 	if _art != null:
 		_art.drive(CANTER, _along, true, delta)
 	var side := ahead.cross(Vector3.UP).normalized()
 	for cam in _cameras:
 		cam.global_position = at + side * SIDE - ahead * BACK + Vector3.UP * UP
 		cam.look_at(at + ahead * 2.0 + Vector3.UP * 1.6, Vector3.UP)
+
+
+## The F3 report off the screen while the ride plays, and back as it was after.
+func _overlay(hide: bool) -> void:
+	var overlay := director.grounds.get_node_or_null(^"DebugOverlay") as CanvasLayer \
+		if director != null and director.grounds != null else null
+	if overlay == null:
+		return
+	if hide:
+		overlay.set_meta(&"was", overlay.visible)
+		overlay.visible = false
+	elif overlay.has_meta(&"was"):
+		overlay.visible = bool(overlay.get_meta(&"was"))
 
 
 func _input(event: InputEvent) -> void:
@@ -119,8 +135,11 @@ func _end() -> void:
 		views[i].give_back(_cameras[i] if i < _cameras.size() else null)
 		if views[i].hud() != null:
 			views[i].hud().visible = true
+		if views[i].scope() != null:
+			views[i].scope().visible = true
 	if director != null and director.screen != null:
 		director.screen.quiet = false
+	_overlay(false)
 	if _horse != null:
 		_horse.queue_free()
 	finished.emit()

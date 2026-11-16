@@ -14,7 +14,7 @@ const RADIUS := 7.5
 const HEIGHT := 3.2
 const SPEED := 0.35
 const CUP_FROM := 3.0
-const CUP_TO := 5.4
+const CUP_TO := 4.3
 
 var director: RoadDirector
 var _cameras: Array[Camera3D] = []
@@ -40,8 +40,11 @@ func stage(p_director: RoadDirector) -> void:
 			_cameras.append(cam)
 			if view.hud() != null:
 				view.hud().visible = false
+			if view.scope() != null:
+				view.scope().visible = false
 	if director.screen != null:
 		director.screen.quiet = true
+	_overlay(true)
 	if _rider != null and CupArt.mesh_for(32) != null:
 		_cup = MeshInstance3D.new()
 		_cup.name = "Trophy"
@@ -103,6 +106,18 @@ func _process(delta: float) -> void:
 		_end()
 
 
+func _overlay(hide: bool) -> void:
+	var overlay := director.grounds.get_node_or_null(^"DebugOverlay") as CanvasLayer \
+		if director.grounds != null else null
+	if overlay == null:
+		return
+	if hide:
+		overlay.set_meta(&"was", overlay.visible)
+		overlay.visible = false
+	elif overlay.has_meta(&"was"):
+		overlay.visible = bool(overlay.get_meta(&"was"))
+
+
 func _input(event: InputEvent) -> void:
 	if _ended or _t < 0.4:
 		return
@@ -121,8 +136,11 @@ func _end() -> void:
 		views[i].give_back(_cameras[i] if i < _cameras.size() else null)
 		if views[i].hud() != null:
 			views[i].hud().visible = true
+		if views[i].scope() != null:
+			views[i].scope().visible = true
 	if director.screen != null:
 		director.screen.quiet = false
+	_overlay(false)
 	if _cup != null:
 		_cup.queue_free()
 	if _layer != null:

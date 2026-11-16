@@ -39,6 +39,9 @@
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=1 --weather=storm --time=night --crowd=final
 #   ./QuickscopeJousting.x86_64 -- --profile=20 --team=2 --players=2 --weather=storm --time=night --crowd=final
 #
+# From M21 one more rides the Long Road at its capital (--road-at=6.last): the walled city in view,
+# the road drawn, a full stand and the King's Champion, with a pilot in the person's chair.
+#
 # From M20 two more ride a tourney final's crowd (--crowd=final): every stand full and on its feet,
 # in a storm at night - the most this game draws at once, which is what a tourney final under the
 # torches can be. The other arms keep the gallery the command line always had.
@@ -89,6 +92,8 @@ SECONDS_EACH="${SECONDS_EACH:-20}"
 SCALE="${SCALE:-1.0}"
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
+## The road the road arm rides (M21): tools/road_check.sh's.
+ROAD_CODE="${ROAD_CODE:-2232-8WVR-937J}"
 
 echo "== frame budget at $RES, ${SECONDS_EACH}s a run, render scale $SCALE"
 echo "   logs in $OUT"
@@ -105,6 +110,9 @@ run() { # name, players, team, [extra flag]; players 0 measures the menu (M14)
 	[[ "$name" == *storm* || "$name" == *tourney* ]] \
 		&& sky=(--landscape=forest --terrain=hills --weather=storm --time=night)
 	[[ "$name" == *tourney* ]] && sky+=(--crowd=final)
+	# The Long Road (M21): a road world at the capital - the walled city on its hill in view, the
+	# road drawn, a full stand, the spring's crowns - ridden by a pilot. Its world is the road's own.
+	[[ "$name" == *road* ]] && sky=("--road=$ROAD_CODE" --road-at=6.last --road-pilot=champion --ready)
 	timeout $((SECONDS_EACH + 90)) "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
 		-- "${what[@]}" "--render-scale=$SCALE" "${sky[@]}" --world-seed=1818 --mute --no-discord $extra \
 		>"$OUT/$name.log" 2>&1
@@ -125,6 +133,7 @@ run "one-view-storm" 1 1 || problems=$((problems + 1))
 run "two-views-storm" 2 2 || problems=$((problems + 1))
 run "one-view-tourney" 1 1 || problems=$((problems + 1))
 run "two-views-tourney" 2 2 || problems=$((problems + 1))
+run "one-view-road" 1 1 || problems=$((problems + 1))
 if [[ "$AB" != "0" ]]; then
 	run "one-view-greybox" 1 1 --greybox || problems=$((problems + 1))
 	run "two-views-greybox" 2 2 --greybox || problems=$((problems + 1))
@@ -139,7 +148,7 @@ made() { grep -m1 "^PERF under_60hz_pct=" "$OUT/$1.log" | cut -d= -f2; }
 
 calls() { grep -m1 "^PERF draw_calls=" "$OUT/$1.log" | sed 's/.*draw_calls=\([0-9]*\).*/\1/'; }
 
-for name in one-view two-views menu one-view-storm two-views-storm one-view-tourney two-views-tourney \
+for name in one-view two-views menu one-view-storm two-views-storm one-view-tourney two-views-tourney one-view-road \
 		one-view-greybox two-views-greybox menu-greybox; do
 	[[ -f "$OUT/$name.log" ]] || continue
 	printf '   %-18s mean %s ms · p99 %s ms · %s%% inside 16.67 ms · %s draw calls\n' \

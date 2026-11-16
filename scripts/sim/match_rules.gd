@@ -305,7 +305,9 @@ func describe() -> String:
 		team_size, team_size, rounds_to_win, supply, bot().describe()]
 	if practice_range:
 		line += "  ·  range"
-	if call != "":
+	if ROAD_CALLS.has(call):
+		line += "  ·  the Long Road"
+	elif call != "":
 		line += "  ·  tourney %s" % call
 	# Only what was pinned: a Random row is the default and says nothing worth a line.
 	var pinned := world_pins()

@@ -50,3 +50,7 @@ static func road_lines(r: RoadRun) -> PackedStringArray:
 	if r.falls > 0:
 		out.append(Lines.line("road", "falls_line", "Fell back %d time(s)") % r.falls)
 	return out
+
+
+func back() -> void:
+	press_on()

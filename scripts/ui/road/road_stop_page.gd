@@ -39,3 +39,7 @@ func _body() -> void:
 		rebuild_rows(_body), Lines.label("rest")[1])
 	rest.name = "Rest"
 	add_row(rest)
+
+
+func back() -> void:
+	press_on()

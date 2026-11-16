@@ -398,6 +398,13 @@ func _roll_rows() -> void:
 	_roll_note = add_text(Lines.line("misc", "unmet", "Not yet met"))
 	_roll_note.name = "KnightRecord"
 	KnightBrowserPage.add_knight_rows(self, p, false, Callable())
+	# The road folk (M21), in a section of their own (decided at planning): the Long Road's cast,
+	# met as the knights are, never counted among the 128.
+	var folk := add_heading(Lines.line("road", "roll_folk", "The road folk · %d of %d met") % [
+		p.folk_met(), Roster.folk().size()])
+	folk.name = "RoadFolk"
+	for k: Knight in Roster.folk():
+		add_row(KnightCard.button(k, p.has_met(k.id), Callable()))
 
 
 func _focused(c: Control) -> void:

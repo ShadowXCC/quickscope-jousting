@@ -36,10 +36,11 @@ const CITY := &"city"
 ## Their walls' radius in metres, how far out they stand, and how much grander than life.
 const TOWN_RADIUS := 62.0
 const CITY_RADIUS := 115.0
-const TOWN_OUT := 100.0
-const CITY_OUT := [1.4, 250.0]
-const TOWN_GRAND := 1.15
-const CITY_GRAND := 1.35
+const TOWN_OUT := 0.0
+const CITY_OUT := [1.0, 250.0]
+## Grander than life, as every hero is: the first shots of a town at 450 m were a speck.
+const TOWN_GRAND := 1.5
+const CITY_GRAND := 1.6
 
 ## What a placement is part of, so [Vista] can batch it and the Low preset can thin it.
 const HERO := &"hero"

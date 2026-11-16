@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs every check: scripts compile, the Discord check, the M20 tourney check, gdUnit4 unit tests, the
+# Runs every check: scripts compile, the Discord check, the M20 tourney check, the M21 road check,
+# gdUnit4 unit tests, the
 # pause check, the M14 menu check, the M15 room check, the M17 world check, the M11 pageant check,
 # the M9 migration check, the M8 armory check,
 # the M7 bot check, the
@@ -123,6 +124,14 @@ step "M20 tourney check: a tourney rides to its end in one arena, measured"
 verdict="$(tools/tourney_check.sh 2>&1 | tail -1 | grep -E "tourney check: (PASS|FAIL)")"
 echo "$verdict"
 [[ "$verdict" == *PASS* ]] || failed+=("tourney check")
+
+step "M21 road check: a stretch rides to its town, measured"
+# v0.21.0. About an hour: the numbers off tools/road_report.tscn, a piloted stretch carrying a wound,
+# a fall back to its town and the end, a SIGKILL and a RESUME, a couch pair's swap, a second player
+# taking a knight's seat, and (windowed) the 500 m read in every season, hour and weather.
+verdict="$(tools/road_check.sh 2>&1 | tail -1 | grep -E "road check: (PASS|FAIL)")"
+echo "$verdict"
+[[ "$verdict" == *PASS* ]] || failed+=("road check")
 
 step "M13 ground check: the ground is generated, placed, desaturated and bare"
 # M13's done-when, for the half a harness can answer. The other half is a

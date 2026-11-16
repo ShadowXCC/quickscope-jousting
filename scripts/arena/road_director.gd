@@ -30,6 +30,8 @@ static var pilot := ""
 static var autoride := ""
 ## Harness only: swap the couch pair at the first town; YIELD a few seconds into joust N.
 static var act_swap := false
+## Harness only: a second player (the first pad) takes the knight's seat at the first town.
+static var act_take_seat := false
 static var act_yield := 0
 ## Harness only: the lives a fresh run sets off with, 0 for the road's own.
 static var start_lives := 0
@@ -40,6 +42,9 @@ static var stop_after_towns := 0
 static var start_carry: Array = []
 ## Harness only: the lives a resumed run has, and its last town's - so a fall can be ridden at once.
 static var set_lives := 0
+## Harness only: where on the road a fresh run sets off, "s.i" (0-based; i "last" for the gate or
+## the capital), empty for the start.
+static var start_at := ""
 ## A second player who took the seat at a town and needs the arena again with their device (M21):
 ## the menus ride this on their way in.
 static var relaunch: RoadRun = null
@@ -324,6 +329,10 @@ func _open_town(arriving: bool) -> void:
 		act_swap = false
 		_change_seat("swap")
 		page.rebuild_rows(page._body)
+	if _auto and act_take_seat and arriving and run.road.config.is_teams() and run.seat == "knight":
+		act_take_seat = false
+		print("[road] harness: a second player takes the seat")
+		_take_seat_with([MenuMemory.menu_device, {"kind": InputDevice.Kind.PAD, "pad": 0}])
 
 
 func _leave_town() -> void:
@@ -798,6 +807,7 @@ func apply_lineup() -> void:
 	sim.fill_bot_seats()
 	if stats != null:
 		stats.call(&"_snapshot")
+	print("[road] lineup %s · chairs %s" % [str(lineup), str(run.targets())])
 
 
 func _restore_seats() -> void:

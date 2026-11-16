@@ -46,6 +46,9 @@ func style_key() -> String:
 
 ## "Knight · Rusher": what sits under a knight's name where a person's title goes.
 func label() -> String:
+	# A road folk (M21) rides plain, so their tier is all there is to say.
+	if style == BotStyle.Style.PLAIN:
+		return tier_word(tier)
 	return "%s · %s" % [tier_word(tier), style_key().capitalize()]
 
 

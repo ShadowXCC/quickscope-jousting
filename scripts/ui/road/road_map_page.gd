@@ -32,7 +32,7 @@ func _build() -> void:
 	view.custom_minimum_size = Vector2(0.0, float(UiKit.px(260)))
 	body.add_child(view)
 	fill = view
-	_card = add_text("", &"Strong")
+	_card = add_text("", &"Note")
 	_card.name = "Card"
 	var options := run.options()
 	if run.here != "":

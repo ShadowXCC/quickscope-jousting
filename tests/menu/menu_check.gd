@@ -325,6 +325,41 @@ class Driver extends Node:
 		# A locked tile is focusable, buzzes and stays put.
 		await choose(tile("story"))
 		check(String(top().key) == "ride_alone" and top().note_label.visible, "a locked tile says why and goes nowhere")
+		# The Long Road (M21): the tile goes to its setup, RIDE sets off with the map up over the
+		# arena and no round forming under it, and Back asks first, then saves and quits - after
+		# which the tile offers RESUME and NEW ROAD.
+		await choose(tile("long_road"))
+		await await_page("long_road")
+		check(top() is RoadSetupPage, "THE LONG ROAD opens its setup with no run in progress")
+		await choose(row("Go"))
+		var road_arena := await await_arena()
+		if road_arena == null:
+			return
+		check(NetClock.requested_mode == "road", "the Long Road says it is a road")
+		no_lan_port("the Long Road")
+		var road := road_arena.road_director()
+		var road_by := Time.get_ticks_msec() + 15000
+		while (road == null or road.phase != RoadDirector.Phase.MAP) and Time.get_ticks_msec() < road_by:
+			await get_tree().process_frame
+		await _frames(4)
+		check(road != null and road.active and road.screen.stack.top() is RoadMapPage,
+			"the map is up over the arena")
+		check(road_arena.get_node("MatchSim").hold_start, "no round forms under the map")
+		await press(JOY_BUTTON_B)
+		await _frames(3)
+		var quit := road.screen.stack.top() as ConfirmPage if road != null else null
+		check(quit != null and focus() != null and focus().name == "No",
+			"Back on the map asks first, with Keep riding focused")
+		if quit != null:
+			await choose(quit.row_named("Yes"))
+		await await_boot()
+		await await_page("ride_alone")
+		await choose(tile("long_road"))
+		await await_page("long_road")
+		check(tile("resume_road") != null and tile("new_road") != null,
+			"with a run in progress the tile offers RESUME and NEW ROAD")
+		await press(JOY_BUTTON_B)
+		await await_page("ride_alone")
 		await press(JOY_BUTTON_B)
 		await await_main()
 

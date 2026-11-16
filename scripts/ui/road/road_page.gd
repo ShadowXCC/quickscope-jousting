@@ -56,5 +56,8 @@ static func kind_word(kind: StringName) -> String:
 	return Lines.line("road_kinds", String(kind), String(kind).to_upper())
 
 
+## Back does nothing on a page that decides something - a rematch, a fall-back, riding on past the
+## capital, leaving a town - so a stray press never decides it. The read-only pages (a stop, the end,
+## the spoils) go on, as the tourney's end pages do.
 func back() -> void:
-	press_on()
+	pass

@@ -53,6 +53,9 @@ func _ready() -> void:
 		"read", "hours":
 			ArtLibrary.allow_headless = true
 			await _read()
+		"road":
+			ArtLibrary.allow_headless = true
+			await _road_read()
 		"device":
 			ArtLibrary.allow_headless = true
 			await _device_read()
@@ -287,6 +290,75 @@ func _read() -> void:
 						% [name, view, 100.0 * keep, px, 100.0 * KEEP, floor_px])
 	print("WEATHER read worst scope=%.0f%% hip=%.0f%% of a clear noon (floor %.0f%%)" % [
 		100.0 * worst.scope, 100.0 * worst.hip, 100.0 * KEEP])
+
+
+## The Long Road's read (M21, its done-when): a rider at the 500 m opening pass at every joust hour
+## in every season and each season's weathers, in a road world - autumn's turned leaves, winter's
+## lying snow, spring's blossom, the road itself - against a clear summer noon of the same world.
+func _road_read() -> void:
+	var arena := ArenaBuilder.new()
+	arena.name = "Arena"
+	add_child(arena)
+	arena.build(LAYOUT)
+	var rails := RailsPath.with_layout(LAYOUT)
+	var mounts: Array[Mount] = []
+	for lane: int in [RailsPath.LANE_A, RailsPath.LANE_B]:
+		var mount := MOUNT_SCENE.instantiate() as Mount
+		mount.configure(lane, rails, RiderTuning.new(), RifleTuning.new())
+		add_child(mount)
+		for seat: int in Hitboxes.SEATS:
+			(mount.seat_at(seat) as Rider).peer_id = 1
+		mount.place_for_pass(LAYOUT.separation_for_pass(0))
+		mounts.append(mount)
+	var camera := Camera3D.new()
+	camera.far = Vista.FAR_PLANE
+	add_child(camera)
+	camera.current = true
+	var weather := arena.weather()
+	weather.watch(0, func() -> Camera3D: return camera, func() -> float: return _scoped)
+	weather.tick_source = func() -> int: return _tick
+	await get_tree().process_frame
+	var start := rails.start_distance(LAYOUT.separation_for_pass(0))
+	var a_at := rails.position_at(RailsPath.side_for(RailsPath.LANE_A, 0), start, LAYOUT.start_lateral)
+	var b_at := rails.position_at(RailsPath.side_for(RailsPath.LANE_B, 0), start, LAYOUT.start_lateral)
+	var worst := {"scope": INF, "hip": INF}
+	var index := 0
+	var count := 0
+	for season: StringName in Road.SEASONS:
+		var kinds: Array[StringName] = [&"clear", &"snow"] if season == &"winter" \
+			else [&"clear", &"rain", &"storm"]
+		for h: float in Road.JOUST_HOURS:
+			for kind: StringName in kinds:
+				var pick := _pick(kind, &"noon", index, 1.0, h)
+				index += 1
+				pick.season = season
+				pick.road = true
+				var name := "%s-%05.2f-%s" % [season, h, kind]
+				if _only != "" and not name.contains(_only):
+					continue
+				count += 1
+				var fair := pick.copy()
+				fair.weather = &"clear"
+				fair.hour = WorldPick.HOURS[&"noon"]
+				fair.season = &"summer"
+				var base := await _shot(arena, fair, camera, mounts[1], a_at, b_at)
+				var got := await _shot(arena, pick, camera, mounts[1], a_at, b_at)
+				for view: String in ["scope", "hip"]:
+					var m: Dictionary = got[view]
+					var b: Dictionary = base[view]
+					var de: float = m.lane_de if view == "scope" else m.rider_de
+					var was: float = b.lane_de if view == "scope" else b.rider_de
+					var px: int = m.lane_px if view == "scope" else m.rider_px
+					var keep := de / maxf(0.001, was)
+					worst[view] = minf(worst[view], keep)
+					print("WEATHER read %-20s %-5s px=%3d dE=%5.1f summer-noon dE=%5.1f kept=%3.0f%%" % [
+						name, view, px, de, was, 100.0 * keep])
+					var floor_px := SCOPE_PX if view == "scope" else HIP_PX
+					if px < floor_px or keep < KEEP:
+						_fail("%s %s: the rider reads %.0f%% as well as at a summer noon (%d px; floors %.0f%%, %d px)"
+							% [name, view, 100.0 * keep, px, 100.0 * KEEP, floor_px])
+	print("WEATHER read road combinations=%d worst scope=%.0f%% hip=%.0f%% of a summer noon (floor %.0f%%)" % [
+		count, 100.0 * worst.scope, 100.0 * worst.hip, 100.0 * KEEP])
 
 
 ## The boldest device there is (M19): half the field in the dark tone and a large roundel in the
