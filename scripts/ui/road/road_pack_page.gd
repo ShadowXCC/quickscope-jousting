@@ -70,3 +70,9 @@ func _body() -> void:
 		for id: String in p.curses:
 			var c := add_text("%s · %s" % [RoadGoods.name_of(id), RoadGoods.help_of(id)], &"Note")
 			c.add_theme_color_override(&"font_color", UiKit.SPLASH.lerp(UiKit.PARCHMENT, 0.3))
+
+
+## Back to the map: this page decides nothing, so Back simply closes it (found in a purse shot: the road
+## pages' Back does nothing by design, and this one inherited it).
+func back() -> void:
+	closed.emit()

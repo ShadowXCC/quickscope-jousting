@@ -31,7 +31,10 @@ const FELT := Color(0.12, 0.26, 0.17)
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(0.0, float(UiKit.px(180)))
+	# Tall enough for the wheel's words, and clipped, so the headshot's ring stays on the felt (both
+	# found in a purse shot).
+	custom_minimum_size = Vector2(0.0, float(UiKit.px(280)))
+	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
@@ -129,7 +132,7 @@ func _draw_idle() -> void:
 	match game:
 		RoadGames.CROWN_SCOPE:
 			for i in 3:
-				_die(Vector2(size.x * (0.3 + 0.2 * i), size.y * 0.5), _u() * 0.22, i * 2, 0.0)
+				_die(Vector2(size.x * (0.3 + 0.2 * i), size.y * 0.5), _u() * 0.34, i * 2, 0.0)
 		RoadGames.ROTA:
 			_wheel_at(0.0)
 		RoadGames.RELIQUARY:
@@ -149,9 +152,9 @@ func _draw_dice() -> void:
 		var bounce := 0.0 if settled else absf(sin(_t * 9.0 + i)) * size.y * 0.18
 		var spin := 0.0 if settled else _t * 7.0 + i
 		var at := Vector2(size.x * (0.3 + 0.2 * i), size.y * 0.55 - bounce)
-		_die(at, _u() * 0.22, face, spin)
+		_die(at, _u() * 0.34, face, spin)
 		if settled and outcome.has("face") and face == int(outcome.face):
-			draw_arc(at, _u() * 0.2, 0.0, TAU, 32, GOLD, float(UiKit.px(3)))
+			draw_arc(at, _u() * 0.3, 0.0, TAU, 32, GOLD, float(UiKit.px(3)))
 
 
 func _die(at: Vector2, side: float, face: int, spin: float) -> void:
@@ -186,7 +189,8 @@ func _face_glyph(at: Vector2, s: float, face: int, ink: Color) -> void:
 			draw_colored_polygon(PackedVector2Array([at + Vector2(s, -s), at + Vector2(s * 0.35, -s * 0.65),
 				at + Vector2(s * 0.65, -s * 0.35)]), ink)
 		3:
-			draw_arc(at + Vector2(0, -s * 0.1), s * 0.7, PI * 0.15, PI * 0.85 + PI, 24, ink, w * 2.0)
+			# A horseshoe, open at the top (a C on its side read as a letter, found in a shot).
+			draw_arc(at + Vector2(0, -s * 0.1), s * 0.7, PI * 1.5 + 0.55, PI * 3.5 - 0.55, 24, ink, w * 2.0)
 		4:
 			draw_circle(at + Vector2(0, -s * 0.15), s * 0.7, PAPER.darkened(0.1))
 			draw_arc(at + Vector2(0, -s * 0.15), s * 0.7, 0.0, TAU, 24, ink, w)
@@ -214,8 +218,8 @@ func _draw_wheel() -> void:
 
 
 func _wheel_at(angle: float) -> void:
-	var c := Vector2(size.x * 0.5, size.y * 0.55)
-	var rad := _u() * 0.42
+	var c := Vector2(size.x * 0.5, size.y * 0.53)
+	var rad := _u() * 0.45
 	var n := RoadGames.WHEEL.size()
 	for i in n:
 		var a0 := angle + float(i) / float(n) * TAU - PI * 0.5
@@ -258,9 +262,9 @@ func _wedge_word(kind: StringName) -> String:
 		RoadGames.NOTHING:
 			return "—"
 		RoadGames.CURSE:
-			return "CURSE"
+			return "!"
 		RoadGames.ITEM:
-			return "ITEM"
+			return "+"
 	return "×" + String(kind).substr(1)
 
 

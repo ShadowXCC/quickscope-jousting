@@ -17,6 +17,7 @@ var _face := 0
 var _heads := true
 var _said := PackedStringArray()
 var _wins := 0
+var _play_button: Button
 
 
 func _init() -> void:
@@ -33,6 +34,11 @@ func _build() -> void:
 	view.game = game
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	view.finished.connect(_on_landed)
+	# PLAY in the footer beside ONWARD, so it never scrolls below the table (found in a purse shot).
+	_play_button = UiKit.button("", func() -> void: _play(), "")
+	_play_button.name = "Play"
+	_play_button.set_meta(&"big", true)
+	add_action(_play_button)
 	_body()
 	TourneyPage.action("road_onward", func() -> void: press_on(), self)
 
@@ -48,6 +54,7 @@ func _body() -> void:
 		var said := add_text(_said[i], &"Note")
 		said.name = "Said%d" % i
 		said.add_theme_color_override(&"font_color", UiKit.NEON.lerp(UiKit.PARCHMENT, 0.3))
+	_play_button.visible = false
 	if view.is_playing():
 		return
 	if view.waiting_pick:
@@ -88,7 +95,9 @@ func _body() -> void:
 				have = have or int(st[0]) == _stake
 			if not have:
 				_stake = RoadPurse.STAKE_MIN
-			add_row(UiKit.spinner("Stake", stakes, _stake, func(v: int) -> void: _stake = v,
+			add_row(UiKit.spinner("Stake", stakes, _stake, func(v: int) -> void:
+				_stake = v
+				_play_button.disabled = not run.pack.can_pay(_player, _stake),
 				Lines.line("road", "stake_help", "Up to %d here") % cap))
 	if game == RoadGames.CROWN_SCOPE:
 		var faces := []
@@ -102,9 +111,11 @@ func _body() -> void:
 	var text := labels[0]
 	if game == RoadGames.RELIQUARY:
 		text = "%s — %d" % [text, RoadGames.box_price(run.stretch)]
-	var play := UiKit.button(text, func() -> void: _play(), labels[1])
-	play.name = "Play"
-	play.set_meta(&"big", true)
+	var play := _play_button
+	play.text = text
+	play.tooltip_text = labels[1]
+	play.visible = true
+	play.disabled = false
 	if game == RoadGames.HEADS and not RoadGames.will_toss(run.lives):
 		play.disabled = true
 		add_text(Lines.line("road", "heads_refuse", "No. You need that one."), &"Note").name = "Refused"
@@ -112,7 +123,6 @@ func _body() -> void:
 		play.disabled = not run.pack.can_pay(_player, RoadGames.box_price(run.stretch))
 	elif game != RoadGames.HEADS:
 		play.disabled = not run.pack.can_pay(_player, _stake)
-	add_row(play)
 
 
 func _play() -> void:
