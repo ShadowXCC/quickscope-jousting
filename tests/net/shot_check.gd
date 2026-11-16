@@ -251,7 +251,7 @@ func _build_sim() -> void:
 	_sim.rifle_tuning = RIFLE
 	# This harness measures where the host said a round went, and nothing else.
 	#
-	# The economy hands out three rounds a pass and this schedule pulls the
+	# The economy hands out five rounds a pass and this schedule pulls the
 	# trigger every 90 ticks, so most of a run would be refused for an empty
 	# chamber rather than measured - and the damage model would kill the target
 	# twice over inside a run, ending the round and putting both riders back on

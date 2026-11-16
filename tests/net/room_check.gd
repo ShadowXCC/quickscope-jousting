@@ -299,7 +299,7 @@ class Driver extends Node:
 	# --- The host: Hal ---
 
 	func _host() -> void:
-		var rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, wins, team, "knight")
+		var rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, wins, team, "knight")
 		NetClock.request_host(port, Boot.ROOM_PEERS, transport(true), false, rules, false)
 		NetClock.requested_room = true
 		NetClock.requested_lan = true

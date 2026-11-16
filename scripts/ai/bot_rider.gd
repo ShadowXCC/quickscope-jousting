@@ -396,12 +396,12 @@ func _would_take_the_shot(tick: int, origin: Vector3, point: Vector3,
 		return false
 	if not _fires_on_this_pass(tick) or _holding_for_the_turn(tick):
 		return false
-	if bot.holds_for_turn and not _inside_the_arc(wanted):
+	if not _inside_the_arc(wanted):
 		# A rider's aim stops 170 degrees off its heading (RiderTuning.aim_yaw_limit_deg), so once
 		# the horses have crossed, a target more than about 25 m behind is past it: the shot would
-		# go where the clamp left the rifle. An ambusher waits for the turnaround to bring the
-		# back round. [b]Only the ambusher, for now (M19):[/b] a plain bot fires into the clamp as
-		# it always did, because fixing it there moves bot_check's numbers - see docs/DESIGN.md.
+		# go where the clamp left the rifle. Every bot waits for the turnaround to bring the back
+		# round. Only the ambusher did at M19; the plain tiers joined it at v0.20.2, with
+		# bot_check re-baselined for both that and the five rounds a pass.
 		return false
 	if sim != null and not sim.can_fire(rider, tick):
 		return false

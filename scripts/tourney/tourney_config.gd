@@ -24,7 +24,8 @@ const TERRAINS: Array[StringName] = [&"random", &"hills", &"bowl", &"plain"]
 const AMMOS: Array[int] = [MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.AmmoMode.DRIP_CARRY,
 	MatchRules.AmmoMode.DRIP_STRICT]
 const ROUNDS_MIN := 1
-const ROUNDS_MAX := 6
+## Up to the cap since v0.20.2 (it was 6). [TourneyCode] keeps codes written before reading the same.
+const ROUNDS_MAX := MatchRules.ROUNDS_MAX
 
 ## The partner row in a 2v2: "rolled" (a tier from the grade's band), a tier key, a knight's id
 ## (CHOOSE KNIGHT), or "couch" (the second player rides as your second).
@@ -47,7 +48,7 @@ var time: StringName = &"day"
 var landscape: StringName = &"random"
 var terrain: StringName = &"random"
 var ammo: int = MatchRules.AmmoMode.FIXED_PER_PASS
-var rounds := 3
+var rounds := MatchRules.STANDARD_ROUNDS
 
 
 ## How many rounds the bracket has: two for a 4, five for a 32.
@@ -150,7 +151,7 @@ static func from_dict(d: Dictionary) -> TourneyConfig:
 	c.ammo = int(d.get("ammo", MatchRules.AmmoMode.FIXED_PER_PASS))
 	if not AMMOS.has(c.ammo):
 		c.ammo = MatchRules.AmmoMode.FIXED_PER_PASS
-	c.rounds = clampi(int(d.get("rounds", 3)), ROUNDS_MIN, ROUNDS_MAX)
+	c.rounds = clampi(int(d.get("rounds", MatchRules.STANDARD_ROUNDS)), ROUNDS_MIN, ROUNDS_MAX)
 	return c
 
 

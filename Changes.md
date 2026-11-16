@@ -1,5 +1,76 @@
 # Changes
 
+## 0.20.2 - five rounds a pass (2026-11-15)
+
+The base supply goes from three rounds a pass to five, game-wide, as
+TODO.md asks. The cap goes to seven, so the Long Road's chamber gear
+(M22) has room. Asked as six questions in two rounds, and one asked
+again once a measurement contradicted it.
+
+**The supply**
+- Fixed rule: 5 a pass, the new standard. Duel, the practice yards,
+  Custom, rooms, the couch, the attract joust and the tourney all ride it.
+- Drips: five marks, at 450 / 350 / 250 / 180 / 120 m. A full pass earns
+  5, and each pass down the ladder one fewer: 5, 4, 3, 2, 1. It was 3,
+  2, 2, 1, 1.
+- A full chamber is five. Holding fire under the carrying drip banks to
+  five and no more. Only gear will reach six and seven.
+- The HUD shows a full chamber's pips: five, or the rounds a pass under
+  the fixed rule.
+- Rounds a pass goes up to 7 on Custom, in the room and in the tourney
+  setup.
+
+**Saved settings**
+- On the first launch, a saved 3 a pass becomes 5: Custom, the last room
+  and couch rules, the tourney's last setup. Pick 3 after that and it
+  stays 3. A tourney in progress keeps its rules.
+- Tourney codes from before still ride the same tourney.
+
+**The bots**
+- The Ambusher fires one round in the charge and holds four for your
+  back, as it fired one of three before. Holding three was tried first.
+  Its two charge shots killed riders before any turn came, and only 3 of
+  17 shots were at a back.
+- Plain bots no longer fire into their own aim clamp. Past 170 degrees
+  off the heading the rifle cannot follow, so they now wait for the turn,
+  as the Ambusher already did.
+
+**Checks**
+- `bot_check`, A/B against 0.20.1: the Squire fires 19 rounds, not 28,
+  for the same 8 hits and 2 kills. 8 of the 9 it saves went at a target
+  past its arc. The Knight, Champion and lethal arms are the same shot
+  for shot. With five rounds the range lands 5 heads (was 3), the pair
+  opposite a lone player fires 5 and hits 3 (was 3 and 2), and the 2v2
+  over a bad link still has 0 disagreements.
+- `bot_check` now fails on a bot round fired into the clamp at a target
+  past it. On 0.20.1 the Squire's arm fails it, 8 times. Rounds where
+  only a loose tier's wander touched the stop are reported, not failed.
+- `bot_check`'s duel: the harness waited for 300 m and the Champion
+  kills from 500 m. At 3 a pass the harness only scored when the
+  Champion ran dry; at 5 it never fired (0:9). It now fires from 500 m,
+  and both rifles land (9:4).
+- `field_check`'s styles now sum two offsets of the harness's pattern,
+  as its ladder does. The Ambusher is 5 of 9 at a back, as on 0.20.1,
+  and the Marksman 27 of 37 past 400 m (0.20.1: 11 of 17). At one
+  offset alone it was 5 of 12.
+- `knight_check`'s spoils run picks a Rusher Champion. A random draw
+  was an Ambusher a quarter of the time, and that timed out on 0.20.1
+  too. It passes in full, 106 checks.
+- New unit cases: the five marks, a full chamber, the sim's cap, saved
+  3s moved once, and the 0.20.1 tourney codes reading the same. 797
+  gdUnit4 cases in all.
+- Looked at: five pips on the HUD, all lit at 500 m.
+- `tools/run_tests.sh`: every section passes but two. The knight check
+  drew an Ambusher Champion (fixed above, then re-run in full). The
+  250 ms shot check fell under its 75% hit floor, 8 of 12, in the
+  suite. Alone it passes 3 of 3 on both 0.20.1 and 0.20.2, interleaved
+  (9-11 of 12 each), as it has since M15.
+
+**Seen, not changed**
+- An Ambusher Champion holds its rounds for a back and takes them at
+  300-500 m, where it misses. Against a rider who neither moves nor
+  shoots it killed once in four minutes, on 0.20.1 and 0.20.2 alike.
+
 ## 0.20.1 - M21-M22 planned: the long road (2026-11-15)
 
 A design session, not a build. No code changed. What changed is the plan:

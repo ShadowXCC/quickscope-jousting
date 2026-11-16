@@ -220,8 +220,8 @@ their title (M16) - and a small version string in another.
   for the same tier and style shows the same knight until one has been ridden against. CHOOSE KNIGHT
   rides straight away. Neither page is in the route a match keeps (`MenuMemory`), so leaving a
   match lands on the bot pick, its tier focused.
-- **Duel rules** are always the standard set: 1v1, first to 3, fixed ammo (3 rounds a
-  pass), no range dummies, no free ammo. From M17-M18 the world, weather and time always roll
+- **Duel rules** are always the standard set: 1v1, first to 3, fixed ammo (5 rounds a
+  pass from v0.20.2; it was 3), no range dummies, no free ammo. From M17-M18 the world, weather and time always roll
   at random. **From M20 a Duel has no crowd**: no stands and no crowd sound, as a private bout.
 - **Duel session:** closed (§5). Its stats go to the **practice** bucket, as anything with a
   bot in a chair does today.
@@ -578,7 +578,7 @@ Every label is a draft.
   |---|---|
   | **The Field** | Teams **1v1** / 2v2 · Entrants 4 / 8 / **16** / 32 · Grade: Village Fair / **County Tourney** / Royal Tourney / King's Joust · Partner (2v2): a tier (**Knight**), CHOOSE KNIGHT, or the couch · Final: **Bo3** / Bo5 · Third place: **off** / on |
   | **Conditions** | Season: **Random** / Summer / Winter · Weather: **Random** (within the season) / Clear / Rain / Storm / Snow · Time: **Through the day** / Random / Dawn / Noon / Dusk / Night · Landscape: **Random** / four · Terrain: **Random** / three |
-  | **Rules** | Ammo rule and rounds a pass (the Duel's standard: **fixed, 3 a pass**) · Tourney code (typed, or on the on-screen keyboard) |
+  | **Rules** | Ammo rule and rounds a pass (the Duel's standard: **fixed, 5 a pass**, from 1-7) · Tourney code (typed, or on the on-screen keyboard) |
 
   - A pinned weather sets the season it belongs to.
   - **A second player** claims a device here, as on Squire Up (§4.3). In 1v1 they are a second

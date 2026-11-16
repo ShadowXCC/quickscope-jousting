@@ -566,7 +566,8 @@ func _rebuild_pips() -> void:
 	for pip in _pips:
 		pip.queue_free()
 	_pips.clear()
-	var cap := sim.rifle_tuning.ammo_cap if sim != null and sim.rifle_tuning != null else 3
+	# A full chamber, not the cap (v0.20.2): seven pips with two never lit would read as two short.
+	var cap := sim.chamber_size() if sim != null else MatchRules.STANDARD_ROUNDS
 	for i in cap:
 		var pip := ColorRect.new()
 		pip.custom_minimum_size = PIP_SIZE * ui_scale

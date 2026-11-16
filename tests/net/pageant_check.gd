@@ -109,7 +109,7 @@ func _ready() -> void:
 	# never pulls gives nothing to measure; the champion is M7's tier that
 	# actually lands rounds. And a first-to-one ends on the opening kill, which
 	# can easily be this harness's own - leaving the bot with no shot taken.
-	var rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, _wins)
+	var rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, _wins)
 	rules.bot_key = _bot
 	NetClock.request_host(NetTransport.DEFAULT_PORT + 80, 4, null, true, rules)
 	NetClock.requested_devices = [{"kind": InputDevice.Kind.KEYBOARD, "pad": 0}]

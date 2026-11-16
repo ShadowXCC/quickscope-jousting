@@ -18,7 +18,7 @@
 #  11. a 2v2 pair   - two processes, a bot second each, agreeing over a bad link
 #
 # Runs 3 to 6 are measured with the ammunition economy suspended and a short
-# pass ladder: a pass hands out three rounds and three shots is not a hit rate.
+# pass ladder: a pass hands out five rounds and five shots is not a hit rate.
 # See --unlimited-ammo in tests/net/bot_check.gd. Everything else plays the real
 # rules on the real ladder, which is what run 7 is for.
 #
@@ -209,7 +209,13 @@ $(num lethal bot_kills) kills, score $(field lethal wins_a):$(field lethal wins_
 	# snap window every cycle - it does not miss, and nobody plays like that. A bot
 	# losing to it is evidence about the harness. So the bar is that both sides
 	# land shots and that both rifles are real; the score is reported.
-	solo duel "--mode=solo" "--bot=champion" "--ticks=$MEASURE_TICKS"
+	#
+	# The harness fires from the 500 m line here (v0.20.2). A champion kills from
+	# 500 m in under three seconds, and the harness waited for 300 m: at three
+	# rounds a pass it got its one kill in ten rounds only when the champion ran
+	# dry, and at five it never fired at all (0:9, tick for tick the same match
+	# up to that round).
+	solo duel "--mode=solo" "--bot=champion" "--ticks=$MEASURE_TICKS" "--fire-within=500"
 	note "duel: bot $(num duel bot_hits)/$(num duel bot_shots) hits and \
 $(num duel bot_kills) kills; the harness took $(num duel player_kills); \
 score $(field duel wins_a):$(field duel wins_b)"

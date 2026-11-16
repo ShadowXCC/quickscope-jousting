@@ -42,8 +42,12 @@ const COLUMNS := ["engage_range_m", "steady_skill", "cover_skill", "weave_near",
 const TURN_REACH := 1.25
 const CHARGE_REACH := 0.8
 ## Rounds an ambusher keeps back through the charge, for after the cross. Under the standard
-## three a pass that is one shot in the charge and two at a back.
-const HELD_ROUNDS := 2
+## five a pass that is one shot in the charge and four at a back, as it was one and two of three.
+##
+## [b]Four and not three, and that was measured (v0.20.2).[/b] Holding three fired two in the
+## charge, and those killed riders before any turn came: 3 of 17 shots at a back over two pattern
+## offsets, against 5 of 9 holding four. Four rides as M19's ambusher did, shot for shot.
+const HELD_ROUNDS := 4
 
 
 static func name_of(style: int) -> String:

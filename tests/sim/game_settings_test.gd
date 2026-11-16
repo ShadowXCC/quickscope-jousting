@@ -393,3 +393,35 @@ func test_the_menus_memory_survives_the_file_and_drops_what_is_malformed() -> vo
 	var reopened := LocalSettingsStore.new(_path)
 	assert_int(reopened.open()).is_equal(OK)
 	assert_str(String(reopened.menu.recent[0].address)).is_equal("9.9.9.9")
+
+
+func test_saved_threes_a_pass_become_five_once() -> void:
+	# Decided at Start v0.20.2: three was the standard, so a page saved under it rides the new one.
+	# A pass count that was not the old standard is kept, and so is everything else on the page.
+	_write('{"version": 2, "settings": {}, "menu": {"custom_rules": {"rounds": 3, "wins": 5}, "room_rules": {"rounds": 3.0, "ammo": 1}, "couch_rules": {"rounds": 2}, "tourney": {"rounds": 3, "size": 8}}}')
+	var store := _store()
+	assert_int(store.menu.custom().rounds_per_pass).is_equal(MatchRules.STANDARD_ROUNDS)
+	assert_int(store.menu.custom().rounds_to_win).is_equal(5)
+	assert_int(store.menu.room().rounds_per_pass).is_equal(MatchRules.STANDARD_ROUNDS)
+	assert_int(store.menu.room().ammo_mode).is_equal(MatchRules.AmmoMode.DRIP_CARRY)
+	assert_int(store.menu.couch().rounds_per_pass).is_equal(2)
+	assert_int(store.menu.tourney_config().rounds).is_equal(MatchRules.STANDARD_ROUNDS)
+	assert_int(store.menu.tourney_config().size).is_equal(8)
+	# Once: a 3 picked from now on is written beside the marker, and stays a 3.
+	var three := store.menu.custom()
+	three.rounds_per_pass = 3
+	store.menu.custom_rules = three.to_dict()
+	store.touch()
+	assert_int(store.flush()).is_equal(OK)
+	var reopened := LocalSettingsStore.new(_path)
+	assert_int(reopened.open()).is_equal(OK)
+	assert_int(reopened.menu.custom().rounds_per_pass).is_equal(3)
+	assert_int(reopened.menu.room().rounds_per_pass).is_equal(MatchRules.STANDARD_ROUNDS)
+
+
+func test_fresh_menus_ride_five_a_pass() -> void:
+	var prefs := MenuPrefs.new()
+	for rules: MatchRules in [prefs.custom(), prefs.room(), prefs.couch()]:
+		assert_int(rules.rounds_per_pass).is_equal(MatchRules.STANDARD_ROUNDS)
+	assert_int(prefs.tourney_config().rounds).is_equal(MatchRules.STANDARD_ROUNDS)
+	assert_int(int(prefs.to_dict().get("standard_rounds", 0))).is_equal(MatchRules.STANDARD_ROUNDS)

@@ -84,7 +84,7 @@ var _timeout_sec := DEFAULT_TIMEOUT
 var _fps := 60
 var _stats_path := ""
 var _worn := Loadout.starter()
-var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 1)
+var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 1)
 
 var _sim: MatchSim
 var _transport: NetTransport

@@ -13,10 +13,11 @@ class_name MatchRules
 ## nobody says otherwise.
 ##
 ## [b]Why ammunition is a rule and not a tuning number.[/b] docs/DESIGN.md
-## specifies one supply model - a distance-gated drip at 400 / 250 / 120 m with a
-## cap of 3 - and that model makes the shrinking pass ladder bite: the closer the
-## pass, the fewer thresholds it crosses, so the 140 m pass hands out one round
-## where the 500 m pass hands out three. That is a strong rule, and whether
+## specifies one supply model - a distance-gated drip, five marks just inside the
+## ladder's steps (450 / 350 / 250 / 180 / 120 m since v0.20.2) - and that model
+## makes the shrinking pass ladder bite: the closer the pass, the fewer thresholds
+## it crosses, so the 140 m pass hands out one round where the 500 m pass hands
+## out five. That is a strong rule, and whether
 ## unspent rounds survive the turnaround changes the whole shape of a round. It
 ## is not a number to settle by measurement, so it is offered as a choice rather
 ## than guessed at.
@@ -62,10 +63,17 @@ const MODE_KEYS := {
 
 @export var ammo_mode: AmmoMode = AmmoMode.FIXED_PER_PASS
 
+## The standard rounds a pass (v0.20.2: three became five, game-wide). What a Duel rides, what a
+## fresh page shows, and what a dictionary with no count in it means.
+const STANDARD_ROUNDS := 5
+## The most rounds a pass a picker offers: [member RifleTuning.ammo_cap], as a constant the menus
+## can reach without the tuning resource. tests/sim/ammo_economy_test.gd holds the two together.
+const ROUNDS_MAX := 7
+
 ## Rounds handed over at the start of each pass under
 ## [constant AmmoMode.FIXED_PER_PASS]. Capped by
 ## [member RifleTuning.ammo_cap] like everything else.
-@export var rounds_per_pass := 3
+@export var rounds_per_pass := STANDARD_ROUNDS
 
 ## Round wins that take the match. docs/DESIGN.md: first to 3, best of 5.
 ##
@@ -135,7 +143,7 @@ const MODE_KEYS := {
 ## ([member MatchSim.unlimited_ammo]); this is that switch with a name and an
 ## owner, broadcast with the rest so a client knows what it is watching.
 ##
-## Off by default, because the default supply already hands over three rounds a
+## Off by default, because the default supply already hands over five rounds a
 ## pass: a rider is not short of ammunition until they choose a drip.
 @export var free_ammunition := false
 
@@ -189,7 +197,7 @@ const CROWDS := [CROWD_NONE, CROWD_GALLERY, CROWD_TOURNEY, CROWD_FINAL]
 @export var call := ""
 
 
-static func of(mode: AmmoMode, rounds: int = 3, wins: int = 3, team: int = 1,
+static func of(mode: AmmoMode, rounds: int = STANDARD_ROUNDS, wins: int = 3, team: int = 1,
 		bot: String = "mobile", with_range: bool = false,
 		free_ammo: bool = false) -> MatchRules:
 	var rules := MatchRules.new()
@@ -359,6 +367,8 @@ func drips() -> bool:
 ## the riders actually are, and those are the only awards the host broadcasts.
 ##
 ## Returns [code][rounds, replace][/code].
+##
+## What a rider may hold at most is [method full_chamber]'s, not this.
 func pass_start_supply(_pass_index: int) -> Array:
 	match ammo_mode:
 		AmmoMode.FIXED_PER_PASS:
@@ -372,6 +382,19 @@ func pass_start_supply(_pass_index: int) -> Array:
 			# Carries: the pass start takes nothing away and gives nothing, and
 			# the thresholds do all the work.
 			return [0, false]
+
+
+## The most a rider holds under these rules, before any gear (v0.20.2): what a full pass hands out.
+## Under the fixed rule that is the rounds a pass; under the drips, one round a mark
+## ([param thresholds] of them). Never past [param cap], [member RifleTuning.ammo_cap].
+##
+## [b]Why not the cap.[/b] The cap is seven so the Long Road's chamber gear (M22) has room above the
+## base, and a rider without that gear should not reach it: under the carrying drip, holding fire
+## banks rounds up to a full chamber and no further, as it did when the cap and a full pass were
+## both three. It is also how many pips the HUD draws, so no pip is always empty.
+func full_chamber(thresholds: int, cap: int) -> int:
+	var full := rounds_per_pass if ammo_mode == AmmoMode.FIXED_PER_PASS else thresholds
+	return clampi(full, 0, cap)
 
 
 func to_dict() -> Dictionary:
@@ -420,7 +443,7 @@ static func from_dict(d: Dictionary) -> MatchRules:
 	if not is_bot_key(key):
 		push_warning("[rules] unknown bot '%s' from the host, using mobile" % key)
 		key = "mobile"
-	var rules := MatchRules.of(mode as AmmoMode, int(d.get("rounds", 3)), int(d.get("wins", 3)),
+	var rules := MatchRules.of(mode as AmmoMode, int(d.get("rounds", STANDARD_ROUNDS)), int(d.get("wins", 3)),
 		int(d.get("team", 1)), key, bool(d.get("range", false)),
 		bool(d.get("free_ammo", false)))
 	# Every entry checked, like the key above: a chair this build has no seat for, or a bot it

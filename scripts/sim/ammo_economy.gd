@@ -3,10 +3,11 @@ class_name AmmoEconomy
 ## Distance-gated chambering: when a closing rider is handed its next round.
 ##
 ## docs/DESIGN.md's ammo rule is a drip rather than a magazine. A rider carries
-## at most [member RifleTuning.ammo_cap] rounds and earns one each time the gap
-## to the opponent first falls through one of
-## [member RifleTuning.chamber_thresholds_m] - 400 m, 250 m, 120 m - once per
-## pass. Nothing is handed out on the way back out, which is what makes a round
+## at most a full chamber ([method MatchSim.chamber_size], five) and earns one each
+## time the gap to the opponent first falls through one of
+## [member RifleTuning.chamber_thresholds_m] - 450, 350, 250, 180 and 120 m since
+## v0.20.2 (it was 400, 250 and 120) - once per pass. Nothing is handed out on
+## the way back out, which is what makes a round
 ## held through the crossing worth something: it is the only round there is
 ## until the next charge.
 ##
@@ -60,8 +61,8 @@ static func with_thresholds(p_thresholds: PackedFloat32Array,
 ##
 ## [b]A pass only earns the thresholds it closes through.[/b] Opening at the gap
 ## rather than at infinity is what makes that true: a pass that starts at 140 m
-## has already missed the 400 and 250 m rounds and gets one round, where a pass
-## from 500 m gets three. That is the escalation docs/DESIGN.md's shrinking
+## has already missed the four marks above it and gets one round, where a pass
+## from 500 m gets five. That is the escalation docs/DESIGN.md's shrinking
 ## ladder is for - the closer the pass, the less ammunition it hands out - and
 ## it is why unspent rounds carry over rather than being cleared here: ammunition
 ## saved on a long pass is the only ammunition a short one will have.

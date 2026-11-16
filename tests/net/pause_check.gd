@@ -115,7 +115,7 @@ var _fps := 60
 
 var _sim: MatchSim
 var _transport: NetTransport
-var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 9, 1, "dummy")
+var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 9, 1, "dummy")
 
 var _failures: PackedStringArray = []
 var _done := false

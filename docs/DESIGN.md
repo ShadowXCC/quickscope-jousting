@@ -113,7 +113,9 @@ scripted canter, which measured *longer* between passes, not shorter.
 drip below is one of three (`MatchRules`): the drip with unspent rounds carrying
 over, the same drip emptied at every turnaround, and a fixed count per pass with no
 distance gating — which is the **default**, as the rule that needs no explaining
-to someone riding their first pass.
+to someone riding their first pass. **Five rounds a pass from v0.20.2** (it was three), and
+the drip's marks sit just inside each step of the ladder, so a full 500 m pass earns five
+and each pass down it earns one fewer: 5, 4, 3, 2, 1.
 
 ### Riding
 
@@ -140,8 +142,9 @@ Throttle is the mind-game layer: brake to stabilise your sway and line up a long
 | Reticle magnetism radius | 3.5°, strength ramps inside the snap window |
 | Bolt cycle | 900 ms, **worked with the rifle down** — see below |
 | Scoped FOV | 75° → 14° (**6.25×** magnification — corrected in M2: the plan said ~5.4×, which is 75/14, but what an eye reads is the ratio of the tangents of the half-angles) |
-| Ammo cap | 3 |
-| Chamber thresholds | 400m / 250m / 120m — one round each, per pass |
+| Ammo cap | 7 — the ceiling; a rider without gear holds a **full chamber of 5** (v0.20.2, was 3) |
+| Rounds a pass (fixed rule) | **5** (v0.20.2, was 3); the picker offers 1–7 |
+| Chamber thresholds | 450 / 350 / 250 / 180 / 120 m — one round each, per pass (v0.20.2, was 400 / 250 / 120) |
 
 **The bolt is worked unscoped (v0.12.1).** A shot leaves a spent chamber: the cycle does not begin until the player lets the scope down, and the scope cannot come back up until the bolt is home. Firing does not drop the scope for you, and no separate reload input exists — coming off the glass is the reload. So a missed shot costs a scope-out, 900 ms unscoped with no magnification, and a fresh scope-in, where before the bolt cycled under a scope that never had to come down and there was no reason ever to leave it. A held scope button brings the sight back up the tick the block lifts, on a fresh snap window; the unscoped cycle is paid in full either way, and the scope has never been a press anywhere in this codebase.
 
@@ -1581,7 +1584,7 @@ What the seam does not promise is streaming, or a world that scrolls. A match's 
   name or style, so no harness number moved. A knight is `--bot=k042`, or a tier with
   `--style=random`; the menus always ask for knights (`MatchRules.bot_style`).
 - **The ids are "k000" to "k127"**, shuffled across the tiers so an id says nothing about a knight.
-- **Found, and left for later: a plain bot fires into its own aim clamp.** A rider's aim stops 170
+- **Found, and left for later (fixed at v0.20.2): a plain bot fires into its own aim clamp.** A rider's aim stops 170
   degrees off its heading, so once the horses have crossed, a target more than about 25 m behind is
   past it, and a bot that still wants the shot fires where the clamp left the rifle. The ambusher
   waits for the arc (its whole style is backs); the plain tiers do not, because the fix moves
@@ -1862,6 +1865,16 @@ M21 builds the road. M22 builds the purse.
 - `RifleTuning.ammo_cap` is three today. The Rules page's 1-6 rounds a pass is silently clamped to it.
 - Bigger chamber and Glass cannon need room above the base.
 - So the base goes to five everywhere and the cap to seven, as a patch of its own, with its own questions, before M21. Its main work is the drip thresholds, the Ambusher's held rounds, and re-baselining `bot_check` and `shot_check`.
+
+**Settled at Start v0.20.2 (2026-11-15), and built.** Six questions in two rounds, and one asked again once a measurement contradicted it. Also changed by measurement: `knight_check`'s spoils run now rides a Rusher Champion, because an Ambusher Champion (a quarter of the draw) could not finish a first-to-3 against an idle rider inside 240 s, on v0.20.1 as well.
+- **The drip's marks are 450 / 350 / 250 / 180 / 120 m**, one just inside each step of the ladder. A pass from 500, 380, 280, 200 and 140 m earns 5, 4, 3, 2 and 1. (Offered instead: keep 400 / 250 / 120 and add two far out, for 5, 3, 2, 1, 1.)
+- **A full chamber is five, not the cap.** Nobody holds more than a full pass hands out without gear: under the carrying drip, holding fire banks to five and no further. Under the fixed rule a full chamber is the rounds a pass. Seven is the ceiling only gear reaches (`MatchRules.full_chamber`, `MatchSim.chamber_size`). The HUD draws a full chamber's pips, so no pip is always empty.
+- **The Ambusher holds four**: one shot in the charge and four at a back, as it fired one of three at M19. The first answer was three, on the claim that it would clear `field_check`'s 40%-at-a-back floor. Measured, it did not: two charge shots a pass killed riders before any turn came, and only 3 of 17 shots were at a back over two pattern offsets. Asked again with the numbers, the answer was four: 5 of 9 at a back, the same as M19's Ambusher shot for shot.
+- **Saved 3s become 5, once.** The Custom page, the last room and couch rules, and the tourney's last setup were saved when 3 was the standard. On the first launch they read as 5. The menu prefs then carry `standard_rounds`, so a 3 picked afterwards stays a 3. A tourney in progress keeps its rules.
+- **The picker offers 1-7 everywhere**: Custom, the room and the tourney setup. A tourney code from before still reads the same tourney. Seven a pass has a block of its own above the old codes, holding every row but rounds; a top row of radix two would not have fitted eleven digits.
+- **Plain bots wait for the arc too.** M19 left them firing into their own aim clamp, for a re-baselined `bot_check`, and this was that re-baseline. `bot_check` now counts a bot round fired with the aim at the clamp at a target past it, and fails on one. On v0.20.1 the Squire's tier arm fired 8 of its 28 rounds that way; v0.20.2 fires none, with the same 8 hits and 2 kills. A round where only a loose tier's wander pushed the aim to the stop, with the target inside the arc, is a real aim: it is reported as `clamp_edge` and not asserted on.
+- **Two harness changes the five rounds forced, both measured.** `bot_check`'s duel harness waited for 300 m to fire, and a Champion kills from the 500 m line in under three seconds. At three a pass the harness got its one kill in ten rounds only when the Champion ran dry; at five it never fired at all (0:9). It now fires from 500 m (`--fire-within`), and both rifles land: 9:4 to the harness, which is reported, not judged. And `field_check`'s styles now sum two pattern offsets, as its ladder does. At one offset the Marksman put 5 of 12 shots past 400 m; at the other, 22 of 25.
+- **For M22:** Bigger chamber and Glass cannon raise a chair's full chamber (and the fixed rule's count) by one, up to the cap. They are an argument to `full_chamber` per chair, never a write to the tuning.
 
 **How it is meant to be built.** This comes from a read of v0.20.0; the build sessions settle the rest.
 

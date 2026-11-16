@@ -36,6 +36,11 @@ var host_lan := true
 ## The last tourney setup (M20, docs/UI_FLOW.md §4.11: "the last setup is remembered").
 var tourney := {}
 
+## The standard rounds a pass before v0.20.2. Prefs written then have no "standard_rounds" beside
+## them, and every saved 3 in them is read as 5 (decided at Start v0.20.2: once, on first launch).
+## The marker is written from then on, so a 3 picked afterwards stays 3.
+const OLD_STANDARD_ROUNDS := 3
+
 
 ## Put `address`:`port` at the head of the recent list.
 func remember(address: String, port: int) -> void:
@@ -83,7 +88,7 @@ func unstar(address: String, port: int) -> void:
 ## a page saved before M17, with no weather or time in it, rides in fair weather too.
 func custom() -> MatchRules:
 	if custom_rules.is_empty():
-		return with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight").in_fair_weather())
+		return with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, "knight").in_fair_weather())
 	var rules := with_knights(MatchRules.from_dict(custom_rules))
 	if not custom_rules.has("weather"):
 		rules.weather = "clear"
@@ -103,7 +108,7 @@ func couch() -> MatchRules:
 
 static func _rules_or_standard(d: Dictionary) -> MatchRules:
 	if d.is_empty():
-		return with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight"))
+		return with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, "knight"))
 	var rules := MatchRules.from_dict(d)
 	rules.chair_bots.clear()
 	return with_knights(rules)
@@ -126,7 +131,8 @@ func to_dict() -> Dictionary:
 	return {"recent": recent, "favourites": favourites, "custom_rules": custom_rules,
 		"duel_tier": duel_tier, "spar_tier": spar_tier, "duel_style": duel_style,
 		"spar_style": spar_style, "host_port": host_port, "join_port": join_port,
-		"room_rules": room_rules, "couch_rules": couch_rules, "host_lan": host_lan}.merged(
+		"room_rules": room_rules, "couch_rules": couch_rules, "host_lan": host_lan,
+		"standard_rounds": MatchRules.STANDARD_ROUNDS}.merged(
 			{"tourney": tourney} if not tourney.is_empty() else {})
 
 
@@ -142,15 +148,16 @@ static func from_dict(d: Dictionary) -> MenuPrefs:
 			out.favourites.append({"name": String(entry.get("name", entry["address"])).left(NAME_MAX),
 				"address": String(entry["address"]), "port": _port(entry)})
 	out.recent = out.recent.slice(0, RECENT_MAX)
+	var moves := not d.has("standard_rounds")
 	if d.get("custom_rules") is Dictionary:
-		out.custom_rules = d["custom_rules"]
+		out.custom_rules = _moved(d["custom_rules"], moves)
 	for field: String in ["room_rules", "couch_rules"]:
 		if d.get(field) is Dictionary:
-			out.set(field, d[field])
+			out.set(field, _moved(d[field], moves))
 	if d.get("host_lan") is bool:
 		out.host_lan = d["host_lan"]
 	if d.get("tourney") is Dictionary:
-		out.tourney = TourneyConfig.from_dict(d["tourney"]).to_dict()
+		out.tourney = TourneyConfig.from_dict(_moved(d["tourney"], moves)).to_dict()
 	for field: String in ["duel_tier", "spar_tier"]:
 		var tier := String(d.get(field, "knight"))
 		out.set(field, tier if BotDifficulty.DUEL_KEYS.has(tier) else "knight")
@@ -160,6 +167,17 @@ static func from_dict(d: Dictionary) -> MenuPrefs:
 			else "random")
 	out.host_port = _port({"port": d.get("host_port", NetTransport.DEFAULT_PORT)})
 	out.join_port = _port({"port": d.get("join_port", NetTransport.DEFAULT_PORT)})
+	return out
+
+
+## [param rules] (a [method MatchRules.to_dict] or a [method TourneyConfig.to_dict]) with a saved 3
+## a pass read as the standard, when [param moves]: written before v0.20.2, when 3 was the standard.
+static func _moved(rules: Dictionary, moves: bool) -> Dictionary:
+	var rounds: Variant = rules.get("rounds")
+	if not moves or not (rounds is int or rounds is float) or int(rounds) != OLD_STANDARD_ROUNDS:
+		return rules
+	var out := rules.duplicate()
+	out["rounds"] = MatchRules.STANDARD_ROUNDS
 	return out
 
 

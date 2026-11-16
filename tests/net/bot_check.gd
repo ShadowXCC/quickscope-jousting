@@ -82,13 +82,18 @@ var _run_ticks := 3600
 var _timeout_sec := 240
 var _fps := 60
 var _passive := false
+## How close the harness lets the gap come before it fires, in metres ([constant FIRE_WITHIN_M]
+## unless --fire-within says). The duel arm says 500 (v0.20.2): a champion kills from the 500 m line
+## in under three seconds, and at five rounds a pass it no longer runs dry before the gap reaches
+## 300 m, so a harness that waited never fired at all and its rifle went unmeasured.
+var _fire_within_m := FIRE_WITHIN_M
 ## Suspend the ammunition economy, keeping the bolt. See
 ## [member MatchSim.unlimited_ammo].
 ##
 ## [b]Which the tier comparison needs, and nothing else does.[/b] A pass hands
-## out three rounds and [member RifleTuning.ammo_cap] is three, so a bot's whole
-## sample for a pass is three shots however long the run is - and three shots is
-## not a hit rate, it is an anecdote. Suspending the supply leaves the bolt as
+## out five rounds (v0.20.2; it was three), so a bot's whole sample for a pass is
+## five shots however long the run is - and five shots is not a hit rate, it is
+## an anecdote. Suspending the supply leaves the bolt as
 ## the limit, which is what makes a tier's accuracy measurable in ninety seconds.
 ## tools/shot_check.sh uses the same switch for the same reason.
 var _unlimited := false
@@ -99,7 +104,7 @@ var _unlimited := false
 ## outside every tier's engage range but a champion's, so most of a run would be
 ## spent closing rather than shooting.
 var _separations := PackedFloat32Array()
-var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 9, 1, "knight")
+var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 9, 1, "knight")
 
 var _sim: MatchSim
 var _transport: NetTransport
@@ -156,6 +161,13 @@ var _glass_up := 0
 ## Sample ticks at which the rifle was somewhere the plate's arc cannot reach -
 ## behind the pair, after the crossing.
 var _out_of_arc := 0
+## Bot rounds fired with the aim held at its own clamp, 170 degrees off the heading, at a target
+## past it (v0.20.2): the shot went where the clamp left the rifle. Every bot waits for the arc since
+## v0.20.2 (only the ambusher did at M19), so this is asserted to be nought.
+var _clamped := 0
+## Bot rounds with the aim at the clamp but the target inside the arc: a loose tier's wander, close
+## behind, pushed the rifle to the stop. A real aim, so reported and never asserted on.
+var _clamp_edge := 0
 
 ## --- The range ---
 
@@ -282,6 +294,8 @@ func _parse_args() -> void:
 			_unlimited = true
 		elif arg == "--straight":
 			_straight = true
+		elif arg.begins_with("--fire-within="):
+			_fire_within_m = maxf(0.0, float(value))
 		elif arg.begins_with("--pattern-offset="):
 			_pattern_offset = maxi(0, int(value))
 		elif arg.begins_with("--separations="):
@@ -421,6 +435,12 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 		# What the rifle was doing when it went: the window, as a number rather
 		# than as a claim about the tier table.
 		var rider := _sim.rider_for_target(shooter)
+		if rider != null and rider.tuning != null \
+				and absf(rad_to_deg(rider.aim_yaw)) >= rider.tuning.aim_yaw_limit_deg - 0.05:
+			if _bearing_to_enemy_deg(rider, shot.get("origin", Vector3.ZERO)) > rider.tuning.aim_yaw_limit_deg:
+				_clamped += 1
+			else:
+				_clamp_edge += 1
 		if rider != null:
 			_bot_windows.append(rider.scope_time * 1000.0)
 			# How it rides (M19): where it shoots from, and whether the pass had turned.
@@ -475,6 +495,19 @@ func _sample_ride(tick: int) -> void:
 
 
 ## The gap between the horses now: where a shot was taken from, near enough.
+## How far off its heading [param rider] would have to aim, in degrees, to put a round in the enemy
+## carrier's chest from [param origin] - unclamped, as a bot's own wanted aim is.
+func _bearing_to_enemy_deg(rider: Rider, origin: Vector3) -> float:
+	var enemy: Mount = _sim.mounts.get(RailsPath.LANE_B if rider.lane == RailsPath.LANE_A else RailsPath.LANE_A)
+	if enemy == null:
+		return 0.0
+	var carrier := enemy.carrier_at(NetworkTime.tick) as Rider
+	if carrier == null:
+		return 0.0
+	var chest: Vector3 = carrier.pose_at(NetworkTime.tick) * Hitboxes.CHEST_POINT
+	return absf(rad_to_deg(AimAssist.new().aim_from(rider.heading, origin, chest).x))
+
+
 func _gap_now() -> float:
 	var a: Mount = _sim.mounts.get(RailsPath.LANE_A)
 	var b: Mount = _sim.mounts.get(RailsPath.LANE_B)
@@ -582,7 +615,7 @@ func _drive(rider: Rider, tick: int) -> void:
 	var position := elapsed % CYCLE_TICKS
 	rider.input.scope = position >= SCOPE_AT
 	var closing := not RoundFlow.has_crossed(_sim.signed_separation())
-	if position == FIRE_AT and closing and _sim.separation() <= FIRE_WITHIN_M:
+	if position == FIRE_AT and closing and _sim.separation() <= _fire_within_m:
 		_fire_pending = true
 
 
@@ -773,6 +806,8 @@ func _capture() -> void:
 		"blocked_the_shot": _blocked_the_actual_shot,
 		"glass_up": _glass_up,
 		"out_of_arc": _out_of_arc,
+		"clamped": _clamped,
+		"clamp_edge": _clamp_edge,
 		"wins_a": int(_sim.round_wins.get(RailsPath.LANE_A, 0)),
 		"wins_b": int(_sim.round_wins.get(RailsPath.LANE_B, 0)),
 	}
@@ -928,6 +963,10 @@ func _check() -> void:
 		elif int(_final.get("bot_hits", 0)) <= 0:
 			_fail("a %s fired %d shots and hit nothing"
 				% [bot.key(), int(_final.get("bot_shots", 0))])
+		# And none into its own aim clamp (v0.20.2): a bot waits for the arc.
+		if int(_final.get("clamped", 0)) > 0:
+			_fail("a %s fired %d rounds into its own aim clamp"
+				% [bot.key(), int(_final.get("clamped", 0))])
 		# And its shots went through the window rather than from the hip: every
 		# one is timed off the scope-in, so the whole distribution should sit
 		# near the snap window and none of it at zero.
@@ -1030,7 +1069,7 @@ func _report() -> void:
 	for field: String in ["tick", "filled_tick", "bots", "bot_seats", "bot_shots",
 			"bot_hits", "bot_kills", "player_kills", "dummy_hits", "dummies",
 			"diverged", "rejections", "screened", "unscreened", "blocked_the_shot",
-			"glass_up", "out_of_arc", "wins_a", "wins_b"]:
+			"glass_up", "out_of_arc", "clamped", "clamp_edge", "wins_a", "wins_b"]:
 		print("BOT %s=%d" % [field, int(_final.get(field, 0))])
 	print("BOT compared=%d" % _compared)
 	print("BOT disagreements=%d" % _disagreements)

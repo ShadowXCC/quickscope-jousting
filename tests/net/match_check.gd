@@ -75,7 +75,7 @@ var _run_ticks := DEFAULT_TICKS
 var _timeout_sec := DEFAULT_TIMEOUT
 var _fps := 60
 var _rematch := true
-var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3)
+var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3)
 
 var _sim: MatchSim
 var _transport: NetTransport

@@ -555,10 +555,11 @@ func _check() -> void:
 	if int(_outcomes.get("kill", 0)) == 0:
 		_fail("no kill was ever applied")
 
-	# 5. The economy has to have held its bounds. A count past the cap or below
-	#    zero would mean an award or a spend applied twice.
-	if _ammo_high > RIFLE.ammo_cap:
-		_fail("a rider held %d rounds, past the cap of %d" % [_ammo_high, RIFLE.ammo_cap])
+	# 5. The economy has to have held its bounds. A count past a full chamber or
+	#    below zero would mean an award or a spend applied twice. A full chamber,
+	#    not the cap (v0.20.2): the cap is seven and nothing without gear reaches it.
+	if _ammo_high > _sim.chamber_size():
+		_fail("a rider held %d rounds, past a full chamber of %d" % [_ammo_high, _sim.chamber_size()])
 	if _ammo_low < 0:
 		_fail("a rider held %d rounds" % _ammo_low)
 

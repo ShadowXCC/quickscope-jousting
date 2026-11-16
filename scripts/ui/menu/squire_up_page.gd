@@ -25,7 +25,7 @@ func _build() -> void:
 			return
 		var prefs := MenuPages.prefs()
 		MenuPages._ride({"mode": "couch", "room": true, "closed": true, "devices": roster.devices(),
-			"rules": prefs.couch() if prefs != null else MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")}),
+			"rules": prefs.couch() if prefs != null else MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, "knight")}),
 		labels[1])
 	next.set_meta(&"big", true)
 	next.name = "Next"

@@ -46,7 +46,7 @@ static func make(key: String) -> MenuPage:
 			dp.which = "duel"
 			dp.on_ride = func(k: Knight) -> void:
 				_ride({"mode": "duel", "practice": true, "closed": true,
-					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, k.id).in_private()})
+					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, k.id).in_private()})
 			dp.set_meta(&"focus", prefs().duel_tier if prefs() else "knight")
 			page = dp
 		"lists":
@@ -67,7 +67,7 @@ static func make(key: String) -> MenuPage:
 			# be found.
 			var hp := RulesPage.new()
 			hp.rows = PackedStringArray(["port", "announce", "roster", "lan"])
-			hp.rules = prefs().room() if prefs() else MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "knight")
+			hp.rules = prefs().room() if prefs() else MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, "knight")
 			hp.go_id = "host_go"
 			hp.port = prefs().host_port if prefs() else NetTransport.DEFAULT_PORT
 			hp.announce = prefs().host_lan if prefs() else true
@@ -85,10 +85,10 @@ static func make(key: String) -> MenuPage:
 			page = _tiles([
 				{"id": "pell", "big": true, "go": func() -> void:
 					_ride({"mode": "practice", "practice": true, "closed": true,
-						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "dummy", true, true).in_fair_weather().in_private()})},
+						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, "dummy", true, true).in_fair_weather().in_private()})},
 				{"id": "moving", "big": true, "go": func() -> void:
 					_ride({"mode": "practice", "practice": true, "closed": true,
-						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, "mobile", false, true).in_fair_weather().in_private()})},
+						"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, "mobile", false, true).in_fair_weather().in_private()})},
 				{"id": "spar", "go": _open.bind("spar")},
 				{"id": "custom", "go": _open.bind("custom")}])
 		"spar":
@@ -96,7 +96,7 @@ static func make(key: String) -> MenuPage:
 			sp.which = "spar"
 			sp.on_ride = func(k: Knight) -> void:
 				_ride({"mode": "practice", "practice": true, "closed": true,
-					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 99, 1, k.id, false, true).in_fair_weather().in_private()})
+					"rules": MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 99, 1, k.id, false, true).in_fair_weather().in_private()})
 			sp.set_meta(&"focus", prefs().spar_tier if prefs() else "knight")
 			page = sp
 		"custom":

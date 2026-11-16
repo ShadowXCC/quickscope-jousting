@@ -142,10 +142,15 @@ class_name RifleTuning
 @export var max_scope_mismatch_ms := 50.0
 
 @export_group("Ammo")
-## The most a rider can carry, and the closing distances at which one more is
-## chambered - one round per threshold per pass. See [AmmoEconomy].
-@export var ammo_cap := 3
-@export var chamber_thresholds_m: PackedFloat32Array = PackedFloat32Array([400.0, 250.0, 120.0])
+## The most any rider can ever hold, gear and all. Not what a rider holds: that is the full
+## chamber, [method MatchSim.chamber_size] - five a pass by default (v0.20.2). The two above it are
+## headroom for the Long Road's chamber gear (M22: Bigger chamber, Glass cannon).
+@export var ammo_cap := 7
+## The closing distances at which one more round is chambered under the drip rules - one round per
+## threshold per pass. See [AmmoEconomy]. One mark just inside each step of the pass ladder
+## (500 / 380 / 280 / 200 / 140 m, decided at v0.20.2), so a full pass earns five and each pass down
+## the ladder earns one fewer: 5, 4, 3, 2, 1.
+@export var chamber_thresholds_m: PackedFloat32Array = PackedFloat32Array([450.0, 350.0, 250.0, 180.0, 120.0])
 
 @export_group("Condition")
 ## What a wound adds to scope sway, as a fraction. docs/DESIGN.md: +60%.

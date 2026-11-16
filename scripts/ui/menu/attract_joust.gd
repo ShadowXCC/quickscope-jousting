@@ -78,7 +78,7 @@ static func make(live: bool, p_mixer: AudioMixer, p_settings: GameSettings) -> A
 	# Asked for before the scene enters the tree, because MatchSim reads its rules in _ready. A
 	# tier that shoots, picked fresh each time the menus come up.
 	var tier: String = ["knight", "champion", "champion"][randi() % 3]
-	var rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 3, 1, tier)
+	var rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, tier)
 	# Two named knights from Knight up, so the demo looks sharp (M19, decided at Start M19).
 	var taken: Array = []
 	for lane: int in [RailsPath.LANE_A, RailsPath.LANE_B]:

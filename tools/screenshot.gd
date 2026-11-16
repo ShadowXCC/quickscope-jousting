@@ -42,7 +42,7 @@ const FIRE_AT := 85
 const CYCLE_TICKS := 90
 
 var _out := "/tmp/quickscope-shots"
-var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, 3, 1)
+var _rules := MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 1)
 var _timeout_sec := 90
 ## Take the boot screen and its lobby instead of riding a match.
 var _lobby_only := false

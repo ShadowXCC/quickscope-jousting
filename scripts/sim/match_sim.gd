@@ -1510,7 +1510,7 @@ func _apply_pass_supply() -> void:
 	if rounds <= 0 and not replace:
 		return
 	for lane: int in LANES:
-		(mounts[lane] as Mount).rifle.chamber(entry.tick, rounds, rifle_tuning.ammo_cap, replace)
+		(mounts[lane] as Mount).rifle.chamber(entry.tick, rounds, chamber_size(), replace)
 	print("[sim] pass %d: %d round(s) %s" % [
 		entry.pass_index + 1, rounds, "in the chamber" if replace else "handed over"])
 
@@ -1680,7 +1680,7 @@ func _rpc_chamber(tick: int, rounds: int) -> void:
 func _apply_chamber(tick: int, rounds: int) -> void:
 	_mark_dirty()
 	for lane: int in LANES:
-		(mounts[lane] as Mount).rifle.chamber(tick, rounds, rifle_tuning.ammo_cap)
+		(mounts[lane] as Mount).rifle.chamber(tick, rounds, chamber_size())
 	rounds_chambered.emit(tick, rounds)
 
 
@@ -2120,6 +2120,16 @@ func can_fire(rider: Rider, tick: int) -> bool:
 ## actually applied.
 func ammo_is_free() -> bool:
 	return unlimited_ammo or (rules != null and rules.free_ammunition)
+
+
+## The most a rider holds in this match: a full pass, five by default (v0.20.2,
+## [method MatchRules.full_chamber]). Every award is capped here rather than at
+## [member RifleTuning.ammo_cap], which is the ceiling the Long Road's gear may raise a chair to.
+## The HUD draws this many pips.
+func chamber_size() -> int:
+	var cap := rifle_tuning.ammo_cap if rifle_tuning != null else MatchRules.ROUNDS_MAX
+	var marks := rifle_tuning.chamber_thresholds_m.size() if rifle_tuning != null else 0
+	return (rules if rules != null else MatchRules.new()).full_chamber(marks, cap)
 
 
 ## The tick of the state this peer was looking at when it fired: the newest

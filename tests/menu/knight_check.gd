@@ -379,6 +379,11 @@ class Driver extends MenuCheck.Driver:
 		await await_page("ride_alone")
 		await choose(tile("duel"))
 		await await_page("duel")
+		# A Rusher, not the luck of the draw (v0.20.2). An Ambusher Champion holds its rounds for a
+		# back and takes them at 300-500 m, and against a rider that neither moves nor shoots it
+		# killed once in 240 s on 0.20.1 and 0.20.2 alike - a quarter of the Champions, and a quarter
+		# of these runs, timed out before the Reckoning.
+		await spin_to("Style", "rusher")
 		await choose(tile("champion"))
 		var drawn := await revealed(BotDifficulty.Tier.CHAMPION, "the Duel")
 		await choose(row("Ride"))

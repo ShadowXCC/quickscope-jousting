@@ -35,7 +35,7 @@ func test_a_code_reads_back_to_every_row_and_the_seed() -> void:
 		c.landscape = TourneyConfig.LANDSCAPES[rng.randi_range(0, 4)]
 		c.terrain = TourneyConfig.TERRAINS[rng.randi_range(0, 3)]
 		c.ammo = TourneyConfig.AMMOS[rng.randi_range(0, 2)]
-		c.rounds = rng.randi_range(1, 6)
+		c.rounds = rng.randi_range(TourneyConfig.ROUNDS_MIN, TourneyConfig.ROUNDS_MAX)
 		var s := rng.randi() & (TourneyCode.SEED_RANGE - 1)
 		var code := TourneyCode.encode(c, s)
 		assert_int(code.length()).is_equal(14)
@@ -45,6 +45,53 @@ func test_a_code_reads_back_to_every_row_and_the_seed() -> void:
 		assert_int(int(back[1])).is_equal(s)
 		# Forgiving of case and dashes.
 		assert_bool(TourneyCode.is_valid(code.to_lower().replace("-", " "))).is_true()
+
+
+func test_a_code_from_before_seven_a_pass_reads_the_same_tourney() -> void:
+	# Written by v0.20.1, before the picker went to 1-7 (v0.20.2). Each is [code, the rows it
+	# was written from, seed]; a row it leaves out is the default.
+	var codes := [
+		["8HZ9-6TD3-YTJV", {"rounds": 3}, 12345],
+		["H7FN-8UJR-SSZD", {"rounds": 6, "final_bo5": true, "teams": 2, "size": 8}, 777],
+		["BEGD-7F9M-YG5E", {"rounds": 1, "season": "winter", "size": 32}, 16777215],
+		["EAXN-VHGQ-6ZNC", {"rounds": 5, "teams": 2, "size": 4}, 42],
+		["8HZ9-6XG8-QJ86", {"rounds": 4, "ammo": MatchRules.AmmoMode.DRIP_CARRY}, 9],
+	]
+	for entry: Array in codes:
+		var back := TourneyCode.decode(String(entry[0]))
+		assert_bool(back.is_empty()).override_failure_message(String(entry[0])).is_false()
+		var want := TourneyConfig.new().to_dict().merged(entry[1] as Dictionary, true)
+		assert_dict((back[0] as TourneyConfig).to_dict()).is_equal(TourneyConfig.from_dict(want).to_dict())
+		assert_int(int(back[1])).is_equal(int(entry[2]))
+		# And this build writes the very same code for it.
+		assert_str(TourneyCode.encode(back[0] as TourneyConfig, int(entry[2]))).is_equal(String(entry[0]))
+
+
+func test_seven_a_pass_fits_the_code_beside_any_seed() -> void:
+	# The biggest config at seven a pass, with the biggest seed, still has to fit eleven digits.
+	var c := TourneyConfig.new()
+	c.teams = 2
+	c.size = TourneyConfig.SIZES[-1]
+	c.grade = TourneyConfig.GRADES[-1]
+	c.partner = Roster.id_for(Roster.SIZE - 1)
+	c.couch = true
+	c.final_bo5 = true
+	c.third_place = true
+	c.season = TourneyConfig.SEASONS[-1]
+	c.weather = TourneyConfig.WEATHERS[-1]
+	c.time = TourneyConfig.TIMES[-1]
+	c.landscape = TourneyConfig.LANDSCAPES[-1]
+	c.terrain = TourneyConfig.TERRAINS[-1]
+	c.ammo = TourneyConfig.AMMOS[-1]
+	c.rounds = TourneyConfig.ROUNDS_MAX
+	var room := 1
+	for i in TourneyCode.PAYLOAD_DIGITS:
+		room *= TourneyCode.BASE
+	assert_int((TourneyCode._config_index(c) + 1) * TourneyCode.SEED_RANGE).is_less_equal(room)
+	var back := TourneyCode.decode(TourneyCode.encode(c, TourneyCode.SEED_RANGE - 1))
+	assert_dict((back[0] as TourneyConfig).to_dict()).is_equal(c.to_dict())
+	# And nothing past the top count reads.
+	assert_object(TourneyCode._config_from(TourneyCode._config_index(c) + 1)).is_null()
 
 
 func test_a_mistyped_code_does_not_read() -> void:

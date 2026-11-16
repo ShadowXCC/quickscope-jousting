@@ -12,7 +12,8 @@ class_name TourneyCode
 ## one character mistyped and any two neighbours swapped.
 ##
 ## [b]The payload is mixed radix[/b]: each row is an index into its own list in [TourneyConfig],
-## multiplied out, then the 24-bit seed beside it. 31^11 holds it with room to spare.
+## multiplied out, then the 24-bit seed beside it. 31^11 holds it, and since v0.20.2 a block above
+## for seven rounds a pass, with room for one block more ([method _config_index]).
 
 const ALPHABET := "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 const BASE := 31
@@ -21,6 +22,9 @@ const SEED_BITS := 24
 const SEED_RANGE := 1 << SEED_BITS
 ## The partner row's values, in order: rolled, the six tiers, couch, then the 128 knights.
 const PARTNER_FIXED := 8
+## The most rounds a pass the first codes (v0.20.0) could say in their last row. Fixed for ever, as
+## the rows are.
+const CODE_ROUNDS_LOW := 6
 
 
 ## The code for [param config] ridden from [param seed_value] (masked to 24 bits).
@@ -98,6 +102,9 @@ static func _check(digits: Array[int]) -> int:
 
 ## [value, radix] for each row, most significant first. The order is fixed for ever: a code
 ## written by one build has to read the same in the next.
+##
+## The last row is rounds a pass as the first codes could say it, 1 to [constant CODE_ROUNDS_LOW].
+## A count past that (v0.20.2) is spelled without it; see [method _config_index].
 static func _rows(c: TourneyConfig) -> Array:
 	return [
 		[c.teams - 1, 2],
@@ -113,29 +120,72 @@ static func _rows(c: TourneyConfig) -> Array:
 		[TourneyConfig.LANDSCAPES.find(c.landscape), TourneyConfig.LANDSCAPES.size()],
 		[TourneyConfig.TERRAINS.find(c.terrain), TourneyConfig.TERRAINS.size()],
 		[TourneyConfig.AMMOS.find(c.ammo), TourneyConfig.AMMOS.size()],
-		[c.rounds - TourneyConfig.ROUNDS_MIN, TourneyConfig.ROUNDS_MAX - TourneyConfig.ROUNDS_MIN + 1],
+		[clampi(c.rounds, TourneyConfig.ROUNDS_MIN, CODE_ROUNDS_LOW) - TourneyConfig.ROUNDS_MIN,
+			CODE_ROUNDS_LOW - TourneyConfig.ROUNDS_MIN + 1],
 	]
 
 
+## The config as one number.
+##
+## [b]Up to six rounds a pass, the rows as v0.20.0 multiplied them out[/b], so every code from
+## before reads the same tourney. [b]Past six[/b] (v0.20.2, when the picker went to 1-7), a block
+## of its own above all of those, holding every row but rounds: a top row of radix two would not
+## have fitted eleven digits beside the seed, and a block without the rounds row does, with room
+## for one more count after it (tests/sim/tourney_test.gd holds the sum).
 static func _config_index(c: TourneyConfig) -> int:
+	var rows := _rows(c)
+	if c.rounds <= CODE_ROUNDS_LOW:
+		return _mixed(rows)
+	var old_space := _space(rows)
+	rows.pop_back()
+	return old_space + (c.rounds - CODE_ROUNDS_LOW - 1) * _space(rows) + _mixed(rows)
+
+
+static func _config_from(value: int) -> TourneyConfig:
+	var rows := _rows(TourneyConfig.new())
+	var old_space := _space(rows)
+	if value < old_space:
+		return _from_picks(_picks(value, rows))
+	rows.pop_back()
+	var block := _space(rows)
+	@warning_ignore("integer_division")
+	var rounds := CODE_ROUNDS_LOW + 1 + (value - old_space) / block
+	if rounds > TourneyConfig.ROUNDS_MAX:
+		return null
+	var picks := _picks((value - old_space) % block, rows)
+	picks.append(0)
+	var c := _from_picks(picks)
+	c.rounds = rounds
+	return c
+
+
+static func _mixed(rows: Array) -> int:
 	var value := 0
-	for row: Array in _rows(c):
+	for row: Array in rows:
 		value = value * int(row[1]) + maxi(0, int(row[0]))
 	return value
 
 
-static func _config_from(value: int) -> TourneyConfig:
-	var radices: Array[int] = []
-	for row: Array in _rows(TourneyConfig.new()):
-		radices.append(int(row[1]))
+## How many values [param rows] can spell between them.
+static func _space(rows: Array) -> int:
+	var n := 1
+	for row: Array in rows:
+		n *= int(row[1])
+	return n
+
+
+static func _picks(value: int, rows: Array) -> Array[int]:
 	var picks: Array[int] = []
-	picks.resize(radices.size())
-	for i in range(radices.size() - 1, -1, -1):
-		picks[i] = value % radices[i]
+	picks.resize(rows.size())
+	for i in range(rows.size() - 1, -1, -1):
+		var radix := int(rows[i][1])
+		picks[i] = value % radix
 		@warning_ignore("integer_division")
-		value = value / radices[i]
-	if value != 0:
-		return null
+		value = value / radix
+	return picks
+
+
+static func _from_picks(picks: Array[int]) -> TourneyConfig:
 	var c := TourneyConfig.new()
 	c.teams = picks[0] + 1
 	c.size = TourneyConfig.SIZES[picks[1]]

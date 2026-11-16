@@ -16,7 +16,7 @@
 #   AMMO=carry tools/match_check.sh          # the carrying drip instead
 #   NO_REMATCH=1 tools/match_check.sh        # stop at the scoreboard
 #
-# Three rounds a pass and the aim on the head throughout, which is the opposite
+# Five rounds a pass (the standard since v0.20.2) and the aim on the head throughout, which is the opposite
 # of tools/round_check.sh: there the point is that a round survives a
 # turnaround, here it is that five rounds fit in one run.
 #
@@ -47,7 +47,7 @@ TIMEOUT="${TIMEOUT:-300}"
 FPS="${FPS:-60}"
 AMMO="${AMMO:-}"
 WINS="${WINS:-3}"
-ROUNDS="${ROUNDS:-3}"
+ROUNDS="${ROUNDS:-5}"
 NO_REMATCH="${NO_REMATCH:-0}"
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"

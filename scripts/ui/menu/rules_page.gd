@@ -60,7 +60,7 @@ func _build() -> void:
 					_dim_rounds(), "How rounds reach the chamber"))
 			"rounds":
 				var counts := []
-				for n in range(1, 7):
+				for n in range(1, MatchRules.ROUNDS_MAX + 1):
 					counts.append([n, str(n)])
 				_rounds_row = add_row(UiKit.spinner("Rounds a pass", counts, rules.rounds_per_pass,
 					func(v: int) -> void:

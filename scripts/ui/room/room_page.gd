@@ -262,7 +262,7 @@ func _rule_rows() -> void:
 		rules.ammo_mode = v as MatchRules.AmmoMode))
 	if r.ammo_mode == MatchRules.AmmoMode.FIXED_PER_PASS:
 		var counts := []
-		for n in range(1, 7):
+		for n in range(1, MatchRules.ROUNDS_MAX + 1):
 			counts.append([n, str(n)])
 		add_row(_rule("Rounds a pass", counts, r.rounds_per_pass, func(rules: MatchRules, v: int) -> void:
 			rules.rounds_per_pass = v))

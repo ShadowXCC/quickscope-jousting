@@ -21,7 +21,7 @@
 #
 # The styles' numbers are docs/DESIGN.md's M19 done-when: the rusher fastest, at least half the
 # marksman's shots past 400 m, at least 40% of the ambusher's at a back once the horses have crossed,
-# the weaver widest.
+# the weaver widest. Summed over two pattern offsets since v0.20.2, as the ladder always was.
 #
 # bot_check's plain arms are unchanged by M19: the tier keys still ride plain bots
 # (tests/sim/bot_style_test.gd pins every column, and that SQUIRE, KNIGHT and CHAMPION keep their
@@ -159,20 +159,50 @@ import json
 k = json.load(open("resources/knights/roster.json"))["knights"]
 for style in ["rusher", "marksman", "ambusher", "weaver"]:
     print(style, next(x["id"] for x in k if x["tier"] == "knight" and x["style"] == style))')
-	bot style-plain --bot=knight --passive "--ticks=$MEASURE_TICKS"
-	for style in rusher marksman ambusher weaver; do
-		bot "style-$style" "--bot=${pick[$style]}" --passive "--ticks=$MEASURE_TICKS"
+	# [b]Two offsets of the harness rider's pattern, summed (v0.20.2)[/b], as the ladder above sums
+	# them. At five rounds a pass one offset put 5 of a marksman's 12 shots past 400 m and the other
+	# 22 of 25: a deterministic target measures its own pattern as well as the style.
+	OFFSETS="0 29"
+	for off in $OFFSETS; do
+		bot "style-plain-$off" --bot=knight --passive "--ticks=$MEASURE_TICKS" "--pattern-offset=$off"
+		for style in rusher marksman ambusher weaver; do
+			bot "style-$style-$off" "--bot=${pick[$style]}" --passive "--ticks=$MEASURE_TICKS" \
+				"--pattern-offset=$off"
+		done
 	done
 	wait
+	# total <style> <ride field>, mean <style> <ride field>, and the range weighted by shots.
+	total() {
+		local t=0 off
+		for off in $OFFSETS; do t=$(awk -v a="$t" -v b="$(ride "style-$1-$off" "$2")" 'BEGIN { print a + b }'); done
+		echo "$t"
+	}
+	mean() { awk -v t="$(total "$1" "$2")" -v n="$(wc -w <<<"$OFFSETS")" 'BEGIN { printf "%.2f", t / n }'; }
+	weighted_range() {
+		local num=0 off
+		for off in $OFFSETS; do
+			num=$(awk -v a="$num" -v r="$(ride "style-$1-$off" shot_range)" -v s="$(ride "style-$1-$off" shots)" \
+				'BEGIN { print a + r * s }')
+		done
+		awk -v n="$num" -v d="$(total "$1" shots)" 'BEGIN { printf "%.1f", (d + 0 > 0) ? n / d : 0 }'
+	}
+	kills() {
+		local t=0 off k
+		for off in $OFFSETS; do
+			k=$(field "style-$1-$off" bot_kills)
+			t=$((t + ${k:-0}))
+		done
+		echo "$t"
+	}
 	declare -A speed range back spread shots
 	for style in plain rusher marksman ambusher weaver; do
-		speed[$style]=$(ride "style-$style" speed)
-		range[$style]=$(ride "style-$style" shot_range)
-		back[$style]=$(ride "style-$style" back_shots)
-		shots[$style]=$(ride "style-$style" shots)
-		spread[$style]=$(ride "style-$style" lateral_sd)
+		speed[$style]=$(mean "$style" speed)
+		range[$style]=$(weighted_range "$style")
+		back[$style]=$(total "$style" back_shots)
+		shots[$style]=$(total "$style" shots)
+		spread[$style]=$(mean "$style" lateral_sd)
 		note "$style${pick[$style]:+ (${pick[$style]})}: ${speed[$style]} m/s, weave sd ${spread[$style]} m, \
-${shots[$style]} shots from ${range[$style]} m on average, ${back[$style]} at a back, $(field "style-$style" bot_kills) kills"
+${shots[$style]} shots from ${range[$style]} m on average, ${back[$style]} at a back, $(kills "$style") kills"
 	done
 	most() { # most <array name> <expected winner>: the winner beats every other style
 		local -n values="$1"
@@ -185,7 +215,7 @@ ${shots[$style]} shots from ${range[$style]} m on average, ${back[$style]} at a 
 	most speed rusher && note "ok   the rusher rides fastest" || bad "the rusher is not the fastest"
 	awk -v r="${range[rusher]}" -v p="${range[plain]}" 'BEGIN { exit (r + 0 < p + 0) ? 0 : 1 }' \
 		&& note "ok   the rusher shoots closer than a plain knight" || bad "the rusher shoots no closer"
-	far=$(ride style-marksman past_400)
+	far=$(total marksman past_400)
 	most range marksman && awk -v f="$far" -v s="${shots[marksman]}" 'BEGIN { exit (s + 0 > 0 && f * 2 >= s) ? 0 : 1 }' \
 		&& note "ok   the marksman shoots from furthest out, $far of ${shots[marksman]} shots past 400 m" \
 		|| bad "the marksman does not shoot from furthest out, or under half its shots are past 400 m ($far of ${shots[marksman]})"
@@ -198,7 +228,10 @@ ${shots[$style]} shots from ${range[$style]} m on average, ${back[$style]} at a 
 	most spread weaver && awk -v w="${spread[weaver]}" -v p="${spread[plain]}" 'BEGIN { exit (w + 0 > p + 0) ? 0 : 1 }' \
 		&& note "ok   the weaver swings widest" || bad "the weaver does not swing widest"
 	for s in plain rusher marksman ambusher weaver; do
-		[[ "$(field "style-$s" result)" == "PASS" ]] || bad "$s: the run did not pass (it must land a shot)"
+		for off in $OFFSETS; do
+			[[ "$(field "style-$s-$off" result)" == "PASS" ]] \
+				|| bad "$s (offset $off): the run did not pass (it must land a shot)"
+		done
 	done
 fi
 

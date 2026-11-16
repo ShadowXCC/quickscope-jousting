@@ -16,7 +16,7 @@
 #   DELAY=125 tools/round_check.sh           # 250 ms rtt, the rewind cap
 #
 # The drip rules need a longer run than the default: they let a rider spend
-# three rounds in one approach, and three hits on a horse take 60% off its speed,
+# up to five rounds in one approach, and three hits on a horse take 60% off its speed,
 # so the rest of the round is ridden at half the closing rate. Use
 # TICKS=9000 with AMMO=carry or AMMO=strict.
 #
@@ -47,8 +47,8 @@ TIMEOUT="${TIMEOUT:-240}"
 FPS="${FPS:-60}"
 AMMO="${AMMO:-}"
 # One round a pass by default, which is what forces a round to need more than
-# one pass: a torso hit wounds, and the second wound kills. With three rounds a
-# pass the kill lands on the first charge and the turnaround is never ridden.
+# one pass: a torso hit wounds, and the second wound kills. With the standard five
+# a pass the kill lands on the first charge and the turnaround is never ridden.
 ROUNDS="${ROUNDS:-1}"
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
