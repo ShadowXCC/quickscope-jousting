@@ -106,6 +106,15 @@ class Forge extends RefCounted:
 	## and the surfaces were the right ones - only their light was wrong. A render with the sun
 	## overhead and a [BoxMesh] beside a Forge cube found it (M17), because the new terrain is lit
 	## correctly and stood next to props that were not.
+	##
+	## [b]That fixed the light, not the side, and the side was wrong too (v0.22.1).[/b] The normal
+	## now always agrees with the face Godot draws - but every ring stack wound that face toward its
+	## own axis, so from M12 to v0.22.0 the engine culled the near wall of every tube and drew the
+	## inside of the far one: the horse, the riders, the trees, the rocks, the mountains, the cups.
+	## M17's proof was a box, and [method box] is the one shape that was wound out. A convex part
+	## keeps its silhouette either way, which is why it lasted; what gave it away was a rider's
+	## legs showing through the horse. [method outward] now orients every stack, and
+	## [code]tools/facing_report.gd[/code] fails any closed part that faces in.
 	func tri(a: Vector3, b: Vector3, c: Vector3, surface: int) -> void:
 		var normal := (c - a).cross(b - a)
 		if normal.length_squared() < 1e-12:
@@ -143,11 +152,51 @@ class Forge extends RefCounted:
 			else:
 				tri(centre, ring[i], ring[j], surface)
 
-	## A run of rings, bridged in order and optionally closed at each end.
+	## A run of rings, bridged in order and optionally closed at each end, facing out whichever way
+	## the rings run (see [method outward]).
 	func tube(rings: Array, surface: int, cap_first: bool = true,
 			cap_last: bool = true) -> void:
 		if rings.size() < 2:
 			return
+		_stack(outward(rings), surface, cap_first, cap_last)
+
+	## [param rings] in the order that makes [method bridge] and [method cap] face out.
+	##
+	## [b]A ring has a handedness, and which side a band of quads faces depends on it.[/b]
+	## [method ring] runs counter-clockwise about [code]u x v[/code], so a stack faces out only if it
+	## runs against that - which the buckler happens to and a leg built by [method along] does not.
+	## Rather than a rule every caller has to get right, the stack is measured: closed at both ends,
+	## its signed volume is positive when the drawn faces point out, whatever axis it runs along,
+	## and a stack that folds back on itself (a cup) or ends in a point (a roof) is measured whole.
+	## If it faces in, every ring is reversed, which keeps the points and flips every face.
+	##
+	## Callers that split one stack across surfaces (a rock's skirt, a mountain's snow line, the
+	## pavilion's walls) orient the whole stack here once, then bridge it piecewise.
+	func outward(rings: Array) -> Array:
+		if rings.size() < 2:
+			return rings
+		var probe := Forge.new()
+		probe._stack(rings, PAINT, true, true)
+		if probe.volume() >= 0.0:
+			return rings
+		var flipped := []
+		for each: PackedVector3Array in rings:
+			var copy := each.duplicate()
+			copy.reverse()
+			flipped.append(copy)
+		return flipped
+
+	## Six times the signed volume the drawn faces enclose: positive when they face out. Only
+	## meaningful for a closed surface; [method outward] closes what it measures.
+	func volume() -> float:
+		var total := 0.0
+		for surface: PackedVector3Array in verts:
+			for i in range(0, surface.size() - 2, 3):
+				var a: Vector3 = surface[i]
+				total += a.dot((surface[i + 2] - a).cross(surface[i + 1] - a))
+		return total
+
+	func _stack(rings: Array, surface: int, cap_first: bool, cap_last: bool) -> void:
 		if cap_first:
 			cap(rings[0] as PackedVector3Array, surface, true)
 		for i in rings.size() - 1:
@@ -549,18 +598,27 @@ func _horse() -> void:
 		var span := maxf(1.0, float(crest.size() - 1))
 		var lift0 := lerpf(0.030, 0.005, float(i) / span)
 		var lift1 := lerpf(0.030, 0.005, float(i + 1) / span)
-		neck.quad(c0 + up * r0, c1 + up * r1,
-			c1 + up * (r1 + lift1), c0 + up * (r0 + lift0), FIXED)
+		# Both faces, as the ears are: the plate is a fin in the neck's own plane, and one face of
+		# it was all either side saw until v0.22.1 - the right side saw none.
+		var plate := PackedVector3Array([c0 + up * r0, c1 + up * r1, c1 + up * (r1 + lift1),
+			c0 + up * (r0 + lift0)])
+		neck.quad(plate[0], plate[1], plate[2], plate[3], FIXED)
+		neck.quad(plate[0], plate[3], plate[2], plate[1], FIXED)
 	for side in [-1.0, 1.0]:
 		var base := Vector3(0.05 * side, 1.26, -1.40)
 		neck.tri(base, base + Vector3(0.03 * side, 0.0, -0.05),
 			base + Vector3(0.005 * side, 0.11, 0.03), FIXED)
 		neck.tri(base + Vector3(0.03 * side, 0.0, -0.05), base,
 			base + Vector3(0.005 * side, 0.11, 0.03), FIXED)
-		# An eye, as a dark quad flat against the cheek.
+		# An eye, as a dark quad flat against the cheek, wound to face away from it - the left one
+		# faced into the head until v0.22.1 and was never drawn.
 		var eye := Vector3(0.093 * side, 1.19, -1.49)
-		neck.quad(eye + Vector3(0.0, 0.028, 0.03), eye + Vector3(0.0, 0.028, -0.03),
-			eye + Vector3(0.0, -0.028, -0.03), eye + Vector3(0.0, -0.028, 0.03), FIXED)
+		var lid := PackedVector3Array([eye + Vector3(0.0, 0.028, 0.03), eye + Vector3(0.0, 0.028, -0.03),
+			eye + Vector3(0.0, -0.028, -0.03), eye + Vector3(0.0, -0.028, 0.03)])
+		if side > 0.0:
+			neck.quad(lid[0], lid[1], lid[2], lid[3], FIXED)
+		else:
+			neck.quad(lid[0], lid[3], lid[2], lid[1], FIXED)
 	_save(neck, FigureSpec.HORSE_NECK, horse_volumes())
 
 	# The legs, authored at their own hinge rather than in the animal's space.
@@ -1049,6 +1107,7 @@ func _rocks() -> void:
 		for step: Array in kind[1] as Array:
 			rings.append(ring(Vector3(0.0, step[0] as float, 0.0),
 				Vector3.RIGHT, Vector3.FORWARD, step[1] as float, step[2] as float, SIDES))
+		rings = art.outward(rings)
 		art.cap(rings[0] as PackedVector3Array, FIXED, true)
 		art.bridge(rings[0] as PackedVector3Array, rings[1] as PackedVector3Array, FIXED)
 		art.tube(rings.slice(1), PAINT, false, true)
@@ -1191,15 +1250,15 @@ func _pavilion() -> void:
 	var span := DressingSpec.PAVILION_SPAN
 	var at := func(y: float, r: float) -> PackedVector3Array:
 		return ring(Vector3(0.0, y, 0.0), Vector3.RIGHT, Vector3.FORWARD, r, r, SIDES)
+	# One stack from the turf to the peak, oriented whole: the walls are its first band, the roof
+	# the rest.
+	var rings := art.outward([at.call(0.0, span), at.call(eaves, span), at.call(2.25, 1.20),
+		at.call(3.00, 0.26), at.call(DressingSpec.PAVILION_PEAK, 0.05)])
 	# The walls, from the turf to the eaves.
-	art.bridge(at.call(0.0, span) as PackedVector3Array,
-		at.call(eaves, span) as PackedVector3Array, PAINT)
+	art.bridge(rings[0] as PackedVector3Array, rings[1] as PackedVector3Array, PAINT)
 	# The roof, closed at the peak and open at the eaves - the walls are what is
 	# under it, so a cap there would be a ceiling nobody can see.
-	art.tube([
-		at.call(eaves, span), at.call(2.25, 1.20), at.call(3.00, 0.26),
-		at.call(DressingSpec.PAVILION_PEAK, 0.05),
-	], PAINT, false, true)
+	art.tube(rings.slice(1), PAINT, false, true)
 	# A doorway on each of the two faces that look along the lane.
 	#
 	# [b]Two, because one mesh stands at four tents.[/b] The hexagon already
@@ -1278,8 +1337,7 @@ static func gable(forge: Forge, at: Vector3, half: Vector2, eave: float, ridge: 
 	else:
 		for z in [half.y, -half.y, -half.y, half.y]:
 			r.append(at + Vector3(0.0, ridge, z))
-	forge.tube([e, r], surface, false, false)
-	forge.cap(e, surface, true)
+	forge.tube([e, r], surface, true, false)
 
 
 ## A pyramid roof over a square: a tube from the eaves to a point.
@@ -1291,8 +1349,7 @@ static func pyramid(forge: Forge, at: Vector3, half: float, eave: float, peak: f
 	var apex := PackedVector3Array()
 	for _i in 4:
 		apex.append(at + Vector3(0.0, peak, 0.0))
-	forge.tube([e, apex], surface, false, false)
-	forge.cap(e, surface, true)
+	forge.tube([e, apex], surface, true, false)
 
 
 func _cottage() -> void:
@@ -1451,8 +1508,10 @@ func _mountain(part: StringName) -> void:
 	art_mountain(rings, snow, part)
 
 
-func art_mountain(rings: Array, snow: int, part: StringName) -> void:
+func art_mountain(stack: Array, snow: int, part: StringName) -> void:
 	var art := Forge.new()
+	# Oriented whole, then bridged band by band so the snow line can change the surface.
+	var rings := art.outward(stack)
 	art.cap(rings[0] as PackedVector3Array, PAINT, true)
 	for i in rings.size() - 1:
 		art.bridge(rings[i] as PackedVector3Array, rings[i + 1] as PackedVector3Array,
