@@ -294,20 +294,35 @@ func _mark_the_dead(shot: Dictionary) -> void:
 			if seated == null:
 				continue
 			var live := sim.rider_for_target(Hitboxes.target_id(lane, seat))
-			seated.death_tick = live.death_tick if live != null else -1
-			# The Long Road's (M22): a Remount and a second fall replay as the match drew them, and the
-			# ghost wears the gear its chair rode with.
-			seated.remount_tick = live.remount_tick if live != null else -1
-			seated.final_death_tick = live.final_death_tick if live != null else -1
-			seated.helm_tick = live.helm_tick if live != null else -1
-			seated.shield_broken_tick = live.shield_broken_tick if live != null else -1
-			seated.shield_rebroken_tick = live.shield_rebroken_tick if live != null else -1
-			seated.mods = live.mods if live != null else Gear.NONE
-			if seated.target_id() == victim:
-				seated.death_tick = _shot_tick
+			mark_seat(seated, live, seated.target_id() == victim, _shot_tick)
 			var view := seated.get_node_or_null("Visual") as RiderView
 			if view != null:
 				view.restart()
+
+
+## One ghost seat told who it was at [param shot_tick] (v0.18.2; M22 for the gear): its death, and
+## for [param victim] the killing shot's tick. Static, for the unit test.
+##
+## [b]A Remount (M22) replays as the match drew it.[/b] A second who fell, climbed back on and was
+## then killed by this shot dies a second time here, so the shot is the final death and the first
+## death and the remount stand: overwriting the first death with the shot, as a plain victim's is,
+## would have the ghost ride upright through its own fall. And the ghost wears its chair's gear, with
+## the helm and the plates broken when they were.
+static func mark_seat(seated: Rider, live: Rider, victim: bool, shot_tick: int) -> void:
+	seated.death_tick = live.death_tick if live != null else -1
+	seated.remount_tick = live.remount_tick if live != null else -1
+	seated.final_death_tick = live.final_death_tick if live != null else -1
+	seated.helm_tick = live.helm_tick if live != null else -1
+	seated.shield_broken_tick = live.shield_broken_tick if live != null else -1
+	seated.shield_rebroken_tick = live.shield_rebroken_tick if live != null else -1
+	seated.mods = live.mods if live != null else Gear.NONE
+	if not victim:
+		return
+	if seated.remount_tick >= 0 and shot_tick >= seated.remount_tick:
+		seated.final_death_tick = shot_tick
+	else:
+		seated.death_tick = shot_tick
+		seated.remount_tick = -1
 
 
 ## The live mounts are hidden for the replay rather than moved: they are

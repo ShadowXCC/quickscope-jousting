@@ -8,6 +8,10 @@ extends Node
 ##   tools/godot.sh --headless tools/road_report.tscn -- --clearance=200
 ##   tools/godot.sh --headless tools/road_report.tscn -- --blend=CODE
 ##   tools/godot.sh --headless tools/road_report.tscn -- --seasons
+##   tools/godot.sh --headless tools/road_report.tscn -- --purse=CODE     (M22: stock, events, dens)
+##   tools/godot.sh --headless tools/road_report.tscn -- --edge=10000     (M22: the house edges)
+##   tools/godot.sh --headless tools/road_report.tscn -- --find=1,drover  (M22: a first stretch with
+##                                                        two events and a den, and the forks to it)
 ##
 ## Prints ROAD lines, in the shape the other reports' lines are.
 
@@ -31,6 +35,14 @@ func _ready() -> void:
 			_blend(value)
 		elif arg == "--seasons":
 			_seasons()
+		elif arg.begins_with("--purse="):
+			_purse(value)
+		elif arg.begins_with("--edge="):
+			_edge(int(value))
+		elif arg.begins_with("--find="):
+			_find(value)
+		elif arg.begins_with("--unlocks="):
+			_unlocks(value)
 	print("ROAD problems=%d" % problems)
 	get_tree().quit(1 if problems > 0 else 0)
 
@@ -190,3 +202,138 @@ func _seasons() -> void:
 			_fail("the %s crown carries %.2f saturation" % [variant, c.s])
 	print("ROAD seasons lands=%d crowns=%d worst=%.3f ceiling=%.2f" % [WorldPick.LANDSCAPES.size(),
 		DressingSpec.FOLIAGE.size(), worst, DressingSpec.SCENERY_CEILING])
+
+
+# --- The purse (M22) ---
+
+const ALL_UNLOCKS := ["kit_marksman", "remount", "great_helm", "glass_cannon", "kit_pilgrim",
+	"heavy_plate", "courser", "long_glass", "blood_money", "kit_gambler", "legendary", "kit_pauper"]
+
+
+## What a code's road sells, holds and deals, with every unlock in the pool: what two processes riding
+## the same code must agree on (docs/DESIGN.md: "shops, events and games reproducible from a road
+## code").
+func _purse(code: String) -> void:
+	var r := Road.from_code(code)
+	if r == null:
+		_fail("%s does not read" % code)
+		return
+	var run := RoadRun.start(r, RoadUnlocks.PLAIN, ALL_UNLOCKS)
+	for s in Road.STRETCHES:
+		run.stretch = s
+		for place: String in ["smith", "stable"]:
+			var key := "town.%d.%s" % [s, place]
+			print("PURSE stock %s %s" % [key, ",".join(PackedStringArray(Array(run.stock(key, StringName(place)))))])
+		for options: Array in r.stretch(s).steps:
+			for stop: Road.Stop in options:
+				match stop.kind:
+					Road.SHOP:
+						print("PURSE stock %s %s" % [stop.key, ",".join(PackedStringArray(Array(run.stock(stop.key, RoadGoods.NOWHERE))))])
+					Road.EVENT:
+						print("PURSE event %s %s" % [stop.key, RoadEvents.event_at(run, stop)])
+					Road.DEN:
+						print("PURSE den %s %s" % [stop.key, RoadGames.game_at(run, stop.key)])
+				if stop.is_joust():
+					print("PURSE perks %s %s" % [stop.key, JSON.stringify(run.perks_of(stop))])
+		var gate: Road.Stop = (r.stretch(s).steps.back() as Array)[0]
+		print("PURSE spoils %s %s" % [gate.key, ",".join(PackedStringArray(Array(run.spoils_offer(gate.key + "#spoils"))))])
+
+
+## The house's edge in each game over [param n] plays (decided at planning: "the house keeps a small
+## edge"), and the coin's fairness, measured as the unit tests measure them.
+func _edge(n: int) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 22
+	var back := 0
+	for i in n:
+		back += RoadGames.crown_scope_return(i % 6, RoadGames.roll_dice(r), 10)
+	_say_edge("crown_scope", 1.0 - float(back) / float(10 * n), 0.0, 0.08)
+	back = 0
+	for i in n:
+		back += RoadGames.rota_return(RoadGames.spin(r), 10)
+	_say_edge("rota (a stake of the whole purse)", 1.0 - float(back) / float(10 * n), 0.0, 0.10)
+	var cap := RoadPurse.stake_cap(3)
+	var stake := (cap + RoadPurse.STAKE_MIN) / 2
+	back = 0
+	for i in n:
+		var shuffled := RoadGames.shuffle(r, stake, cap)
+		var pick := int(shuffled.end) if r.randf() < 0.6 else (int(shuffled.end) + r.randi_range(1, 2)) % 3
+		back += RoadGames.thimblerig_return(shuffled, pick, stake)
+	_say_edge("thimblerig (an eye right 6 in 10)", 1.0 - float(back) / float(stake * n), 0.0, 0.15)
+	for s: int in [0, 3, 6]:
+		var price := RoadGames.box_price(s)
+		var worth := 0
+		for i in n:
+			worth += RoadGames.box_worth(RoadGames.open_box(r, RoadGames.rarity(r), price, [], ALL_UNLOCKS), s)
+		_say_edge("reliquary (stretch %d)" % (s + 1), 1.0 - float(worth) / float(price * n), 0.0, 0.12)
+	var heads := 0
+	for i in n:
+		heads += int(RoadGames.toss(r))
+	var share := float(heads) / float(n)
+	print("PURSE edge heads_or_headshots heads=%.3f" % share)
+	if absf(share - 0.5) > 0.015:
+		_fail("the coin is not fair: %.3f heads" % share)
+	# The dealer will not toss for a last life.
+	var run := RoadRun.start(Road.roll(RoadConfig.new(), 1), RoadUnlocks.PLAIN, [])
+	run.lives = 1
+	var res := RoadGames.play(run, "0.1.0", RoadGames.HEADS, 0, {"heads": true})
+	print("PURSE refuse lives=1 refused=%s lives_after=%d line=%s" % [res.get("refused", false), run.lives,
+		" / ".join(PackedStringArray(res.lines))])
+	if not bool(res.get("refused", false)) or run.lives != 1:
+		_fail("the dealer tossed for a last life")
+
+
+func _say_edge(game: String, edge: float, lo: float, hi: float) -> void:
+	print("PURSE edge %s %.1f%%" % [game, edge * 100.0])
+	if edge < lo or edge > hi:
+		_fail("%s keeps %.1f%%, outside %.0f-%.0f%%" % [game, edge * 100.0, lo * 100.0, hi * 100.0])
+
+
+## A first stretch with two events and a den on one path, for the purse check's piloted stretch:
+## "teams,grade" -> the seed, the code, and the option to take at each fork.
+func _find(spec: String) -> void:
+	var parts := spec.split(",")
+	var c := RoadConfig.new()
+	c.teams = int(parts[0])
+	c.grade = StringName(parts[1])
+	c.settle()
+	for seed_value in range(1, 4000):
+		var r := Road.roll(c, seed_value)
+		var steps: Array = r.stretch(0).steps
+		var paths: Array = [[]]
+		for options: Array in steps:
+			var next: Array = []
+			for path: Array in paths:
+				for o in options.size():
+					next.append(path + [o])
+			paths = next
+		for path: Array in paths:
+			var events := 0
+			var dens := 0
+			var event_first := false
+			for i in steps.size():
+				var stop: Road.Stop = (steps[i] as Array)[int(path[i])]
+				if stop.kind == Road.EVENT:
+					events += 1
+					event_first = event_first or dens == 0
+				if stop.kind == Road.DEN:
+					dens += 1
+			if events >= 2 and dens >= 1 and event_first:
+				var forks := PackedStringArray()
+				for i in steps.size():
+					if (steps[i] as Array).size() > 1:
+						forks.append(str(path[i]))
+				print("PURSE find seed=%d code=%s forks=%s" % [seed_value, r.code, ",".join(forks)])
+				return
+	_fail("no road in 4,000 seeds has two events and a den in its first stretch")
+
+
+## What a progression file's seat-1 profile has unlocked, read by a fresh process (M22: "unlocks and
+## kits outliving the run").
+func _unlocks(path: String) -> void:
+	var store := LocalProgressionStore.new(path)
+	var p := store.seated(0)
+	var sheet := store.sheet_for(p.id)
+	print("PURSE unlocked %s" % ",".join(PackedStringArray(Array(RoadUnlocks.unlocked(sheet)))))
+	print("PURSE kits %s" % ",".join(PackedStringArray(Array(RoadUnlocks.kits_for(sheet)))))
+	print("PURSE feats %s" % JSON.stringify(sheet.road.get(RoadRecord.FEATS_KEY, {})))

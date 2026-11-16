@@ -5,8 +5,10 @@ class_name RoadMapPage
 ## the parchment strip; the focused stop's card; and RIDE ON to it - one button a way at a fork.
 ## Back asks whether to SAVE & QUIT.
 
-## Harness only: which option an unattended map rides at a fork.
+## Harness only: which option an unattended map rides at a fork; a list rides one a fork, in order
+## (M22, tools/purse_check.sh), and then [member auto_option].
 static var auto_option := 0
+static var auto_options: Array = []
 
 ## Called with the option index to ride.
 var on_ride := Callable()
@@ -118,8 +120,11 @@ func _ride(option: int) -> void:
 
 func press_on() -> void:
 	var options := run.options()
+	var want := auto_option
+	if options.size() > 1 and not auto_options.is_empty() and run.here == "":
+		want = int(auto_options.pop_front())
 	_ride(run.here_stop().option if run.here != "" and run.here_stop() != null \
-		else clampi(auto_option, 0, maxi(0, options.size() - 1)))
+		else clampi(want, 0, maxi(0, options.size() - 1)))
 
 
 func back() -> void:

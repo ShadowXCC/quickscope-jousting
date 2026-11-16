@@ -163,11 +163,10 @@ func _on_landed() -> void:
 ## Unattended: one play on the least stake (and the first cup), then on down the road.
 func press_on() -> void:
 	if auto and RoadGames.plays_left(run, place_key) == RoadPurse.PLAYS and not view.is_playing():
+		auto = false
 		_play()
 		if view.waiting_pick:
 			_pick(0)
-		auto = false
-		return
 	super.press_on()
 
 

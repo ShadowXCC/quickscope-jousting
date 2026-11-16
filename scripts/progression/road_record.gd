@@ -24,6 +24,13 @@ static func note_set_off(sheet: StatSheet, grade: StringName) -> void:
 	entry["runs"] = int(entry.get("runs", 0)) + 1
 
 
+## A town reached (M22): the furthest stretch rises now, so an unlock for reaching it is earned at the
+## town rather than when the run ends.
+static func note_reached(sheet: StatSheet, grade: StringName, towns: int) -> void:
+	var entry := _entry(sheet, grade)
+	entry["furthest"] = maxi(int(entry.get("furthest", 0)), towns + 1)
+
+
 ## A run over for one person: [param towns] towns reached (so stretch towns + 1 was the furthest),
 ## [param capital] whether the King's Champion fell, and the renown it came to.
 static func note_finish(sheet: StatSheet, grade: StringName, towns: int, capital: bool,

@@ -294,3 +294,25 @@ func test_the_snapshot_carries_a_remount_and_the_spent_guards() -> void:
 	# A rider with nothing spent writes nothing new.
 	var plain := MatchState.SeatSnapshot.of(mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider, 0)
 	assert_bool(plain.to_dict().has("gear")).is_false()
+
+
+func test_the_killcam_replays_a_remount_as_the_match_drew_it() -> void:
+	var live := _mount(RailsPath.LANE_B).seat_at(Hitboxes.SEAT_SECOND) as Rider
+	live.take_wound(100)
+	live.die(100)
+	live.remount(100, 180)
+	live.mods = _mods([Gear.GREAT_HELM])
+	var ghost := _mount(RailsPath.LANE_A).seat_at(Hitboxes.SEAT_SECOND) as Rider
+	# Killed for good at 500, after the remount at 280: the ghost falls, rises, and falls again.
+	Killcam.mark_seat(ghost, live, true, 500)
+	assert_bool(ghost.is_alive_at(99)).is_true()
+	assert_bool(ghost.is_alive_at(150)).is_false()
+	assert_bool(ghost.is_alive_at(400)).is_true()
+	assert_bool(ghost.is_alive_at(500)).is_false()
+	assert_bool(ghost.mods.has(Gear.GREAT_HELM)).is_true()
+	# A plain victim dies on the shot, as before.
+	var plain := _mount(RailsPath.LANE_B).seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+	var ghost2 := _mount(RailsPath.LANE_A).seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+	Killcam.mark_seat(ghost2, plain, true, 300)
+	assert_bool(ghost2.is_alive_at(299)).is_true()
+	assert_bool(ghost2.is_alive_at(300)).is_false()

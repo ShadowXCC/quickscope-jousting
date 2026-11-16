@@ -108,11 +108,22 @@ class_name Boot
 ##   --road-take-seat        harness: the first pad takes the knight's seat at the first town
 ##   --road-lives=N          harness: a fresh run sets off with N lives
 ##   --road-stop-towns=N     harness: stop once N towns are reached
-##   --road-option=N         harness: which way an unattended map rides at a fork
+##   --road-option=N[,N]     harness: which way an unattended map rides at a fork; a list, one a
+##                           fork in order (M22), then its last
 ##   --road-carry=W,H        harness: a fresh run sets off with W wounds and H horse hits
 ##   --road-set-lives=N      harness: a resumed run, and its last town, have N lives
 ##   --road-at=S.I           harness: a fresh run sets off at stretch S, step I (0-based; I may be
 ##                           "last", the gate or the capital)
+##   --road-kit=KIT          a fresh run sets off with KIT (M22; the menus offer the unlocked ones)
+##   --road-unlock-all       harness: a fresh run's pool holds every unlock (tools/purse_check.sh)
+##   --road-give=ID,ID       harness: a fresh run sets off carrying these (gear on the primary,
+##                           items in the pack)
+##   --road-crowns=N         harness: a fresh run sets off with N crowns a purse
+##   --road-events=E,E       harness: the event stops hold these events, in order
+##   --road-choose=E:C,E:C   harness: an unattended card at event E makes choice C
+##   --road-game=G           harness: every den and tavern deals game G
+##   --road-bribe            harness: BRIBE the first blocker a Bribe can wave through
+##   --road-instant          harness: the den's table lands at once, with no animation
 ##
 ## And the handover M9's done-when kills a host mid-round to see. Four peers on
 ## one machine cannot all listen on one port, so a successor is told which one is
@@ -843,7 +854,31 @@ func _parse_args() -> String:
 		elif arg.begins_with("--road-set-lives="):
 			RoadDirector.set_lives = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--road-option="):
-			RoadMapPage.auto_option = int(arg.split("=", true, 1)[1])
+			var picks := arg.split("=", true, 1)[1].split(",", false)
+			RoadMapPage.auto_option = int(picks[picks.size() - 1]) if picks.size() > 0 else 0
+			if picks.size() > 1:
+				RoadMapPage.auto_options = Array(picks).map(func(p: String) -> int: return int(p))
+		elif arg.begins_with("--road-kit="):
+			RoadDirector.start_kit = StringName(arg.split("=", true, 1)[1].strip_edges().to_lower())
+		elif arg == "--road-unlock-all":
+			RoadDirector.unlock_all = true
+		elif arg.begins_with("--road-give="):
+			RoadDirector.start_give = Array(arg.split("=", true, 1)[1].split(",", false))
+		elif arg.begins_with("--road-crowns="):
+			RoadDirector.start_crowns = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--road-events="):
+			RoadDirector.force_events = Array(arg.split("=", true, 1)[1].split(",", false))
+		elif arg.begins_with("--road-choose="):
+			for pair: String in arg.split("=", true, 1)[1].split(",", false):
+				var kv := pair.split(":")
+				if kv.size() == 2:
+					RoadDirector.event_choices[kv[0]] = kv[1]
+		elif arg.begins_with("--road-game="):
+			RoadGames.forced = arg.split("=", true, 1)[1].strip_edges().to_lower()
+		elif arg == "--road-bribe":
+			RoadDirector.act_bribe = true
+		elif arg == "--road-instant":
+			RoadGameView.instant = true
 		elif arg.begins_with("--menu="):
 			_open_route = PackedStringArray(arg.split("=", true, 1)[1].split(",", false))
 		elif arg == "--profile-menu" or arg.begins_with("--profile-menu="):

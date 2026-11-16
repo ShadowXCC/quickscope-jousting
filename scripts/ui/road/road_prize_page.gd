@@ -71,11 +71,10 @@ func _take(id: StringName) -> void:
 ## Unattended: the first of the three.
 func press_on() -> void:
 	if _taken == "" and auto:
+		auto = false
 		var offer := run.spoils_offer(place_key)
 		if not offer.is_empty():
 			_take(offer[0])
-		auto = false
-		return
 	super.press_on()
 
 

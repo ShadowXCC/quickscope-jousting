@@ -197,7 +197,7 @@ static func first_rules(r: RoadRun) -> MatchRules:
 		stop = _first_joust(r)
 	var rules := r.rules_for(stop, r.arrival_pick() if r.here == "" else null) if stop != null \
 		else MatchRules.of(r.road.config.ammo as MatchRules.AmmoMode, r.road.config.rounds, 2,
-			r.road.config.teams, "knight")
+			r.teams(), "knight")
 	_pilot_chairs(r, rules)
 	return rules
 
@@ -552,6 +552,12 @@ func _open_town(arriving: bool) -> void:
 	if arriving:
 		print("[road] town %s · checkpoint %s · %s" % [run.current().town, run.state_digest(),
 			run.describe()])
+		# Reaching a town counts at once (M22: "reaching each town for the first time" unlocks), not
+		# only when the run ends.
+		for player in run.profiles.size():
+			RoadRecord.note_reached(_sheet(player), run.road.config.grade, run.towns_reached)
+		if store != null:
+			store.flush()
 		if mixer != null:
 			mixer.play_flat(SoundBank.FANFARE, AudioMixer.HERALD, -6.0)
 	var page := RoadTownPage.new()
@@ -1413,7 +1419,7 @@ func _options_line() -> String:
 
 ## "vs Ser N0sc0pe", or "vs Ser N0sc0pe & Dame Lagspike".
 func versus_line() -> String:
-	var stop := run.here_stop() if run != null else null
+	var stop := run.riding_stop() if run != null else null
 	if stop == null:
 		return ""
 	var names := PackedStringArray()
