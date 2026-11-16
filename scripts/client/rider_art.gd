@@ -38,6 +38,13 @@ var _painted: Array[MeshInstance3D] = []
 ## has both: see [method posture]. Null on a primary.
 var _hunched: MeshInstance3D = null
 var _upright: MeshInstance3D = null
+## The Long Road's gear (M22): a Great helm over the helm, a Breastplate over the cuirass (two, on a
+## second, for the hunch and the reseat), and a Buckler the view places where its hit volume is.
+var _great_helm: MeshInstance3D = null
+var _plates: Array[MeshInstance3D] = []
+var buckler: MeshInstance3D = null
+var _paint: Material = null
+var _crouched := false
 
 
 ## Raise the rider for [param seat] under [param parent], or null with no window.
@@ -52,6 +59,7 @@ static func dress(parent: Node3D, seat: int = Hitboxes.SEAT_PRIMARY) -> RiderArt
 		return null
 	var art := RiderArt.new()
 	art.name = "KnightArt"
+	art._crouched = crouched
 	parent.add_child(art)
 	art._assemble(body, which, helm)
 	if crouched:
@@ -156,8 +164,66 @@ static func _node_name(bone: String) -> String:
 ## here is the team's colour. The hands, the boots and the visor are above it and
 ## keep their own.
 func paint(material: Material) -> void:
+	_paint = material
 	for mesh: MeshInstance3D in _painted:
 		mesh.set_surface_override_material(FigureSpec.PAINTED_SURFACE, material)
+
+
+## Put on what [param mods] carries (M22, decided at Start M22: "Gear is drawn"): the Great helm,
+## a Breastplate for Breastplate or Heavy plate, and the Buckler. Whatever was worn before comes off.
+func wear(mods: Gear.Mods) -> void:
+	for node: MeshInstance3D in [_great_helm, buckler] + _plates:
+		if node != null:
+			_painted.erase(node)
+			node.queue_free()
+	_great_helm = null
+	buckler = null
+	_plates.clear()
+	if mods == null or mods.is_plain():
+		return
+	var added: Array[MeshInstance3D] = []
+	if mods.has(Gear.GREAT_HELM):
+		var helm := ArtLibrary.part(FigureSpec.RIDER_GREAT_HELM)
+		if helm != null and _helm != null:
+			_great_helm = _mesh(_helm, "GreatHelm", FigureSpec.RIDER_GREAT_HELM, helm, -FigureSpec.RIDER_HELM_AT)
+			added.append(_great_helm)
+	if mods.has(Gear.BREASTPLATE) or mods.has(Gear.HEAVY_PLATE):
+		var parts: Array[StringName] = [FigureSpec.RIDER_BREASTPLATE]
+		if _crouched:
+			parts = [FigureSpec.RIDER_BREASTPLATE_CROUCHED, FigureSpec.RIDER_BREASTPLATE]
+		for part: StringName in parts:
+			var mesh := ArtLibrary.part(part)
+			if mesh != null and _fold != null:
+				var plate := _mesh(_fold, "Breastplate" if part == FigureSpec.RIDER_BREASTPLATE \
+					else "BreastplateHunched", part, mesh, -FigureSpec.RIDER_HIP)
+				_plates.append(plate)
+				added.append(plate)
+		if _crouched and _plates.size() == 2:
+			_plates[1].visible = false
+	if mods.has(Gear.BUCKLER):
+		var mesh := ArtLibrary.part(FigureSpec.RIDER_BUCKLER)
+		if mesh != null:
+			buckler = _mesh(self, "Buckler", FigureSpec.RIDER_BUCKLER, mesh, Vector3.ZERO)
+			buckler.top_level = true
+			added.append(buckler)
+	for node: MeshInstance3D in added:
+		_painted.append(node)
+		if _paint != null:
+			node.set_surface_override_material(FigureSpec.PAINTED_SURFACE, _paint)
+	ArtLibrary.flatten(added)
+
+
+## The Breastplate's face, a shade lighter than the cuirass it covers, so it reads as a plate (found
+## in a figure sheet: in the body's own colour only its steel ridge showed).
+func plate_paint(material: Material) -> void:
+	for plate: MeshInstance3D in _plates:
+		plate.set_surface_override_material(FigureSpec.PAINTED_SURFACE, material)
+
+
+## The Great helm is gone once it has turned its headshot.
+func helm_broken(broken: bool) -> void:
+	if _great_helm != null:
+		_great_helm.visible = not broken
 
 
 ## Look where this rider is aiming, in its own frame.
@@ -183,6 +249,9 @@ func posture(upright: bool) -> void:
 		return
 	_upright.visible = upright
 	_hunched.visible = not upright
+	if _plates.size() == 2:
+		_plates[0].visible = not upright
+		_plates[1].visible = upright
 
 
 ## Where a named joint ended up, in rider-local metres. For the fit report.

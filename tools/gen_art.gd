@@ -76,6 +76,8 @@ const FIGURES := "figures"
 const DRESSING := "dressing"
 ## The tourney's (M20): the cups on the shelf and in the ceremony, the stands and their crowd.
 const TOURNEY := "tourney"
+## The Long Road's (M22): the key to the capital, the Shelf trophy for a grade ridden to it.
+const ROAD := "road"
 
 ## Sides on a faceted cross-section. [b]Six, not eight, and the saving is
 ## real.[/b] A horse's barrel is the one surface wide enough to want eight; a
@@ -369,7 +371,7 @@ func _init() -> void:
 	var env := OS.get_environment("GEN_ART_OUT")
 	if env != "":
 		_out = env
-	for dir in [FIGURES, DRESSING, TOURNEY]:
+	for dir in [FIGURES, DRESSING, TOURNEY, ROAD]:
 		var where := ProjectSettings.globalize_path("%s/%s" % [_out, dir])
 		if not DirAccess.dir_exists_absolute(where):
 			DirAccess.make_dir_recursive_absolute(where)
@@ -381,6 +383,7 @@ func _init() -> void:
 	_dressing()
 	_vista()
 	_tourney()
+	_road()
 
 	# Mesh data, not what a mount costs to draw: a leg mesh is counted once here
 	# and stands at four hips. The drawn total is tools/pageant_report.gd's
@@ -604,6 +607,7 @@ func _rider() -> void:
 	# Hitboxes.HEAD_CENTRE in either frame - which is the whole reason the crouch
 	# stops at the shoulders. See FigureSpec.CROUCH_PITCH.
 	_save(_helm(), FigureSpec.RIDER_HELM, rider_volumes(Vector3.ZERO))
+	_gear()
 
 
 static func _rider_part(crouched: bool) -> StringName:
@@ -709,6 +713,147 @@ func _helm() -> Forge:
 			Vector3(x0, y0, face_z), Vector3(x1, y0, face_z),
 			Vector3(x1, y1, face_z), Vector3(x0, y1, face_z), FIXED)
 	return art
+
+
+# --- The Long Road's gear (M22) -----------------------------------------------
+#
+# Decided at Start M22: "Gear is drawn. The Buckler, the Great helm and the Breastplate are Forge
+# parts on the figure, for you and for a bot that carries one." Each is paint on surface 0, so the
+# lane colour still carries a rider at 500 m, and steel on surface 1.
+
+## The Great helm, the Breastplate (upright and hunched) and the Buckler. The helm and the plate stand
+## a few centimetres proud of the head and the chest they cover, which a bullet cannot tell; the
+## Buckler is its own hit volume ([constant Hitboxes.BUCKLER_HALF]) and is authored about its centre.
+func _gear() -> void:
+	_write_gear(_great_helm(), FigureSpec.RIDER_GREAT_HELM)
+	_write_gear(_breastplate(false), FigureSpec.RIDER_BREASTPLATE)
+	_write_gear(_breastplate(true), FigureSpec.RIDER_BREASTPLATE_CROUCHED)
+	_write_gear(_buckler(), FigureSpec.RIDER_BUCKLER)
+
+
+func _write_gear(art: Forge, part: StringName) -> void:
+	var tris := art.triangles()
+	_tris += tris
+	print("GEN gear=%-20s tris=%4d size=%s" % [part, tris, str(art.bounds().size)])
+	_write(art, part, FIGURES, ["paint", "fixed"])
+
+
+## A barrel helm over [constant Hitboxes.HEAD_CENTRE]: a flat top, a slit to see by, breaths below.
+func _great_helm() -> Forge:
+	var art := Forge.new()
+	var head := Hitboxes.HEAD_CENTRE
+	var shell := []
+	for step: Array in [
+			[-0.20, 0.185, 0.19], [-0.12, 0.21, 0.22], [0.0, 0.215, 0.225],
+			[0.12, 0.21, 0.22], [0.215, 0.20, 0.21]]:
+		shell.append(ring(head + Vector3(0.0, step[0] as float, 0.0),
+			Vector3.RIGHT, Vector3.BACK, step[1] as float, step[2] as float, SIDES_BARREL))
+	art.tube(shell, PAINT)
+	var face_z := head.z - 0.232
+	# The sight: one dark slit across the brow.
+	art.quad(Vector3(-0.15, head.y + 0.015, face_z), Vector3(0.15, head.y + 0.015, face_z),
+		Vector3(0.15, head.y + 0.045, face_z), Vector3(-0.15, head.y + 0.045, face_z), FIXED)
+	# The breaths: a column of short slots below it, either side of the ridge.
+	for i in 3:
+		var y0 := head.y - 0.06 - 0.035 * float(i)
+		for side in [-1.0, 1.0]:
+			var x0: float = side * 0.03
+			var x1: float = side * 0.08
+			var lo := minf(x0, x1)
+			var hi := maxf(x0, x1)
+			art.quad(Vector3(lo, y0, face_z), Vector3(hi, y0, face_z),
+				Vector3(hi, y0 + 0.015, face_z), Vector3(lo, y0 + 0.015, face_z), FIXED)
+	return art
+
+
+## A breastplate over the cuirass's front, a sheet drawn on both faces (as [method cloth] is), with a
+## steel ridge down its middle. [param crouched] pitches it with the second's cuirass.
+func _breastplate(crouched: bool) -> Forge:
+	var art := Forge.new()
+	var hip := FigureSpec.RIDER_HIP
+	var lean := Basis(Vector3.RIGHT, -FigureSpec.CROUCH_PITCH) if crouched else Basis.IDENTITY
+	# Heights, and the cuirass's radii there plus a little: the plate stands just proud of it.
+	var rows := [[1.88, 0.215, 0.18], [2.05, 0.235, 0.19], [2.2, 0.245, 0.195], [2.34, 0.245, 0.195],
+		[2.46, 0.235, 0.17]]
+	var cols := 7
+	var grid := []
+	for row: Array in rows:
+		var line := PackedVector3Array()
+		for c in cols:
+			var a := lerpf(-1.2, 1.2, float(c) / float(cols - 1))
+			var p := Vector3(sin(a) * float(row[1]), float(row[0]), 0.1 - cos(a) * float(row[2]))
+			line.append(hip + lean * (p - hip))
+		grid.append(line)
+	for r in rows.size() - 1:
+		var lo: PackedVector3Array = grid[r]
+		var hi: PackedVector3Array = grid[r + 1]
+		for c in cols - 1:
+			art.quad(lo[c], lo[c + 1], hi[c + 1], hi[c], PAINT)
+			art.quad(hi[c], hi[c + 1], lo[c + 1], lo[c], PAINT)
+	# The ridge: a steel strip down the centre line, standing a hair proud.
+	for r in rows.size() - 1:
+		var a: Vector3 = (grid[r] as PackedVector3Array)[(cols - 1) / 2]
+		var b: Vector3 = (grid[r + 1] as PackedVector3Array)[(cols - 1) / 2]
+		var out := lean * Vector3(0.0, 0.0, -0.008)
+		var w := lean * Vector3(0.02, 0.0, 0.0)
+		art.quad(a - w + out, a + w + out, b + w + out, b - w + out, FIXED)
+		art.quad(b - w + out, b + w + out, a + w + out, a - w + out, FIXED)
+	return art
+
+
+## The Buckler: a round plate about its own centre, faced toward -Z, with a steel boss.
+func _buckler() -> Forge:
+	var art := Forge.new()
+	var r := 0.30
+	var rings := [ring(Vector3(0.0, 0.0, 0.025), Vector3.RIGHT, Vector3.UP, r * 0.92, r * 0.92, 12),
+		ring(Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, Vector3.UP, r, r, 12),
+		ring(Vector3(0.0, 0.0, -0.03), Vector3.RIGHT, Vector3.UP, r * 0.9, r * 0.9, 12)]
+	art.tube(rings, PAINT)
+	art.box(Vector3(0.0, 0.0, -0.045), Vector3(0.07, 0.07, 0.025), FIXED)
+	return art
+
+
+# --- The road's trophy (M22) --------------------------------------------------
+
+func _road() -> void:
+	_key()
+
+
+## The key to the capital (decided at Start M22: the Shelf trophy for a grade ridden to the capital,
+## in the grade's metal): a bow with a crown on it, a shaft, a toothed bit, on a plinth so it stands.
+## Body is the metal; accent the crown and the plinth.
+func _key() -> void:
+	var art := Forge.new()
+	# The plinth.
+	art.box(Vector3(0.0, 0.02, 0.0), Vector3(0.08, 0.02, 0.05), FIXED)
+	# The shaft, standing up from it.
+	art.tube(along(Vector3(0.0, 0.04, 0.0), Vector3(0.0, 0.31, 0.0),
+		[[0.0, 0.02, 0.02], [1.0, 0.018, 0.018]], SIDES_BARREL), PAINT)
+	# The bit: teeth stepping off the shaft near its foot.
+	art.box(Vector3(0.045, 0.085, 0.0), Vector3(0.03, 0.03, 0.012), PAINT)
+	art.box(Vector3(0.07, 0.12, 0.0), Vector3(0.012, 0.012, 0.012), PAINT)
+	art.box(Vector3(0.045, 0.155, 0.0), Vector3(0.03, 0.012, 0.012), PAINT)
+	# The bow: a ring of short bars in the XY plane, centred above the shaft.
+	var centre := Vector3(0.0, 0.39, 0.0)
+	var segments := 10
+	for i in segments:
+		var a0 := TAU * float(i) / float(segments)
+		var a1 := TAU * float(i + 1) / float(segments)
+		var p0 := centre + Vector3(cos(a0), sin(a0), 0.0) * 0.075
+		var p1 := centre + Vector3(cos(a1), sin(a1), 0.0) * 0.075
+		art.tube(along(p0, p1, [[0.0, 0.016, 0.016], [1.0, 0.016, 0.016]], SIDES), PAINT)
+	# A crown of three points on the bow.
+	for i in 3:
+		var x := -0.035 + 0.035 * float(i)
+		var base := centre + Vector3(x, 0.075, 0.0)
+		var tip := base + Vector3(0.0, 0.05 if i == 1 else 0.035, 0.0)
+		for z in [0.012, -0.012]:
+			art.tri(base + Vector3(-0.016, 0.0, z), tip + Vector3(0.0, 0.0, z), base + Vector3(0.016, 0.0, z), FIXED)
+			art.tri(base + Vector3(0.016, 0.0, z), tip + Vector3(0.0, 0.0, z), base + Vector3(-0.016, 0.0, z), FIXED)
+	var tris := art.triangles()
+	_tris += tris
+	print("GEN key tris=%4d size=%s" % [tris, str(art.bounds().size)])
+	_write(art, &"key", ROAD, ["body", "accent"])
 
 
 # --- Saving and measuring ----------------------------------------------------

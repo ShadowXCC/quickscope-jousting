@@ -60,9 +60,21 @@ const RIDER_TORSO_CROUCHED := &"torso_crouched"
 ## [constant Hitboxes.HEAD_CENTRE] in either frame.
 const RIDER_HELM := &"helm"
 
+## The Long Road's gear (M22), drawn on whoever carries it: a Great helm over the helm, a
+## Breastplate over the cuirass (hunched with the second's), and a Buckler about its own centre.
+const RIDER_GREAT_HELM := &"great_helm"
+const RIDER_BREASTPLATE := &"breastplate"
+const RIDER_BREASTPLATE_CROUCHED := &"breastplate_crouched"
+const RIDER_BUCKLER := &"buckler"
+
 const RIDER_PARTS: Array[StringName] = [
 	RIDER_TORSO, RIDER_TORSO_CROUCHED, RIDER_HELM,
 ]
+const GEAR_PARTS: Array[StringName] = [RIDER_GREAT_HELM, RIDER_BREASTPLATE,
+	RIDER_BREASTPLATE_CROUCHED, RIDER_BUCKLER]
+## The gear's steel: a cold grey, a shade lighter than the near-black every other fixed detail is, so
+## a helm's slit and a buckler's boss read as metal close up and vanish at range.
+const STEEL := Color(0.30, 0.31, 0.33)
 
 ## --- The horse's joints, in mount-local metres ---
 ##
@@ -196,6 +208,8 @@ const PAINTED_SURFACE := 0
 ## Everything is the same near-black except the hooves, which are a shade up
 ## from it so a hoof reads against a cannon bone at close range.
 static func fixed_colour(part: StringName) -> Color:
+	if part == RIDER_BUCKLER or part == RIDER_BREASTPLATE or part == RIDER_BREASTPLATE_CROUCHED:
+		return STEEL
 	return HOOF if part == HORSE_SHIN else DARK
 
 

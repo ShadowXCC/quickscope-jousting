@@ -295,6 +295,14 @@ func _mark_the_dead(shot: Dictionary) -> void:
 				continue
 			var live := sim.rider_for_target(Hitboxes.target_id(lane, seat))
 			seated.death_tick = live.death_tick if live != null else -1
+			# The Long Road's (M22): a Remount and a second fall replay as the match drew them, and the
+			# ghost wears the gear its chair rode with.
+			seated.remount_tick = live.remount_tick if live != null else -1
+			seated.final_death_tick = live.final_death_tick if live != null else -1
+			seated.helm_tick = live.helm_tick if live != null else -1
+			seated.shield_broken_tick = live.shield_broken_tick if live != null else -1
+			seated.shield_rebroken_tick = live.shield_rebroken_tick if live != null else -1
+			seated.mods = live.mods if live != null else Gear.NONE
 			if seated.target_id() == victim:
 				seated.death_tick = _shot_tick
 			var view := seated.get_node_or_null("Visual") as RiderView

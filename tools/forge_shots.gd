@@ -69,10 +69,28 @@ func _ready() -> void:
 	add_child(_mount)
 	for seat: int in Hitboxes.SEATS:
 		(_mount.seat_at(seat) as Rider).peer_id = 1
+	# SOLO=1: the primary alone, as a 1v1 rides (M22: where the Buckler is sold).
+	if OS.get_environment("SOLO") != "":
+		(_mount.seat_at(Hitboxes.SEAT_SECOND) as Rider).peer_id = 0
 	_mount.place_for_pass(LAYOUT.separation_for_pass(0))
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+	# M22: GEAR=great_helm,breastplate,buckler dresses both chairs in the Long Road's gear, and KEY=1
+	# stands the key to the capital beside the horse in each grade's metal.
+	var gear := OS.get_environment("GEAR")
+	if gear != "":
+		for seat: int in Hitboxes.SEATS:
+			(_mount.seat_at(seat) as Rider).mods = Gear.rider_mods(Array(gear.split(",")))
+		print("[figure] gear %s" % gear)
+	if OS.get_environment("KEY") != "":
+		var grades: Array[StringName] = [&"pilgrim", &"drover", &"knight", &"king"]
+		for i in grades.size():
+			var key := MeshInstance3D.new()
+			KeyArt.dress(key, grades[i], true, false)
+			key.scale = Vector3.ONE * 3.0
+			key.position = _mount.global_position + Vector3(1.4, 0.0, -1.2 + 0.8 * float(i))
+			add_child(key)
 	var camo := OS.get_environment("CAMO")
 	if camo != "":
 		var view := _mount.get_node_or_null("Visual") as MountView
@@ -87,7 +105,13 @@ func _ready() -> void:
 
 	# The animal's own middle, so every view frames the same point.
 	var centre := _mount.global_position + Vector3(0.0, 1.3, 0.0)
-	for entry: Array in VIEWS:
+	var views: Array = VIEWS.duplicate()
+	if gear != "":
+		# M22: the rider close up, front and three-quarter, where the gear is.
+		views.append(["gear-front", 0.0, 2.4, 2.4, 2.25])
+		views.append(["gear-quarter", 40.0, 2.5, 2.6, 2.25])
+	for entry: Array in views:
+		centre.y = _mount.global_position.y + (float(entry[4]) if entry.size() > 4 else 1.3)
 		var angle := deg_to_rad(entry[1] as float)
 		var at := centre + Vector3(sin(angle), 0.0, cos(angle)) * (entry[3] as float)
 		at.y = _mount.global_position.y + (entry[2] as float)

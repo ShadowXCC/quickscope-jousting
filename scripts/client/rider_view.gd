@@ -43,6 +43,8 @@ var _dress: Loadout = null
 var _dressed := false
 ## The drawn knight, the rifle and the plate (M11), or null with no window.
 var _art: RiderArt = null
+## The gear last put on the figure (M22): when the rules change a chair's, the figure changes too.
+var _worn: Gear.Mods = null
 var _rifle_art: Node3D = null
 var _plate_art: Node3D = null
 ## Where the greybox torso sits in the seat, for putting it back.
@@ -210,6 +212,7 @@ func _process(_delta: float) -> void:
 		_shield_mount.global_position = (plate[1] as Vector3) \
 			- (plate[0] as Basis) * Vector3(0.0, 0.0, -Hitboxes.SHIELD_REACH)
 	if _art != null:
+		_dress_gear(tick, alive, drawn)
 		# The head follows the aim and nothing else turns: see [RiderArt] for
 		# why the shoulders stay square. A dead one stops looking.
 		if alive:
@@ -223,6 +226,43 @@ func _process(_delta: float) -> void:
 	if not alive:
 		_rifle_mount.visible = false
 		_shield_mount.visible = false
+
+
+## The Long Road's gear on the figure (M22): put on whatever the chair's rules say it carries, the
+## Great helm gone once broken, and the Buckler where its hit volume is - across the chest toward the
+## aim while the scope is down, lowered to the hip while it is up, and gone once it has stopped a shot.
+func _dress_gear(tick: int, alive: bool, drawn: bool) -> void:
+	if _rider.mods != _worn:
+		_worn = _rider.mods
+		_art.wear(_worn)
+		# On the body's layer, as the rest of the figure is, so a scoped rider does not see the inside
+		# of their own Great helm.
+		var layer := MountView.body_layer(_rider.target_id())
+		for mesh: MeshInstance3D in ArtLibrary.meshes_under(_art):
+			mesh.layers = layer
+		# The Buckler's face is the plate's colour, not the body's: lighter, so it is findable at range
+		# and does not vanish into the chest it covers (found in a figure sheet).
+		if _art.buckler != null:
+			_art.buckler.set_surface_override_material(FigureSpec.PAINTED_SURFACE,
+				MountView.flat(MountView.colour_of(_rider.lane).lightened(0.15)))
+		_art.plate_paint(MountView.flat(MountView.colour_of(_rider.lane).darkened(0.15)))
+	if _worn == null or _worn.is_plain():
+		return
+	_art.helm_broken(_rider.helm_tick >= 0 and tick >= _rider.helm_tick)
+	var b := _art.buckler
+	if b == null:
+		return
+	b.visible = drawn and alive and _rider.holds_rifle_at(tick) and _rider.shield_intact_at(tick)
+	if not b.visible:
+		return
+	if _rider.buckler_up_at(tick):
+		var plate := Hitboxes.buckler_plate(_rider.pose_at(tick), _rider.aim_yaw)
+		b.global_transform = Transform3D(plate[0] as Basis, plate[1] as Vector3)
+	else:
+		# Lowered: hanging flat at the off hip, out of the way of the rifle.
+		var pose := _rider.pose_at(tick)
+		b.global_transform = Transform3D(pose.basis * Basis(Vector3.UP, PI * 0.5),
+			pose * Vector3(-0.34, 1.95, 0.05))
 
 
 ## The tick being drawn, with the fraction of the next one: the replay's when
