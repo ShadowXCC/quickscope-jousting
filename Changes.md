@@ -54,6 +54,8 @@ in five rounds.
 - New: `tools/purse_check.sh` (M22's done-when), `tools/purse_shots.sh` (37 pictures, looked at),
   `tests/net/purse_check.tscn` (the gear in the live sim), `tests/sim/gear_test.gd`,
   `tests/sim/purse_test.gd`. `tools/forge_shots.sh` takes `GEAR=` and `SOLO=`, and `KEY=1`.
+- `tools/run_tests.sh` passes whole, the net sweeps included. M21's road check reads the joust and
+  result log lines as they were; the purse's go on lines of their own ("[road] dressed …").
 - A saved M21 run reads on. `progression.json` stays at version 5.
 - The 30 road folk are locked, as the 128 knights were at M20.
 
