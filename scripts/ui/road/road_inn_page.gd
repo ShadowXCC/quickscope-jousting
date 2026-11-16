@@ -60,7 +60,7 @@ func _body() -> void:
 	add_row(life)
 	if run.pack.is_cursed():
 		var lift_labels := Lines.label("road_lift")
-		var lift := UiKit.button("%s — %d" % [lift_labels[0] % RoadGoods.name_of(run.pack.curses[0]),
+		var lift := UiKit.button("%s — %d" % [lift_labels[0] % RoadGoods.name_of(run.pack.curses[0]).to_upper(),
 			run.lift_price()], func() -> void:
 				var gone := str(on_lift.call(_player)) if on_lift.is_valid() else ""
 				if gone != "":
