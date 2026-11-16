@@ -84,6 +84,8 @@ var _worlds: WorldSwap
 ## The tourney's director (M20): at a fixed path in every arena, like the room, and dormant unless
 ## this session was launched as a tourney.
 var _director: TourneyDirector
+## The Long Road's director (M21): at the next fixed path, dormant unless this session is a road.
+var _road: RoadDirector
 ## The stands and their crowd (M20), as full as the rules' crowd says.
 var _stands: ArenaStands
 
@@ -124,6 +126,13 @@ func _ready() -> void:
 		_sim.local_players = tourney.lineup_for(tourney.next_ride()).size()
 		if TourneyDirector.pilot != "":
 			# Harness only: the people's chairs are the pilot's bots, so nobody here takes one.
+			_sim.local_players = 0
+	# A Long Road seats the people its run has (M21), and no round forms under its map.
+	var road := RoadDirector.pending if NetClock.requested_mode == "road" else null
+	if road != null:
+		_sim.hold_start = true
+		_sim.local_players = road.people()
+		if RoadDirector.pilot != "":
 			_sim.local_players = 0
 	_sim.local_rider_assigned.connect(_on_local_rider_assigned)
 	_sim.seat_assigned.connect(_on_seat_assigned)
@@ -301,6 +310,16 @@ func _ready() -> void:
 			view.hud().in_tourney = true
 		_pause.yield_requested.connect(_director.yield_match)
 		_pause.withdraw_requested.connect(_director.withdraw)
+	_road = RoadDirector.new()
+	add_child(_road)
+	_road.setup(self, _sim, _room, _screen, _split, _store, _stats, _worlds, _mixer, _arena)
+	if _road.active:
+		_pause.road = true
+		for view: PlayerView in _split.views():
+			view.hud().in_tourney = true
+			view.hud().road = _road
+		_pause.yield_requested.connect(_road.yield_joust)
+		_pause.withdraw_requested.connect(_road.save_and_quit)
 	if _screen.is_covering():
 		_on_covering_changed(true)
 
@@ -522,8 +541,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				and not _sim.local_riders.is_empty():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
-	# A tourney's matches are the director's to start and end (M20): no playtest keys.
-	if _director != null and _director.active:
+	# A tourney's matches are the director's to start and end (M20): no playtest keys. The Long
+	# Road's too (M21).
+	if (_director != null and _director.active) or (_road != null and _road.active):
 		return
 	if event.is_action_pressed(&"ride_reset"):
 		# One key, two jobs, decided by whether there is a match left to ride:
@@ -726,6 +746,11 @@ func menu_line() -> String:
 ## The tourney's director, for the checks and tools/menu_shots.sh.
 func director() -> TourneyDirector:
 	return _director
+
+
+## The Long Road's director (M21), for Discord, the checks and tools/road_shots.sh.
+func road_director() -> RoadDirector:
+	return _road
 
 
 ## The world changer, for the checks and the shot tools.

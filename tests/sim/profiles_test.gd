@@ -368,10 +368,41 @@ func test_a_version_3_save_migrates_to_4_and_a_tryhard_keeps_the_title() -> void
 	assert_bool(TitleBook.owns(&"tourney_tryhard", store.seated(0).stats)).is_true()
 	assert_bool(TitleBook.owns(&"tourney_tryhard", store.seated(1).stats)).is_false()
 	var again := _reopen(store)
-	assert_int(again.loaded_version).is_equal(4)
+	assert_int(again.loaded_version).is_equal(LocalProgressionStore.VERSION)
 	assert_str(String(again.seated(0).title)).is_equal("tourney_tryhard")
 	assert_str(FileAccess.get_file_as_string(_path + ".v3")).is_equal(original)
 	# A new player who reaches ten wins against people after M20 does not get it that way.
 	var late := StatSheet.new()
 	late.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.MATCHES_WON, 10)
 	assert_bool(TitleBook.owns(&"tourney_tryhard", late)).is_false()
+
+
+func test_a_version_4_save_moves_to_5_and_is_kept_beside_it() -> void:
+	# Version 5 (M21) adds the Long Road's record and the road folk met; a version 4 profile reads
+	# them as empty, and the old file is kept as .v4.
+	var sheet := StatSheet.new()
+	sheet.add(StatSheet.PEOPLE, StatSheet.DUEL, StatSheet.MATCHES_WON, 3)
+	var v4 := {"version": 4, "next_id": 2, "seats": ["p1"], "profiles": [
+		{"id": "p1", "name": "Aldric", "stats": sheet.to_dict(),
+			"loadout": {"horse": "horse_hide", "rifle": "rifle_gunmetal"},
+			"knights": {"k007": {"met": 2}}},
+	]}
+	_write(v4)
+	var original := FileAccess.get_file_as_string(_path)
+	var store := _store()
+	assert_int(store.loaded_version).is_equal(4)
+	var p := store.seated(0)
+	assert_int(RoadRecord.runs(p.stats)).is_equal(0)
+	RoadRecord.note_set_off(store.sheet_for(p.id), &"drover")
+	RoadRecord.note_finish(store.sheet_for(p.id), &"drover", 3, false, 420)
+	p.note_knight("rf03", "met")
+	store.flush()
+	var again := _reopen(store)
+	assert_int(again.loaded_version).is_equal(5)
+	assert_str(FileAccess.get_file_as_string(_path + ".v4")).is_equal(original)
+	var back := again.seated(0)
+	assert_int(RoadRecord.runs(back.stats, &"drover")).is_equal(1)
+	assert_int(RoadRecord.furthest(back.stats, &"drover")).is_equal(4)
+	assert_int(RoadRecord.best_renown(back.stats, &"drover")).is_equal(420)
+	assert_int(back.knights_met()).is_equal(1)
+	assert_int(back.folk_met()).is_equal(1)

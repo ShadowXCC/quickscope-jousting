@@ -174,6 +174,12 @@ func _describe() -> Dictionary:
 		var line := (scene as TournamentGrounds).director().match_line()
 		if line != "":
 			activity["details"] = line
+	# The Long Road (M21): "The Long Road · Day 4 · vs Ser N0sc0pe · Rain, dusk".
+	if scene is TournamentGrounds and (scene as TournamentGrounds).road_director() != null \
+			and (scene as TournamentGrounds).road_director().active:
+		var road_line := (scene as TournamentGrounds).road_director().match_line()
+		if road_line != "":
+			activity["details"] = road_line
 	var lane := RailsPath.LANE_A
 	var seated := is_instance_valid(sim.local_rider)
 	if seated:

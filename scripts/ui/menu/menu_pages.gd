@@ -22,6 +22,8 @@ const TINTS := {
 	"banneret": Color(0.58, 0.40, 0.62),
 	"tourney": Color(0.70, 0.56, 0.24), "resume_tourney": Color(0.70, 0.56, 0.24),
 	"new_draw": Color(0.52, 0.38, 0.30),
+	"long_road": Color(0.44, 0.52, 0.30), "resume_road": Color(0.44, 0.52, 0.30),
+	"new_road": Color(0.52, 0.38, 0.30),
 }
 
 ## Called with an intent: {"mode", "rules", "devices", "practice", "closed", "fill", "port",
@@ -38,8 +40,11 @@ static func make(key: String) -> MenuPage:
 	var page: MenuPage
 	match key:
 		"ride_alone":
+			# The Long Road goes live at M21 ("Ride till you die'd"), and STORY takes its place as the
+			# locked tile (decided at planning).
 			page = _tiles([{"id": "duel", "go": _open.bind("duel")},
-				{"id": "long_ride", "locked": true}, {"id": "tourney", "go": _open.bind("tourney")}])
+				{"id": "long_road", "go": _open.bind("long_road")},
+				{"id": "tourney", "go": _open.bind("tourney")}, {"id": "story", "locked": true}])
 		"duel":
 			# The bot pick (M19): six tiers, a style, CHOOSE KNIGHT, and always a named knight.
 			var dp := BotPickPage.new()
@@ -120,6 +125,16 @@ static func make(key: String) -> MenuPage:
 				page = tourney_setup()
 		"tourney_setup":
 			page = tourney_setup()
+		"long_road":
+			# One run in progress per profile (decided at planning): RESUME or NEW ROAD, else the setup.
+			var run := road_draft()
+			if run != null:
+				page = _tiles([{"id": "resume_road", "go": func() -> void: resume_road(run)},
+					{"id": "new_road", "go": ask_new_road.bind(run)}])
+			else:
+				page = road_setup()
+		"long_road_setup":
+			page = road_setup()
 		"armory":
 			var ap := ArmoryPage.new()
 			ap.store = store
@@ -155,6 +170,8 @@ static func crumbs_for(key: String) -> PackedStringArray:
 			return PackedStringArray(["Single player", "Duel"])
 		"tourney", "tourney_setup":
 			return PackedStringArray(["Single player", "Tourney"])
+		"long_road", "long_road_setup":
+			return PackedStringArray(["Single player", "The Long Road"])
 		"lists":
 			return PackedStringArray(["Multiplayer"])
 		"couch":
@@ -327,3 +344,109 @@ static func abandon_tourney(t: Tourney) -> void:
 		var found := drafts.find(store)
 		drafts.clear(String(found[0]) if not found.is_empty() else store.seated(0).id)
 	print("[menu] tourney %s given up" % t.code)
+
+
+# --- The Long Road (M21) ---
+
+## The runs beside the record, where a run in progress is kept.
+static func road_saves() -> RoadStore:
+	return RoadStore.beside(store.path if store != null else LocalProgressionStore.FILE)
+
+
+## The run this machine's players have in progress, or null.
+static func road_draft() -> RoadRun:
+	if store == null:
+		return null
+	store.seated(0)
+	var found := road_saves().find(store)
+	return found[1] as RoadRun if not found.is_empty() else null
+
+
+## The setup page, on the last setup ridden.
+static func road_setup() -> RoadSetupPage:
+	var page := RoadSetupPage.new()
+	page.config = prefs().road_config() if prefs() != null else RoadConfig.new()
+	page.profile = store.seated(0) if store != null else null
+	page.on_go = func(p: RoadSetupPage) -> void:
+		var config := p.config.copy()
+		config.settle()
+		if prefs() != null:
+			prefs().road = config.to_dict()
+		var r: Road = null
+		if p.code != "":
+			r = Road.from_code(p.code)
+		if r == null:
+			r = Road.roll(config, Road.fresh_seed())
+		var run := RoadRun.start(r)
+		if run.people() > p.devices().size():
+			p.say(Lines.line("road", "needs_second", "This road has a second player. Claim a device to ride on."))
+			return
+		start_road(run, p.devices())
+	page.key = &"long_road"
+	return page
+
+
+## Ride [param run]: saved at once, so a run that dies before its first stop still resumes.
+static func start_road(run: RoadRun, devices: Array) -> void:
+	RoadDirector.pending = run
+	if store != null and run.profiles.is_empty():
+		for player in run.people():
+			run.profiles.append(store.seated(player).id)
+	if store != null:
+		road_saves().put(run.profiles[0] if not run.profiles.is_empty() else store.seated(0).id, run)
+	print("[menu] road %s" % run.describe())
+	_ride({"mode": "road", "practice": true, "closed": true, "devices": devices,
+		"rules": RoadDirector.first_rules(run)})
+
+
+## RESUME: the stop where you left off. A couch run asks for the second player's device.
+static func resume_road(run: RoadRun) -> void:
+	if run.people() > 1 and MenuMemory.last_devices.size() < 2:
+		var tree := Engine.get_main_loop() as SceneTree
+		var boot := tree.get_first_node_in_group(&"boot") as Boot if tree else null
+		if boot != null:
+			var page := SquireUpPage.new()
+			page.title = Lines.label("resume_road")[0]
+			page.on_next = func(devices: Array) -> void: start_road(run, devices)
+			boot.stack().push(page)
+		return
+	var devices: Array = MenuMemory.last_devices if run.people() > 1 else [MenuMemory.menu_device]
+	start_road(run, devices)
+
+
+## NEW ROAD: end the old run after a confirm with "Keep riding" focused (docs/UI_FLOW.md §4.12).
+static func ask_new_road(run: RoadRun) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var boot := tree.get_first_node_in_group(&"boot") as Boot if tree else null
+	if boot == null:
+		return
+	var confirm := ConfirmPage.new()
+	confirm.title = Lines.title("road_new")
+	confirm.detail = Lines.line("road", "new_road_detail")
+	confirm.no_text = Lines.line("tourney", "keep_riding", "Keep riding")
+	confirm.yes_text = Lines.label("new_road")[0]
+	confirm.crumbs = PackedStringArray(["Single player", "The Long Road", "New road"])
+	confirm.confirmed.connect(func() -> void:
+		abandon_road(run)
+		confirm.closed.emit()
+		var setup := road_setup()
+		setup.title = Lines.title("long_road")
+		setup.crumbs = crumbs_for("long_road")
+		boot.stack().push(setup))
+	boot.stack().push(confirm)
+
+
+## Give [param run] up from the tile: it ends where it stands, and the record says how far it got.
+static func abandon_road(run: RoadRun) -> void:
+	run.end("abandoned")
+	if store != null:
+		if not run.noted:
+			run.noted = true
+			for player in run.profiles.size():
+				RoadRecord.note_finish(store.sheet_for(run.profiles[player]), run.road.config.grade,
+					run.towns_reached, run.capital_won, run.renown)
+		store.flush()
+		var saves := road_saves()
+		var found := saves.find(store)
+		saves.clear(String(found[0]) if not found.is_empty() else store.seated(0).id)
+	print("[menu] road %s given up" % run.road.code)

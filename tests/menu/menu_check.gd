@@ -323,7 +323,7 @@ class Driver extends Node:
 		await press(JOY_BUTTON_B)
 		await await_page("ride_alone")
 		# A locked tile is focusable, buzzes and stays put.
-		await choose(tile("long_ride"))
+		await choose(tile("story"))
 		check(String(top().key) == "ride_alone" and top().note_label.visible, "a locked tile says why and goes nowhere")
 		await press(JOY_BUTTON_B)
 		await await_main()

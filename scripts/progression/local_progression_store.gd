@@ -28,7 +28,7 @@ const FILE := "user://progression.json"
 ## file is migrated on [method open] - see [method _migrate_v1] - and a copy of it is kept beside
 ## the new one as [code]progression.json.v1[/code], once, because a migration is the one write
 ## that rewrites the whole record.
-const VERSION := 4
+const VERSION := 5
 
 var path := FILE
 var unlocks := UnlockRules.new()
@@ -91,10 +91,11 @@ func open() -> Error:
 		print("[progression] migrated %s from version %d to %d" % [path, loaded_version, VERSION])
 	else:
 		_apply(data)
-		if loaded_version == 2 or loaded_version == 3:
-			# Version 3 (M19) only adds the record against the field, and version 4 (M20) the
-			# tourney record on the sheet, which an older profile reads as empty. The old file is kept
-			# beside it, as M16 kept version 1's.
+		if loaded_version >= 2 and loaded_version < VERSION:
+			# Version 3 (M19) only adds the record against the field, version 4 (M20) the tourney
+			# record on the sheet, and version 5 (M21) the Long Road's record and the road folk met,
+			# each of which an older profile reads as empty. The old file is kept beside it, as M16
+			# kept version 1's.
 			_keep_old(text, loaded_version)
 			_dirty = true
 			print("[progression] migrated %s from version %d to %d" % [path, loaded_version, VERSION])

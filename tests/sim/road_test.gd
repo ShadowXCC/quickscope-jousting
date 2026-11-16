@@ -455,3 +455,20 @@ func test_renown_pays_by_tier_and_more_for_the_bosses() -> void:
 	stop.kind = Road.JOUST
 	assert_int(RoadRun.renown_for(stop, [2, 0], {})).is_equal(plain + RoadRun.RENOWN_CLEAN)
 	assert_int(RoadRun.renown_for(stop, [2, 1], {"noscopes": 2})).is_equal(plain + 10)
+
+
+func test_a_run_saved_at_a_town_reads_back_at_that_town() -> void:
+	# At a town the cursor stands one past the stretch's last stop; reading the save once put it
+	# back on the gate, and the checkpoint no longer matched (found riding road_check's fall).
+	var run := RoadRun.start(Road.roll(_config(), 777))
+	while run.phase != "town":
+		var stop := run.choose(0)
+		if stop.is_joust():
+			run.record_joust(true, [stop.wins, 0], {})
+		run.advance()
+	assert_str(run.snapshot_digest()).is_equal(run.state_digest())
+	var back := RoadRun.from_dict(JSON.parse_string(JSON.stringify(run.to_dict())) as Dictionary)
+	assert_str(back.phase).is_equal("town")
+	assert_int(back.step).is_equal(run.step)
+	assert_str(back.state_digest()).is_equal(run.state_digest())
+	assert_str(back.snapshot_digest()).is_equal(run.snapshot_digest())

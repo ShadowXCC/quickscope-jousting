@@ -91,7 +91,7 @@ func test_every_tile_has_words_in_lines_json() -> void:
 	# The tiers are DUEL_KEYS (M19), so a seventh tier is checked without touching this list; so
 	# are the styles.
 	var ids: Array = ["ride_alone", "lists", "yard", "armory", "tinkerer", "rage_quit", "duel",
-			"long_ride", "tourney", "couch", "open_field", "casual", "ranked", "host", "join", "pell",
+			"long_road", "story", "tourney", "couch", "open_field", "casual", "ranked", "host", "join", "pell",
 			"moving", "spar", "custom", "ride", "host_go",
 			"join_go", "couch_next", "resume", "leave", "ready", "unready", "start", "leave_room",
 			"close_room", "fill_bots", "kick", "chat", "to_room", "ride_again", "change_setup",
@@ -124,8 +124,11 @@ func test_the_lists_lead_with_matchmaking_and_open_on_open_field() -> void:
 
 
 func test_every_locked_tile_has_a_joke() -> void:
-	for id: String in ["long_ride", "tourney", "casual", "ranked"]:
+	# STORY took the Long Road's place as the locked tile at M21; the Long Road and the tourney are
+	# open and need no joke, though the tourney's is kept.
+	for id: String in ["story", "tourney", "casual", "ranked"]:
 		assert_int(Lines.list("locked.%s" % id).size()).is_greater(0)
+	assert_int(Lines.list("locked.long_road").size()).is_equal(0)
 
 
 func test_a_splash_does_not_repeat_until_the_deck_is_out() -> void:

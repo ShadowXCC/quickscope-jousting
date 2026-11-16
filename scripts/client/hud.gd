@@ -77,6 +77,8 @@ var in_room := false
 ## A tourney's match (M20): the director starts and ends it from its pages, so the line offers no
 ## rematch and asks for no ready press.
 var in_tourney := false
+## The Long Road's director (M21), for the lives row: "LIVES 3" on the condition line.
+var road: RoadDirector
 
 @onready var _round_label: Label = $Score/Round
 @onready var _pennants_a: HBoxContainer = $Score/PennantsA
@@ -394,13 +396,17 @@ func _refresh_glass() -> void:
 
 
 func _refresh_condition() -> void:
+	# The Long Road's lives (M21, docs/UI_FLOW.md §4.12), first on the line.
+	var lives := "LIVES %d" % road.run.lives if road != null and road.active and road.run != null else ""
 	if _rider == null:
-		_condition_label.text = ""
+		_condition_label.text = lives
 		return
 	if not _rider.is_alive():
-		_condition_label.text = "DOWN"
+		_condition_label.text = "  ·  ".join(PackedStringArray([lives, "DOWN"])) if lives != "" else "DOWN"
 		return
 	var parts := PackedStringArray()
+	if lives != "":
+		parts.append(lives)
 	var wounds := _rider.wounds()
 	if wounds > 0:
 		# Two wounds is a kill, so one is the only count worth naming - but it

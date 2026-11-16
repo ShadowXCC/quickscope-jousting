@@ -98,6 +98,18 @@ class_name Boot
 ##                           the people's - so the record is credited, and a match ends
 ##   --tourney-withdraw=N    harness: WITHDRAW a few seconds into match N
 ##   --tourney-yield=N       harness: YIELD a few seconds into match N
+##   --road=CODE             ride the Long Road a code describes, from its start (M21)
+##   --road-resume           ride on the run seat 1's profile has in progress (M21)
+##   --road-pilot=TIER[/TIER] harness: plain bots of TIER ride the person's chairs, the second
+##                           tier from the first town on (tools/road_check.sh)
+##   --road-autoride=TIER    harness: plain bots of TIER ride the people's own chairs
+##   --road-yield=N          harness: YIELD a few seconds into joust N
+##   --road-swap             harness: swap the couch pair at the first town
+##   --road-lives=N          harness: a fresh run sets off with N lives
+##   --road-stop-towns=N     harness: stop once N towns are reached
+##   --road-option=N         harness: which way an unattended map rides at a fork
+##   --road-carry=W,H        harness: a fresh run sets off with W wounds and H horse hits
+##   --road-set-lives=N      harness: a resumed run, and its last town, have N lives
 ##
 ## And the handover M9's done-when kills a host mid-round to see. Four peers on
 ## one machine cannot all listen on one port, so a successor is told which one is
@@ -228,6 +240,8 @@ var _volume_named := false
 var _rules := MatchRules.new()
 ## The command line's tourney (M20): a code, or "resume".
 var _tourney_flag := ""
+## The command line's Long Road (M21): a code, or "resume".
+var _road_flag := ""
 var _status := "F3 hides this report"
 var _busy := false
 
@@ -249,6 +263,8 @@ func _ready() -> void:
 	Roster.load_roster()
 	MatchSim.knight_drawer = draw_knight
 	if _tourney_flag != "" and auto != "" and not _start_tourney_flag():
+		auto = ""
+	if _road_flag != "" and auto != "" and not _start_road_flag():
 		auto = ""
 	_refresh()
 	print("\n".join(_report()))
@@ -433,6 +449,11 @@ func _build_menus() -> void:
 		_menu_root.add_child(_intro)
 		_intro.finished.connect(func() -> void: _main.focus_last())
 	MenuMemory.intro_played = true
+	# A second player took a town's seat (M21): the arena again, with both devices, straight away.
+	if RoadDirector.relaunch != null:
+		var run := RoadDirector.relaunch
+		RoadDirector.relaunch = null
+		(func() -> void: MenuPages.start_road(run, MenuMemory.last_devices)).call_deferred()
 
 
 ## Open the page called `key` over whatever is up. Public for the pages, the
@@ -557,6 +578,33 @@ func _start_tourney_flag() -> bool:
 	TourneyDirector.pending = t
 	_rules = TourneyDirector.first_rules(t)
 	NetClock.requested_mode = "tourney"
+	return true
+
+
+## The command line's Long Road (M21): rolled from a code, or the run seat 1's profile has.
+func _start_road_flag() -> bool:
+	var run: RoadRun = null
+	if _road_flag == "resume":
+		_store.seated(0)
+		var found := RoadStore.beside(_store.path).find(_store)
+		run = found[1] as RoadRun if not found.is_empty() else null
+		if run == null:
+			push_error("[boot] --road-resume: no run in progress for %s" % _store.seated(0).id)
+	else:
+		var r := Road.from_code(_road_flag)
+		if r == null:
+			push_error("[boot] --road=%s does not read as a code" % _road_flag)
+		else:
+			run = RoadRun.start(r)
+			run.profiles.append(_store.seated(0).id)
+			if run.people() > 1:
+				run.profiles.append(_store.seated(1).id)
+			RoadStore.beside(_store.path).put(run.profiles[0], run)
+	if run == null:
+		return false
+	RoadDirector.pending = run
+	_rules = RoadDirector.first_rules(run)
+	NetClock.requested_mode = "road"
 	return true
 
 
@@ -752,6 +800,33 @@ func _parse_args() -> String:
 			TourneyDirector.act_withdraw = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--tourney-yield="):
 			TourneyDirector.act_yield = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--road="):
+			_road_flag = arg.split("=", true, 1)[1].strip_edges()
+			auto = "host"
+			_practice = true
+		elif arg == "--road-resume":
+			_road_flag = "resume"
+			auto = "host"
+			_practice = true
+		elif arg.begins_with("--road-pilot="):
+			RoadDirector.pilot = arg.split("=", true, 1)[1].strip_edges().to_lower()
+		elif arg.begins_with("--road-autoride="):
+			RoadDirector.autoride = arg.split("=", true, 1)[1].strip_edges().to_lower()
+		elif arg.begins_with("--road-yield="):
+			RoadDirector.act_yield = int(arg.split("=", true, 1)[1])
+		elif arg == "--road-swap":
+			RoadDirector.act_swap = true
+		elif arg.begins_with("--road-lives="):
+			RoadDirector.start_lives = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--road-stop-towns="):
+			RoadDirector.stop_after_towns = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--road-carry="):
+			var carry := arg.split("=", true, 1)[1].split(",")
+			RoadDirector.start_carry = [int(carry[0]), int(carry[1]) if carry.size() > 1 else 0]
+		elif arg.begins_with("--road-set-lives="):
+			RoadDirector.set_lives = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--road-option="):
+			RoadMapPage.auto_option = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--menu="):
 			_open_route = PackedStringArray(arg.split("=", true, 1)[1].split(",", false))
 		elif arg == "--profile-menu" or arg.begins_with("--profile-menu="):

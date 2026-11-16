@@ -84,7 +84,7 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 names = [p["name"] for p in d["profiles"]]
 seat = next(p for p in d["profiles"] if p["id"] == d["seats"][0])
-ok = d["version"] == 4 and names == ["Aldricson", "Cador"] and seat["name"] == "Cador" \
+ok = d["version"] == 5 and names == ["Aldricson", "Cador"] and seat["name"] == "Cador" \
     and seat["honorific"] == "Ser" and d["profiles"][0]["stats"]["people"]["1v1"]["kills"] == 12
 print("   ok   the file reads: %s, seat 1 %s %s" % (names, seat["honorific"], seat["name"]) if ok
       else "   FAIL: the file reads %s" % json.dumps(d)[:300])

@@ -101,18 +101,60 @@ func _on_round_started(number: int) -> void:
 	# the herald names them at the start, and nothing on the HUD after that).
 	var call := ""
 	if number == 1:
-		# A tourney match is called by its round (M20): "SEMI-FINAL — SER N0SC0PE", with no card.
-		call = tourney_call()
-		if call == "":
+		# A Long Road stop is called for what it is (M21, docs/UI_FLOW.md §4.12): "SER N0SC0PE BLOCKS
+		# THE ROAD", "THE GATE OF ASHVALE — SER N0SC0PE". The round-1 knight call follows.
+		var road := road_call()
+		if road != "":
+			say(road, SoundBank.HORN_SHORT, Weight.PHASE)
 			call = knight_call()
+		else:
+			# A tourney match is called by its round (M20): "SEMI-FINAL — SER N0SC0PE", with no card.
+			call = tourney_call()
+			if call == "":
+				call = knight_call()
 	say(call if call != "" else "ROUND %d — TO THE LISTS" % number, SoundBank.HORN_SHORT,
 		Weight.PHASE)
+
+
+## A Long Road stop's call (M21), or empty for a match that is not one.
+func road_call() -> String:
+	if _sim == null or _sim.rules == null or not MatchRules.ROAD_CALLS.has(_sim.rules.call):
+		return ""
+	return road_line(_sim.rules.call, _across().front() if not _across().is_empty() else "",
+		_sim.rules.place)
+
+
+## What the herald says for road call [param call] with [param who] across, at [param place]. Static,
+## for the test.
+static func road_line(call: String, who: String, place: String) -> String:
+	var line := Lines.line("road_calls", call, "%s")
+	var rider := who if who != "" else "A RIDER"
+	if call == "road_gate":
+		return (line % [place if place != "" else "THE TOWN", rider]).to_upper()
+	return (line % rider).to_upper()
+
+
+## Who rides across from this view's rider, by short name, primaries first.
+func _across() -> Array[String]:
+	var across: Array[String] = []
+	for target: int in SeatTable.TARGETS:
+		if _rider != null and Hitboxes.lane_of_target(target) == _mine():
+			continue
+		if _rider == null and Hitboxes.lane_of_target(target) == RailsPath.LANE_A:
+			continue
+		if _sim.seats.peer_of(target) != MatchSim.BOT_PEER_ID:
+			continue
+		var k := _sim.rules.knight_for(target)
+		if k != null and Hitboxes.seat_of_target(target) == Hitboxes.SEAT_PRIMARY:
+			across.append(k.short_name().to_upper())
+	return across
 
 
 ## "SEMI-FINAL — SER N0SC0PE": the tourney round, then who rides across from this view's rider, by
 ## short name. Empty outside a tourney.
 func tourney_call() -> String:
-	if _sim == null or _sim.rules == null or _sim.rules.call == "":
+	if _sim == null or _sim.rules == null or _sim.rules.call == "" \
+			or MatchRules.ROAD_CALLS.has(_sim.rules.call):
 		return ""
 	var round_name := Lines.line("tourney_rounds", _sim.rules.call, _sim.rules.call).to_upper()
 	var across: Array[String] = []
@@ -145,6 +187,9 @@ func knight_call() -> String:
 		return ""
 	if across.size() == 1:
 		var k := across[0]
+		if k.style == BotStyle.Style.PLAIN:
+			# A road folk (M21) rides plain, so their tier is all there is to say.
+			return "%s — %s" % [k.full_name().to_upper(), Knight.tier_word(k.tier).to_upper()]
 		return "%s — %s, %s" % [k.full_name().to_upper(), Knight.tier_word(k.tier).to_upper(),
 			k.style_key().to_upper()]
 	return " & ".join(across.map(func(k: Knight) -> String: return k.full_name().to_upper()))

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cq1road0m21rep"]
+
+[ext_resource type="Script" path="res://tools/road_report.gd" id="1_road"]
+
+[node name="RoadReport" type="Node"]
+script = ExtResource("1_road")

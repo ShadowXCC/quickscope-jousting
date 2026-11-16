@@ -66,6 +66,10 @@ var counts := {}
 ## (decided at planning), so it needs no bucket of its own.
 var tourney := {}
 
+## The Long Road record (M21): grade -> {"runs", "furthest", "capital", "best"}. Read and written by
+## [RoadRecord]; sparse, and left out of [method to_dict] while empty, as the tourney's is.
+var road := {}
+
 
 func _init() -> void:
 	for bucket: StringName in BUCKETS:
@@ -161,6 +165,8 @@ func to_dict() -> Dictionary:
 		out[String(bucket)] = splits
 	if not tourney.is_empty():
 		out["tourney"] = tourney.duplicate(true)
+	if not road.is_empty():
+		out["road"] = road.duplicate(true)
 	return out
 
 
@@ -188,4 +194,7 @@ static func from_dict(data: Dictionary) -> StatSheet:
 	var record: Variant = data.get("tourney", null)
 	if record is Dictionary:
 		sheet.tourney = TourneyRecord.cleaned(record as Dictionary)
+	var road_record: Variant = data.get("road", null)
+	if road_record is Dictionary:
+		sheet.road = RoadRecord.cleaned(road_record as Dictionary)
 	return sheet

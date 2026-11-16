@@ -119,8 +119,8 @@ class Driver extends Node:
 		# A locked tile, pressed: the buzz, the shake and a joke.
 		var ride := _open(["ride_alone"]) as TilePage
 		await _wait(0.4)
-		ride.tile("long_ride").grab_focus()
-		ride.tile("long_ride").pressed.emit()
+		ride.tile("story").grab_focus()
+		ride.tile("story").pressed.emit()
 		await _wait(0.12)
 		await _shot("locked-tile")
 		# The Armory (M16): the showcase whole and in close-up, a locked camo tried on, the knight,

@@ -41,6 +41,8 @@ var results_page: ResultsPage
 var spoils := Callable()
 ## The tourney being ridden, or null (M20): its results page has one way on, to the bracket.
 var tourney: TourneyDirector
+## The Long Road being ridden, or null (M21): its results page has one way on, as the tourney's.
+var road: RoadDirector
 ## Whether this machine is watching rather than riding.
 var spectating := false
 ## Nothing of the room's on screen (M20): the ceremony owns it.
@@ -189,6 +191,12 @@ func _show_results() -> void:
 		results_page.onward = func() -> void:
 			_close_results()
 			director.after_results()
+	if road != null and road.active:
+		var on_road := road
+		results_page.onward_labels = on_road.onward_label()
+		results_page.onward = func() -> void:
+			_close_results()
+			on_road.after_results()
 	results_page.crumbs = PackedStringArray(_crumbs() + PackedStringArray(["Results"])) if room.active \
 		else PackedStringArray(["Results"])
 	results_page.discord = Lines.discord("results")

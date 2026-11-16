@@ -176,6 +176,13 @@ func pick_here() -> WorldPick:
 	return road.pick_for(g(), hour())
 
 
+## The world the stop at this step will be ridden in once you get there: the clock moved on by the
+## step's hours. What the map builds behind itself before a stop is chosen; every option at a step
+## arrives at the same hour, so it is the world whichever is chosen.
+func arrival_pick() -> WorldPick:
+	return road.pick_for(g(), fposmod(_clock_after(road.hours_for(g())), 24.0))
+
+
 # --- Who rides ---
 
 ## Name the opponents of every joust at this step and the next (docs/UI_FLOW.md §4.12: "the next
@@ -337,16 +344,22 @@ func choose(option: int) -> Road.Stop:
 ## The clock moves [param hours] on; nobody rides in the small hours, so a stop that would fall
 ## past [constant Road.CAMP_FROM] is reached at dawn instead.
 func _move_clock(hours: float) -> void:
-	time += hours
-	# The clock never stands in the small hours between stops, so landing there means the riders
-	# passed one in the night: they camped, and ride on at dawn.
-	var h := hour()
+	time = _clock_after(hours)
+
+
+## The clock [param hours] on from now. It never stands in the small hours between stops, so
+## landing there means the riders passed one in the night: they camped, and ride on at dawn.
+func _clock_after(hours: float) -> float:
+	var t := time + hours
+	var h := fposmod(t, 24.0)
 	if h >= Road.CAMP_FROM and h < Road.DAWN:
-		time = floorf(time / 24.0) * 24.0 + Road.DAWN
+		t = floorf(t / 24.0) * 24.0 + Road.DAWN
+	return t
 
 
-## The rules the stop in [member here] rides under, and who sits where.
-func rules_for(stop: Road.Stop) -> MatchRules:
+## The rules [param stop] rides under, and who sits where, in [param pick] (the world here when
+## null).
+func rules_for(stop: Road.Stop, at: WorldPick = null) -> MatchRules:
 	var c := road.config
 	var rules := MatchRules.of(c.ammo as MatchRules.AmmoMode, c.rounds, stop.wins, c.teams, "knight")
 	var ids := opponents(stop.key)
@@ -356,7 +369,7 @@ func rules_for(stop: Road.Stop) -> MatchRules:
 		rules.chair_bots[Hitboxes.target_id(RailsPath.LANE_B, Hitboxes.SEAT_SECOND)] = String(ids[1])
 	if c.is_teams() and seat == "knight" and road.partner_id != "":
 		rules.chair_bots[Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_SECOND)] = partner_key()
-	var pick := pick_here()
+	var pick := at if at != null else pick_here()
 	rules.pin = pick.to_dict()
 	rules.crowd = crowd_for(pick)
 	rules.crowd_scale = crowd_scale(pick)
@@ -760,8 +773,9 @@ static func from_dict(d: Dictionary) -> RoadRun:
 	run.felled_by = str(d.get("felled_by", ""))
 	run.entered = bool(d.get("entered", false))
 	run.noted = bool(d.get("noted", false))
-	# A cursor a different build cannot reach is put back on the road it has.
-	run.step = clampi(run.step, 0, maxi(0, run.current().steps.size() - 1))
+	# A cursor a different build cannot reach is put back on the road it has. At a town it stands
+	# one past the stretch's last stop.
+	run.step = clampi(run.step, 0, run.current().steps.size() - (0 if run.phase == "town" else 1))
 	if run.here != "" and run.stop_of(run.here) == null:
 		run.here = ""
 		run.phase = "map"
@@ -784,6 +798,15 @@ static func _normal(d: Dictionary) -> String:
 ## (the road behind you, the fall-backs left). A run fallen back to a town has its town's.
 func state_digest() -> String:
 	var d := _state()
+	d.erase("fallbacks")
+	return _normal(d).sha256_text().left(12)
+
+
+## The same fingerprint of the town [member snapshot] keeps, or empty for none.
+func snapshot_digest() -> String:
+	if snapshot.is_empty():
+		return ""
+	var d := snapshot.duplicate(true)
 	d.erase("fallbacks")
 	return _normal(d).sha256_text().left(12)
 

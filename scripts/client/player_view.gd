@@ -121,6 +121,21 @@ func use_rig(rig: CameraRig) -> void:
 		_scope.setup(null, _rig)
 
 
+## Lend this window to [param camera] (M21: the Long Road's ride between stops and its capital's
+## ceremony): it is drawn from there until [method give_back]. The rig stays, so the player's own
+## view comes back exactly as it was.
+func lend(camera: Camera3D) -> void:
+	_viewport.add_child(camera)
+	camera.make_current()
+
+
+func give_back(camera: Camera3D) -> void:
+	if camera != null and is_instance_valid(camera):
+		camera.queue_free()
+	if _rig != null:
+		_rig.make_current()
+
+
 ## The killcam's rig while one is playing, else null. The attract joust turns it for a trick shot.
 func replay_rig() -> CameraRig:
 	return _replay_rig

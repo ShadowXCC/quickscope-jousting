@@ -35,6 +35,8 @@ var couch_rules := {}
 var host_lan := true
 ## The last tourney setup (M20, docs/UI_FLOW.md §4.11: "the last setup is remembered").
 var tourney := {}
+## The last Long Road setup (M21, docs/UI_FLOW.md §4.12), likewise.
+var road := {}
 
 ## The standard rounds a pass before v0.20.2. Prefs written then have no "standard_rounds" beside
 ## them, and every saved 3 in them is read as 5 (decided at Start v0.20.2: once, on first launch).
@@ -121,6 +123,11 @@ func tourney_config() -> TourneyConfig:
 	return TourneyConfig.from_dict(tourney) if not tourney.is_empty() else TourneyConfig.new()
 
 
+## The Long Road setup page's rows, as last ridden, or the defaults (M21).
+func road_config() -> RoadConfig:
+	return RoadConfig.from_dict(road) if not road.is_empty() else RoadConfig.new()
+
+
 static func with_knights(rules: MatchRules) -> MatchRules:
 	if rules.bot_style == "":
 		rules.bot_style = "random"
@@ -133,7 +140,8 @@ func to_dict() -> Dictionary:
 		"spar_style": spar_style, "host_port": host_port, "join_port": join_port,
 		"room_rules": room_rules, "couch_rules": couch_rules, "host_lan": host_lan,
 		"standard_rounds": MatchRules.STANDARD_ROUNDS}.merged(
-			{"tourney": tourney} if not tourney.is_empty() else {})
+			{"tourney": tourney} if not tourney.is_empty() else {}).merged(
+			{"road": road} if not road.is_empty() else {})
 
 
 ## Anything malformed is dropped rather than trusted: an address list is something a person
@@ -158,6 +166,8 @@ static func from_dict(d: Dictionary) -> MenuPrefs:
 		out.host_lan = d["host_lan"]
 	if d.get("tourney") is Dictionary:
 		out.tourney = TourneyConfig.from_dict(_moved(d["tourney"], moves)).to_dict()
+	if d.get("road") is Dictionary:
+		out.road = RoadConfig.from_dict(d["road"] as Dictionary).to_dict()
 	for field: String in ["duel_tier", "spar_tier"]:
 		var tier := String(d.get(field, "knight"))
 		out.set(field, tier if BotDifficulty.DUEL_KEYS.has(tier) else "knight")

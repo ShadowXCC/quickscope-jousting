@@ -38,6 +38,8 @@ var _store: LocalSettingsStore
 var room: Room
 ## Whether this match is a tourney's, which swaps Leave for YIELD and WITHDRAW.
 var tourney := false
+## Whether this match is a Long Road's (M21): YIELD, and SAVE & QUIT where WITHDRAW is.
+var road := false
 ## The match's conditions, one small line under the note (M18): "Valley · Hills · Storm · Night".
 var conditions := ""
 var _conditions: Label
@@ -132,9 +134,16 @@ func open(frozen: bool) -> void:
 	stack.clear()
 	var chat := _buttons["chat"] as Button
 	chat.visible = room != null and room.active and not room.local
-	(_buttons["leave"] as Button).visible = not tourney
-	(_buttons["yield"] as Button).visible = tourney
-	(_buttons["withdraw"] as Button).visible = tourney
+	(_buttons["leave"] as Button).visible = not tourney and not road
+	(_buttons["yield"] as Button).visible = tourney or road
+	(_buttons["withdraw"] as Button).visible = tourney or road
+	if road:
+		var labels := Lines.label("road_yield")
+		(_buttons["yield"] as Button).text = labels[0]
+		(_buttons["yield"] as Button).tooltip_text = labels[1]
+		var quit := Lines.label("save_quit")
+		(_buttons["withdraw"] as Button).text = quit[0]
+		(_buttons["withdraw"] as Button).tooltip_text = quit[1]
 	UiKit.chain_focus(_order.filter(func(b: Button) -> bool: return b.visible), false)
 	visible = true
 	(_buttons["resume"] as Button).grab_focus()
