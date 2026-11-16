@@ -16,6 +16,8 @@ const SETTLE := 0.55
 const SEEN_M := 900.0
 
 var level := 0
+## How full the level is (M21), see [method CrowdSpec.filled].
+var fill_scale := 1.0
 var excite := 0.0
 var spectators := 0
 
@@ -35,14 +37,17 @@ func setup(layout: ArenaLayout) -> void:
 	_layout = layout
 
 
-## Put the stands up for crowd [param p_level] (0 none .. 3 a final), or take them down.
-func set_level(p_level: int) -> void:
+## Put the stands up for crowd [param p_level] (0 none .. 3 a final), [param p_scale] full, or
+## take them down.
+func set_level(p_level: int, p_scale := 1.0) -> void:
 	p_level = clampi(p_level, 0, CrowdSpec.FILL.size() - 1)
+	p_scale = clampf(p_scale, 0.1, 1.0)
 	# Said once even when nobody is watching: the checks read "stands: none" off a Duel.
-	if _said and p_level == level:
+	if _said and p_level == level and is_equal_approx(p_scale, fill_scale):
 		return
 	_said = true
 	level = p_level
+	fill_scale = p_scale
 	for node in _batches:
 		node.queue_free()
 	_batches.clear()
@@ -57,7 +62,7 @@ func set_level(p_level: int) -> void:
 		var stands_at := CrowdSpec.stands(_layout.lane_length * 0.5, _layout.lane_width)
 		for i in stands_at.size():
 			for j in CrowdSpec.seats(stands_at[i][0], stands_at[i][1]).size():
-				if CrowdSpec.filled(i, j, level):
+				if CrowdSpec.filled(i, j, level, fill_scale):
 					spectators += 1
 		print("[crowd] stands: level %d · %d spectators in %d stands" % [level, spectators,
 			stands_at.size()])
@@ -76,7 +81,7 @@ func set_level(p_level: int) -> void:
 		timber.append(Transform3D(Basis.IDENTITY if side > 0.0 else Basis(Vector3.UP, PI), centre))
 		var seats := CrowdSpec.seats(centre, side)
 		for j in seats.size():
-			if CrowdSpec.filled(i, j, level):
+			if CrowdSpec.filled(i, j, level, fill_scale):
 				(by_side[side] as Array).append([seats[j], CrowdSpec.clothes_for(i, j), i * 1000 + j])
 	_batch("StandTimber", stand_mesh, timber, [], null)
 	for side: float in by_side:

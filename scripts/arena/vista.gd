@@ -98,7 +98,7 @@ static func raise(parent: Node3D, pick: WorldPick, layout: ArenaLayout, with_roa
 		p_thin := false) -> Vista:
 	if not available():
 		return null
-	var built := compute(pick, layout, LandscapeParams.preset(pick.landscape), with_road)
+	var built := compute(pick, layout, LandscapeParams.for_pick(pick), with_road or pick.road)
 	var vista := Vista.new()
 	vista.name = "Vista"
 	vista.thin = p_thin
@@ -401,10 +401,14 @@ static func _land_material() -> ShaderMaterial:
 func _place_props() -> void:
 	var batches := {}
 	var index := 0
+	var season := plan.pick.season if plan.pick != null else &""
 	for p: WorldPlan.Placement in plan.placements:
 		index += 1
 		if thin and _thinned(p, index):
 			continue
+		# The Long Road's autumn and spring turn the broadleaf trees (M21).
+		var crown: StringName = DressingSpec.foliage_for(season, p.transform.origin) \
+			if DressingSpec.BROADLEAF.has(p.part) else &""
 		var key: String
 		match p.group:
 			WorldPlan.WOOD:
@@ -415,8 +419,10 @@ func _place_props() -> void:
 				key = "Land%d_%s" % [slice, p.part]
 			_:
 				key = "%s_%s" % [String(p.group).capitalize(), p.part]
+		if crown != &"":
+			key += "_" + String(crown)
 		if not batches.has(key):
-			batches[key] = [p.part, p.group, []]
+			batches[key] = [p.part, p.group, [], crown]
 		((batches[key] as Array)[2] as Array).append(p.transform)
 	var keys := batches.keys()
 	keys.sort()
@@ -424,7 +430,9 @@ func _place_props() -> void:
 		var batch: Array = batches[key]
 		var part := batch[0] as StringName
 		var group := batch[1] as StringName
-		var mesh := _mountain_mesh(part) if group == WorldPlan.MOUNTAIN else ArtLibrary.prop(part)
+		var crown := batch[3] as StringName
+		var mesh := _mountain_mesh(part) if group == WorldPlan.MOUNTAIN \
+			else (ArtLibrary.prop_in(part, crown) if crown != &"" else ArtLibrary.prop(part))
 		if mesh == null:
 			continue
 		var node := _batch(key, mesh, batch[2] as Array)

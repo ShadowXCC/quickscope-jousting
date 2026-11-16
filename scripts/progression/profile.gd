@@ -62,18 +62,28 @@ func record_of(id: String, field: String) -> int:
 
 ## Add one to [param field] against knight [param id].
 func note_knight(id: String, field: String) -> void:
-	if not KNIGHT_FIELDS.has(field) or not Roster.is_id(id):
+	if not KNIGHT_FIELDS.has(field) or not (Roster.is_id(id) or Roster.is_folk_id(id)):
 		return
 	var r: Dictionary = knights.get(id, {})
 	r[field] = int(r.get(field, 0)) + 1
 	knights[id] = r
 
 
-## How many of the field this profile has met.
+## How many of the field this profile has met: the 128 only, never the road folk (M21), who are
+## kept in the same record and counted by [method folk_met].
 func knights_met() -> int:
 	var n := 0
 	for id: String in knights:
-		if has_met(id):
+		if Roster.is_id(id) and has_met(id):
+			n += 1
+	return n
+
+
+## How many of the road folk this profile has met (M21).
+func folk_met() -> int:
+	var n := 0
+	for id: String in knights:
+		if Roster.is_folk_id(id) and has_met(id):
 			n += 1
 	return n
 
@@ -128,7 +138,8 @@ static func _record(value: Variant) -> Dictionary:
 		return out
 	for id: Variant in value:
 		var entry: Variant = (value as Dictionary)[id]
-		if not (id is String or id is StringName) or not Roster.is_id(String(id)) \
+		if not (id is String or id is StringName) \
+				or not (Roster.is_id(String(id)) or Roster.is_folk_id(String(id))) \
 				or not (entry is Dictionary):
 			continue
 		var kept := {}

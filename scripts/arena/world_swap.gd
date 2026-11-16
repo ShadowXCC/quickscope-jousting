@@ -70,7 +70,8 @@ func want(pick: WorldPick) -> void:
 	if pick == null:
 		return
 	if NetClock.requested_world_log:
-		var plan := WorldPlan.of(pick, arena.layout if arena != null else null)
+		var plan := WorldPlan.of(pick, arena.layout if arena != null else null, _road or pick.road,
+			LandscapeParams.for_pick(pick))
 		print("[world] plan %s · %d placements · hash %s" % [pick.describe(), plan.placements.size(),
 			plan.digest()])
 		# The weather's own fingerprint (M18): two peers that print the same one see every bolt of
@@ -154,9 +155,10 @@ func _process(delta: float) -> void:
 
 func _start() -> void:
 	var pick := _want
-	var params := LandscapeParams.preset(pick.landscape)
+	# A blend of two lands in a season on the Long Road (M21); the preset everywhere else.
+	var params := LandscapeParams.for_pick(pick)
 	var layout := arena.layout
-	var road := _road
+	var road := _road or pick.road
 	_built = null
 	_state = State.COMPUTING
 	_task = WorkerThreadPool.add_task(func() -> void:

@@ -17,10 +17,17 @@ var style := BotStyle.Style.RUSHER
 var device := Heraldry.NONE
 var horse: StringName = &""
 var rifle: StringName = &""
+## One of the road folk (M21), named by a trade rather than an honorific: "Black T0m, Highwayman".
+var folk := false
+## The chair key this copy rides under, for a knight at a road's tier (M21, "k042@squire"); empty
+## for the knight itself. See [method Roster.knight].
+var road_key := ""
 
 
-## "Ser N0sc0pe the Bold".
+## "Ser N0sc0pe the Bold", or a road folk's "Black T0m, Highwayman".
 func full_name() -> String:
+	if folk:
+		return "%s, %s" % [given, epithet] if epithet != "" else given
 	return "%s %s %s" % [honorific, given, epithet] if epithet != "" else short_name()
 
 
@@ -51,7 +58,7 @@ static func tier_word(p_tier: int) -> String:
 func bot() -> BotDifficulty:
 	var out := BotDifficulty.of(BotDifficulty.Kind.DUEL, tier)
 	BotStyle.apply(out, style)
-	out.knight_id = id
+	out.knight_id = road_key if road_key != "" else id
 	return out
 
 

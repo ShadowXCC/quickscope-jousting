@@ -15,16 +15,29 @@ class_name Roster
 ##
 ## [b]Provisional until M20[/b] (decided at Start M19): the names are drafts for review and M20's
 ## tourney camos go on Champions, so the roster may change once more, then never again.
+##
+## [b]From M21 it also holds the road folk[/b] ([RoadFolkMaker]): the Long Road's own cast, read
+## from a file of their own, with ids ("rf07") no knight's can be mistaken for. They are never in
+## [method all] or [method matching], so THE ROLL's 128, the tourney's draws and the Duel's knights
+## are what they were; [method folk] lists them. And a Long Road partner rides "this knight, at that
+## tier" (decided at planning, the one exception to "fixed for ever"): a key [code]"k042@squire"[/code],
+## which [method knight] answers with a copy of the knight at that tier for that chair only. The
+## knight's own tier, everywhere else, never moves.
 
 const FILE := "res://resources/knights/roster.json"
+const FOLK_FILE := "res://resources/knights/roadfolk.json"
 const SIZE := 128
+## Between a knight's id and the tier a road partner rides at.
+const AT := "@"
 
 ## How much likelier a knight this profile has never met is to be drawn (decided at Start M19:
 ## "favour unmet knights").
 const UNMET_WEIGHT := 3.0
 
 static var _knights: Array[Knight] = []
+static var _folk: Array[Knight] = []
 static var _by_id := {}
+static var _ranked := {}
 static var _loaded := false
 ## The last knight drawn this session, so the same one does not come up twice running when another
 ## fits (decided at Start M19).
@@ -44,6 +57,35 @@ static func id_for(index: int) -> String:
 	return "k%03d" % index
 
 
+## Whether [param key] has a road folk's shape (M21): "rf" and two digits. Reads nothing.
+static func is_folk_id(key: String) -> bool:
+	return key.length() == 4 and key.unicode_at(0) == 114 and key.unicode_at(1) == 102 \
+		and key.unicode_at(2) >= 48 and key.unicode_at(2) <= 57 \
+		and key.unicode_at(3) >= 48 and key.unicode_at(3) <= 57
+
+
+## Whether [param key] is a knight at a road's tier (M21): "k042@squire". Reads nothing.
+static func is_ranked(key: String) -> bool:
+	return key.length() > 5 and is_id(key.left(4)) and key.unicode_at(4) == 64 \
+		and BotDifficulty.DUEL_KEYS.has(key.substr(5))
+
+
+## Whether [param key] names somebody a chair can hold: a knight, a road folk, or a knight at a
+## road's tier. A shape check, as [method is_id] is.
+static func is_key(key: String) -> bool:
+	return is_id(key) or is_folk_id(key) or is_ranked(key)
+
+
+## The id a key's record is kept against: the knight's own, for a knight at a road's tier.
+static func base_of(key: String) -> String:
+	return key.left(4) if is_ranked(key) else key
+
+
+## [param id] riding at [param tier_key] for a road (M21): "k042@squire".
+static func ranked(id: String, tier_key: String) -> String:
+	return "%s%s%s" % [id, AT, tier_key]
+
+
 ## Load the file, once. Returns how many knights it held.
 static func load_roster() -> int:
 	if _loaded:
@@ -58,16 +100,48 @@ static func load_roster() -> int:
 		if not (entry is Dictionary):
 			continue
 		var k := Knight.from_dict(entry as Dictionary)
-		if k == null or _by_id.has(k.id):
+		if k == null or _by_id.has(k.id) or not is_id(k.id):
 			continue
 		_knights.append(k)
 		_by_id[k.id] = k
+	_load_folk()
 	return _knights.size()
 
 
-## The knight called [param id], or null.
+## The road folk (M21), beside the knights in the lookup but never in their lists.
+static func _load_folk() -> void:
+	var text := FileAccess.get_file_as_string(FOLK_FILE) if FileAccess.file_exists(FOLK_FILE) else ""
+	var parsed: Variant = JSON.parse_string(text) if text != "" else null
+	if not (parsed is Dictionary):
+		return
+	for entry: Variant in (parsed as Dictionary).get("folk", []):
+		if not (entry is Dictionary):
+			continue
+		var k := Knight.from_dict(entry as Dictionary)
+		if k == null or _by_id.has(k.id) or not is_folk_id(k.id):
+			continue
+		k.folk = true
+		_folk.append(k)
+		_by_id[k.id] = k
+
+
+## The knight called [param id], or null. Also a road folk by theirs, and a knight at a road's
+## tier ([method is_ranked]): a copy at that tier, whose [member Knight.id] is still the knight's
+## own, so a record kept against it is kept against the knight.
 static func knight(id: String) -> Knight:
-	if not is_id(id):
+	if is_ranked(id):
+		if _ranked.has(id):
+			return _ranked[id]
+		var base := knight(id.left(4))
+		if base == null:
+			return null
+		var copy := Knight.from_dict(base.to_dict())
+		var spec: Variant = BotDifficulty.KEYS.get(id.substr(5))
+		copy.tier = (spec as Array)[1]
+		copy.road_key = id
+		_ranked[id] = copy
+		return copy
+	if not is_id(id) and not is_folk_id(id):
 		return null
 	load_roster()
 	return _by_id.get(id, null)
@@ -80,6 +154,21 @@ static func has(id: String) -> bool:
 static func all() -> Array[Knight]:
 	load_roster()
 	return _knights
+
+
+## The road folk (M21), in id order.
+static func folk() -> Array[Knight]:
+	load_roster()
+	return _folk
+
+
+## The road folk of [param tier].
+static func folk_matching(tier: int) -> Array[Knight]:
+	var out: Array[Knight] = []
+	for k: Knight in folk():
+		if k.tier == tier:
+			out.append(k)
+	return out
 
 
 ## Every knight, weakest tier first and by name within it: THE ROLL's order.
@@ -153,6 +242,8 @@ static func name_of(key: String) -> String:
 ## For a test that wants a clean slate.
 static func forget() -> void:
 	_knights.clear()
+	_folk.clear()
 	_by_id.clear()
+	_ranked.clear()
 	_loaded = false
 	last_drawn = ""

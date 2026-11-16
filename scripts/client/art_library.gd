@@ -140,6 +140,23 @@ static func prop(name: StringName) -> Mesh:
 	return found
 
 
+## Prop [param name] with its crown in [constant DressingSpec.FOLIAGE]'s [param variant] (M21): the
+## same shared mesh with the second surface recoloured, kept once per crown.
+static func prop_in(name: StringName, variant: StringName) -> Mesh:
+	var base := prop(name)
+	if base == null or not DressingSpec.FOLIAGE.has(variant):
+		return base
+	var key := StringName("%s@%s" % [name, variant])
+	if _props.has(key):
+		return _props[key]
+	var copy := base.duplicate() as ArrayMesh
+	if copy != null and copy.get_surface_count() > 1:
+		copy.surface_set_material(1, scenery(DressingSpec.FOLIAGE[variant] as Color,
+			DressingSpec.sway_of(name)))
+	_props[key] = copy
+	return copy
+
+
 ## A prop's colour under the weather (M18): snow on its tops, wet, and - for the trees and the
 ## hedges - the wind. See shaders/scenery.gdshader. It draws exactly what [method MountView.flat]
 ## did in fair weather at no wind, which is every match before M18.

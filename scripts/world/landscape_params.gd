@@ -16,6 +16,19 @@ class_name LandscapeParams
 
 const DIR := "res://resources/world"
 
+## The Long Road's autumn and spring (M21, decided at Start M21: "mixed woods"), as what the
+## summer colours lean toward: stubble and dry grass, then fresh green. Derived from each land's own
+## palette rather than authored four times over, so a land keeps its character in every season, and
+## held to the scenery's ceiling by the same test as the rest.
+const AUTUMN_TURF := Color(0.43, 0.39, 0.29)
+const AUTUMN_LEAN := 0.5
+const AUTUMN_STUBBLE := Color(0.50, 0.45, 0.34)
+const AUTUMN_PLOUGHED := Color(0.34, 0.29, 0.24)
+const SPRING_TURF := Color(0.31, 0.39, 0.26)
+const SPRING_LEAN := 0.45
+const SPRING_SHOOTS := Color(0.36, 0.42, 0.29)
+const SEASONS: Array[StringName] = [&"summer", &"autumn", &"winter", &"spring"]
+
 @export var key: StringName = &"countryside"
 
 @export_group("Palette")
@@ -84,7 +97,8 @@ static func preset(landscape_key: StringName) -> LandscapeParams:
 	return LandscapeParams.new()
 
 
-## Every colour this landscape draws, as [code]name -> Color[/code], for the palette test.
+## Every colour this landscape draws, as [code]name -> Color[/code], for the palette test: its
+## summer, its winter, and from M21 its autumn and spring.
 func colours() -> Dictionary:
 	var out := {
 		"turf": turf, "turf_far": turf_far, "earth": earth, "rock": rock, "snow": snow,
@@ -92,7 +106,50 @@ func colours() -> Dictionary:
 	}
 	for i in field_tints.size():
 		out["field_%d" % i] = field_tints[i]
+	for season: StringName in [&"autumn", &"spring"]:
+		var seasoned_copy := seasoned(season)
+		out["%s_turf" % season] = seasoned_copy.turf
+		out["%s_far" % season] = seasoned_copy.turf_far
+		out["%s_earth" % season] = seasoned_copy.earth
+		for i in seasoned_copy.field_tints.size():
+			out["%s_field_%d" % [season, i]] = seasoned_copy.field_tints[i]
 	return out
+
+
+## This landscape in [param season] (M21): autumn's dry grass and stubble, spring's fresh green.
+## Summer, winter (whose white is laid over by the snow, M18) and an unknown season are the land as
+## it is. A copy; the preset is never changed.
+func seasoned(season: StringName) -> LandscapeParams:
+	if season != &"autumn" and season != &"spring":
+		return self
+	var out := blend(self, self, 0.0)
+	out.field_tints = PackedColorArray()
+	if season == &"autumn":
+		out.turf = turf.lerp(AUTUMN_TURF, AUTUMN_LEAN)
+		out.turf_far = turf_far.lerp(AUTUMN_TURF, AUTUMN_LEAN * 0.8)
+		out.earth = earth.lerp(AUTUMN_PLOUGHED, 0.3)
+		# Harvested: most fields stubble, the odd one ploughed.
+		for i in field_tints.size():
+			out.field_tints.append(field_tints[i].lerp(
+				AUTUMN_PLOUGHED if i % 3 == 1 else AUTUMN_STUBBLE, 0.65))
+	else:
+		out.turf = turf.lerp(SPRING_TURF, SPRING_LEAN)
+		out.turf_far = turf_far.lerp(SPRING_TURF, SPRING_LEAN * 0.8)
+		out.earth = earth
+		# Sown: young shoots, and the odd field still bare.
+		for i in field_tints.size():
+			out.field_tints.append(field_tints[i].lerp(
+				AUTUMN_PLOUGHED if i % 3 == 1 else SPRING_SHOOTS, 0.55))
+	return out
+
+
+## The landscape [param pick] is built in: its preset, or from M21 a blend of two lands in a season.
+## Every pick without them (every match but the Long Road's) is its preset exactly.
+static func for_pick(pick: WorldPick) -> LandscapeParams:
+	var base := preset(pick.landscape)
+	if pick.land_b != &"" and pick.land_b != pick.landscape:
+		base = blend(base, preset(pick.land_b), pick.blend)
+	return base.seasoned(pick.season)
 
 
 ## The landscape [param t] of the way from [param a] to [param b] (the endless seam).

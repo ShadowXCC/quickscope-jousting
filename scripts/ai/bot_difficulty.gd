@@ -319,7 +319,7 @@ static func rank_of(p_tier: int) -> int:
 ## opponent from the one asked for.
 static func from_key(key: String) -> BotDifficulty:
 	var clean := key.strip_edges().to_lower()
-	if Roster.is_id(clean):
+	if Roster.is_key(clean):
 		return Roster.bot_for(clean)
 	var spec: Variant = KEYS.get(clean)
 	if spec == null:

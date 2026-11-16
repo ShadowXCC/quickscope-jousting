@@ -236,7 +236,12 @@ static func stops() -> Array[Stop]:
 ## The atmosphere of [param pick]: its hour, in its weather.
 static func of(pick: WorldPick) -> Atmosphere:
 	var p := pick if pick != null else WorldPick.default_pick()
-	return at(p.hour, p.weather, p.intensity)
+	var out := at(p.hour, p.weather, p.intensity)
+	# Snow lies all winter on the Long Road (decided at Start M21), whatever falls: the ground is
+	# white under a clear sky too. Only the ground: the sky is the weather's.
+	if p.snow_lies():
+		out.snow = 1.0
+	return out
 
 
 ## The atmosphere at [param p_hour] (0 to 24) in [param p_weather], falling at [param p_intensity].

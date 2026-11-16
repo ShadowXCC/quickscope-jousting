@@ -415,6 +415,16 @@
 		}
 	},
 
+	"road_folk": {
+		"_about": "The road folk (M21): the Long Road's highwaymen, drunk squires and the like, by tools/gen_roadfolk.gd into resources/knights/roadfolk.json. A plain name and a trade, half medieval and half quickscope, no Ser or Dame (decided at Start M21). DRAFTS FOR REVIEW: edit freely, then run the generator. Provisional until M22, then fixed for ever, as the roster is. Trades go by band: low is Page and Squire, mid Hedge Knight and Knight, high Banneret and Champion.",
+		"names": ["Black T0m", "Old Meg", "Wat N0sc0pe", "Mad Jack", "Long Ned", "Grim Agnes", "Hob Spawnk1ll", "One-Eyed R0b", "Ginger Kit", "Mother Hubb", "Little J0hn", "Fat Wat", "Sour Joan", "Tall Piers", "Will Sc4rlet", "Ned Lagsw1tch", "Kit Camp3r", "R0b Ragequit", "Meg Headgl1tch", "Jack Teabag", "Joan Wallh4ck", "Tom Prefire", "Piers Desync", "Agnes Aimb0t", "Dickon Hardsc0pe", "Bess Bunnyh0p", "Gaffer Gib", "Nan Noobtube", "Tuck the Fat", "Hal Hitreg"],
+		"trades": {
+			"low": ["Drunk Squire", "Poacher", "Turnip Farmer", "Ditch Camper", "Swineherd", "Cutpurse", "Pie Seller", "Mud Lark", "Goose Herd", "Village Idiot", "Bush Camper", "Pardoner's Boy", "Rat Catcher", "Tinker", "Mole Catcher", "Scarecrow Maker", "Tavern Brawler"],
+			"mid": ["Highwayman", "Toll Thief", "Hedge Wizard", "Footpad", "Deserter", "Bounty Hunter", "Smuggler", "Wolf Hunter", "Sell-Sword", "Hardscoper"],
+			"high": ["Outlaw Captain", "Robber Baron", "Headsman"]
+		}
+	},
+
 	"tourney_grades": {
 		"fair": "Village Fair",
 		"county": "County Tourney",

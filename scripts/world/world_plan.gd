@@ -29,6 +29,17 @@ const WINDMILL := &"windmill"
 const WATCHTOWER := &"watchtower"
 const FOREST := &"forest"
 const LANDMARK_KINDS: Array[StringName] = [CASTLE, VILLAGE, FARM, WINDMILL, WATCHTOWER, FOREST]
+## The Long Road's (M21): a walled town at a gate, and the capital, a walled city on a hill (decided
+## at Start M21). Never rolled; a [member WorldPick.place] puts one in view of the lists.
+const TOWN := &"town"
+const CITY := &"city"
+## Their walls' radius in metres, how far out they stand, and how much grander than life.
+const TOWN_RADIUS := 62.0
+const CITY_RADIUS := 115.0
+const TOWN_OUT := 100.0
+const CITY_OUT := [1.4, 250.0]
+const TOWN_GRAND := 1.15
+const CITY_GRAND := 1.35
 
 ## What a placement is part of, so [Vista] can batch it and the Low preset can thin it.
 const HERO := &"hero"
@@ -97,9 +108,10 @@ const HEDGE_SEGMENT := 10.0
 
 ## The road (the endless seam; never drawn in a match - decided at Start M17). It runs along the
 ## lane's axis to the horizon at both ends, and beside the lists between them, this far outside
-## the lane.
+## the lane. From M21 it is drawn on the Long Road, out past M20's +x stands (decided at Start M21:
+## the road at x 45-51 m, the stands at 35-39 m where every other mode has them).
 const ROAD_HALF_WIDTH := 3.0
-const ROAD_BESIDE := 26.0
+const ROAD_BESIDE := 36.0
 const ROAD_EASE_M := 180.0
 ## How far either side of the road the land is graded to it.
 const ROAD_GRADE_M := 30.0
@@ -162,7 +174,7 @@ static func of(p_pick: WorldPick, p_layout: ArenaLayout, p_with_road := false,
 	plan.pick = p_pick
 	plan.layout = p_layout
 	plan.with_road = p_with_road
-	plan.params = p_params if p_params != null else LandscapeParams.preset(p_pick.landscape)
+	plan.params = p_params if p_params != null else LandscapeParams.for_pick(p_pick)
 	plan._plan()
 	return plan
 
@@ -273,11 +285,25 @@ func farm_field_at(x: float, z: float) -> int:
 func _place_landmarks() -> void:
 	var weights := params.landmark_weights.duplicate()
 	hero_kind = _weighted(params.hero_weights, CASTLE)
+	# A Long Road place stands in for the rolled hero (M21). The roll above is still made, so the
+	# generator is where it always was for everything after.
+	match pick.place:
+		&"village":
+			hero_kind = VILLAGE
+		&"town":
+			hero_kind = TOWN
+		&"capital":
+			hero_kind = CITY
 	var bearing := deg_to_rad(_rng.randf_range(20.0, 70.0))
 	var quadrant := _rng.randi_range(0, 3)
 	bearing = [bearing, PI - bearing, PI + bearing, TAU - bearing][quadrant]
 	var bearings: Array[float] = [bearing]
-	var at := _at_outside(bearing, _rng.randf_range(HERO_NEAR, HERO_FAR))
+	var out := _rng.randf_range(HERO_NEAR, HERO_FAR)
+	if hero_kind == TOWN:
+		out += TOWN_OUT
+	elif hero_kind == CITY:
+		out = out * float(CITY_OUT[0]) + float(CITY_OUT[1])
+	var at := _at_outside(bearing, out)
 	hero_at = Vector3(at.x, 0.0, at.y)
 	_pad_for(hero_kind, at, true)
 
@@ -316,6 +342,12 @@ func _pad_for(kind: StringName, at: Vector2, hero: bool) -> void:
 			pad.lift = _rng.randf_range(20.0, 30.0) if hero else 14.0
 		VILLAGE:
 			pad.radius = 130.0
+		TOWN:
+			pad.radius = 150.0
+		CITY:
+			# On a hill (decided at Start M21): a broad knoll whose flat top holds the walls.
+			pad.radius = CITY_RADIUS / 0.28
+			pad.lift = _rng.randf_range(30.0, 42.0)
 		FARM:
 			pad.radius = 85.0
 		_:
@@ -390,6 +422,10 @@ func _landmark(kind: StringName, at: Vector2, group: StringName) -> void:
 				var angle := _rng.randf() * TAU
 				var spot := at + Vector2(sin(angle), cos(angle)) * _rng.randf_range(22.0, 40.0) * grand
 				_put(DressingSpec.COTTAGE, spot, face + _rng.randf_range(-0.3, 0.3), sqrt(grand), group, 0.4)
+		TOWN:
+			_walled(at, TOWN_RADIUS, TOWN_GRAND, group, _rng.randi_range(18, 26), false)
+		CITY:
+			_walled(at, CITY_RADIUS, CITY_GRAND, group, _rng.randi_range(55, 70), true)
 		FOREST:
 			var across := _rng.randf_range(160.0, 320.0)
 			var deep := _rng.randf_range(90.0, 180.0)
@@ -403,6 +439,58 @@ func _landmark(kind: StringName, at: Vector2, group: StringName) -> void:
 				if outside_field(spot.x, spot.y) < 40.0 or not _off_road(spot, 8.0):
 					continue
 				_put(_tree_kind(), spot, _rng.randf() * TAU, _rng.randf_range(1.1, 1.7), BELT, 0.1)
+
+
+## A walled place (M21): a ring of wall segments with towers, a gate facing the lists between two of
+## them, and roofs packed inside round a keep - the castle for the capital, a chapel for a town.
+func _walled(at: Vector2, radius: float, grand: float, group: StringName, homes_count: int,
+		city: bool) -> void:
+	var to_lists := atan2(-at.x, -at.y)
+	var segment := DressingSpec.CITY_WALL_LENGTH * grand
+	var count := maxi(8, int(round(TAU * radius / segment)))
+	var gap := 1.6 * segment / radius
+	var tower_every := 5 if city else 4
+	for i in count:
+		var theta := TAU * float(i) / float(count)
+		var off := absf(angle_difference(theta, to_lists))
+		if off < gap * 0.5:
+			continue
+		var spot := at + Vector2(sin(theta), cos(theta)) * radius
+		if not _off_road(spot, 6.0):
+			continue
+		_put(DressingSpec.CITY_WALL, spot, theta, grand, group, 0.5)
+		if i % tower_every == 0:
+			var edge := theta + PI / float(count)
+			_put(DressingSpec.CITY_TOWER, at + Vector2(sin(edge), cos(edge)) * radius, 0.0, grand,
+				group, 0.5)
+	for side: float in [-1.0, 1.0]:
+		var gate := to_lists + side * gap * 0.5
+		_put(DressingSpec.CITY_TOWER, at + Vector2(sin(gate), cos(gate)) * radius, 0.0, grand * 1.1,
+			group, 0.5)
+	var keep_clear := 0.0
+	if city:
+		_put(DressingSpec.CASTLE, at, to_lists, 1.4, group, 0.6)
+		keep_clear = 52.0
+	else:
+		_put(DressingSpec.CHAPEL, at, to_lists, grand * 1.4, group, 0.4)
+		keep_clear = 14.0
+	var homes: Array[Vector2] = [at]
+	for _i in homes_count:
+		for _try in 12:
+			var angle := _rng.randf() * TAU
+			var r := sqrt(_rng.randf_range(pow(keep_clear / radius, 2.0), 1.0)) * (radius - 12.0)
+			var spot := at + Vector2(sin(angle), cos(angle)) * maxf(r, keep_clear)
+			var free := true
+			for home in homes:
+				if home.distance_to(spot) < 11.0:
+					free = false
+			if free and _off_road(spot, 6.0):
+				homes.append(spot)
+				var toward := at - spot
+				var part := DressingSpec.CHAPEL if city and _rng.randf() < 0.05 else DressingSpec.COTTAGE
+				_put(part, spot, atan2(-toward.x, -toward.y) + _rng.randf_range(-0.3, 0.3),
+					sqrt(grand) * _rng.randf_range(1.0, 1.25), group, 0.4)
+				break
 
 
 # --- Mountains -----------------------------------------------------------------

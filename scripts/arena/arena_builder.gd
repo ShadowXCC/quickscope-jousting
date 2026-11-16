@@ -103,7 +103,7 @@ func adopt_world(built: Vista.Built) -> void:
 func raise_world(pick: WorldPick, with_road := false) -> void:
 	if not Vista.available():
 		return
-	adopt_world(Vista.compute(pick, layout, LandscapeParams.preset(pick.landscape), with_road))
+	adopt_world(Vista.compute(pick, layout, LandscapeParams.for_pick(pick), with_road or pick.road))
 
 
 func vista() -> Vista:

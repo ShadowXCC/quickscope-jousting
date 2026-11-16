@@ -1083,6 +1083,8 @@ func _vista() -> void:
 	_windmill()
 	_watchtower()
 	_castle()
+	_city_wall()
+	_city_tower()
 	for part: StringName in DressingSpec.MOUNTAINS:
 		_mountain(part)
 
@@ -1240,6 +1242,35 @@ func _castle() -> void:
 	art.box(Vector3(0.0, 6.5, 27.0), Vector3(5.0, 6.5, 3.0), PAINT)
 	face_panel(art, 2, 30.0, Vector2(-1.8, 1.8), Vector2(0.0, 4.5), FIXED)
 	_save_prop(art, DressingSpec.CASTLE)
+
+
+## A length of curtain wall with its battlements (M21): what a Long Road town and the capital are
+## walled with, a segment at a time round a ring ([WorldPlan]). Stone, and the merlons in the dark
+## stone, so a wall seen side on has a crenellated edge to read by.
+func _city_wall() -> void:
+	var art := Forge.new()
+	var half := DressingSpec.CITY_WALL_LENGTH * 0.5
+	var tall := DressingSpec.CITY_WALL_HEIGHT
+	art.box(Vector3(0.0, tall * 0.5, 0.0), Vector3(half, tall * 0.5, 1.4), PAINT)
+	# The wall-walk's parapet, a merlon every two metres along both faces.
+	var merlons := int(DressingSpec.CITY_WALL_LENGTH / 2.0)
+	for i in merlons:
+		var x := -half + 1.0 + float(i) * 2.0
+		for z in [1.15, -1.15]:
+			art.box(Vector3(x, tall + 0.6, z), Vector3(0.5, 0.6, 0.25), FIXED)
+	_save_prop(art, DressingSpec.CITY_WALL)
+
+
+## A round wall tower with a conical roof (M21): at the corners of a town's walls and either side of
+## its gate.
+func _city_tower() -> void:
+	var art := Forge.new()
+	var r := DressingSpec.CITY_TOWER_RADIUS
+	art.tube(along(Vector3.ZERO, Vector3(0.0, 15.0, 0.0),
+		[[0.0, r, r], [1.0, r * 0.94, r * 0.94]], SIDES_BARREL), PAINT)
+	art.tube(along(Vector3(0.0, 15.0, 0.0), Vector3(0.0, DressingSpec.CITY_TOWER_HEIGHT, 0.0),
+		[[0.0, r * 1.12, r * 1.12], [1.0, 0.2, 0.2]], SIDES_BARREL), FIXED)
+	_save_prop(art, DressingSpec.CITY_TOWER)
 
 
 ## A mountain: a faceted cone with a ragged outline and a snow cap.

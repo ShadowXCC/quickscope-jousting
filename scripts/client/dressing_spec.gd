@@ -79,6 +79,13 @@ const BARN := &"barn"
 const WINDMILL := &"windmill"
 const WATCHTOWER := &"watchtower"
 const CASTLE := &"castle"
+## A town's walls, a segment and a tower at a time (M21): a Long Road gate's town and the capital.
+const CITY_WALL := &"city_wall"
+const CITY_TOWER := &"city_tower"
+const CITY_WALL_LENGTH := 16.0
+const CITY_WALL_HEIGHT := 10.0
+const CITY_TOWER_RADIUS := 4.2
+const CITY_TOWER_HEIGHT := 22.0
 ## Four mountains, kilometres high, which every world rolls from.
 const MOUNTAIN_A := &"mountain_a"
 const MOUNTAIN_B := &"mountain_b"
@@ -87,14 +94,14 @@ const MOUNTAIN_D := &"mountain_d"
 const MOUNTAINS: Array[StringName] = [MOUNTAIN_A, MOUNTAIN_B, MOUNTAIN_C, MOUNTAIN_D]
 
 const VISTA_PARTS: Array[StringName] = [
-	TREE_PINE, HEDGE, COTTAGE, CHAPEL, BARN, WINDMILL, WATCHTOWER, CASTLE,
+	TREE_PINE, HEDGE, COTTAGE, CHAPEL, BARN, WINDMILL, WATCHTOWER, CASTLE, CITY_WALL, CITY_TOWER,
 	MOUNTAIN_A, MOUNTAIN_B, MOUNTAIN_C, MOUNTAIN_D,
 ]
 
 const DRESSING_PARTS: Array[StringName] = [
 	TREE_LARGE, TREE_SMALL, ROCK_LARGE, ROCK_SMALL, FENCE, LISTS,
 	TOWER_BASE, TOWER_MID, TOWER_ROOF, PENNANT, BANNER, PAVILION,
-	TREE_PINE, HEDGE, COTTAGE, CHAPEL, BARN, WINDMILL, WATCHTOWER, CASTLE,
+	TREE_PINE, HEDGE, COTTAGE, CHAPEL, BARN, WINDMILL, WATCHTOWER, CASTLE, CITY_WALL, CITY_TOWER,
 	MOUNTAIN_A, MOUNTAIN_B, MOUNTAIN_C, MOUNTAIN_D, TORCH,
 ]
 
@@ -136,6 +143,8 @@ const EXTENTS := {
 	WINDMILL: Vector3(13.60, 19.60, 5.60),
 	WATCHTOWER: Vector3(4.00, 14.22, 4.00),
 	CASTLE: Vector3(63.30, 28.00, 63.30),
+	CITY_WALL: Vector3(16.00, 11.20, 2.80),
+	CITY_TOWER: Vector3(8.69, 22.00, 8.69),
 	MOUNTAIN_A: Vector3(3844.0, 1500.0, 3872.0),
 	MOUNTAIN_B: Vector3(3154.0, 1100.0, 3177.0),
 	MOUNTAIN_C: Vector3(4337.0, 1900.0, 4368.0),
@@ -157,7 +166,7 @@ const EXTENT_FILL := 0.80
 const GROUNDED: Array[StringName] = [
 	TREE_LARGE, TREE_SMALL, ROCK_LARGE, ROCK_SMALL, FENCE, LISTS,
 	TOWER_BASE, PAVILION,
-	TREE_PINE, HEDGE, COTTAGE, CHAPEL, BARN, WINDMILL, WATCHTOWER, CASTLE,
+	TREE_PINE, HEDGE, COTTAGE, CHAPEL, BARN, WINDMILL, WATCHTOWER, CASTLE, CITY_WALL, CITY_TOWER,
 	MOUNTAIN_A, MOUNTAIN_B, MOUNTAIN_C, MOUNTAIN_D, TORCH,
 ]
 
@@ -307,6 +316,8 @@ const PALETTE := {
 	WINDMILL: [PLASTER, TIMBER_DARK],
 	WATCHTOWER: [TIMBER, ROOF],
 	CASTLE: [STONE, ROOF],
+	CITY_WALL: [STONE, STONE_DARK],
+	CITY_TOWER: [STONE, ROOF],
 	MOUNTAIN_A: [MOUNTAIN_ROCK, MOUNTAIN_SNOW],
 	MOUNTAIN_B: [MOUNTAIN_ROCK, MOUNTAIN_SNOW],
 	MOUNTAIN_C: [MOUNTAIN_ROCK, MOUNTAIN_SNOW],
@@ -408,4 +419,45 @@ static func scenery_colours() -> Dictionary:
 		var pair := PALETTE[part] as Array
 		out["%s.body" % part] = pair[0] as Color
 		out["%s.accent" % part] = pair[1] as Color
+	for variant: StringName in FOLIAGE:
+		out["foliage.%s" % variant] = FOLIAGE[variant] as Color
 	return out
+
+
+## The Long Road's autumn and spring crowns (M21, decided at Start M21: "mixed woods"): the
+## broadleaf trees turn muted rust, ochre and brown and some go bare, then come back fresh green
+## with pale white blossom on a few. Muted because the ground's ceiling holds: lane colour stays the
+## only saturated thing on screen in every season. Pines keep their needles.
+const FOLIAGE := {
+	&"rust": Color(0.42, 0.33, 0.28),
+	&"ochre": Color(0.45, 0.40, 0.30),
+	&"brown": Color(0.36, 0.30, 0.25),
+	&"bare": Color(0.30, 0.27, 0.25),
+	&"fresh": Color(0.30, 0.38, 0.26),
+	&"blossom": Color(0.82, 0.79, 0.77),
+}
+## How a season's broadleaf trees are shared out between those crowns, as weights.
+const SEASON_FOLIAGE := {
+	&"autumn": {&"rust": 30, &"ochre": 30, &"brown": 22, &"bare": 18},
+	&"spring": {&"fresh": 88, &"blossom": 12},
+}
+## The trees that turn: the broadleaf ones.
+const BROADLEAF: Array[StringName] = [TREE_LARGE, TREE_SMALL]
+
+
+## Which crown the broadleaf tree at [param at] wears in [param season], or empty for its own. A
+## hash of where it stands, so every peer and every rebuild turns the same trees.
+static func foliage_for(season: StringName, at: Vector3) -> StringName:
+	var odds: Dictionary = SEASON_FOLIAGE.get(season, {})
+	if odds.is_empty():
+		return &""
+	var total := 0
+	for k: StringName in odds:
+		total += int(odds[k])
+	var h := WorldPlan._hash2(int(floor(at.x * 4.0)), int(floor(at.z * 4.0)), 0x5EA5)
+	var roll := h % total
+	for k: StringName in odds:
+		roll -= int(odds[k])
+		if roll < 0:
+			return k
+	return &""

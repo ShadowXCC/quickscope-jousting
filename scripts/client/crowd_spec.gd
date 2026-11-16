@@ -65,10 +65,11 @@ static func seats(centre: Vector3, side: float) -> Array[Transform3D]:
 	return out
 
 
-## Whether seat [param index] of stand [param stand] is taken at crowd [param level]. A hash, so
-## every peer fills the same seats.
-static func filled(stand: int, index: int, level: int) -> bool:
-	var fill: float = FILL[clampi(level, 0, FILL.size() - 1)]
+## Whether seat [param index] of stand [param stand] is taken at crowd [param level], filled to
+## [param scale] of what the level holds (M21: the Long Road's crowd grows with renown). A hash, so
+## every peer fills the same seats, and a smaller crowd is a subset of a bigger one.
+static func filled(stand: int, index: int, level: int, scale := 1.0) -> bool:
+	var fill: float = FILL[clampi(level, 0, FILL.size() - 1)] * clampf(scale, 0.0, 1.0)
 	return float(_hash(stand * 1000 + index) % 1000) / 1000.0 < fill
 
 

@@ -1473,15 +1473,53 @@ func _apply_round_boundary() -> void:
 		return
 	_place_riders(0)
 	for lane: int in LANES:
+		var mount := mounts[lane] as Mount
+		if rules.carry and entry.round_number > 1:
+			# The Long Road (M21): the living keep their wounds and the horse its hits.
+			carry_condition(mount)
+			continue
 		# Wounds, the horse's degrade, the bodies and both plates. A fresh plate
 		# every round is docs/DESIGN.md's "one per round, restored at round
 		# start".
-		(mounts[lane] as Mount).clear_condition()
+		mount.clear_condition()
+		if rules.carry:
+			bring_condition(mount, entry.tick)
 	if NetClock.is_server:
 		_economy.begin_pass(layout.separation_for_pass(0))
 		_armed_pass = 0
 	print("[sim] round %d on the line" % entry.round_number)
 	round_started.emit(entry.round_number)
+
+
+## A round boundary under [member MatchRules.carry] (M21, docs/DESIGN.md "Carried condition is a
+## rule"): a rider who lived keeps their wounds into the next round, and a fallen one comes back
+## fresh, with the horse they fell from (decided at Start M21: "a death freshens the fallen rider
+## and the horse; the survivor keeps their own wound"). Every rider's graze and the second's plate
+## are the round's, as they always were.
+##
+## [b]Derived, like the boundary itself[/b]: every peer holds the same ticks, so every peer keeps
+## the same wounds without a message. Static on the mount, for the unit test.
+static func carry_condition(mount: Mount) -> void:
+	var fell := false
+	for rider: Rider in mount.seats():
+		if rider.is_alive():
+			rider.graze_tick = -1
+			rider.shield_broken_tick = -1
+		else:
+			fell = true
+			rider.clear_condition()
+	if fell:
+		mount.horse_hit_ticks = PackedInt32Array()
+
+
+## Round 1 of a match under [member MatchRules.carry]: what the rules say each rider and horse rode
+## in with, stamped at the round's own start so a rewind inside the round counts it.
+func bring_condition(mount: Mount, at_tick: int) -> void:
+	for rider: Rider in mount.seats():
+		for _i in rules.carried_wounds(rider.target_id()):
+			rider.take_wound(at_tick)
+	for _i in rules.carried_hits(mount.lane):
+		mount.take_horse_hit(at_tick)
 
 
 ## What a pass begins with in the chamber, applied on every peer.
@@ -2800,7 +2838,7 @@ func seat_bot(target: int, key: String) -> bool:
 		return false
 	if not MatchRules.is_bot_key(key) or not seating_open:
 		return false
-	if Roster.is_id(key) and not Roster.has(key):
+	if Roster.is_key(key) and not Roster.has(key):
 		return false
 	var occupant := seats.peer_of(target)
 	if occupant != SeatTable.NOBODY and occupant != BOT_PEER_ID:

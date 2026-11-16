@@ -193,8 +193,33 @@ const CROWDS := [CROWD_NONE, CROWD_GALLERY, CROWD_TOURNEY, CROWD_FINAL]
 @export var crowd := CROWD_GALLERY
 
 ## What the herald calls the match on the line (M20): a tourney round's key ("sf", "final"), or
-## empty for a match that is not one. The opponent's name comes from the chair.
+## empty for a match that is not one. The opponent's name comes from the chair. From M21 also a
+## Long Road stop's ([constant ROAD_CALLS]).
 @export var call := ""
+## The Long Road's calls (M21, docs/UI_FLOW.md §4.12): a blocker, an offer, a gate, the capital, the
+## rival.
+const ROAD_CALLS := ["road_block", "road_offer", "road_gate", "road_capital", "road_rival"]
+## The place a call names (M21): a gate's town, "THE GATE OF ASHVALE". Empty everywhere else.
+@export var place := ""
+const PLACE_MAX := 40
+
+## How full the crowd's level is, 0.1 to 1 (M21, docs/DESIGN.md "the crowd goes by place, growing
+## with renown"). A rule, as [member crowd] is, so every peer seats the same people. 1 everywhere
+## but the Long Road, and then it leaves [method to_dict].
+@export var crowd_scale := 1.0
+
+## Condition carries from round to round (M21, docs/DESIGN.md "Carried condition is a rule"): a
+## rider who lives keeps their wounds and the horse its hits into the next round of the match, and
+## only a death freshens the fallen rider and their horse. Off everywhere but the Long Road, where
+## every round of every match before M21 started clean, and then it leaves [method to_dict].
+@export var carry := false
+## What the riders bring into round 1, as counts so only numbers cross the wire (as with
+## [member chair_bots]): target id -> wounds, and lane -> the horse's hits. The Long Road's carried
+## condition; empty everywhere else.
+var carried := {}
+var carried_horse := {}
+## No more than this is ever carried: a second wound kills, and the horse stops slowing at its floor.
+const CARRY_MAX := 3
 
 
 static func of(mode: AmmoMode, rounds: int = STANDARD_ROUNDS, wins: int = 3, team: int = 1,
@@ -236,10 +261,11 @@ func bot_key_for(target: int) -> String:
 	return String(chair_bots.get(target, bot_key))
 
 
-## Whether [param key] is something a chair can hold: a [BotDifficulty] key or a knight's id. A
-## shape check for the id, which reads nothing (see [method Roster.is_id]).
+## Whether [param key] is something a chair can hold: a [BotDifficulty] key, a knight's id, or from
+## M21 a road folk's or a knight at a road's tier. A shape check for the id, which reads nothing
+## (see [method Roster.is_key]).
 static func is_bot_key(key: String) -> bool:
-	return BotDifficulty.KEYS.has(key) or Roster.is_id(key)
+	return BotDifficulty.KEYS.has(key) or Roster.is_key(key)
 
 
 ## Whether [param key] is a tier that shoots back, which a knight can be drawn for.
@@ -423,6 +449,17 @@ func to_dict() -> Dictionary:
 		d["crowd"] = crowd
 	if call != "":
 		d["call"] = call
+	# The road's (M21), only when set.
+	if place != "":
+		d["place"] = place
+	if not is_equal_approx(crowd_scale, 1.0):
+		d["crowd_scale"] = crowd_scale
+	if carry:
+		d["carry"] = true
+	if not carried.is_empty():
+		d["carried"] = carried.duplicate()
+	if not carried_horse.is_empty():
+		d["carried_horse"] = carried_horse.duplicate()
 	return d
 
 
@@ -471,8 +508,42 @@ static func from_dict(d: Dictionary) -> MatchRules:
 	var crowd_key := str(d.get("crowd", CROWD_GALLERY))
 	rules.crowd = crowd_key if CROWDS.has(crowd_key) else CROWD_GALLERY
 	var called := str(d.get("call", ""))
-	rules.call = called if Tourney.ROUND_KEYS.has(called) or called == Tourney.THIRD else ""
+	rules.call = called if Tourney.ROUND_KEYS.has(called) or called == Tourney.THIRD \
+		or ROAD_CALLS.has(called) else ""
+	# The road's (M21), each checked: a name of printable characters, a fraction, counts in range on
+	# chairs and lanes that exist.
+	var where := str(d.get("place", "")).strip_edges().left(PLACE_MAX)
+	var printable := true
+	for i in where.length():
+		if where.unicode_at(i) < 32:
+			printable = false
+	rules.place = where if printable else ""
+	var scale := float(d.get("crowd_scale", 1.0))
+	rules.crowd_scale = clampf(scale, 0.1, 1.0) if is_finite(scale) else 1.0
+	rules.carry = bool(d.get("carry", false))
+	var brought: Variant = d.get("carried", {})
+	if brought is Dictionary:
+		for target: Variant in brought:
+			var n := clampi(int((brought as Dictionary)[target]), 0, CARRY_MAX)
+			if SeatTable.TARGETS.has(int(target)) and n > 0:
+				rules.carried[int(target)] = n
+	var lame: Variant = d.get("carried_horse", {})
+	if lame is Dictionary:
+		for lane: Variant in lame:
+			var n := clampi(int((lame as Dictionary)[lane]), 0, CARRY_MAX)
+			if (int(lane) == RailsPath.LANE_A or int(lane) == RailsPath.LANE_B) and n > 0:
+				rules.carried_horse[int(lane)] = n
 	return rules
+
+
+## The wounds [param target] brings into round 1 (M21).
+func carried_wounds(target: int) -> int:
+	return int(carried.get(target, 0))
+
+
+## The hits lane [param lane]'s horse brings into round 1 (M21).
+func carried_hits(lane: int) -> int:
+	return int(carried_horse.get(lane, 0))
 
 
 static func _world_key(value: Variant, keys: Array[StringName]) -> String:

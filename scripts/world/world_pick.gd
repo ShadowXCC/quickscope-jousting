@@ -66,6 +66,25 @@ var intensity := INTENSITY_DEFAULT
 ## reads, hashes and strikes exactly as it did.
 var sky := 0
 
+## The Long Road's (M21), each left at its empty value everywhere else, so no other pick reads,
+## hashes or builds any differently.
+##
+## [b]A blend of two lands[/b] (docs/DESIGN.md "The lands drift"): [member landscape] is the land the
+## stretch heads from and [member land_b] the one it heads toward, [member blend] of the way.
+var land_b: StringName = &""
+var blend := 0.0
+## The season the land is coloured for: summer (the colours every match has), autumn, winter (snow
+## lies all winter, decided at Start M21) or spring.
+var season: StringName = &""
+## The road is drawn beside the lists (the M17 seam, at last used).
+var road := false
+## What stands in view of the lists in place of a rolled hero landmark: a village (a few watch),
+## a walled town at a gate, or the capital, a walled city on a hill.
+var place: StringName = &""
+
+const SEASONS: Array[StringName] = [&"summer", &"autumn", &"winter", &"spring"]
+const PLACES: Array[StringName] = [&"village", &"town", &"capital"]
+
 
 static func default_pick() -> WorldPick:
 	return WorldPick.new()
@@ -139,10 +158,13 @@ func storm_seed() -> int:
 
 
 ## Whether [param other] stands on the same ground: the same seed, landscape and terrain, so only
-## the sky differs and nothing has to be rebuilt (M20).
+## the sky differs and nothing has to be rebuilt (M20). From M21 the blend, the season, the road
+## and the place are ground too.
 func same_ground(other: WorldPick) -> bool:
 	return other != null and other.seed == seed and other.landscape == landscape \
-		and other.terrain == terrain
+		and other.terrain == terrain and other.land_b == land_b \
+		and is_equal_approx(other.blend, blend) and other.season == season \
+		and other.road == road and other.place == place
 
 
 ## The stop on the clock nearest [member hour], for naming it.
@@ -200,6 +222,16 @@ func to_dict() -> Dictionary:
 	# Only when set (M20), so every pick from before reads and hashes the same.
 	if sky != 0:
 		d["sky"] = sky
+	# The road's (M21), likewise.
+	if land_b != &"":
+		d["land_b"] = String(land_b)
+		d["blend"] = blend
+	if season != &"":
+		d["season"] = String(season)
+	if road:
+		d["road"] = true
+	if place != &"":
+		d["place"] = String(place)
 	return d
 
 
@@ -222,4 +254,27 @@ static func from_dict(d: Dictionary) -> WorldPick:
 	var i := float(d.get("intensity", INTENSITY_DEFAULT))
 	pick.intensity = clampf(i, 0.0, 1.0) if is_finite(i) else INTENSITY_DEFAULT
 	pick.sky = int(d.get("sky", 0))
+	var b := StringName(str(d.get("land_b", "")))
+	if LANDSCAPES.has(b):
+		pick.land_b = b
+		var f := float(d.get("blend", 0.0))
+		pick.blend = clampf(f, 0.0, 1.0) if is_finite(f) else 0.0
+	var season_key := StringName(str(d.get("season", "")))
+	if SEASONS.has(season_key):
+		pick.season = season_key
+	pick.road = bool(d.get("road", false))
+	var place_key := StringName(str(d.get("place", "")))
+	if PLACES.has(place_key):
+		pick.place = place_key
 	return pick
+
+
+## The land this pick is nearer to: [member landscape], or past half way [member land_b]. What
+## the pages call it ("the Moor").
+func near_land() -> StringName:
+	return land_b if land_b != &"" and blend >= 0.5 else landscape
+
+
+## Whether snow lies on the ground: while it snows, and through a road's winter.
+func snow_lies() -> bool:
+	return weather == &"snow" or season == &"winter"

@@ -95,7 +95,7 @@ func _ready() -> void:
 	_stands.setup(LAYOUT)
 	_arena.add_child(_stands)
 	if NetClock.is_server and NetClock.requested_rules != null:
-		_stands.set_level(NetClock.requested_rules.crowd_level())
+		_stands.set_level(NetClock.requested_rules.crowd_level(), NetClock.requested_rules.crowd_scale)
 	# Before the session, so the first world the host publishes is caught - and behind its veil from
 	# the first frame, so nobody sees the bare field the world is about to stand around.
 	var veil := CanvasLayer.new()
@@ -445,7 +445,7 @@ func _raise_dummies() -> void:
 func _on_rules_published(rules: MatchRules) -> void:
 	_raise_dummies()
 	if _stands != null and rules != null:
-		_stands.set_level(rules.crowd_level())
+		_stands.set_level(rules.crowd_level(), rules.crowd_scale)
 	# A chair's bot is a rule (M15): a new tier for a chair already held is a new driver.
 	_drive_bots()
 
