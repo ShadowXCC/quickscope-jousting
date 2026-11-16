@@ -1,5 +1,43 @@
 # Changes
 
+## 0.22.1 - models drawn right side out (2026-11-16)
+
+The horse, the riders, the trees and most props were drawn inside out from
+M12 on. You saw the inside of the far side of each model, and parts inside
+it showed through: a rider's legs through the horse, the lance pole through
+its body, trunks through their trees. Asked as four questions in one round.
+
+**Fixed**
+- Every model built from rings now faces out: the horse, the riders, the
+  spectators, the trees, rocks, mountains, torches, the windmill, the
+  pavilion, the tower and house roofs, the cups and the key.
+- The horse's left eye shows. It faced into the head and was never drawn.
+- The mane shows from the right. It was one-sided.
+- Colours are unchanged. The models are lit on the side the sun is on now,
+  so some may read lighter or darker than before.
+
+**Why it lasted**
+- M17 fixed the normals to match the face Godot draws, and proved it on a
+  box. A box was the one shape already wound out. Every ring stack wound
+  its faces toward its own axis, so the near wall was culled. A convex
+  model keeps its outline either way, and every check measures where
+  vertices are, not which side is drawn.
+
+**Checks**
+- `tools/forge_check.sh` has a section 7, "faces out"
+  (`tools/facing_report.gd`). It fails any piece of any model whose faces
+  point in: 0 of 239 now, 81 on 0.22.0. With the fix switched off on
+  purpose it counts 81 too, so it can fail.
+- `tools/forge_check.sh` passes: the models regenerate byte for byte, the
+  fit is unchanged, a dressed mount draws 3,068 triangles (the mane adds
+  10).
+- Looked at, before and after: `forge_shots` (horse and rider),
+  `ground_shots` (the arena), `world_shots` (a forest world, trees and
+  mountains), `screenshot.sh` (the ride, the scope and the killcam),
+  `menu_shots` (the Armory) and `tourney_shots` (the cups and the Shelf).
+  No shot frames the crowd. The spectators face out by the check alone.
+- `ground_check` passes, and so do 863 of 863 gdUnit4 cases.
+
 ## 0.22.0 - M22, the Long Road: the purse (2026-11-16)
 
 The Long Road gets its purse: crowns, shops, gear, items, events, games of chance, perks on the
