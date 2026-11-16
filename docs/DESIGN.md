@@ -1990,6 +1990,75 @@ M21 builds the road. M22 builds the purse.
   - a town in view at 450 m was a speck;
   - the debug report and the scope's crosshair stayed up through the ride and the ceremony.
 
+**Settled at Start M22 (2026-11-16).** Nineteen questions in five rounds. Every answer was the recommended option except those marked *.
+- **The economy: about a piece of gear a town.** Some 250 crowns by the first town. Gear costs 150-250, items 40-120, a life at the inn 120, and a Pardon 300. The numbers are tuned by riding pilot runs.
+- **Bribe and Lucky charm are buttons.** While you hold one, BRIBE stands on a blocker's stop and REROLL on a shop or a boss's spoils. Every other item fires on its own, and the map's toggle holds one back.
+- **Remount costs the life.** The second's death is a death. Three seconds later they are back on, fresh, with a whole plate. Remount keeps the round alive, and Second wind saves the life.
+- **The Buckler is up only while unscoped.** It is a round plate on the off arm, covering the chest toward the opponent, lowered while scoped. It stops one shot a round. Quickscoping keeps you covered and hardscoping leaves you bare (TODO.md's "punish hardscopers").
+- **\* Perks are the gear, plus three for bosses only:** Iron will, Twin chamber (+2 rounds a pass) and Warhorse (horse hits do not slow it).
+  - Iron will was offered as "a Second wind", but on a bot that saves nothing, because a bot has no lives.
+  - So it is built as a Remount of their own: once a joust, a boss knocked from the saddle climbs back on three seconds later, in the same round.
+- **Four curses:**
+
+  | Curse | What it does |
+  |---|---|
+  | Palsy | +40% sway |
+  | Rusted bolt | +25% bolt time |
+  | Marked | Every opponent carries a perk |
+  | Lean purse | Crowns from jousts ×0.7 |
+
+  An inn or a shrine lifts a curse.
+- **Five catches**, all of them shop items:
+
+  | Catch | The gain | The cost |
+  |---|---|---|
+  | Glass cannon | +1 round a pass | Any torso hit kills |
+  | Courser | A faster horse than the Destrier | Each horse hit slows it twice as much |
+  | Blood money | +50% crowns | A death costs two lives |
+  | Heavy plate | The first torso hit each round is a graze | The horse is 10% slower |
+  | Long glass | Sway eases further out | A narrower snap window |
+- **Trinkets are small passives for the run.** They come from the Reliquary only, and you can hold several.
+- **Rota Fortunae's LOSE IT ALL takes the whole purse**, on a thin wedge (1 in 20).
+- **Thimblerig is skill, with a cheat.** The shuffle is real and quickens with the stake. Now and then the round is palmed, and it pays 2×.
+- **Heads or Headshots is a fair coin.**
+- **The trick-shot range is one pass with five rounds**, past the Training Yard's dummies with no opponent. Each hit pays crowns, more for a head or a long one.
+- **The kits:**
+
+  | Kit | What it does |
+  |---|---|
+  | Plain | Always there |
+  | Marksman | Sets off with Steady hands |
+  | Pilgrim | +1 life, at the start and on the cap, but crowns ×0.75 |
+  | Pauper | Can never buy gear, but crowns ×1.5 |
+  | Gambler | 150 crowns and a Loaded die, but one life fewer |
+- **The kits and the riskier gear start locked.** The catches, the Great helm, Remount and the LEGENDARY trinkets unlock through milestones and feats.
+- **The Shelf trophy is the key to the capital**, in the grade's metal.
+- **\* An ambush in a 2v2 run is your pair against a pair who both carry perks.** (Offered: your second is caught apart and sits it out.) In a 1v1 run it is you alone against a horse carrying two.
+- **The names, as proposed:**
+  - **Camos**, a horse and a rifle for each grade ridden to the capital:
+
+    | Grade | Horse | Rifle |
+    |---|---|---|
+    | Pilgrim's Way | Sackcloth | Pilgrim's Staff |
+    | Drover's Road | Drover's Roan | Ox-horn |
+    | Knight's Road | Road Banner | Waystone |
+    | King's Highway | Kingsroad | Regalia |
+  - **Titles:**
+
+    | Title | Earned by |
+    |---|---|
+    | Roadworn | Reaching a town |
+    | Die'd | Being felled on the road for the first time |
+    | Long-Ridden | Reaching the capital |
+    | Gatecrasher | Beating 10 gate bosses |
+    | Wayfarer | Meeting all 30 road folk |
+    | Double or Nothing | Winning Heads or Headshots 3 times in a row |
+    | Ride Till You Die'd | 3,000 renown in one run |
+- **\* The code does not carry the kit.** (Offered: a code carries it, as a tourney code carries everything.)
+  - A code rides the road, and the kit is the rider's own pick at setup.
+  - M21's kit row stays in the code, always Plain, so every code reads the same road.
+- **Gear is drawn.** The Buckler, the Great helm and the Breastplate are Forge parts on the figure, for you and for a bot that carries one.
+
 ---
 
 ## Project Structure
