@@ -92,7 +92,7 @@ resource "azurerm_federated_identity_credential" "gh" {
   issuer                    = "https://token.actions.githubusercontent.com"
   audience                  = ["api://AzureADTokenExchange"]
   # The customised subject: repo, context (the branch), and the workflow file at that branch.
-  subject = "repo:${var.github_repo}:ref:refs/heads/main:job_workflow_ref:${var.github_repo}/.github/workflows/${each.value}@refs/heads/main"
+  subject = "repo:${var.github_subject_repo}:ref:refs/heads/main:job_workflow_ref:${var.github_repo}/.github/workflows/${each.value}@refs/heads/main"
 }
 
 # CI: terraform plan against dev, which reads dev's resources, the shared ones and the state.
