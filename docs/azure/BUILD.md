@@ -320,6 +320,9 @@ git push -u origin main
 failure. A failed Azure sign-in names the subject GitHub presented (`AADSTS700213` /
 `AADSTS70021`), which is the thing to compare with the federated credential.
 
+**M25's first Deploy** (prod, `v0.25.0`, 2026-11-19) took **4 minutes**. Its game server image, built
+on the runner, rode a match on prod in `tools/azure_check.sh` straight after.
+
 **A release** (decided at Start M25: built here, uploaded by script):
 
 ```bash
