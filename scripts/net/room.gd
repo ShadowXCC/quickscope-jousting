@@ -35,6 +35,11 @@ signal results_ready(results: Dictionary)
 signal kicked(barred: bool)
 ## The session went out from under an open room: the host fled, or the link died.
 signal closed(reason: String)
+## A dedicated server's word to everybody (M24): the match is void, and why. The page says it and
+## sends everyone home.
+signal noticed(line: String)
+## A dedicated server turned this peer away (M24): a ticket that did not check out.
+signal refused(line: String)
 
 enum Phase { DORMANT, OPEN, COUNTDOWN, RIDING }
 
@@ -78,6 +83,18 @@ var chat: Array[Dictionary] = []
 var results := {}
 var tally := MatchTally.new()
 var beacon: LanBeacon
+## A dedicated server's room (M24, docs/DESIGN.md "Online play"): nobody hosts it from a chair, it
+## starts itself once everybody is ready (or the server's ready cap says so), a dropped player keeps
+## their place in it, and it rides one match. Every peer, from the room's state.
+var matchmade := false
+## "casual" or "ranked", for the pages (M24).
+var mode := ""
+## The one match has been ridden and its results sent (M24): nothing starts again.
+var concluded := false
+## What the server adds to the results (M24): why the match ended and a line saying so.
+var outcome := {}
+## Seat token -> the Steam name a ticket vouched for (M24). The server's, from [DedicatedHost].
+var verified_names := {}
 ## Matches concluded in this room, for the results' number and the checks.
 var matches := 0
 ## Times a barred rider came back and was turned away, for the checks.
@@ -107,7 +124,15 @@ func begin(p_sim: MatchSim, as_room: bool, p_local := false, p_lan := false) -> 
 		sim.migration.migration_finished.connect(_on_migration_finished)
 	NetClock.peer_left.connect(_on_peer_left)
 	NetClock.session_failed.connect(_on_session_failed)
-	if as_room and NetClock.is_server:
+	if as_room and NetClock.is_server and NetClock.dedicated:
+		# A dedicated server's room (M24): open, with nobody in it until tickets come in.
+		hosting = true
+		matchmade = true
+		_activate()
+		phase = Phase.OPEN
+		print("[room] open on a dedicated server (%s)" % mode)
+		_publish()
+	elif as_room and NetClock.is_server:
 		hosting = true
 		local = p_local
 		_lan = p_lan and not p_local and not NetClock.is_closed()
@@ -234,6 +259,9 @@ func name_of(target: int) -> String:
 	if peer == SeatTable.NOBODY:
 		return ""
 	var m := member_by_peer(peer)
+	# An absent rider (M24) is known by the token on its chair.
+	if peer == MatchSim.ABSENT_PEER_ID:
+		m = member_by_token(sim.seats.token_of(target))
 	var slot := sim.seats.slot_of(target)
 	if not m.is_empty() and slot < (m.names as Array).size():
 		return String(m.names[slot])
@@ -257,6 +285,8 @@ func title_of(target: int) -> String:
 	if peer == SeatTable.NOBODY:
 		return ""
 	var m := member_by_peer(peer)
+	if peer == MatchSim.ABSENT_PEER_ID:
+		m = member_by_token(sim.seats.token_of(target))
 	var slot := sim.seats.slot_of(target)
 	if m.is_empty() and peer == _own_id():
 		var mine := local_titles()
@@ -467,6 +497,9 @@ func _rpc_hello(token: Variant, names: Variant, titles: Variant) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if token is not String or (token as String).is_empty() or (token as String).length() > TOKEN_MAX:
 		return
+	if matchmade:
+		_hello_matchmade(peer, names, titles)
+		return
 	# Over Steam a token is the account's that first claimed it (M23): another account saying it is
 	# somebody already in the room comes in as itself instead.
 	if sim != null and sim.migration != null:
@@ -490,8 +523,29 @@ func _rpc_hello(token: Variant, names: Variant, titles: Variant) -> void:
 		_rpc_chat_history.rpc_id(peer, chat.duplicate(true))
 
 
+## A matchmade peer said hello (M24). Who it is was settled by its ticket, when it asked for a
+## chair: the token is the one the ticket seated, and the name is the one Steam vouched for, with
+## the honorific the player chose in front of it ("Ser ShadowXCC"). A peer with no seat token has no
+## ticket that checked out, and is not let in.
+func _hello_matchmade(peer: int, names: Variant, titles: Variant) -> void:
+	var token := sim.migration.token_of_peer(peer) if sim != null and sim.migration != null else ""
+	if token.is_empty():
+		return
+	var said := clean_name(str((names as Array)[0])) if names is Array and not (names as Array).is_empty() else ""
+	var persona := clean_name(String(verified_names.get(token, ""))) if verified_names.has(token) else said
+	var shown := persona
+	var honorific := said.get_slice(" ", 0) if said.contains(" ") else ""
+	if honorific != "" and Profile.HONORIFICS.has(honorific) and said.ends_with(" " + persona):
+		shown = "%s %s" % [honorific, persona]
+	_admit(token, peer, [clean_name(shown)], false, _titles_off(titles, 1))
+	_publish()
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_say(text: Variant) -> void:
+	# Between strangers, quick-chat only (docs/DESIGN.md, M26): a dedicated server takes no free text.
+	if hosting and matchmade:
+		return
 	if hosting and text is String:
 		_accept_chat(multiplayer.get_remote_sender_id(), text as String, false)
 
@@ -556,7 +610,7 @@ func to_state() -> Dictionary:
 		wire.append({"token": m.token, "peer": m.peer, "names": m.names, "titles": m.get("titles", []),
 			"host": m.host, "reading": m.reading})
 	return {"phase": int(phase), "countdown": countdown_tick, "local": local, "members": wire,
-		"banned": banned.duplicate()}
+		"banned": banned.duplicate(), "matchmade": matchmade, "mode": mode, "concluded": concluded}
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -575,6 +629,9 @@ func _apply_state(state: Dictionary) -> void:
 		phase = clampi(int(state.get("phase", Phase.OPEN)), Phase.OPEN, Phase.RIDING) as Phase
 		countdown_tick = int(state.get("countdown", -1))
 		local = bool(state.get("local", false))
+		matchmade = bool(state.get("matchmade", false))
+		mode = String(state.get("mode", "")) if state.get("mode", "") is String else ""
+		concluded = bool(state.get("concluded", false))
 		var read: Array[Dictionary] = []
 		var wire: Variant = state.get("members", [])
 		if wire is Array:
@@ -640,6 +697,44 @@ func _rpc_kicked(barred: bool) -> void:
 	kicked.emit(barred)
 
 
+## Tell everybody the match is over without results (M24): void, and why. Server only.
+func notice(line: String) -> void:
+	if not hosting:
+		return
+	_rpc_notice.rpc(line)
+	print("[room] notice: %s" % line)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_notice(line: Variant) -> void:
+	if line is not String:
+		return
+	print("[room] notice: %s" % line)
+	noticed.emit(clean_chat(line as String))
+
+
+## Turn [param peer] away with [param line] (M24): a ticket that did not check out. Server only.
+func refuse(peer: int, line: String) -> void:
+	if not hosting or peer <= 0:
+		return
+	_rpc_refused.rpc_id(peer, line)
+	_force_out_later(peer)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_refused(line: Variant) -> void:
+	if line is not String:
+		return
+	print("[room] refused: %s" % line)
+	refused.emit(clean_chat(line as String))
+
+
+## A line from the room to everybody's feed (M24: who dropped, who is back). Server only.
+func say_as_room(text: String) -> void:
+	if hosting:
+		_say_as_room(text)
+
+
 @rpc("authority", "call_remote", "reliable")
 func _rpc_results(data: Dictionary) -> void:
 	_apply_results(data)
@@ -669,7 +764,9 @@ func _on_match_ended(winner_lane: int, wins: Dictionary) -> void:
 	# and a match that ends while the doors are open was never one of them: concluding it would
 	# show its results and ride a rematch nobody asked for, which is how a lone survivor's room
 	# looped result after result with no page left still enough to leave from.
-	if active and hosting and phase != Phase.RIDING:
+	# A dedicated server's one match is concluded whenever it ends (M24): a forfeit can land before
+	# the countdown has run.
+	if active and hosting and phase != Phase.RIDING and not (matchmade and not concluded):
 		print("[room] a match ended that the room was not riding; ignored")
 		return
 	_pending = {"winner": winner_lane, "wins": wins.duplicate()}
@@ -679,6 +776,10 @@ func _on_match_ended(winner_lane: int, wins: Dictionary) -> void:
 func _process(delta: float) -> void:
 	if sim == null:
 		return
+	# A dedicated server's room starts itself (M24): everybody seated and ready, which the server's
+	# ready cap makes true in the end. See DedicatedHost.
+	if hosting and matchmade and phase == Phase.OPEN and not concluded and can_start():
+		start()
 	if hosting and phase == Phase.COUNTDOWN:
 		if not can_start_counting():
 			cancel_countdown("a rider stood down")
@@ -713,6 +814,16 @@ func can_start_counting() -> bool:
 func _conclude(winner_lane: int, wins: Dictionary) -> void:
 	matches += 1
 	var data := build_results(winner_lane, wins)
+	if matchmade and hosting:
+		# One match, and it stays decided (M24): no rematch under the results. The phase leaves RIDING
+		# all the same - a client's screen clears every page while a match rides, the results with it.
+		concluded = true
+		phase = Phase.OPEN
+		countdown_tick = -1
+		_rpc_results.rpc(data)
+		_apply_results(data)
+		_publish()
+		return
 	if active and hosting:
 		_rpc_results.rpc(data)
 		_apply_results(data)
@@ -746,12 +857,16 @@ func build_results(winner_lane: int, wins: Dictionary) -> Dictionary:
 			"seat": Hitboxes.seat_of_target(target), "name": name_of(target), "title": title_of(target),
 			"bot": sim.seats.peer_of(target) == MatchSim.BOT_PEER_ID,
 			"stats": rows.get(target, {})})
-	return {"match": matches, "winner": winner_lane,
+	var out := {"match": matches, "winner": winner_lane,
 		"score": [int(wins.get(RailsPath.LANE_A, 0)), int(wins.get(RailsPath.LANE_B, 0))],
 		"rules": sim.rules.describe(), "riders": riders,
 		# The conditions it was ridden in (M18): "Valley · Hills · Storm · Night".
 		"world": sim.world_pick.describe() if sim.world_pick != null else "",
 		"callouts": MatchTally.callouts(rows, seated)}
+	# Why a matchmade match ended, and a line saying so (M24): "Ann forfeits."
+	if not outcome.is_empty():
+		out.merge(outcome, true)
+	return out
 
 
 ## A short fingerprint of a results dictionary, for the log and the checks: two peers that print
@@ -791,6 +906,13 @@ func _on_migration_finished(as_host: bool) -> void:
 		_rpc_hello.rpc_id(1, NetClock.player_token, local_names(), local_titles())
 
 
+## A matchmade client is back on its server after a dropped link (M24): say hello again, so the
+## room knows which peer it is now.
+func rejoined() -> void:
+	if not NetClock.is_server:
+		_rpc_hello.rpc_id(1, NetClock.player_token, local_names(), local_titles())
+
+
 func _on_reform_ended(_at_tick: int) -> void:
 	if not hosting:
 		return
@@ -810,6 +932,13 @@ func _on_peer_left(peer: int) -> void:
 	var m := member_by_peer(peer)
 	if m.is_empty():
 		return
+	if matchmade:
+		# A dropped player keeps their place (M24): "finding their way back" until they do.
+		m["peer"] = 0
+		if phase == Phase.COUNTDOWN:
+			cancel_countdown("a rider dropped")
+		_publish()
+		return
 	members.erase(m)
 	print("[room] %s leaves" % String(m.names[0]))
 	if phase == Phase.COUNTDOWN:
@@ -819,6 +948,10 @@ func _on_peer_left(peer: int) -> void:
 
 func _on_session_failed(reason: String) -> void:
 	if not active or hosting:
+		return
+	# A matchmade client dials its server again instead (M24); the arena says when it gives up. And
+	# once the match is concluded the server going is expected: the results stay up until read.
+	if matchmade and (NetClock.reconnect_armed or concluded):
 		return
 	print("[room] the room is gone: %s" % reason)
 	closed.emit(reason)

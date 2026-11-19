@@ -61,6 +61,11 @@ class_name Boot
 ##   --migrate-port=N        port to listen on if elected host (M9)
 ##   --token=NAME            what this peer calls itself across a migration
 ##   --no-migrate            do not take a match over, and do not hand one on
+##   --dedicated             run as a dedicated server (M24): headless, nobody in a chair, one
+##                           match by its orders; the dedicated_server export always does
+##   --orders=PATH           a dedicated server's orders, when QSJ_ORDERS is not set (ServerOrders)
+##   --ticket=JWT            join a dedicated server on this ticket (M24): with --join=ADDRESS
+##   --reconnect-window=SEC  harness: how long a matchmade client dials a lost server, default 60
 ##   --ready                 declare ready on arrival, for an unattended run
 ##   --no-discord            no Discord status (read by the Discord autoload,
 ##                           scripts/client/discord.gd, v0.13.6)
@@ -173,6 +178,12 @@ class_name Boot
 ## And the menu, with the joust behind it, which is M14's owed Deck number:
 ##
 ##   ./QuickscopeJousting.x86_64 -- --profile-menu=20
+##
+## And the dedicated server (M24): its orders in the environment on Azure, or in a file here. Its
+## export ([code]tools/export.sh server[/code]) is a server and nothing else, with no flag needed:
+##
+##   tools/godot.sh --headless -- --dedicated --orders=orders.json
+##   tools/godot.sh -- --join=127.0.0.1 --ticket=eyJhbGciOi...
 
 const ARENA := "res://scenes/arena/tournament_grounds.tscn"
 ## Machines a lobby room takes besides the host's (M15): four chairs, and room on the bench for
@@ -266,6 +277,12 @@ var _rules := MatchRules.new()
 var _tourney_flag := ""
 ## The command line's Long Road (M21): a code, or "resume".
 var _road_flag := ""
+## A dedicated server (M24): --dedicated, or the export's own feature tag.
+var _dedicated := false
+var _orders_path := ""
+var _ticket := ""
+## Whether --port named one, which a dedicated server's orders then do not override.
+var _port_named := false
 var _status := "F3 hides this report"
 var _busy := false
 
@@ -275,6 +292,9 @@ func _ready() -> void:
 	NetClock.session_failed.connect(_on_session_failed)
 
 	var auto := _parse_args()
+	if _dedicated or OS.has_feature("dedicated_server"):
+		_start_dedicated.call_deferred()
+		return
 	# The command line's own session is started once per process: coming back
 	# from it (Leave the Lists) lands in the menus rather than starting it again.
 	if MenuMemory.auto_done:
@@ -307,6 +327,40 @@ func _ready() -> void:
 	else:
 		_join(_join_address)
 
+
+
+## Become a dedicated server (M24): read the orders, listen, and hand over to the arena with nobody
+## in a chair. Nothing here opens the progression or settings files - a server has no player to
+## keep them for, and a container has nowhere worth writing them.
+func _start_dedicated() -> void:
+	var orders := ServerOrders.load_from(_orders_path)
+	if not orders.ok():
+		push_error("[dedicated] cannot start: %s" % orders.why)
+		print("[dedicated] cannot start: %s" % orders.why)
+		get_tree().quit(2)
+		return
+	NetClock.dedicated = true
+	DedicatedHost.pending_orders = orders
+	# A loop with no frame cap spins a vCPU that is paid for; netfox ticks at 60 Hz, so frames past
+	# that buy nothing. Set here because SettingsApply, which normally sets it, has no settings to
+	# apply on a server.
+	Engine.max_fps = NetworkTime.tickrate
+	Roster.load_roster()
+	MatchSim.knight_drawer = Callable()
+	_rules = orders.rules()
+	if orders.world_seed != 0:
+		NetClock.requested_world_seed = orders.world_seed
+	NetClock.requested_mode = "matchmade"
+	NetClock.requested_room = true
+	NetClock.requested_lan = false
+	NetClock.requested_devices = []
+	NetClock.requested_names = []
+	NetClock.requested_profiles = []
+	NetClock.migration_enabled = false
+	var port := _port if _port_named else orders.port
+	print("[dedicated] listening on UDP %d" % port)
+	NetClock.request_host(port, Hitboxes.SEATS_PER_MOUNT * 2 + 4, build_transport(), false, _rules, false)
+	get_tree().change_scene_to_file(ARENA)
 
 
 ## A knight for a chair (M19): of [param tier] and [param style] (-1 any), not one in
@@ -745,6 +799,7 @@ func _parse_args() -> String:
 			_join_address = "lobby:%d" % LobbyCode.decode(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--port="):
 			_port = int(arg.split("=", true, 1)[1])
+			_port_named = true
 		elif arg.begins_with("--delay="):
 			_delay_ms = float(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--jitter="):
@@ -848,6 +903,14 @@ func _parse_args() -> String:
 			_migrate_port = clampi(int(arg.split("=", true, 1)[1]), 0, 65535)
 		elif arg.begins_with("--token="):
 			_token = arg.split("=", true, 1)[1].strip_edges()
+		elif arg == "--dedicated":
+			_dedicated = true
+		elif arg.begins_with("--orders="):
+			_orders_path = arg.split("=", true, 1)[1]
+		elif arg.begins_with("--ticket="):
+			_ticket = arg.split("=", true, 1)[1].strip_edges()
+		elif arg.begins_with("--reconnect-window="):
+			TournamentGrounds.reconnect_window = clampf(float(arg.split("=", true, 1)[1]), 1.0, 600.0)
 		elif arg == "--no-migrate":
 			# For measuring what a migration is worth: the same run with nothing
 			# standing by to take the match over. See HostMigration.
@@ -1101,7 +1164,15 @@ func _join(address: String) -> void:
 		return
 	_busy = true
 	_set_status("joining %s…" % (address if _carrier == "steam" else "%s:%d" % [address, _port]))
+	if _ticket != "":
+		# A matchmade join (M24): no migration among strangers, and a way back on the ticket instead.
+		_migrate = false
 	_hand_over_devices()
+	if _ticket != "":
+		var claims := JoinTicket.peek(_ticket)
+		NetClock.requested_ticket = _ticket
+		NetClock.player_token = JoinTicket.seat_token(String(claims.get("mid", "")), String(claims.get("sub", "")))
+		print("[boot] matchmade join: match %s as %s" % [claims.get("mid", "?"), claims.get("sub", "?")])
 	NetClock.requested_ready = _auto_ready
 	NetClock.request_join(address, _port, build_transport())
 	NetClock.requested_room = _in_room

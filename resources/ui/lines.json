@@ -167,6 +167,7 @@
 		"tinkerer": "The Tinkerer",
 		"rage_quit": "Rage Quit?",
 		"connecting": "Connecting…",
+		"reconnecting": "Reconnecting…",
 		"keyboard": "Scribe",
 		"pause": "Reined In",
 		"reveal": "Thy Foe",
@@ -373,6 +374,24 @@
 		"leave_match": "Leave this match to join %s?",
 		"stay": "Stay",
 		"connecting_code": "the room %s"
+	},
+
+	"online": {
+		"dropped": "%s dropped. %d s to return.",
+		"back": "%s is back.",
+		"out": "%s is out.",
+		"forfeits": "%s forfeits.",
+		"knight_rides": "A knight rides for %s.",
+		"no_show": "A rider didn't arrive. Match void.",
+		"lifetime": "Server time limit. Match void.",
+		"void": "Match void.",
+		"server_lost": "Server lost. Match void.",
+		"reconnecting": "Link lost. Riding back to the server…",
+		"ticket_refused": "Ticket refused.",
+		"ticket_expired": "Ticket expired.",
+		"wrong_server": "Wrong server.",
+		"update_game": "Update the game.",
+		"leave_detail": "Your rider rides on without you."
 	},
 
 	"room": {

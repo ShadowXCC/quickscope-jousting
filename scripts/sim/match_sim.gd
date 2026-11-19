@@ -181,6 +181,22 @@ const TARGETS := SeatTable.TARGETS
 ## work without knowing the difference.
 const BOT_PEER_ID := -1
 
+## Peer id standing for "this chair's rider dropped, and may come back" (M24): a matchmade match on
+## a dedicated server.
+##
+## [b]An occupied chair, not an empty one, and that is the point.[/b] Until M24 a departure vacated
+## the chair, which made the rider unhittable ([LagCompensation] skips an empty chair) and abandoned
+## the lane two seconds later. Between strangers that is a way out of a losing pass. So the rider
+## rides on, neutral, and [b]can still be hit[/b]: the host fills its input with nothing, as it does
+## for an empty chair, and the seat keeps its token so the player's ticket brings them back to it.
+## What happens if they never come back is the server's business - see [DedicatedHost].
+const ABSENT_PEER_ID := -2
+
+## A matchmade rider dropped (M24): its chair is [constant ABSENT_PEER_ID] now. Host only.
+signal rider_absent(target: int, token: String)
+## A matchmade rider came back to its chair, from away or from a knight riding for it. Host only.
+signal rider_returned(target: int, token: String)
+
 ## How long a side has to stand empty before it forfeits the match, in ticks. Two
 ## seconds at 60 Hz.
 ##
@@ -396,6 +412,18 @@ var seating_open := true
 ## [member bots_yield]: a person who needs a chair and finds none free takes a bot's (decided at
 ## Start M15). Bots are fillers.
 var bots_yield := false
+## A matchmade match on a dedicated server (M24): nobody is dealt a chair on arrival, only on a
+## ticket that checks out; a departure leaves its rider [constant ABSENT_PEER_ID]; chairs are the
+## orders', so nobody changes them. Host only.
+var matchmade := false
+## Turns a join ticket into the seat token it sits under, or "" to refuse it (M24): set by
+## [DedicatedHost], which owns the ticket rules. Called as (ticket, peer_id).
+var ticket_gate := Callable()
+## Casual (M24): token -> the chair a knight is riding for that player, so the player can have it
+## back ("the knight makes way", decided at Start M24).
+var _stood_in := {}
+## What an absent rider was wearing, by chair, so dropping out does not repaint the horse (M24).
+var _absent_paint := {}
 
 ## peer id -> how many players are at that machine, as it asked. What re-seats a peer that was
 ## benched while a match rode, or lost a chair when the team size changed (M15).
@@ -704,6 +732,9 @@ func _attach_netfox(mount: Mount, seat: int) -> RollbackSynchronizer:
 func _on_peer_joined(peer_id: int) -> void:
 	if not NetClock.is_server:
 		return
+	# A matchmade arrival is seated on its ticket, never before (M24): see _admit_ticket.
+	if matchmade:
+		return
 	if not seats.seats_of(peer_id).is_empty():
 		return
 	# [b]Nothing is dealt out while a re-form is pending.[/b] The chairs are being
@@ -739,6 +770,9 @@ func _on_peer_joined(peer_id: int) -> void:
 func _on_peer_left(peer_id: int) -> void:
 	if not NetClock.is_server:
 		return
+	if matchmade:
+		_mark_absent(peer_id)
+		return
 	# Every chair the peer held, which is the splitscreen half of this. A pair
 	# that pulls its cable would otherwise leave its second player on the horse
 	# for the rest of the match, driving nothing and blocking the chair.
@@ -761,8 +795,9 @@ func begin(is_server: bool) -> void:
 		# reports the connection, so a token that arrived separately could land
 		# before or after the seating and the two would race; sent here they
 		# cannot, because this is the first thing a joining peer says.
+		# A matchmade client presents its ticket rather than its token (M24): NetClock.credential.
 		_rpc_request_assignment.rpc_id(_server_peer_id(), local_players,
-			NetClock.player_token, NetClock.migration_port())
+			NetClock.credential(), NetClock.migration_port())
 		# Scheduled, not sent: a chair is the match and paint is paint, and only
 		# one of them belongs in a handshake. See
 		# [constant PAINT_SETTLE_TICKS].
@@ -780,7 +815,7 @@ func begin(is_server: bool) -> void:
 	# a pair among them asks for its second chair itself, and has not been able
 	# to yet.
 	for peer_id in multiplayer.get_peers():
-		if seats.seats_of(peer_id).is_empty() and seating_open:
+		if seats.seats_of(peer_id).is_empty() and seating_open and not matchmade:
 			var target := _chair_for_person(-1)
 			if target >= 0:
 				_claim_seat(target, peer_id, 0)
@@ -792,6 +827,10 @@ func _rpc_request_assignment(wanted: int = 1, token: String = "", migrate_port: 
 	if not NetClock.is_server:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
+	# On a dedicated server the token is a ticket, and the ticket decides (M24).
+	if matchmade:
+		_admit_ticket(peer_id, token)
+		return
 	# [b]Over Steam a token belongs to the account that first claimed it (M23).[/b] Another
 	# account presenting it - after a migration, to take somebody else's horse - is seated as a
 	# newcomer under a token of its own instead. See HostMigration.claim.
@@ -850,9 +889,21 @@ func _reclaim_seats(peer_id: int, token: String) -> bool:
 	if token.is_empty() or token == SeatTable.BOT_TOKEN:
 		return false
 	var owed: Array[int] = []
+	# Connections this one replaces (M24), to be shown out once their chairs are handed over.
+	var stale: Array[int] = []
 	for target: int in seats.seats_of_token(token):
-		if seats.peer_of(target) == SeatTable.NOBODY:
+		var held_by := seats.peer_of(target)
+		if held_by == SeatTable.NOBODY or held_by == ABSENT_PEER_ID:
 			owed.append(target)
+		elif matchmade and held_by > 0 and held_by != peer_id:
+			# [b]The same account on a new connection, before this server has noticed the old one go
+			# (M24).[/b] A client killed and started again can be back inside ENet's timeout. The
+			# ticket says who it is, so the new connection takes the chair and the old one is shown
+			# out - otherwise the player waits out the timeout on a server that thinks they are
+			# still riding.
+			owed.append(target)
+			if not stale.has(held_by):
+				stale.append(held_by)
 	if owed.is_empty():
 		return false
 	# [b]And it gives back whatever it was dealt on arrival.[/b] The host seats
@@ -867,12 +918,23 @@ func _reclaim_seats(peer_id: int, token: String) -> bool:
 			seats.vacate(target)
 			ready_seats[target] = false
 	for target: int in owed:
+		var returning := seats.peer_of(target) != SeatTable.NOBODY
 		seats.claim(target, peer_id, seats.slot_of(target), token)
-		# Readiness is not asked for again: these people were already riding.
-		ready_seats[target] = true
+		_absent_paint.erase(target)
+		# Readiness is not asked for again: these people were already riding. A matchmade chair
+		# keeps whatever it had (M24) - a first arrival has a ready-up to do.
+		if not matchmade:
+			ready_seats[target] = true
 		print("[sim] %s returns to %s %s" % [token,
 			RailsPath.lane_name(Hitboxes.lane_of_target(target)),
 			Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
+		if returning:
+			rider_returned.emit(target, token)
+	for old: int in stale:
+		_wanted.erase(old)
+		print("[sim] peer %d is replaced by peer %d and shown out" % [old, peer_id])
+		if multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(old):
+			multiplayer.multiplayer_peer.disconnect_peer(old)
 	return true
 
 
@@ -974,6 +1036,9 @@ func _rpc_request_seat(target: int, slot: int = 0) -> void:
 ## of the arena every time they changed chairs. A move now empties the chair
 ## belonging to the player who asked, and leaves the other one alone.
 func _take_seat(peer_id: int, target: int, slot: int = 0) -> void:
+	# A matchmade match's chairs are its orders' (M24).
+	if matchmade:
+		return
 	if not TARGETS.has(target) or not _seat_is_offered(target) or not seating_open:
 		return
 	if not seats.is_free(target):
@@ -1255,6 +1320,9 @@ func _flush_paint() -> void:
 func _seat_loadout(target: int) -> Loadout:
 	var peer_id := seats.peer_of(target)
 	var slot := seats.slot_of(target)
+	# An absent rider keeps the paint it rode in on (M24).
+	if peer_id == ABSENT_PEER_ID and _absent_paint.has(target):
+		return _absent_paint[target] as Loadout
 	var list: Variant = _declared.get(peer_id, null)
 	if list is Array and slot >= 0 and slot < (list as Array).size():
 		return (list as Array)[slot] as Loadout
@@ -3057,6 +3125,134 @@ func players_at(peer_id: int) -> int:
 	return int(_wanted.get(peer_id, 0))
 
 
+# --- A dedicated server's match (M24, docs/DESIGN.md "Online play") ---
+
+## Hold each chair for the seat token the orders name for it, with nobody in it yet. Host only.
+##
+## [b]M9's held chair, used for a first arrival.[/b] A migrated host holds chairs open under the
+## names of the people dialling back in, and [method _reclaim_seats] hands each one to whoever
+## presents its name. A dedicated server knows from its orders who is coming and where they sit,
+## so the same two pieces seat them: nobody is dealt a chair, and nobody can sit in another's.
+func seat_people(table: Dictionary) -> void:
+	if not NetClock.is_server:
+		return
+	for target: int in TARGETS:
+		seats.vacate(target)
+		ready_seats[target] = false
+	for token: Variant in table:
+		var target := int(table[token])
+		if TARGETS.has(target) and _seat_is_offered(target):
+			seats.hold(target, 0, String(token))
+	_publish_assignment()
+
+
+## A matchmade peer asked for a chair with [param ticket]. Host only.
+func _admit_ticket(peer_id: int, ticket: String) -> void:
+	var token := String(ticket_gate.call(ticket, peer_id)) if ticket_gate.is_valid() else ""
+	if token.is_empty():
+		# Refused: the gate has said why to the peer and shows it out. Nothing here changes.
+		return
+	# Known by its seat token from here on, which is what every snapshot and the room key it by.
+	migration.note_peer(peer_id, token, 0)
+	# One account, one chair: a couch pair is casual 2v2's business (M28).
+	_wanted[peer_id] = 1
+	if not _reclaim_seats(peer_id, token) and not _take_back_from_knight(peer_id, token):
+		print("[sim] %s has no chair here" % token)
+	_publish_assignment()
+	_publish_restored_state(peer_id)
+
+
+## A matchmade peer went: its riders stay on their horses, neutral and hittable (M24).
+func _mark_absent(peer_id: int) -> void:
+	_wanted.erase(peer_id)
+	var gone := seats.seats_of(peer_id)
+	if gone.is_empty():
+		return
+	for target: int in gone:
+		_absent_paint[target] = _seat_loadout(target)
+		seats.claim(target, ABSENT_PEER_ID, seats.slot_of(target), seats.token_of(target))
+		print("[sim] lane %s %s is away: %s" % [RailsPath.lane_name(Hitboxes.lane_of_target(target)),
+			Hitboxes.seat_name(Hitboxes.seat_of_target(target)), seats.token_of(target)])
+	_publish_assignment()
+	for target: int in gone:
+		rider_absent.emit(target, seats.token_of(target))
+
+
+## Casual (M24): a knight of [param key] rides an absent player's chair, so the other player can
+## finish. Host only. The player may still come back and the knight makes way (decided at Start
+## M24); see [method _take_back_from_knight].
+func stand_in(target: int, key: String) -> bool:
+	if not NetClock.is_server or seats.peer_of(target) != ABSENT_PEER_ID:
+		return false
+	if not MatchRules.is_bot_key(key) or (Roster.is_key(key) and not Roster.has(key)):
+		return false
+	var token := seats.token_of(target)
+	_stood_in[token] = target
+	_absent_paint.erase(target)
+	rules.chair_bots[target] = key
+	_claim_seat(target, BOT_PEER_ID)
+	print("[sim] %s rides for %s in lane %s %s" % [key, token,
+		RailsPath.lane_name(Hitboxes.lane_of_target(target)), Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
+	_publish_assignment()
+	return true
+
+
+## The knight riding for [param token] makes way for them. Host only; false if none is.
+func _take_back_from_knight(peer_id: int, token: String) -> bool:
+	if not _stood_in.has(token):
+		return false
+	var target := int(_stood_in[token])
+	if seats.peer_of(target) != BOT_PEER_ID:
+		return false
+	_stood_in.erase(token)
+	rules.chair_bots.erase(target)
+	seats.claim(target, peer_id, 0, token)
+	ready_seats[target] = true
+	print("[sim] the knight makes way: %s is back in lane %s %s" % [token,
+		RailsPath.lane_name(Hitboxes.lane_of_target(target)), Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
+	rider_returned.emit(target, token)
+	return true
+
+
+## Whether a knight is riding for [param token] (M24, casual).
+func knight_rides_for(token: String) -> bool:
+	return _stood_in.has(token) and seats.peer_of(int(_stood_in[token])) == BOT_PEER_ID
+
+
+## Every occupied chair ready (M24): a dedicated server's ready cap ran out. An absent rider counts -
+## it rides anyway, neutral. Host only.
+func ready_everyone() -> void:
+	if not NetClock.is_server:
+		return
+	for target: int in TARGETS:
+		if not seats.is_free(target) and not is_ready(target):
+			_set_ready(target, true)
+
+
+## An absent rider's chair emptied for good (M24, ranked 2v2: the side rides a rider short). Host
+## only.
+func drop_absent(target: int) -> void:
+	if not NetClock.is_server or seats.peer_of(target) != ABSENT_PEER_ID:
+		return
+	_absent_paint.erase(target)
+	seats.vacate(target)
+	ready_seats[target] = false
+	_publish_assignment()
+
+
+## [param loser_lane] forfeits the match (M24, ranked: a rider gone longer than the server holds the
+## chair). Host only; false if the match is already decided.
+func forfeit(loser_lane: int) -> bool:
+	if not NetClock.is_server or match_over():
+		return false
+	var winner: int = RailsPath.LANE_B if loser_lane == RailsPath.LANE_A else RailsPath.LANE_A
+	print("[sim] lane %s forfeits; the match goes to lane %s" % [RailsPath.lane_name(loser_lane),
+		RailsPath.lane_name(winner)])
+	round_wins[winner] = rules.rounds_to_win
+	_end_match(winner)
+	return true
+
+
 # --- State ---
 
 ## The mount riding a lane.
@@ -3391,7 +3587,7 @@ func resume_session(as_host: bool) -> void:
 		return
 	_reset_for_migration()
 	_rpc_request_assignment.rpc_id(_server_peer_id(), local_players,
-		NetClock.player_token, NetClock.migration_port())
+		NetClock.credential(), NetClock.migration_port())
 	_paint_declare_tick = NetworkTime.tick + PAINT_SETTLE_TICKS
 
 

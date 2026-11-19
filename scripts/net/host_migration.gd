@@ -248,6 +248,11 @@ func expects(token: String) -> bool:
 func _publish_order() -> void:
 	if not NetClock.is_server:
 		return
+	# [b]A dedicated server sends no succession order (M24).[/b] The order carries every peer's
+	# address, which is fine among friends and not among strangers, and a server nobody sits in has
+	# nobody to hand the match to anyway: if it dies, the match is void.
+	if NetClock.dedicated:
+		return
 	var ids := peers.keys()
 	ids.sort_custom(func(a: int, b: int) -> bool:
 		return int(peers[a]["joined"]) < int(peers[b]["joined"]))

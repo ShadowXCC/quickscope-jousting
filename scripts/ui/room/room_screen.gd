@@ -102,6 +102,10 @@ func setup(p_sim: MatchSim, p_room: Room, p_split: SplitscreenManager, p_killcam
 			PackedStringArray(["lists", "open_field", "join"])))
 	room.closed.connect(func(_reason: String) -> void:
 		leave.emit(Lines.line("misc", "host_fled"), PackedStringArray()))
+	# A dedicated server's last word (M24): the match is void, or this ticket was turned away. Said on
+	# The Lists, where the matchmade modes live.
+	room.noticed.connect(func(line: String) -> void: leave.emit(line, PackedStringArray(["lists"])))
+	room.refused.connect(func(line: String) -> void: leave.emit(line, PackedStringArray(["lists"])))
 	_sync()
 
 
@@ -158,6 +162,8 @@ func _show_room() -> void:
 
 
 func _crumbs() -> PackedStringArray:
+	if room.matchmade:
+		return PackedStringArray(["Online", room.mode.capitalize() if room.mode != "" else "Joust", "Pavilion"])
 	if room.local:
 		return PackedStringArray(["Multiplayer", "Local", "Pavilion"])
 	return PackedStringArray(["Multiplayer", "Private", "Pavilion"])
@@ -179,7 +185,8 @@ func _show_results() -> void:
 	results_page = ResultsPage.new()
 	results_page.results = data
 	results_page.room = room
-	results_page.in_room = room.active
+	results_page.in_room = room.active and not room.matchmade
+	results_page.matchmade = room.matchmade
 	if spoils.is_valid():
 		results_page.spoils = PackedStringArray(spoils.call())
 		for line in results_page.spoils:

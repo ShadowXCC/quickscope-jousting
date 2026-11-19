@@ -440,6 +440,9 @@ func back() -> void:
 	var closing := room.hosting and not room.local
 	confirm.title = Lines.title("close_room" if closing else "leave_room")
 	confirm.detail = Lines.line("room", "close_detail" if closing else "leave_detail")
+	if room.matchmade:
+		# A dedicated server's chair is the player's (M24): it is held, then forfeit or a knight's.
+		confirm.detail = Lines.line("online", "leave_detail", "Your rider rides on without you.")
 	var labels := Lines.label("close_room" if closing else "leave_room")
 	confirm.yes_text = labels[0]
 	confirm.no_text = "Stay"

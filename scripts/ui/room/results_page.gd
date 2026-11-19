@@ -21,6 +21,8 @@ var results := {}
 var mine: Array[int] = []
 ## In a room, or on its own.
 var in_room := false
+## A dedicated server's one match (M24): its note ("Ann forfeits.") under the score, and the way out.
+var matchmade := false
 ## Whether this machine may ride again: the host of a session that is not a room.
 var may_rematch := true
 ## The room, for its chat on the right.
@@ -50,6 +52,9 @@ func _build() -> void:
 	var big := add_text("Lane A  %d — %d  Lane B" % [int(score[0]), int(score[1])], &"Title")
 	big.name = "Score"
 	# One small line naming the conditions (M18, docs/UI_FLOW.md §4.8).
+	var note := String(results.get("note", "")) if results.get("note", "") is String else ""
+	if note != "":
+		add_text(note, &"Strong").name = "Outcome"
 	var world := String(results.get("world", ""))
 	if world != "":
 		add_text(world, &"Crumb").name = "Conditions"
@@ -71,6 +76,9 @@ func _build() -> void:
 	if onward.is_valid():
 		_action(onward_labels if onward_labels.size() >= 2 else Lines.label("to_bracket"), "Onward",
 			func() -> void: onward.call())
+	elif matchmade:
+		# REQUEUE and REMATCH come with the queue (M26); until then, the way home.
+		_action(Lines.label("main_menu"), "MainMenu", func() -> void: main_menu.emit())
 	elif in_room:
 		var back := Lines.label("to_room")
 		_action(back, "ToRoom", func() -> void: to_room.emit())
@@ -182,6 +190,8 @@ func _name_of(target: int) -> String:
 func back() -> void:
 	if onward.is_valid():
 		onward.call()
+	elif matchmade:
+		main_menu.emit()
 	elif in_room:
 		to_room.emit()
 	elif may_rematch:

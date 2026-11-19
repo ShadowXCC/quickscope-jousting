@@ -93,6 +93,10 @@ var _stands: ArenaStands
 
 
 func _ready() -> void:
+	# A dedicated server has nobody to draw for (M24): its own, much shorter, composition.
+	if NetClock.dedicated:
+		_ready_dedicated()
+		return
 	_arena.build(LAYOUT)
 	# The stands are their own node beside the dressing (M20), up behind the veil with the world.
 	_stands = ArenaStands.new()
@@ -264,6 +268,12 @@ func _ready() -> void:
 		_hide_connecting()
 		if err != OK:
 			return
+	# A matchmade client dials its server again if the link goes (M24), rather than migrating.
+	if NetClock.requested_ticket != "" and not NetClock.is_server:
+		NetClock.reconnect_armed = true
+		NetClock.server_lost.connect(_on_server_lost)
+		# Once the results are in, the server leaving is the end of the evening, not a lost link.
+		_room.results_ready.connect(func(_data: Dictionary) -> void: NetClock.reconnect_armed = false)
 	# Watching before the first chair is claimed, so a bot filling one is seen:
 	# the bucket a match counts in is decided by whether anything in the arena is
 	# not a person. See StatsTracker.
@@ -789,13 +799,120 @@ func room_screen() -> RoomScreen:
 	return _screen
 
 
+# --- The dedicated server (M24, docs/DESIGN.md "Online play") ---
+
+## The server's director, on a dedicated server only.
+var _dedicated: DedicatedHost
+
+
+## A dedicated server's arena: the sim, the room and the director, at the paths a client's arena has
+## them (RPCs are addressed by path), and nothing a person would look at or listen to.
+##
+## [b]What is left out, and why it matters.[/b] The grounds are never built and the riders' and
+## horses' views stand still: there is no window. No splitscreen, shot view, mixer, heralds,
+## recorder, killcam, pause menu or camo dresser - all of it is somebody's screen or speakers. No
+## [StatsTracker] either: its save would write a progression file into the container every round.
+## The bots are driven, because a casual leaver's knight rides here.
+func _ready_dedicated() -> void:
+	set_process(false)
+	set_process_unhandled_input(false)
+	if _overlay != null:
+		_overlay.queue_free()
+		_overlay = null
+	_quiet_views()
+	_sim.local_players = 0
+	_sim.require_ready = true
+	_sim.seat_assigned.connect(_on_seat_assigned)
+	_sim.rules_published.connect(func(_rules: MatchRules) -> void: _drive_bots())
+	_room = Room.new()
+	add_child(_room)
+	_dedicated = DedicatedHost.new()
+	add_child(_dedicated)
+	var orders := DedicatedHost.pending_orders
+	# Gated before the port opens, so nobody is ever dealt a chair a ticket did not earn.
+	_sim.matchmade = true
+	var err: Error = await NetClock.start_pending()
+	if err != OK:
+		print("[dedicated] could not listen: error %d" % err)
+		get_tree().quit(3)
+		return
+	_sim.begin(true)
+	_room.mode = orders.mode
+	_dedicated.setup(_sim, _room, orders)
+	_room.begin(_sim, true)
+
+
+## The riders' and horses' views, stopped and hidden: a server has nothing to animate them for.
+func _quiet_views() -> void:
+	for mount: Mount in _sim.mounts.values():
+		var stack: Array[Node] = [mount]
+		while not stack.is_empty():
+			var node: Node = stack.pop_back()
+			if node is MountView or node is RiderView:
+				node.process_mode = Node.PROCESS_MODE_DISABLED
+				(node as Node3D).visible = false
+				continue
+			stack.append_array(node.get_children())
+
+
+## The server, for the checks.
+func dedicated_host() -> DedicatedHost:
+	return _dedicated
+
+
+# --- A matchmade client's way back (M24) ---
+
+## How long a client keeps dialling its server: as long as the server holds the chair.
+const RECONNECT_SEC := 60.0
+## Seconds between tries.
+const REDIAL_SEC := 2.0
+## A harness may shorten the wait (--reconnect-window).
+static var reconnect_window := RECONNECT_SEC
+var _reconnecting := false
+
+
+## The server went. Dial it again on the same ticket for as long as it would hold the chair; give up
+## with "Server lost. Match void." Nothing the player does is lost meanwhile: the clock is stopped,
+## so the arena stands still under the page.
+func _on_server_lost() -> void:
+	if _reconnecting:
+		return
+	_reconnecting = true
+	var address := NetClock.requested_join_address
+	var port := NetClock.session_port()
+	var until := Time.get_ticks_msec() + int(reconnect_window * 1000.0)
+	_show_connecting(true)
+	print("[arena] the server went; dialling %s:%d for %d s" % [address, port, int(reconnect_window)])
+	var tries := 0
+	while _reconnecting and Time.get_ticks_msec() < until:
+		tries += 1
+		var err := await NetClock.rejoin(address, port)
+		if not _reconnecting:
+			return
+		if err == OK:
+			_reconnecting = false
+			_hide_connecting()
+			print("[arena] back on the server after %d tr%s" % [tries, "y" if tries == 1 else "ies"])
+			_sim.resume_session(false)
+			_room.rejoined()
+			return
+		await get_tree().create_timer(REDIAL_SEC).timeout
+	if not _reconnecting:
+		return
+	_reconnecting = false
+	print("[arena] the server is gone: the match is void")
+	_hide_connecting()
+	MenuMemory.route = PackedStringArray(["lists"])
+	_back_to_menus(Lines.line("online", "server_lost", "Server lost. Match void."))
+
+
 # --- Connecting, and a join that fails (M14) ---
 
 var _connecting: CanvasLayer
 
 
 ## "Connecting…" over the arena while a join waits for the host, with a way back.
-func _show_connecting() -> void:
+func _show_connecting(again := false) -> void:
 	_connecting = CanvasLayer.new()
 	_connecting.name = "Connecting"
 	_connecting.layer = PauseMenu.LAYER + 1
@@ -809,13 +926,17 @@ func _show_connecting() -> void:
 	root.add_child(stack)
 	stack.sound.use(_mixer)
 	var page := MenuPage.new()
-	page.title = Lines.title("connecting")
-	page.crumbs = PackedStringArray(["Multiplayer", "Private", "Join", "Connecting"])
-	page.back_text = "Turn back"
+	page.title = Lines.title("reconnecting" if again else "connecting")
+	page.crumbs = PackedStringArray(["Online", "Reconnecting"]) if again \
+		else PackedStringArray(["Multiplayer", "Private", "Join", "Connecting"])
+	page.back_text = "Leave" if again else "Turn back"
 	page.discord = "Joining a joust"
 	page.dim = 0.85
 	page.closed.connect(_cancel_join)
 	stack.push(page)
+	if again:
+		page.add_text(Lines.line("online", "reconnecting", "Link lost. Riding back to the server…"), &"Strong")
+		return
 	var to := NetClock.requested_join_address
 	if to.begins_with("lobby:"):
 		# A Steam room is named by its code, never by a number nobody typed (M23).
@@ -841,6 +962,7 @@ func _back_to_menus(note: String) -> void:
 
 
 func _cancel_join() -> void:
+	_reconnecting = false
 	_hide_connecting()
 	_back_to_menus("")
 

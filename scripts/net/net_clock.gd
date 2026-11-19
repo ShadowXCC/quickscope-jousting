@@ -40,6 +40,15 @@ signal peer_left(peer_id: int)
 ## stands, because a failure nothing can recover from should be reported as one.
 signal host_lost()
 
+## A matchmade client lost its dedicated server (M24), and is about to dial it again.
+##
+## [b]Instead of [signal host_lost], because there is nobody to hand over to.[/b] A dedicated
+## server has no succession order (docs/DESIGN.md: the order carries every peer's address, which is
+## fine among friends and not among strangers), so the only way back is the server it was on. The
+## arena dials it again on its ticket for as long as the server holds the chair. See
+## [member reconnect_armed].
+signal server_lost()
+
 ## Seconds to wait for a connection before giving up.
 const CONNECT_TIMEOUT := 10.0
 
@@ -87,6 +96,19 @@ var migration_armed := false
 ## control arm - a run that is meant to end when the host dies, next to the one
 ## that is meant to carry on.
 var migration_enabled := true
+
+## This process is a dedicated server (M24): headless, nobody in a chair, run by its orders.
+## Set by [code]--dedicated[/code] or the [code]dedicated_server[/code] export's feature tag,
+## never by a missing display - every harness is a headless player.
+var dedicated := false
+
+## A matchmade client's join ticket (M24), or empty. Sent in place of [member player_token]
+## wherever a peer says who it is to a dedicated server. See [method credential].
+var requested_ticket := ""
+
+## Whether a lost server is dialled again rather than reported (M24): set by the arena once a
+## matchmade client is seated. See [signal server_lost].
+var reconnect_armed := false
 
 var transport: NetTransport = null
 var is_server := false
@@ -271,6 +293,12 @@ func _ready() -> void:
 ## The process id alone would not do: a check that starts four peers and kills
 ## one is entitled to see the operating system reuse a number. The random half is
 ## what makes a collision a coincidence rather than a certainty.
+## What this peer presents when it asks for a chair: its ticket on a dedicated server (M24), its
+## token everywhere else.
+func credential() -> String:
+	return requested_ticket if requested_ticket != "" else player_token
+
+
 func _mint_token() -> String:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
@@ -564,6 +592,8 @@ func close() -> void:
 	SteamLink.leave_lobby()
 	migration_armed = false
 	migration_held = false
+	reconnect_armed = false
+	requested_ticket = ""
 	# A frozen tree outlives this scene, so the pause is lifted even on the way
 	# out: a menu that quit a match while it was frozen would otherwise hand
 	# Boot a paused lobby. No realignment, because there is no tick to go back
@@ -694,6 +724,13 @@ func _on_connection_failed() -> void:
 
 ## The host has gone. A handover if anything is standing by, a failure if not.
 func _on_server_disconnected() -> void:
+	if reconnect_armed:
+		# A matchmade client (M24): the arena dials the same server again. Suspended first, for
+		# the reason the failure branch below gives.
+		print("[net] the server has gone; dialling it again")
+		suspend()
+		server_lost.emit()
+		return
 	if migration_armed and migration_enabled and not migration_held:
 		# [HostMigration] takes it from here, and suspends the session itself -
 		# it has to, because the clock has to stop before anything else happens.
