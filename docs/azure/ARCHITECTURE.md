@@ -267,7 +267,7 @@ the resource it is attached to, which no human can sign in as.
 | `id-qsj-<env>-service` | the service, the janitor job | AcrPull on the registry · Key Vault Secrets User on its environment's group · **Contributor on `rg-qsj-<env>-servers` only** · Managed Identity Operator on the pull identity (to attach it to servers) · read/write rows in SQL (a database user, not an admin) |
 | `id-qsj-<env>-migrate` | the migrate job | AcrPull · member of the SQL admin group |
 | `id-qsj-<env>-pull` | each game server | AcrPull |
-| `id-qsj-gh-ci` | GitHub Actions `ci.yml` | Reader on `rg-qsj-shared`, `rg-qsj-dev`, `rg-qsj-dev-servers` · Storage Blob Data Reader on the state |
+| `id-qsj-gh-ci` | GitHub Actions `ci.yml` | Reader on `rg-qsj-shared`, `rg-qsj-dev`, `rg-qsj-dev-servers`, and on prod's Container Apps environment alone (dev runs in it) · Storage Blob Data Reader on the state |
 | `id-qsj-gh-deploy` | GitHub Actions `deploy.yml` | Contributor on `rg-qsj-dev` and `rg-qsj-prod` · AcrPush · Storage Blob Data Contributor on the state · Reader on `rg-qsj-shared` · Managed Identity Operator on the service and migrate identities |
 | you | Terraform's shared root, the scripts | Owner (you made the subscription) · Key Vault Secrets Officer on the env groups · the Admin app role · the SQL admin groups |
 
