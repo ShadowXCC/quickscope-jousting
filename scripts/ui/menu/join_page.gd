@@ -107,6 +107,7 @@ func _code_rows() -> void:
 	if not steam:
 		_code_field.editable = false
 		_code_field.focus_mode = Control.FOCUS_NONE
+		row.modulate.a = 0.5
 		go.disabled = true
 		go.focus_mode = Control.FOCUS_NONE
 		var off := add_text(SteamLink.off_reason, &"Crumb")

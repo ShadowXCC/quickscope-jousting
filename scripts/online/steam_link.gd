@@ -74,6 +74,9 @@ var pending_invite := {}
 var log_calls := false
 
 var _steam: Object = null
+## The stand-in's friends ([code]--fake-friends=A,B*[/code], a star for one playing app 480): the
+## friend list and the invite flow, photographed and checked without Steam.
+var _fake_friends: Array = []
 ## The coroutine waiting on a lobby join, as {"lobby", "done", "result"}.
 var _joining := {}
 var _opening := false
@@ -95,6 +98,8 @@ func _ready() -> void:
 	# A headless run or a harness scene has nobody to speak for, and the player's friends would see
 	# them "playing Spacewar" for the length of a check. --steam overrides it, for the live check.
 	if not "--steam" in args and (DisplayServer.get_name() == "headless" or _harness()):
+		print("Steam off: %s run (GodotSteam %s)" % ["headless" if DisplayServer.get_name() == "headless" \
+			else "harness", "loaded" if Engine.has_singleton("Steam") else "not installed"])
 		_off("Steam is not running.")
 		return
 	if not Engine.has_singleton("Steam"):
@@ -152,6 +157,12 @@ func _start_stand_in(spec: String) -> void:
 	off_reason = ""
 	steam_id = LobbyCode.steam_id_of(account)
 	persona = spec.get_slice(":", 1) if spec.contains(":") else "Rider%d" % account
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fake-friends="):
+			var names := arg.get_slice("=", 1).split(",", false)
+			for i in names.size():
+				_fake_friends.append({"id": LobbyCode.steam_id_of(1000 + i),
+					"name": names[i].trim_suffix("*"), "playing": names[i].ends_with("*")})
 	print("Steam: stand-in as account %d" % account)
 
 
@@ -202,8 +213,9 @@ func _on_lobby_created(connect: int, id: int) -> void:
 	if connect != 1:
 		print("[steam] no lobby: result %d" % connect)
 		return
-	if not NetClock.is_up or not NetClock.is_server:
-		# The room closed while Steam was making it.
+	# The room closed while Steam was making it. The transport, not is_up: Steam may answer before the
+	# session has finished starting, but never before the transport is in place (same frame).
+	if NetClock.transport == null or not NetClock.is_server or not NetClock.is_steam():
 		_steam.call("leaveLobby", id)
 		return
 	lobby_id = id
@@ -332,8 +344,11 @@ func _on_lobby_data_update(_success: int, lobby: int, member: int) -> void:
 
 ## Invite a friend to this machine's lobby. False if there is no lobby to invite them to.
 func invite(friend: int) -> bool:
-	if not up or lobby_id == 0 or fake:
+	if not up or lobby_id == 0:
 		return false
+	if fake:
+		print("[steam] stand-in invite sent")
+		return true
 	return bool(_steam.call("inviteUserToLobby", lobby_id, friend))
 
 
@@ -351,9 +366,11 @@ func overlay_invite() -> void:
 ## Online friends, by name: [{"id", "name", "playing"}], "playing" when they are in app 480.
 func friends() -> Array:
 	var out: Array = []
-	if _steam == null:
+	if fake:
+		out = _fake_friends.duplicate(true)
+	elif _steam == null:
 		return out
-	var count := int(_steam.call("getFriendCount", FRIEND_FLAG_IMMEDIATE))
+	var count := int(_steam.call("getFriendCount", FRIEND_FLAG_IMMEDIATE)) if _steam != null else 0
 	for i in count:
 		var id := int(_steam.call("getFriendByIndex", i, FRIEND_FLAG_IMMEDIATE))
 		if int(_steam.call("getFriendPersonaState", id)) == PERSONA_STATE_OFFLINE:
@@ -370,6 +387,11 @@ func friends() -> Array:
 
 ## A Steam name by SteamID, or empty.
 func name_of(id: int) -> String:
+	if id == steam_id:
+		return persona
+	for f: Dictionary in _fake_friends:
+		if int(f.id) == id:
+			return String(f.name)
 	if _steam == null:
 		return ""
 	return String(_steam.call("getFriendPersonaName", id))

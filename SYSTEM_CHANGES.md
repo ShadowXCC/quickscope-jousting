@@ -5,6 +5,7 @@ Changes made outside this project directory, to be reversed later if wanted.
 | Change | Created by | Reverse with |
 |---|---|---|
 | pip cached ~4 MB of HTTP responses (the SCons 4.11.1 wheel and its index pages, six files written at 2026-11-12 19:01:48) in the **existing** `~/.cache/pip/http-v2/` | Installing SCons into `.venv/` (v0.13.6) | `find ~/.cache/pip/http-v2 -type f -newermt "2026-11-12 19:01:47" ! -newermt "2026-11-12 19:01:49" -delete` - or leave it; pip prunes its own cache |
+| While the game runs with Steam open, it starts the Steam API as app 480 (Spacewar): Steam shows the player as "playing Spacewar" to their friends, and may count the time as Spacewar playtime on the account. An Open Field room over Steam opens a Steam lobby, which closes with the room | The `SteamLink` autoload (v0.23.0) | Run with `--no-steam`, close Steam, or delete `addons/godotsteam/` (or `*godotsteam*` and `*steam_api*` beside an exported game). A headless run or a harness scene never starts it |
 | While the game runs with a Discord client open, it tells that client what this player is doing: the screen, or the mode, team size, round, score, party size and match time. It goes only to the local Discord app (here Vesktop, through `/run/user/1000/discord-ipc-0`), which shows it on the profile. No address, peer name or camo is sent | The `Discord` autoload (v0.13.6) | There is no in-game switch (decided at v0.13.6). Run with `--no-discord`, close Discord, or delete `*discord_partner_sdk*` beside the game |
 
 M0 deliberately avoided touching anything outside the project folder. The notes
@@ -305,3 +306,22 @@ No system changes. Everything this version added is inside the project folder:
 
 `config/version` moved from 0.18.3 to 0.18.4.
 
+## v0.23.0: Steam (M23)
+
+The one change outside the project is the row above: the game starts Steam's API when it runs
+as itself. Nothing else:
+
+- **GodotSteam lives in `addons/godotsteam/`** (gitignored), fetched by `tools/setup_steam.sh`
+  through a `mktemp -d` folder it deletes on exit. See `INSTALLED_SOFTWARE.md`.
+- **`.secrets/`** (gitignored, mode 700) is in the project, for the user's Steam Web API key.
+- **No check in this session started real Steam.** Every check runs headless or in a harness
+  scene, where Steam stays off; the Steam paths ran on the stand-in (`--fake-steam`).
+  `tools/steam_live_check.sh` is the one that starts it, and only when asked.
+- **The stand-in binds UDP ports on `127.0.0.1`** while it runs: 48400-48699 (a host, by account)
+  and 48700-48999 (a client). `tools/steam_check.sh`'s LAN arm uses 48460.
+- **`tools/steam_check.sh` section 5 makes a git worktree** of HEAD in a `mktemp -d` folder and
+  removes it on exit, with `git worktree remove --force`.
+- **The Windows export was booted under Wine** in a throwaway prefix in the session's scratch
+  folder, as before.
+
+`config/version` moved from 0.22.2 to 0.23.0.

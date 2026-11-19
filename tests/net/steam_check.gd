@@ -180,11 +180,21 @@ class Driver extends Node:
 		check(NetClock.is_steam(), "the session is Steam's (%s)" % NetClock.describe())
 		await until(func() -> bool: return SteamLink.lobby_code() != "", "the lobby", 10.0)
 		check(SteamLink.lobby_code() == hal_code(), "the lobby's code is %s" % SteamLink.lobby_code())
+		# The menus' attract joust rode before this (a closed session, as a player's always is), and
+		# the room still goes by the Steam name - which it did not, until a picture showed it.
+		var me := room().me()
+		check(not me.is_empty() and String((me.names as Array)[0]).ends_with("Hal"),
+			"named by his Steam name after the attract joust (%s)" % ((me.names as Array)[0] if not me.is_empty() else "?"))
 		check(room().beacon_info().get("code", "") == hal_code(), "and the LAN beacon says it")
 		await until(func() -> bool:
 			var label := room_page().find_child("LobbyCode", true, false) as Label if room_page() != null else null
 			return label != null and label.text.contains(hal_code()), "the code on the room page", 10.0)
 		check(room_page().find_child("Invite", true, false) != null, "INVITE A FRIEND on the room page")
+		var status := room_page().find_child("Status", true, false) as Label
+		await until(func() -> bool: return status != null and status.text.contains(hal_code()),
+			"the code in the status line", 5.0)
+		check(status != null and status.text.contains(hal_code()),
+			"and the code in its status line, always in sight (%s)" % (status.text if status else "?"))
 
 		# Ann, by her Steam name, from her account.
 		if not await until(func() -> bool: return not member_named("Ann").is_empty(), "Ann", 90.0):

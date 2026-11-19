@@ -48,8 +48,9 @@ for preset in "${presets[@]}"; do
 
 	# What ships must load wherever Godot does: no newer glibc than its own 2.28 (v0.18.4).
 	if [[ "$platform" == linux ]]; then
+		shopt -s nullglob
 		shipped=("$out"/libqsj_native.*.so "$out"/libgodotsteam.*.so "$out"/libsteam_api.so)
-		shipped=($(ls "${shipped[@]}" 2>/dev/null || true))
+		shopt -u nullglob
 		if [[ ${#shipped[@]} -gt 0 ]] && ! MAX=2.28 "$ROOT/tools/glibc_floor.sh" "${shipped[@]}" >/dev/null; then
 			echo "== a native library needs a newer glibc than Godot's 2.28; not shipping it:" >&2
 			MAX=2.28 "$ROOT/tools/glibc_floor.sh" "${shipped[@]}" | sed 's/^/   /' >&2

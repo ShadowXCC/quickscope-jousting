@@ -110,6 +110,16 @@ class Driver extends Node:
 			_open(route)
 			await _wait(0.5)
 			await _shot(String(route[-1]))
+		# Host and Join without Steam (M23): one carrier, the code greyed, and why. The run's Steam is
+		# the stand-in (--fake-steam), put down for these two and back up after.
+		SteamLink.up = false
+		SteamLink.off_reason = Lines.line("steam", "off")
+		for route: Array in [["lists", "open_field", "host"], ["lists", "open_field", "join"]]:
+			_open(route)
+			await _wait(0.5)
+			await _shot("%s-no-steam" % route[-1])
+		SteamLink.up = true
+		SteamLink.off_reason = ""
 		# A tile page under the mouse: Same Couch lit by the cursor, the page having opened on
 		# Open Field (v0.16.1).
 		var lists := _open(["lists"]) as TilePage
@@ -321,8 +331,64 @@ class Driver extends Node:
 		arena.room_screen().leave.emit("", PackedStringArray())
 		while _boot() == null or _boot().stack() == null:
 			await get_tree().process_frame
+		await _steam_shots()
 		print("[shot] done: %d" % _count)
 		get_tree().quit()
+
+	## Open Field over Steam (M23, docs/UI_FLOW.md §4.3), on the stand-in: a Steam room with its code,
+	## the friend list, an invite arriving in the menus, and one arriving mid-match - the toast, the
+	## pause menu's JOIN and the question.
+	func _steam_shots() -> void:
+		_open(["lists", "open_field", "host"])
+		await _wait(0.3)
+		_boot().launch({"mode": "host", "room": true, "lan": false, "carrier": "steam",
+			"rules": MenuPrefs.with_knights(MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, "knight"))})
+		var arena: TournamentGrounds = null
+		var deadline := Time.get_ticks_msec() + 20000
+		while (arena == null or arena.room() == null or not arena.room().active) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+			arena = get_tree().current_scene as TournamentGrounds
+		if arena == null:
+			print("[shot] FAIL the Steam room never opened")
+			return
+		await _wait(2.0)
+		await _shot("room-steam")
+		arena.room_screen().page._open_friends()
+		await _wait(0.5)
+		await _shot("friends")
+		var friends := arena.room_screen().stack.top() as FriendsPage
+		if friends != null and not friends.listed.is_empty():
+			friends._invite(int(friends.listed[0].id), String(friends.listed[0].name))
+			await _wait(0.3)
+			await _shot("friends-invited")
+		arena.room_screen().stack.pop()
+		# Ride, and be invited mid-pass.
+		arena.room().fill_chairs("knight")
+		(arena.get_node("MatchSim") as MatchSim).set_local_ready(true, 0)
+		await _wait(0.3)
+		arena.room().start()
+		await _wait(6.0)
+		var friend := LobbyCode.steam_id_of(1001)
+		SteamLink._on_lobby_invite(friend, LobbyCode.stand_in_lobby(friend), SteamLink.APP_ID)
+		await _wait(0.6)
+		await _shot("invite-toast")
+		arena.open_pause()
+		await _wait(0.5)
+		await _shot("pause-invite")
+		arena.pause_menu().button("JoinInvite").pressed.emit()
+		await _wait(0.5)
+		await _shot("invite-leave")
+		arena.pause_menu().stack.clear()
+		arena.close_pause()
+		arena.room_screen().leave.emit("", PackedStringArray())
+		while _boot() == null or _boot().stack() == null:
+			await get_tree().process_frame
+		await _wait(1.0)
+		# And in the menus: the question as a page.
+		SteamLink._on_lobby_invite(friend, LobbyCode.stand_in_lobby(friend), SteamLink.APP_ID)
+		await _wait(0.6)
+		await _shot("invite-menus")
+		_boot().stack().pop()
 
 	## Seat 1 as a knight (M16): "Sir xX_Aldric_Xx", Lucky Peasant, Walnut earned and new, Woodland
 	## at 12/25; and a second profile for the pickers.

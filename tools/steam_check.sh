@@ -112,7 +112,9 @@ echo
 rtt=$(python3 -c "print(2 * $DELAY)")
 echo "== 3. a room over Steam (the stand-in): ${rtt} ms rtt, ${JITTER} ms jitter, ${LOSS}% loss"
 TAG=""
-run "$ROOT" host --fake-steam=31:Hal; hal=$PID
+# Hal's menus run the attract joust, a closed session, as a player's do: the room must still name
+# him by Steam (v0.23.0 found it did not, in a picture).
+run "$ROOT" host --fake-steam=31:Hal --attract=on; hal=$PID
 sleep 3
 run "$ROOT" ann --fake-steam=32:Ann; ann=$PID
 run "$ROOT" mal --fake-steam=33:Mal; mal=$PID

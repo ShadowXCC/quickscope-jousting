@@ -70,6 +70,9 @@ func _rows_for_room() -> void:
 	add_heading(Lines.line("room", "your_riders"))
 	for slot in range(sim.local_players):
 		add_row(_seat_spinner(slot))
+	# --- On Steam (M23): the code and the invites, near the top, where they are looked for ---
+	if not room.local and NetClock.is_steam():
+		_steam_rows()
 	# --- The chairs ---
 	add_heading(Lines.line("room", "the_chairs"))
 	for target: int in SeatTable.TARGETS:
@@ -121,9 +124,7 @@ func _rows_for_room() -> void:
 		_rule_rows()
 	else:
 		add_text(sim.rules.describe(), &"Strong")
-	if not room.local and NetClock.is_steam():
-		_steam_rows()
-	elif room.hosting and not room.local:
+	if room.hosting and not room.local and not NetClock.is_steam():
 		add_heading(Lines.line("room", "lan"))
 		for line in RulesPage.lan_addresses():
 			add_text("%s : %d" % [line, NetClock.session_port()], &"Strong")
@@ -368,6 +369,9 @@ func _refresh_status() -> void:
 		text = Lines.line("room", "countdown") % ceili(left)
 	elif room.phase == Room.Phase.OPEN:
 		text = "%s · %d/%d" % [sim.rules.describe(), room.people(), room.chairs()]
+		# A Steam room's code stays in sight (M23): it is what the room is shared by.
+		if not room.local and NetClock.is_steam() and SteamLink.lobby_code() != "":
+			text += " · %s" % SteamLink.lobby_code()
 	if _status.text != text:
 		_status.text = text
 

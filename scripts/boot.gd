@@ -1086,7 +1086,7 @@ func _host(closed := false) -> void:
 	_busy = true
 	_set_status("hosting %s%s…" % ["practice " if _practice else "",
 		"closed" if closed else "on port %d" % _port])
-	_hand_over_devices()
+	_hand_over_devices(closed)
 	NetClock.requested_ready = _auto_ready
 	NetClock.request_host(_port, ROOM_PEERS if _in_room else 4, build_transport(), _practice, _rules, closed)
 	if closed:
@@ -1110,7 +1110,10 @@ func _join(address: String) -> void:
 
 ## Hand the device claims to the arena. See
 ## [member NetClock.requested_devices].
-func _hand_over_devices() -> void:
+## [param closed]: the session about to start takes no peers (a Duel, the couch, practice), which
+## decides whose names its players go by (M23). Passed in, not read off NetClock: NetClock still
+## holds the session before this one - the menus' attract joust, which is always closed.
+func _hand_over_devices(closed := false) -> void:
 	NetClock.requested_devices = _devices
 	NetClock.requested_render_scale = _render_scale
 	NetClock.requested_volume = _volume
@@ -1136,7 +1139,7 @@ func _hand_over_devices() -> void:
 			# Online, the first player is who Steam says they are (M23): the Steam name with the
 			# profile's honorific and title, "Ser ShadowXCC · The Unhorsed". A second player at
 			# this machine has no Steam account of their own, and keeps their profile's name.
-			if slot == 0 and _online_names():
+			if slot == 0 and _online_names(closed):
 				var honorific := _store.seated(seat).honorific
 				named = "%s %s" % [honorific, SteamLink.persona] if honorific != "" else SteamLink.persona
 		names.append(named)
@@ -1161,9 +1164,8 @@ func _hand_over_devices() -> void:
 ## Whether this session's names are Steam's (M23): Steam is up, and the session is Open Field's -
 ## online, with people from elsewhere. A Duel, the couch, a tourney or the Long Road is about the
 ## profiles, and keeps their names.
-func _online_names() -> bool:
-	return SteamLink.up and NetClock.requested_mode in ["host", "join", ""] \
-		and not NetClock.requested_closed and not _practice
+func _online_names(closed: bool) -> bool:
+	return SteamLink.up and NetClock.requested_mode in ["host", "join", ""] and not closed and not _practice
 
 
 ## What this machine's players will wear this session.
