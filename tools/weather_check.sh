@@ -56,7 +56,7 @@ mode() { # name, windowed (0/1), timeout
 	local name="$1" windowed="$2" limit="$3"
 	local how=(--headless)
 	[[ "$windowed" == "1" ]] && how=(--resolution "$RES" --position 40,40)
-	timeout "$limit" "$GODOT" "${how[@]}" "$SCENE" -- "--mode=$name" "--only=$ONLY" --no-discord \
+	timeout "$limit" "$GODOT" "${how[@]}" "$SCENE" -- "--mode=$name" "--only=$ONLY" --no-discord --no-steam \
 		>"$OUT/$name.log" 2>&1
 	grep -E "^WEATHER (torches|near|fire|thunder|transition|atmospheres|read|FAIL)" "$OUT/$name.log" \
 		| sed 's/^WEATHER /   /'
@@ -136,7 +136,7 @@ else
 	echo
 	echo "-- 5. killcam: a storm at night ridden to a kill; the replay's flashes are its own --"
 	timeout 150 "$GODOT" --resolution "$RES" --position 40,40 res://tools/screenshot.tscn -- \
-		"--out=$OUT/killcam" --wins=1 --bot=knight --timeout=120 --no-discord --weather=storm \
+		"--out=$OUT/killcam" --wins=1 --bot=knight --timeout=120 --no-discord --no-steam --weather=storm \
 		--time=night --world-seed=31 --weather-probe >"$OUT/killcam.log" 2>&1
 	probe="$(grep -m1 "^WEATHER probe" "$OUT/killcam.log" | sed 's/^WEATHER probe //')"
 	note "${probe:-no probe}"

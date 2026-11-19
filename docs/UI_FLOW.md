@@ -250,14 +250,41 @@ their title (M16) - and a small version string in another.
   from a match still focuses the last pick (`MenuMemory`).
   - **From M26** the page opens on CASUAL JOUST, once it goes somewhere (planned at v0.22.2).
     The GRAND TOURNEY sits third, after the two jousts.
-- **Open Field over Steam (M23, planned at v0.22.2):**
-  - **Host:** an **INVITE A FRIEND** button opens Steam's friend list, and the page shows the
-    room's **lobby code**. LAN and direct IP are unchanged.
-  - **Join:** a **lobby code** field above the address. A Steam invite accepted from Steam lands
-    on Connecting directly.
-  - **Without Steam running**, both buttons are greyed out with "Steam is not running." and
-    everything else works.
-  - **Names** in rooms become Steam names with the profile's title, when Steam is up.
+- **Open Field over Steam (M23, planned at v0.22.2, built at v0.23.0):**
+  - **Host:** an **Over: STEAM / LAN & IP** row (settled at Start M23: a room rides one carrier,
+    since a session takes one). Steam is the default and is remembered; the port and the
+    addresses hide while Steam is picked. Without Steam the row offers LAN & IP only, with
+    "Steam is not running." under it.
+  - **The room** (§4.9) of a Steam room shows, to everybody in it, an **On Steam** heading with the
+    **lobby code** ("Lobby code  K7QM-2XA9", "Opening the lobby…" for the moment Steam takes),
+    **INVITE A FRIEND** and, where Steam's overlay is drawing, **STEAM OVERLAY** (settled at Start
+    M23: both). The LAN addresses go.
+  - **The code** is the Steam lobby's id in eight characters, two fours, with a check character
+    that catches a typo ("That code has a typo."). Anyone with it may come in (settled at Start
+    M23); friends also by Steam's Join Game.
+  - **INVITE A FRIEND** opens **Invite a Friend**: online Steam friends, those in app 480 first
+    ("· playing"), one press each to send an invite ("Invited %s."), or "No friends online."
+  - **Join:** **Lobby code** and **JOIN BY CODE** above the LAN list. A Steam room heard on the
+    LAN is listed as before, says its code, and is joined through Steam.
+  - **Without Steam**, the code field and its button are greyed with "Steam is not running."
+    and everything else works.
+  - **An invite** (settled at Start M23: asked first):
+    - **In the menus:** a page, "An Invite": "%s invites you." with **NOT NOW** and **JOIN**.
+    - **During a match:** a toast at the top, "%s invites you · Pause to answer", and **JOIN %s**
+      at the top of the pause menu. JOIN asks "Leave to Join?" ("Leave this match to join %s?",
+      **STAY** / **JOIN**). Over the room or the results, where the pause menu cannot open, the
+      question comes at once.
+    - **Leaving** goes by the match's own way out: WITHDRAW for a tourney, SAVE & QUIT for the Long
+      Road, Leave otherwise, and the join starts as soon as the menus are back.
+    - **Accepted in Steam's own UI** (or Join Game): from the menus, straight to Connecting; during
+      a match, the pause menu opens with the question.
+  - **Connecting** names a Steam room by its code: "Riding to the room K7QM-2XA9…".
+  - **Names:** online (Open Field), seat 1 is the Steam name with the profile's honorific and
+    title, "Ser ShadowXCC · The Unhorsed". A second player at the machine keeps their profile's
+    name. Duel, the couch, the tourney and the Long Road keep the profiles' names.
+  - **Kick** bars by Steam account in a Steam room, so restarting the game no longer gets round it.
+  - **On a Deck** (settled at Start M23), A on a text field asks Steam for its keyboard; when Steam
+    will not show one, the game's own opens, as everywhere else.
 
 **Same Couch:**
 - **M14:** a *Squire up* page claims devices: whoever is driving the menus holds slot 0 (the
@@ -947,7 +974,7 @@ As built at M14, and changed at M15 where it says:
 | **New at M20:** `tools/tourney_check.sh`, `tools/tourney_shots.sh` | M20's done-when, eleven sections: a code draws the same field, venue and plan in two processes; the ramp never falls over 1,000 draws a grade; rolled matches within 3 points of the table over 10,000; a piloted storm tourney of 4 to its end on one ground (one world computed, the rest eased), every match on its plan, two storms with two bolt timetables, a save after every match, the final louder; RESUME after a SIGKILL at the same digest; WITHDRAW and the same match again from round 1; YIELD's placing in the record; a couch pair seated in a split duel, and a whole couch tourney ridden by bots in the people's own chairs (`--tourney-autoride`) where each record holds exactly the matches its lineups seated it in; no crowd in a Duel, louder as it matters, the same on host and joiner; the art and the crowd's voice byte for byte; windowed, the 500 m read at the day's four new hours. `tools/tourney_shots.sh` rides a real tourney in a window and shoots the tile, the setup tabs, the draw, a Reckoning, each bracket animating and scouted, your road, the ceremony, the spoils, the brackets at 4, 8 and 32 (zoomed and whole) and the shelf (27 pictures). `menu_check` expects no crowd in the Duel and the Yard; `menu_kit_test` still holds a joke for the tourney's lock, which no tile shows any more. `perf_check` and `deck_check` gain a tourney-final crowd arm |
 | **New at M21:** `tools/road_check.sh`, `tools/road_shots.sh` | M21's done-when, ten sections: the road folk regenerate byte for byte; a road code rolls the same road in two processes; the ramp in its grade over 1,000 roads; the road clear of the stands, the lands drifting, the seasons under the ceiling; a piloted stretch setting off wounded, its condition carried round to round and joust to joust; a fall back to the town's checkpoint and the same road ahead, then the end; RESUME after a SIGKILL; a couch pair swapping seats at a town; a second player taking a knight's seat; and, windowed, the 500 m read at every joust hour in every season and its weathers. `road_shots` rides a real road and shoots the tile, setup, map, a joust, the Reckoning, the ride, the four seasons, a gate and its town, the capital and its ceremony, a stop, a loss, a fall and the epitaph (33 pictures). `menu_check` walks the tile, the setup, the map and SAVE & QUIT; `menu_kit_test` keeps a joke for STORY's lock and drops the Long Road's. `perf_check` and `deck_check` gain a road arm at the capital |
 | **New at M22:** `tools/purse_check.sh`, `tools/purse_shots.sh` | M22's done-when, seven sections: the house's edge in every game over 10,000 plays, the coin fair and a last life refused; one code's shops, events, dens, perks and spoils the same in two processes; the gear and the purse as arithmetic (`tests/sim/gear_test.gd`, `purse_test.gd`, the killcam's remount marking included); every piece of gear in the live sim (`tests/net/purse_check.tscn`); a piloted stretch where a knight joins, a den deals, a wager is ridden, a gate's boss carries a perk, its spoils are taken and a second player takes the seat at the town; the unlocks read back by a fresh process, `progression.json` still version 5; and the Marksman's and the Pilgrim's kits. `purse_shots` shoots the kit row, the map, the pack, the smith, the stable, a merchant, the inn, all nine cards and a result, each game set, playing and landed, the dealer's refusal, a boss's spoils and the end (37 pictures). Unattended road runs ride past the new stops unless a harness says otherwise, so `road_check` measures what it did |
-| **Planned for M23:** `tools/steam_check.sh` | A stand-in Steam transport (ENet on loopback, SteamIDs for addresses) carries `migration_check`'s runs; with the extension missing or Steam not running, Open Field hosts and joins on ENet. Real Steam, PC against the Deck on a second account, by hand |
+| **New at M23:** `tools/steam_check.sh`, `tools/steam_live_check.sh` | Six sections: GodotSteam pinned, loading headless and binding every name the game calls, under glibc 2.28; the lobby code and the seams (gdUnit, `tests/online`); a room over the stand-in Steam at 80 ms / 5% through the real menus - Steam on the Host page, the code on the room page and the beacon, a join from the LAN list by code, Steam names, a forged token seated as a newcomer, a kick barred by account; `--no-steam` hosting and joining on ENet with the code greyed; the same with no GodotSteam at all; and `migration_check` over the stand-in (`CARRIER=steam`). `steam_live_check.sh` (only when asked) starts real Steam: a real lobby and code, and the 480 Web API proof. Real Steam, PC against the Deck on a second account, by hand. Windowed checks pass `--no-steam` beside `--no-discord`, and a harness scene never starts Steam |
 | **Planned for M24:** `tools/dedicated_check.sh` | Two clients on a server with nobody in a chair at 80 ms / 5%: one results digest on all three, reconnect by ticket, forfeit, a knight in casual, void on a killed server, a forged ticket refused, no succession order, a `DOCKER=1` arm. Every `tests/net` check A/B against v0.23.0 |
 | **Planned for M26:** `tools/queue_check.sh` | On Docker Compose with a local stand-in for Container Instances: queue, accept and decline, ride, the result posted, ratings matching a reference, a rematch, a local match interrupted; `menu_check` walks the new tiles and pages, and `menu_shots.sh` shoots them **to be looked at** |
 | **Planned for M27:** `tools/grand_check.sh` | The unready kicked, a private code joined, people seeded apart over 1,000 draws, a dropout's place taken by a knight, one bracket digest on every spectator, placings posted |

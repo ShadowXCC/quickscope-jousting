@@ -46,7 +46,7 @@ code_for() { report "--code=$1" | grep -m1 "^ROAD code=" | cut -d= -f2; }
 ride() {
 	local name="$1" limit="$2" store="$3"; shift 3
 	PORT=$((PORT + 1))
-	timeout "$limit" "$GODOT" --headless -- --ready --audio-log --world-log --no-discord --mute \
+	timeout "$limit" "$GODOT" --headless -- --ready --audio-log --world-log --no-discord --no-steam --mute \
 		"--port=$PORT" "--stats-path=$OUT/$store.json" "--settings-path=$OUT/settings.json" "$@" \
 		>"$OUT/$name.log" 2>&1
 }
@@ -241,7 +241,7 @@ if skipped resume; then
 else
 	echo "-- resume: a run killed mid-joust carries on at the same stop --"
 	PORT=$((PORT + 1))
-	"$GODOT" --headless -- --ready --audio-log --no-discord --mute "--port=$PORT" \
+	"$GODOT" --headless -- --ready --audio-log --no-discord --no-steam --mute "--port=$PORT" \
 		"--stats-path=$OUT/resume.json" "--settings-path=$OUT/settings.json" "--road=$CODE" \
 		--road-pilot=knight >"$OUT/resume-a.log" 2>&1 &
 	pid=$!
@@ -309,7 +309,7 @@ if skipped read; then
 else
 	echo "-- read: a rider at 500 m at every joust hour in every season and weather (windowed) --"
 	timeout 3600 "$GODOT" --resolution "$RES" --position 40,40 res://tests/world/weather_check.tscn -- \
-		--mode=road --no-discord >"$OUT/read.log" 2>&1
+		--mode=road --no-discord --no-steam >"$OUT/read.log" 2>&1
 	grep -E "^WEATHER (read road|FAIL)" "$OUT/read.log" | sed 's/^WEATHER /   /'
 	grep -q "^WEATHER done" "$OUT/read.log" || bad "the read did not finish; see $OUT/read.log"
 	# A script error ends the read early and still says done: the count is what says it measured.

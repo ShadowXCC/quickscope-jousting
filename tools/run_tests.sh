@@ -57,7 +57,7 @@ step "gdUnit4: pure logic"
 # the simulation directly - which is exactly how a trigger that could never
 # report a press shipped for eleven milestones.
 $GODOT --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
-	-a res://tests/sim -a res://tests/client --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
+	-a res://tests/sim -a res://tests/client -a res://tests/online --ignoreHeadlessMode -rd res://reports 2>&1 | tail -6 | grep -E "Executed test cases|Exit code"
 [[ ${PIPESTATUS[0]} -eq 0 ]] || failed+=("gdUnit4")
 
 step "Pause check: a solo match stops, an online one does not, the hands come off"

@@ -28,6 +28,9 @@ var menu_device := {"kind": InputDevice.Kind.KEYBOARD, "pad": -1}
 var couch_devices: Array = []
 ## The devices the last match was launched with, for a roster rebuilt on the way back.
 var last_devices: Array = []
+## A ride to start as soon as the menus are back (M23): a Steam invite taken during a match left
+## it - by Withdraw, Save & Quit or Leave, as the match's own way out - to join from here.
+var pending_launch := {}
 ## The command line's own session (--host, --join, --solo) has been started once already, so
 ## coming back from it lands in the menus rather than starting it again.
 var auto_done := false

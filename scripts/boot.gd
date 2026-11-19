@@ -25,7 +25,13 @@ class_name Boot
 ##
 ##   --host                  listen
 ##   --solo                  listen, and fill the other lane with a target
-##   --join=ADDRESS          dial a host, default 127.0.0.1
+##   --join=ADDRESS          dial a host, default 127.0.0.1; a SteamID with --carrier=steam
+##   --carrier=steam|enet    what --host and --join ride over (M23): Steam, or ENet (the default)
+##   --code=CODE             join an Open Field room over Steam by its lobby code (M23)
+##   --no-steam              Steam off for the run (read by the SteamLink autoload, M23)
+##   --steam                 Steam on even headless (tools/steam_live_check.sh)
+##   --fake-steam=N[:NAME]   harness: a stand-in Steam, account N, carried over ENet on loopback
+##   --steam-log             print what Steam is asked and answers
 ##   --port=N                default 47910
 ##   --delay=MS              one-way debug link delay, each end
 ##   --jitter=MS             extra random delay, 0..MS
@@ -210,6 +216,9 @@ var _render_named := false
 
 var _port := NetTransport.DEFAULT_PORT
 var _join_address := "127.0.0.1"
+## What --host and --join ride over (M23): "steam", or "" for ENet. The menus' intent carries its
+## own.
+var _carrier := ""
 var _delay_ms := 0.0
 var _jitter_ms := 0.0
 var _loss_pct := 0.0
@@ -464,11 +473,58 @@ func _build_menus() -> void:
 		_menu_root.add_child(_intro)
 		_intro.finished.connect(func() -> void: _main.focus_last())
 	MenuMemory.intro_played = true
+	# Steam (M23): an invite or Join Game taken while the menus are up joins at once, and one taken
+	# during a match left it to come here with the join in hand. A game Steam launched to join a
+	# lobby (+connect_lobby) goes there first thing.
+	if not SteamLink.join_asked.is_connected(_on_steam_join_asked):
+		SteamLink.join_asked.connect(_on_steam_join_asked)
+		SteamLink.invited.connect(_on_steam_invited)
+	if not MenuMemory.pending_launch.is_empty():
+		var intent := MenuMemory.pending_launch
+		MenuMemory.pending_launch = {}
+		launch.call_deferred(intent)
+	elif SteamLink.launch_lobby != 0:
+		var lobby := SteamLink.launch_lobby
+		SteamLink.launch_lobby = 0
+		_on_steam_join_asked.call_deferred(lobby)
 	# A second player took a town's seat (M21): the arena again, with both devices, straight away.
 	if RoadDirector.relaunch != null:
 		var run := RoadDirector.relaunch
 		RoadDirector.relaunch = null
 		(func() -> void: MenuPages.start_road(run, MenuMemory.last_devices)).call_deferred()
+
+
+## The player took a Steam invite or pressed Join Game in Steam (M23): from the menus that is the
+## whole decision, so straight to Connecting.
+func _on_steam_join_asked(lobby: int) -> void:
+	if _stack == null or _busy or not is_inside_tree():
+		return
+	SteamLink.pending_invite = {}
+	launch(steam_join_intent(lobby))
+
+
+## An invite arrived while the menus are up: asked first (decided at Start M23).
+func _on_steam_invited(from_id: int, lobby: int) -> void:
+	if _stack == null or _busy or not is_inside_tree():
+		return
+	var confirm := ConfirmPage.new()
+	confirm.title = Lines.title("invite")
+	confirm.crumbs = PackedStringArray(["Steam", "Invite"])
+	confirm.detail = Lines.line("steam", "invites_you") % SteamLink.name_of(from_id)
+	confirm.yes_text = Lines.line("steam", "join", "Join")
+	confirm.no_text = Lines.line("steam", "not_now", "Not now")
+	confirm.confirmed.connect(func() -> void:
+		confirm.closed.emit()
+		SteamLink.pending_invite = {}
+		launch(steam_join_intent(lobby)))
+	_stack.push(confirm)
+
+
+## The intent that joins a Steam lobby's room, with whoever is at this machine.
+static func steam_join_intent(lobby: int) -> Dictionary:
+	return {"mode": "join", "carrier": "steam", "address": "lobby:%d" % lobby, "room": true,
+		"devices": MenuMemory.last_devices if not MenuMemory.last_devices.is_empty() \
+			else [MenuMemory.menu_device]}
 
 
 ## Open the page called `key` over whatever is up. Public for the pages, the
@@ -548,6 +604,7 @@ func launch(intent: Dictionary) -> void:
 		_rules = intent.rules as MatchRules
 	_practice = bool(intent.get("practice", false))
 	_in_room = bool(intent.get("room", false))
+	_carrier = String(intent.get("carrier", ""))
 	_lan = bool(intent.get("lan", true))
 	NetClock.requested_mode = String(intent.get("mode", ""))
 	NetClock.requested_fill = bool(intent.get("fill", false))
@@ -556,7 +613,8 @@ func launch(intent: Dictionary) -> void:
 		_settings.flush()
 	print("[menu] launch %s" % JSON.stringify({"mode": intent.get("mode", ""),
 		"rules": _rules.describe(), "devices": _devices.size(),
-		"closed": intent.get("closed", false), "address": intent.get("address", "")}))
+		"closed": intent.get("closed", false), "address": intent.get("address", ""),
+		"carrier": intent.get("carrier", "enet")}))
 	# The airhorn, given a moment before the scene - and the mixer - go.
 	if _mixer != null:
 		await get_tree().create_timer(LAUNCH_HOLD_SEC).timeout
@@ -679,6 +737,12 @@ func _parse_args() -> String:
 		elif arg.begins_with("--join="):
 			auto = "join"
 			_join_address = arg.split("=", true, 1)[1]
+		elif arg.begins_with("--carrier="):
+			_carrier = "steam" if arg.split("=", true, 1)[1] == "steam" else ""
+		elif arg.begins_with("--code="):
+			auto = "join"
+			_carrier = "steam"
+			_join_address = "lobby:%d" % LobbyCode.decode(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--port="):
 			_port = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--delay="):
@@ -992,10 +1056,11 @@ func _set_pads(list: String) -> void:
 ## debug wrapper goes in front of it. Both ends have to be started the same way;
 ## each contributes its own one-way delay to the round trip.
 func build_transport() -> NetTransport:
-	var enet := ENetTransport.new()
+	# Steam when the session asked for it (M23): the menus' carrier, or --carrier and --code.
+	var base: NetTransport = SteamTransport.make() if _carrier == "steam" else ENetTransport.new()
 	if _delay_ms <= 0.0 and _jitter_ms <= 0.0 and _loss_pct <= 0.0:
-		return enet
-	return DebugLatencyTransport.wrapping(enet, _delay_ms, _jitter_ms, _loss_pct, _seed)
+		return base
+	return DebugLatencyTransport.wrapping(base, _delay_ms, _jitter_ms, _loss_pct, _seed)
 
 
 ## Seat 1's knight on the main menu's badge: "Sir Aldric" over "Prestige Squire" (M16).
@@ -1035,7 +1100,7 @@ func _join(address: String) -> void:
 	if _busy:
 		return
 	_busy = true
-	_set_status("joining %s:%d…" % [address, _port])
+	_set_status("joining %s…" % (address if _carrier == "steam" else "%s:%d" % [address, _port]))
 	_hand_over_devices()
 	NetClock.requested_ready = _auto_ready
 	NetClock.request_join(address, _port, build_transport())
@@ -1068,6 +1133,12 @@ func _hand_over_devices() -> void:
 		if named == "" and _store != null:
 			named = _store.display_name(seat)
 			title = TitleBook.text(_store.title_of(seat))
+			# Online, the first player is who Steam says they are (M23): the Steam name with the
+			# profile's honorific and title, "Ser ShadowXCC · The Unhorsed". A second player at
+			# this machine has no Steam account of their own, and keeps their profile's name.
+			if slot == 0 and _online_names():
+				var honorific := _store.seated(seat).honorific
+				named = "%s %s" % [honorific, SteamLink.persona] if honorific != "" else SteamLink.persona
 		names.append(named)
 		titles.append(title)
 		if _store != null:
@@ -1085,6 +1156,14 @@ func _hand_over_devices() -> void:
 	if not _token.is_empty():
 		NetClock.player_token = _token
 	NetClock.migration_enabled = _migrate
+
+
+## Whether this session's names are Steam's (M23): Steam is up, and the session is Open Field's -
+## online, with people from elsewhere. A Duel, the couch, a tourney or the Long Road is about the
+## profiles, and keeps their names.
+func _online_names() -> bool:
+	return SteamLink.up and NetClock.requested_mode in ["host", "join", ""] \
+		and not NetClock.requested_closed and not _practice
 
 
 ## What this machine's players will wear this session.

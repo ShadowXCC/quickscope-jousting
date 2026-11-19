@@ -1,5 +1,43 @@
 # Changes
 
+## 0.23.0 - M23: Open Field over Steam (2026-11-18)
+
+Open Field can ride over Steam: invite a friend or share a code, and Steam's relay carries the
+match, with no port forwarding. LAN and direct IP work as before. Settled in eight questions over
+two rounds.
+
+**New**
+- **Host a Joust: Over STEAM / LAN & IP.** Steam by default where it runs, and remembered.
+- **A Steam room shows its lobby code**, eight characters like `K7QM-2XA9`, to everyone in it.
+  Anyone with the code can join; friends can also use Steam's Join Game.
+- **INVITE A FRIEND**: your online Steam friends, one press each. **STEAM OVERLAY** too, where
+  Steam's overlay is up.
+- **Join a Joust: Lobby code** and **JOIN BY CODE**. A typo is caught before anything dials. Steam
+  rooms on the LAN list join through Steam.
+- **Invites during a match**: a toast, then JOIN on the pause menu. It asks before leaving, and
+  leaves by the match's own way out, so a tourney or Long Road run is kept.
+- **Steam names online**: "Ser ShadowXCC · The Unhorsed". A second player at the machine, and every
+  offline mode, keep the profile's name.
+- **Kick bars a Steam account**, so a restart no longer gets round it.
+- **Host migration over Steam**: survivors dial the new host by SteamID, so it works behind NAT.
+- **On a Deck**, text fields open Steam's keyboard, or the game's own if Steam won't.
+
+**Fixed along the way**
+- Over Steam, a returning player's token is held to their account, so nobody can claim another
+  player's chair after a migration, or their place in the room.
+
+**Without Steam** (not running, or GodotSteam not installed), Steam's controls are greyed with
+"Steam is not running." and everything else works.
+
+**For developers**
+- GodotSteam 4.24 is fetched by `tools/setup_steam.sh` into the gitignored `addons/godotsteam/`.
+  App ID 480 (Spacewar) for now: Steam shows players as "playing Spacewar".
+- `tools/steam_check.sh` is the done-when. `tools/steam_live_check.sh` runs real Steam and the 480
+  ticket proof, only when asked.
+- Harness scenes and headless runs never start Steam; windowed checks pass `--no-steam`.
+- New flags: `--carrier=steam`, `--code=CODE`, `--no-steam`, `--steam`, `--fake-steam=N[:NAME]`,
+  `--steam-log`.
+
 ## 0.22.2 - M23-M28 planned: online play (2026-11-18)
 
 A design session, not a build. No code changed. What changed is the plan:

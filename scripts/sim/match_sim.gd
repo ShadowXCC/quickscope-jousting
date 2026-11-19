@@ -792,6 +792,10 @@ func _rpc_request_assignment(wanted: int = 1, token: String = "", migrate_port: 
 	if not NetClock.is_server:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
+	# [b]Over Steam a token belongs to the account that first claimed it (M23).[/b] Another
+	# account presenting it - after a migration, to take somebody else's horse - is seated as a
+	# newcomer under a token of its own instead. See HostMigration.claim.
+	token = migration.claim(token, peer_id)
 	# Noted before the seating, so a chair claimed below is stamped with the
 	# token that claimed it.
 	migration.note_peer(peer_id, token, migrate_port)

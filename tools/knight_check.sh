@@ -40,7 +40,7 @@ skipped() { [[ " $SKIP " == *" $1 "* ]]; }
 run() {
 	local name="$1"; shift
 	timeout "${RUN_TIMEOUT:-300}" "$GODOT" --headless res://tests/menu/knight_check.tscn -- \
-		--no-discord --mute --attract=off --no-intro "$@" >"$OUT/$name.log" 2>&1
+		--no-discord --no-steam --mute --attract=off --no-intro "$@" >"$OUT/$name.log" 2>&1
 	local rc=$?
 	grep -E "^MENU (ok|FAIL)" "$OUT/$name.log" | sed 's/^MENU /   /'
 	checks=$((checks + $(grep -cE "^MENU (ok|FAIL)" "$OUT/$name.log")))

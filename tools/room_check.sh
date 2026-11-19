@@ -33,7 +33,7 @@ OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
 
 common=("--port=$PORT" "--delay=$DELAY" "--jitter=$JITTER" "--loss=$LOSS" "--seed=$SEED"
-	"--timeout=$TIMEOUT" "--team=$TEAM" "--wins=$WINS" "--no-discord" "--mute")
+	"--timeout=$TIMEOUT" "--team=$TEAM" "--wins=$WINS" "--no-discord" "--no-steam" "--mute")
 rtt=$(python3 -c "print(2 * $DELAY)")
 echo "== room check: ${rtt} ms rtt (${DELAY} ms each way), ${JITTER} ms jitter, ${LOSS}% loss"
 echo "   rules: ${TEAM}v${TEAM}, first to $WINS; logs in $OUT"

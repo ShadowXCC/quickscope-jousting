@@ -198,14 +198,28 @@ func _field_input(event: InputEvent, field: LineEdit) -> void:
 	if pad == null or not pad.pressed or pad.button_index != JOY_BUTTON_A:
 		return
 	field.accept_event()
+	open_keyboard(String(field.accessibility_name), field.text,
+		field.max_length if field.max_length > 0 else 64, String(field.get_meta(&"keys", "full")),
+		func(t: String) -> void:
+			if is_instance_valid(field):
+				field.text = t
+				field.text_changed.emit(t))
+
+
+## An on-screen keyboard for [param text], handing the result to [param done].
+##
+## [b]Steam's on a Deck, else the game's own (decided at Start M23).[/b] Steam's is what a Deck
+## player knows, and only Steam can say whether it will show one (Game Mode, Steam running) - so it
+## is asked first, and the M14 [KeyboardPage] opens whenever it says no.
+func open_keyboard(heading: String, text: String, max_length: int, keys: String, done: Callable) -> void:
+	if SteamLink.deck_keyboard(heading, text, max_length, done):
+		return
 	var keyboard := KeyboardPage.new()
-	keyboard.title = String(field.accessibility_name)
-	keyboard.text = field.text
-	keyboard.max_length = field.max_length if field.max_length > 0 else 64
-	keyboard.keys = String(field.get_meta(&"keys", "full"))
-	keyboard.done.connect(func(t: String) -> void:
-		field.text = t
-		field.text_changed.emit(t))
+	keyboard.title = heading
+	keyboard.text = text
+	keyboard.max_length = max_length
+	keyboard.keys = keys
+	keyboard.done.connect(done)
 	open_over(keyboard)
 
 

@@ -306,7 +306,7 @@ json.dump({"version": 2, "next_id": 3, "seats": ["p1", "p2"], "profiles": [
     open(sys.argv[1], "w"))
 PY
 	cp "$OUT/fp.json" "$OUT/fp.original.json"
-	timeout 300 "$GODOT" --headless res://tests/menu/knight_check.tscn -- --no-discord --mute \
+	timeout 300 "$GODOT" --headless res://tests/menu/knight_check.tscn -- --no-discord --no-steam --mute \
 		--attract=off --no-intro --mode=field "--settings-path=$OUT/fs.json" "--stats-path=$OUT/fp.json" \
 		>"$OUT/menus.log" 2>&1
 	rc=$?
@@ -326,7 +326,7 @@ if skipped banner || [[ "${WINDOWED:-1}" != "1" ]]; then
 else
 	echo "-- banner: the boldest device still reads at 500 m, in all 16 --"
 	timeout 900 "$GODOT" --resolution "${RES:-1280x800}" --position 40,40 res://tests/world/weather_check.tscn \
-		-- --mode=device --no-discord >"$OUT/banner.log" 2>&1
+		-- --mode=device --no-discord --no-steam >"$OUT/banner.log" 2>&1
 	grep -E "^WEATHER (device|FAIL)" "$OUT/banner.log" | sed 's/^WEATHER /   /'
 	grep -q "^WEATHER done" "$OUT/banner.log" || bad "the banner read did not finish; see $OUT/banner.log"
 	p="$(grep -m1 "^WEATHER problems=" "$OUT/banner.log" | cut -d= -f2)"

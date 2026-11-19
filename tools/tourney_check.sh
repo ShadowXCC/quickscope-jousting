@@ -45,7 +45,7 @@ code_for() { report "--code=$1" | grep -m1 "^TOURNEY code=" | cut -d= -f2; }
 ride() {
 	local name="$1" limit="$2"; shift 2
 	PORT=$((PORT + 1))
-	timeout "$limit" "$GODOT" --headless -- --ready --audio-log --world-log --no-discord --mute \
+	timeout "$limit" "$GODOT" --headless -- --ready --audio-log --world-log --no-discord --no-steam --mute \
 		"--port=$PORT" "--stats-path=$OUT/$name.json" "--settings-path=$OUT/settings.json" "$@" \
 		>"$OUT/$name.log" 2>&1
 }
@@ -157,7 +157,7 @@ else
 	echo "-- resume: killed after a save, carried on at the same digest --"
 	BIG="$(code_for 8,fair,1,77001)"
 	PORT=$((PORT + 1))
-	timeout 700 "$GODOT" --headless -- --ready --audio-log --no-discord --mute "--tourney=$BIG" "--port=$PORT" \
+	timeout 700 "$GODOT" --headless -- --ready --audio-log --no-discord --no-steam --mute "--tourney=$BIG" "--port=$PORT" \
 		--tourney-pilot=champion "--stats-path=$OUT/resume.json" "--settings-path=$OUT/settings.json" \
 		>"$OUT/resume-1.log" 2>&1 &
 	pid=$!
@@ -281,7 +281,7 @@ else
 	for crowd in none gallery tourney final; do
 		PORT=$((PORT + 1))
 		timeout 20 "$GODOT" --headless -- --solo "--port=$PORT" "--crowd=$crowd" --bot=knight \
-			--world-seed=5 --audio-log --mute --no-discord >"$OUT/crowd-$crowd.log" 2>&1
+			--world-seed=5 --audio-log --mute --no-discord --no-steam >"$OUT/crowd-$crowd.log" 2>&1
 		stands="$(grep -m1 "^\[crowd\] stands" "$OUT/crowd-$crowd.log")"
 		loop="$(grep -m1 "^CUE crowd loop" "$OUT/crowd-$crowd.log" | grep -oE "[-0-9.]+dB" | tr -d dB)"
 		note "$crowd: ${stands#\[crowd\] } · murmur ${loop:-silent}"
@@ -296,10 +296,10 @@ else
 	done
 	# Both peers: the joiner is told the crowd with the rules.
 	timeout 25 "$GODOT" --headless -- --host "--port=$((PORT + 2))" --crowd=final --bot=knight --ready \
-		--audio-log --mute --no-discord --token=host >"$OUT/crowd-host.log" 2>&1 &
+		--audio-log --mute --no-discord --no-steam --token=host >"$OUT/crowd-host.log" 2>&1 &
 	sleep 3
 	timeout 20 "$GODOT" --headless -- "--join=127.0.0.1" "--port=$((PORT + 2))" --ready --audio-log \
-		--mute --no-discord --token=join >"$OUT/crowd-join.log" 2>&1
+		--mute --no-discord --no-steam --token=join >"$OUT/crowd-join.log" 2>&1
 	wait
 	h="$(grep "^\[crowd\] stands" "$OUT/crowd-host.log" | tail -1)"
 	j="$(grep "^\[crowd\] stands" "$OUT/crowd-join.log" | tail -1)"
@@ -334,7 +334,7 @@ if skipped hours || [[ "${WINDOWED:-1}" != "1" ]]; then
 else
 	echo "-- hours: a rider reads at 500 m at every hour the day passes through --"
 	timeout 900 "$GODOT" --resolution "${RES:-1280x800}" --position 40,40 res://tests/world/weather_check.tscn \
-		-- --mode=hours --no-discord >"$OUT/hours.log" 2>&1
+		-- --mode=hours --no-discord --no-steam >"$OUT/hours.log" 2>&1
 	grep -E "^WEATHER (read worst|FAIL)" "$OUT/hours.log" | sed 's/^WEATHER /   /'
 	grep -q "^WEATHER done" "$OUT/hours.log" || bad "the read did not finish; see $OUT/hours.log"
 	p="$(grep -m1 "^WEATHER problems=" "$OUT/hours.log" | cut -d= -f2)"

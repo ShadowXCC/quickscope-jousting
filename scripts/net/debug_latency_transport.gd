@@ -83,6 +83,18 @@ func address_of(peer_id: int) -> String:
 	return inner.address_of(peer_id) if inner != null else ""
 
 
+func resolve(address: String) -> String:
+	return await inner.resolve(address) if inner != null else address
+
+
+func why() -> String:
+	return inner.why() if inner != null else ""
+
+
+func verifies_accounts() -> bool:
+	return inner != null and inner.verifies_accounts()
+
+
 ## Impairment counters, for test output. Empty before the link is up.
 func stats() -> Dictionary:
 	if _latency_peer == null:

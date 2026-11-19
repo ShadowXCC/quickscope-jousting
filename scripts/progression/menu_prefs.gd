@@ -33,6 +33,9 @@ var room_rules := {}
 var couch_rules := {}
 ## Whether an Open Field host announces itself on the LAN (M15, a toggle on the Host page).
 var host_lan := true
+## What an Open Field host rides over (M23, decided at Start M23: the host picks one): "steam", or
+## "enet" for LAN & IP. Steam by default; a machine without it is offered LAN & IP only.
+var host_carrier := "steam"
 ## The last tourney setup (M20, docs/UI_FLOW.md §4.11: "the last setup is remembered").
 var tourney := {}
 ## The last Long Road setup (M21, docs/UI_FLOW.md §4.12), likewise.
@@ -139,7 +142,7 @@ func to_dict() -> Dictionary:
 		"duel_tier": duel_tier, "spar_tier": spar_tier, "duel_style": duel_style,
 		"spar_style": spar_style, "host_port": host_port, "join_port": join_port,
 		"room_rules": room_rules, "couch_rules": couch_rules, "host_lan": host_lan,
-		"standard_rounds": MatchRules.STANDARD_ROUNDS}.merged(
+		"host_carrier": host_carrier, "standard_rounds": MatchRules.STANDARD_ROUNDS}.merged(
 			{"tourney": tourney} if not tourney.is_empty() else {}).merged(
 			{"road": road} if not road.is_empty() else {})
 
@@ -164,6 +167,8 @@ static func from_dict(d: Dictionary) -> MenuPrefs:
 			out.set(field, _moved(d[field], moves))
 	if d.get("host_lan") is bool:
 		out.host_lan = d["host_lan"]
+	if d.get("host_carrier") in ["steam", "enet"]:
+		out.host_carrier = d["host_carrier"]
 	if d.get("tourney") is Dictionary:
 		out.tourney = TourneyConfig.from_dict(_moved(d["tourney"], moves)).to_dict()
 	if d.get("road") is Dictionary:

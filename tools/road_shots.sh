@@ -20,7 +20,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 echo "== road shots at $RES into $OUT"
 timeout 1200 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 res://tools/road_shots.tscn -- \
-	"--out=$OUT" "--only=$STOP" --no-discord --audio-log --no-intro --road-pilot=champion \
+	"--out=$OUT" "--only=$STOP" --no-discord --no-steam --audio-log --no-intro --road-pilot=champion \
 	"--settings-path=$TMP/settings.json" "--stats-path=$TMP/progression.json" 2>&1 \
 	| grep -E "^\[shot\]|^\[road\] (map|stop|joust|result|town|the end|fallen)|SCRIPT ERROR|Parse Error|^ERROR" | head -160
 echo

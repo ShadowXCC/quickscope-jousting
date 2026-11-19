@@ -19,6 +19,8 @@ signal quit_requested()
 ## A tourney match's two ways out (M20, decided at planning): YIELD forfeits the match and puts you
 ## out; WITHDRAW goes back to the menus and the match restarts at 0-0 on RESUME.
 signal yield_requested()
+## JOIN on a Steam invite that arrived during the match (M23). The arena asks before leaving.
+signal join_invite_requested()
 signal withdraw_requested()
 ## A setting moved. The arena hands the per-player numbers to its views.
 signal settings_changed()
@@ -88,7 +90,8 @@ func _ready() -> void:
 	_conditions.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_conditions)
 	var list: Array = []
-	for spec: Array in [["resume", "Resume", _on_resume], ["chat", "Chat", _on_chat],
+	for spec: Array in [["join_invite", "JoinInvite", func() -> void: join_invite_requested.emit()],
+			["resume", "Resume", _on_resume], ["chat", "Chat", _on_chat],
 			["tinkerer", "Settings", _on_settings],
 			["leave", "Leave", func() -> void: leave_requested.emit()],
 			["yield", "Yield", func() -> void: yield_requested.emit()],
@@ -104,6 +107,7 @@ func _ready() -> void:
 	_order = list
 	# Only a room's online match has anyone to talk to; open() shows it there.
 	(_buttons["chat"] as Button).visible = false
+	(_buttons["join_invite"] as Button).visible = false
 	(_buttons["yield"] as Button).visible = false
 	(_buttons["withdraw"] as Button).visible = false
 	UiKit.chain_focus(list.filter(func(b: Button) -> bool: return b.visible), false)
@@ -134,6 +138,13 @@ func open(frozen: bool) -> void:
 	stack.clear()
 	var chat := _buttons["chat"] as Button
 	chat.visible = room != null and room.active and not room.local
+	# A Steam invite not yet answered (M23): JOIN, first in the list but not focused - Resume is.
+	var invite := _buttons["join_invite"] as Button
+	invite.visible = not SteamLink.pending_invite.is_empty()
+	if invite.visible:
+		var labels := Lines.label("join_invite")
+		invite.text = labels[0] % SteamLink.name_of(int(SteamLink.pending_invite.from)).to_upper()
+		invite.tooltip_text = labels[1]
 	(_buttons["leave"] as Button).visible = not tourney and not road
 	(_buttons["yield"] as Button).visible = tourney or road
 	(_buttons["withdraw"] as Button).visible = tourney or road

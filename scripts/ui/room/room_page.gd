@@ -40,6 +40,8 @@ func _ready() -> void:
 	sim.ready_changed.connect(func(_r: Dictionary) -> void: _mark())
 	sim.rules_published.connect(func(_r: MatchRules) -> void: _mark())
 	sim.local_rider_assigned.connect(func(_r: Rider, _s: int) -> void: _mark())
+	# The lobby code arrives a moment after the room opens, once Steam has made the lobby (M23).
+	SteamLink.changed.connect(_mark)
 
 
 func _build() -> void:
@@ -119,10 +121,42 @@ func _rows_for_room() -> void:
 		_rule_rows()
 	else:
 		add_text(sim.rules.describe(), &"Strong")
-	if room.hosting and not room.local:
+	if not room.local and NetClock.is_steam():
+		_steam_rows()
+	elif room.hosting and not room.local:
 		add_heading(Lines.line("room", "lan"))
 		for line in RulesPage.lan_addresses():
 			add_text("%s : %d" % [line, NetClock.session_port()], &"Strong")
+
+
+## A room over Steam (M23, docs/UI_FLOW.md §4.3): its lobby code for everybody in it, since anyone
+## with the code may come (decided at Start M23), and the two ways to invite - the game's own list
+## of friends, and Steam's overlay where it is drawing.
+func _steam_rows() -> void:
+	add_heading(Lines.line("steam", "on_steam", "On Steam"))
+	var code := SteamLink.lobby_code()
+	var shown := "%s  %s" % [Lines.line("steam", "code", "Lobby code"), code] if code != "" \
+		else Lines.line("steam", "code_wait", "Opening the lobby…")
+	var l := add_text(shown, &"Strong")
+	l.name = "LobbyCode"
+	if code == "":
+		return
+	var invite := Lines.label("invite_friend")
+	var b := UiKit.button(invite[0], _open_friends, invite[1])
+	b.name = "Invite"
+	add_row(b)
+	if SteamLink.overlay_up():
+		var overlay := Lines.label("steam_overlay")
+		var o := UiKit.button(overlay[0], SteamLink.overlay_invite, overlay[1])
+		o.name = "Overlay"
+		add_row(o)
+
+
+func _open_friends() -> void:
+	var page := FriendsPage.new()
+	page.title = Lines.title("friends")
+	page.discord = Lines.discord("friends")
+	open_over(page)
 
 
 ## "Lane A · shooter".

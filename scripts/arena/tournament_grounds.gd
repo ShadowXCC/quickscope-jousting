@@ -62,6 +62,8 @@ var _heralds: Array[Herald] = []
 ## store is opened here for the reason the progression store is: it is edited on
 ## this screen and read by the windows this screen builds. See _open_settings.
 var _pause: PauseMenu
+## A Steam invite arriving during a match (M23).
+var _invite_toast: InviteToast
 ## The roster's voice (v0.13.3), through the arena's own mixer.
 var _ui_sound := UiSound.through(null)
 var _settings: LocalSettingsStore
@@ -322,6 +324,16 @@ func _ready() -> void:
 		_pause.withdraw_requested.connect(_road.save_and_quit)
 	if _screen.is_covering():
 		_on_covering_changed(true)
+	# Steam invites during a match (M23).
+	_invite_toast = InviteToast.new()
+	_invite_toast.name = "InviteToast"
+	add_child(_invite_toast)
+	_pause.join_invite_requested.connect(func() -> void:
+		var invite := SteamLink.pending_invite
+		if not invite.is_empty():
+			_ask_leave_for(int(invite.lobby), SteamLink.name_of(int(invite.from))))
+	SteamLink.invited.connect(_on_steam_invited)
+	SteamLink.join_asked.connect(_on_steam_join_asked)
 
 
 ## The barrier is as long as the pass and withdrawn through a turnaround, so the
@@ -804,7 +816,11 @@ func _show_connecting() -> void:
 	page.dim = 0.85
 	page.closed.connect(_cancel_join)
 	stack.push(page)
-	page.add_text(Lines.line("misc", "connecting") % NetClock.requested_join_address, &"Strong")
+	var to := NetClock.requested_join_address
+	if to.begins_with("lobby:"):
+		# A Steam room is named by its code, never by a number nobody typed (M23).
+		to = Lines.line("steam", "connecting_code", "the room %s") % LobbyCode.encode(int(to.trim_prefix("lobby:")))
+	page.add_text(Lines.line("misc", "connecting") % to, &"Strong")
 
 
 func _hide_connecting() -> void:
@@ -827,6 +843,61 @@ func _back_to_menus(note: String) -> void:
 func _cancel_join() -> void:
 	_hide_connecting()
 	_back_to_menus("")
+
+
+# --- Steam invites during a match (M23, decided at Start M23: asked first) ---
+
+## An invite arrived. Over a riding pass, a toast and a JOIN on the pause menu; over the room or the
+## results, where the pause menu cannot open, the question at once.
+func _on_steam_invited(from_id: int, lobby: int) -> void:
+	var who := SteamLink.name_of(from_id)
+	if _screen != null and _screen.is_covering():
+		_ask_leave_for(lobby, who)
+		return
+	_invite_toast.show_line(Lines.line("steam", "invite_toast") % who)
+
+
+## The player took an invite, or pressed Join Game, in Steam's own UI: the pause menu first, then
+## the question - the match is theirs to leave, not Steam's.
+func _on_steam_join_asked(lobby: int) -> void:
+	SteamLink.pending_invite = {}
+	_ask_leave_for(lobby, Lines.line("steam", "connecting_code", "the room %s") % LobbyCode.encode(lobby))
+
+
+func _ask_leave_for(lobby: int, who: String) -> void:
+	var on: MenuStack = null
+	if _screen != null and _screen.is_covering():
+		on = _screen.stack
+	elif _pause != null:
+		_open_pause()
+		on = _pause.stack
+	if on == null:
+		return
+	var confirm := ConfirmPage.new()
+	confirm.title = Lines.title("leave_for_invite")
+	confirm.crumbs = PackedStringArray(["Steam", "Invite"])
+	confirm.detail = Lines.line("steam", "leave_match") % who
+	confirm.no_text = Lines.line("steam", "stay", "Stay")
+	confirm.yes_text = Lines.line("steam", "join", "Join")
+	confirm.confirmed.connect(func() -> void:
+		confirm.closed.emit()
+		leave_for_join(lobby))
+	on.push(confirm)
+
+
+## Leave this match for a Steam room, by the match's own way out - so a tourney keeps its draft and
+## the Long Road its run, and both come back to this joust through their saves - with the join
+## carried to the menus (MenuMemory), which start it as soon as they are up. Public for the checks.
+func leave_for_join(lobby: int) -> void:
+	SteamLink.pending_invite = {}
+	MenuMemory.pending_launch = Boot.steam_join_intent(lobby)
+	print("[arena] leaving for a Steam room")
+	if _director != null and _director.active:
+		_director.withdraw()
+	elif _road != null and _road.active:
+		_road.save_and_quit()
+	else:
+		_on_leave_requested()
 
 
 func _on_session_failed(reason: String) -> void:

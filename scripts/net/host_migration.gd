@@ -36,11 +36,12 @@ class_name HostMigration
 ##
 ## [b]What this is not.[/b] It is not resilient to the whole lobby dying at once,
 ## it does not survive the elected peer dying during the handover (the order is
-## walked once), and the token a peer presents is taken at its word - a peer on
-## the same LAN could claim a chair that is not its own. The first two are
-## bounded by the order being walked from a published list, so the failure is a
-## reported one; the third is what a real identity buys, and arrives with
-## [code]SteamTransport[/code] in M10.
+## walked once), and over ENet the token a peer presents is taken at its word - a
+## peer on the same LAN could claim a chair that is not its own. The first two
+## are bounded by the order being walked from a published list, so the failure is
+## a reported one. The third is what a real identity buys, and over Steam (M23)
+## it is bought: a token is held to the account that first claimed it
+## ([method claim]).
 
 ## The slowest a whole snapshot goes out, in ticks. 30 is twice a second at 60 Hz.
 ##
@@ -111,6 +112,14 @@ var peers := {}
 ## published order is empty - which would have read as "nobody", and the pass
 ## would have been re-ridden before anybody arrived.
 var expected: Array[String] = []
+
+## Token -> the account it was first claimed from, on a carrier that vouches for
+## accounts (M23: Steam's SteamIDs). Every peer learns it from the published order,
+## so a successor can hold a returning token to it as well as the host can.
+var accounts := {}
+## Tokens presented from an account other than the one that first claimed them (M23). For the
+## checks: tools/steam_check.sh forges one.
+var forged := 0
 
 ## The newest snapshot this peer holds, and the tick it was taken at. Empty on
 ## the host, which does not need one.
@@ -191,6 +200,42 @@ func token_of_peer(peer_id: int) -> String:
 	return String((peers.get(peer_id, {}) as Dictionary).get("token", ""))
 
 
+## The token [param peer_id] is known by, given that it presented [param token] (M23). Host only.
+##
+## [b]Over Steam a token is held to the account that first claimed it.[/b] A token is what gives a
+## returning player back their chairs after a migration, and it is sent by the player - so over
+## ENet anybody who learned it could claim somebody else's horse, which M9 left open until there was
+## a real identity. Steam authenticates the connection, so the SteamID a host reads for a peer is an
+## account and not a claim. A carrier that cannot vouch for accounts is taken at its word, as before.
+##
+## The token itself, bound to the peer's account if it was not yet - or, when another account
+## already holds it, the token with this peer's account after it: a newcomer of its own, which can
+## take nobody's chair and nobody's place in the room. Everything a peer says it is called goes
+## through here first: the request for a chair, and the room's hello.
+func claim(token: String, peer_id: int) -> String:
+	if token.is_empty():
+		return token
+	var account := _account_of(peer_id)
+	if account == "":
+		return token
+	if not accounts.has(token):
+		accounts[token] = account
+		return token
+	if String(accounts[token]) == account:
+		return token
+	forged += 1
+	print("[migrate] %s is claimed by another account; a newcomer instead" % token)
+	return "%s@%s" % [token, account]
+
+
+## The account [param peer_id] connected as, or empty on a carrier that cannot say.
+func _account_of(peer_id: int) -> String:
+	var t := NetClock.transport
+	if t == null or not t.verifies_accounts():
+		return ""
+	return t.address_of(peer_id)
+
+
 ## Whether [param token] is a peer this match knows about - which is what decides
 ## whether a migrated host should wait for it. The host's own token is not in
 ## here, and that is the point: it is the one peer that is never coming back.
@@ -251,6 +296,12 @@ func _apply_order(entries: Array) -> void:
 			continue
 		built.append({"token": token, "address": address, "port": port})
 	order = built
+	# Every peer keeps who each token belongs to, so a successor can check a returning one (M23).
+	# The first claim stands: an order that later disagreed would be the very thing being checked.
+	if NetClock.transport != null and NetClock.transport.verifies_accounts():
+		for entry: Dictionary in built:
+			if not accounts.has(entry.token):
+				accounts[entry.token] = String(entry.address)
 	# From here on a lost host is a handover rather than the end of the session.
 	# Armed only once there is somewhere to go: before this, and when the peer
 	# has opted out, reporting a failure is the honest answer.

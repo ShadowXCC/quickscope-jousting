@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Quickscope Jousting"
 config/description="Quickscope the joust. Two riders, two scopes, one pass."
-config/version="0.22.2"
+config/version="0.23.0"
 run/main_scene="res://scenes/boot.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="QuickscopeJousting"
@@ -30,6 +30,7 @@ NetworkRollback="*res://addons/netfox/rollback/network-rollback.gd"
 NetworkEvents="*res://addons/netfox/network-events.gd"
 NetworkPerformance="*res://addons/netfox/network-performance.gd"
 NetClock="*res://scripts/net/net_clock.gd"
+SteamLink="*res://scripts/online/steam_link.gd"
 Discord="*res://scripts/client/discord.gd"
 MenuMemory="*res://scripts/ui/menu/menu_memory.gd"
 

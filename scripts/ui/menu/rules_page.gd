@@ -9,7 +9,8 @@ class_name RulesPage
 ## devices, and the port) through [member on_go] and starts nothing itself.
 
 ## Row ids, in order: "team", "wins", "ammo", "rounds", "bots", "style" (M19), "fill", "range", "free_ammo",
-## "landscape", "terrain" (M17), "weather", "time" (M18), "port", "announce", "roster", "lan".
+## "landscape", "terrain" (M17), "weather", "time" (M18), "carrier" (M23), "port", "announce", "roster",
+## "lan".
 var rows := PackedStringArray()
 var rules := MatchRules.new()
 ## The main action's label id in lines.json ("ride", "host_go").
@@ -23,6 +24,10 @@ var fill := false
 var port := NetTransport.DEFAULT_PORT
 ## Whether a host announces its room on the LAN (the "announce" row, M15).
 var announce := true
+## What a host rides over (the "carrier" row, M23): "steam" or "enet". Steam's rows are the lobby's;
+## the port and the addresses are LAN & IP's, and hide while Steam is picked.
+var carrier := "steam"
+var _lan_only: Array[Control] = []
 var roster: DeviceRoster
 ## Seat these on the roster when it is built (a route coming back, --pads).
 var roster_specs: Array = []
@@ -117,6 +122,8 @@ func _build() -> void:
 					func(v: String) -> void:
 						rules.time_of_day = v
 						_tick(), "Rolled each match, or pinned. Night is moonlit"))
+			"carrier":
+				_carrier_row()
 			"port":
 				var row := UiKit.text_field("Port", str(port), func(t: String) -> void:
 					if t.is_valid_int():
@@ -124,6 +131,7 @@ func _build() -> void:
 				_port_field = UiKit.field_of(row)
 				_port_field.set_meta(&"keys", "digits")
 				add_row(row)
+				_lan_only.append(row)
 			"announce":
 				add_row(UiKit.check("Show on the LAN", announce, func(on: bool) -> void:
 					announce = on
@@ -136,9 +144,10 @@ func _build() -> void:
 				if not roster_specs.is_empty():
 					roster.seat.call_deferred(roster_specs)
 			"lan":
-				add_heading("This machine on the LAN")
+				_lan_only.append(add_heading("This machine on the LAN"))
 				for line in lan_addresses():
-					add_text(line, &"Strong")
+					_lan_only.append(add_text(line, &"Strong"))
+	_show_carrier()
 	var labels := Lines.label(go_id)
 	var go := UiKit.button(labels[0], func() -> void:
 		if on_go.is_valid():
@@ -146,6 +155,34 @@ func _build() -> void:
 	go.name = "Go"
 	go.set_meta(&"big", true)
 	add_action(go)
+
+
+## Steam or LAN & IP (M23, decided at Start M23: the host picks one). Without Steam there is one
+## choice, and the page says why.
+func _carrier_row() -> void:
+	var steam := SteamTransport.available()
+	if not steam:
+		carrier = "enet"
+	var items: Array = [["enet", Lines.line("steam", "carrier_lan")]]
+	if steam:
+		items.push_front(["steam", Lines.line("steam", "carrier_steam")])
+	var b := UiKit.spinner(Lines.line("steam", "carrier", "Over"), items, carrier, func(v: String) -> void:
+		carrier = v
+		_show_carrier()
+		chain(false), Lines.line("steam", "carrier_help"))
+	b.name = "Carrier"
+	add_row(b)
+	if not steam:
+		var off := add_text(SteamLink.off_reason, &"Crumb")
+		off.name = "SteamOff"
+
+
+func _show_carrier() -> void:
+	if not rows.has("carrier"):
+		return
+	for c in _lan_only:
+		if is_instance_valid(c):
+			c.visible = carrier != "steam"
 
 
 ## A world row's choices (M17): Random first, then each key by its short name.

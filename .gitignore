@@ -20,3 +20,10 @@ native/bin/
 .idea/
 .DS_Store
 Thumbs.db
+
+SECRETS.md
+# GodotSteam, fetched and checksummed by tools/setup_steam.sh (M23); never committed
+/addons/godotsteam/
+
+# Keys that must never be committed (M23: the Steam Web API key for tools/steam_live_check.sh)
+/.secrets/

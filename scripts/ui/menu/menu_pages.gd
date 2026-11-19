@@ -71,18 +71,22 @@ static func make(key: String) -> MenuPage:
 			# live there, and the room opens on the last ones it rode. What is left here is how to
 			# be found.
 			var hp := RulesPage.new()
-			hp.rows = PackedStringArray(["port", "announce", "roster", "lan"])
+			hp.rows = PackedStringArray(["carrier", "port", "announce", "roster", "lan"])
 			hp.rules = prefs().room() if prefs() else MatchRules.of(MatchRules.AmmoMode.FIXED_PER_PASS, MatchRules.STANDARD_ROUNDS, 3, 1, "knight")
 			hp.go_id = "host_go"
 			hp.port = prefs().host_port if prefs() else NetTransport.DEFAULT_PORT
 			hp.announce = prefs().host_lan if prefs() else true
+			hp.carrier = prefs().host_carrier if prefs() else "steam"
 			hp.roster_specs = MenuMemory.last_devices
 			hp.on_go = func(p: RulesPage) -> void:
+				var carrier := p.carrier if SteamTransport.available() else "enet"
 				if prefs() != null:
 					prefs().host_port = p.port
 					prefs().host_lan = p.announce
+					if SteamTransport.available():
+						prefs().host_carrier = carrier
 				_ride({"mode": "host", "rules": p.rules, "room": true, "lan": p.announce,
-					"port": p.port, "devices": p.devices()})
+					"port": p.port, "devices": p.devices(), "carrier": carrier})
 			page = hp
 		"join":
 			page = JoinPage.new()

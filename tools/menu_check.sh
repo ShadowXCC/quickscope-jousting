@@ -67,12 +67,12 @@ cat >"$OUT/walk_settings.json" <<JSON
  "menu": {"host_port": $HOST_PORT, "join_port": $JOIN_PORT,
   "recent": [{"address": "127.0.0.1", "port": $JOIN_PORT}]}}
 JSON
-"$GODOT" --headless -- --host --room "--port=$JOIN_PORT" --no-discord --mute \
+"$GODOT" --headless -- --host --room "--port=$JOIN_PORT" --no-discord --no-steam --mute \
 	"--settings-path=$OUT/host_settings.json" "--stats-path=$OUT/host_stats.json" \
 	>"$OUT/host.log" 2>&1 &
 HOST_PID=$!
 sleep 3
-timeout 300 "$GODOT" --headless res://tests/menu/menu_check.tscn -- --mode=walk --attract --no-discord \
+timeout 300 "$GODOT" --headless res://tests/menu/menu_check.tscn -- --mode=walk --attract --no-discord --no-steam \
 	--mute "--settings-path=$OUT/walk_settings.json" "--stats-path=$OUT/walk_stats.json" \
 	"--check-host-port=$HOST_PORT" "--check-join-port=$JOIN_PORT" "--check-dead-port=$DEAD_PORT" \
 	>"$OUT/walk.log" 2>&1
@@ -92,12 +92,12 @@ else
 	echo "-- settings: every one changed by pad, then found after a restart, where it acts --"
 	echo '{"version": 2, "settings": {"intro_sting": false}}' >"$OUT/settings.json"
 	timeout 180 "$GODOT" --resolution 1280x800 --position 60,60 res://tests/menu/menu_check.tscn -- \
-		--mode=settings-write --attract=off --no-intro --no-discord --audio-log \
+		--mode=settings-write --attract=off --no-intro --no-discord --no-steam --audio-log \
 		"--settings-path=$OUT/settings.json" "--stats-path=$OUT/settings_stats.json" \
 		"--expect=$OUT/expected.json" >"$OUT/write.log" 2>&1
 	write_exit=$?
 	timeout 180 "$GODOT" --resolution 1280x800 --position 60,60 res://tests/menu/menu_check.tscn -- \
-		--mode=settings-read --no-intro --no-discord --audio-log \
+		--mode=settings-read --no-intro --no-discord --no-steam --audio-log \
 		"--settings-path=$OUT/settings.json" "--stats-path=$OUT/settings_stats.json" \
 		"--expect=$OUT/expected.json" >"$OUT/read.log" 2>&1
 	read_exit=$?

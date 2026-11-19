@@ -53,13 +53,15 @@ See `INSTALLED_SOFTWARE.md` for what this project has ever downloaded, and
 
 ## Code from elsewhere that ships in the build
 
-None of this is art or sound, and none of it is fetched at run time. Two of
+None of this is art or sound, and none of it is fetched at run time. Four of
 them are compiled or copied in when the build is made; netfox is committed.
 
 | What | Licence | Where it is |
 |---|---|---|
 | netfox 1.35.3 — the tick loop, clock sync, prediction and interpolation (since M1) | MIT, `addons/netfox/LICENSE` | `addons/netfox/`, committed |
 | godot-cpp 10.0.0-stable — the C++ bindings `qsj_native` is built on (v0.13.6) | MIT, `native/thirdparty/godot-cpp/LICENSE.md` | compiled into `libqsj_native.*` |
+| GodotSteam 4.24 — the Steamworks plug-in: identity, lobbies, invites and Steam's networking (M23) | MIT, `addons/godotsteam/license.md`, shipped beside it as `godotsteam_license.md` | `libgodotsteam.*` beside the game, fetched by `tools/setup_steam.sh`. Optional: without it Steam is off |
+| Steamworks SDK 1.65 runtime — `libsteam_api.so` / `steam_api64.dll` (M23) | Valve's Steamworks SDK Access Agreement, which lets a game redistribute these two libraries | beside the game, from the GodotSteam download |
 | Discord Social SDK 1.10.19337 — Rich Presence (v0.13.6) | Discord's own terms; its third-party notices ship beside it as `discord_social_sdk_notices.txt` | `libdiscord_partner_sdk.so` / `discord_partner_sdk.dll` beside the game. Optional: delete it and the game runs with presence off |
 
 The Discord library is the only one that is not in this repository: it comes

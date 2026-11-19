@@ -18,7 +18,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 echo "== tourney shots at $RES into $OUT"
 timeout 900 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 res://tools/tourney_shots.tscn -- \
-	"--out=$OUT" --no-discord --audio-log --no-intro --tourney-pilot=champion \
+	"--out=$OUT" --no-discord --no-steam --audio-log --no-intro --tourney-pilot=champion \
 	"--settings-path=$TMP/settings.json" "--stats-path=$TMP/progression.json" 2>&1 \
 	| grep -E "^\[shot\]|^\[tourney\]|SCRIPT ERROR|Parse Error|^ERROR" | head -120
 echo

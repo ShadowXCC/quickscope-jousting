@@ -69,6 +69,9 @@ var countdown_tick := -1
 var members: Array[Dictionary] = []
 ## Tokens the host has shown the door, for the life of the room (decided at Start M15).
 var banned: Array[String] = []
+## The accounts behind those tokens, on a carrier that vouches for accounts (M23: SteamIDs). A token
+## is minted per process, so restarting the game got round a bar; an account does not.
+var banned_accounts: Array[String] = []
 ## {name, text, quick}, oldest first.
 var chat: Array[Dictionary] = []
 ## The last match's results, as [method build_results] made them; empty before the first.
@@ -387,8 +390,11 @@ func kick(token: String) -> bool:
 		return false
 	if not banned.has(token):
 		banned.append(token)
-	members.erase(m)
 	var peer := int(m.peer)
+	var account := _account_of(peer)
+	if account != "" and not banned_accounts.has(account):
+		banned_accounts.append(account)
+	members.erase(m)
 	print("[room] %s is shown the door" % String(m.names[0]))
 	if peer > 0:
 		_rpc_kicked.rpc_id(peer, false)
@@ -396,6 +402,14 @@ func kick(token: String) -> bool:
 	_say_as_room(Lines.line("room", "kicked_line", "%s was shown the door.") % String(m.names[0]))
 	_publish()
 	return true
+
+
+## The account [param peer] connected as, or empty where the carrier cannot vouch for one.
+func _account_of(peer: int) -> String:
+	var t := NetClock.transport
+	if peer <= 0 or t == null or not t.verifies_accounts():
+		return ""
+	return t.address_of(peer)
 
 
 func _force_out_later(peer: int) -> void:
@@ -453,7 +467,11 @@ func _rpc_hello(token: Variant, names: Variant, titles: Variant) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if token is not String or (token as String).is_empty() or (token as String).length() > TOKEN_MAX:
 		return
-	if banned.has(token as String):
+	# Over Steam a token is the account's that first claimed it (M23): another account saying it is
+	# somebody already in the room comes in as itself instead.
+	if sim != null and sim.migration != null:
+		token = sim.migration.claim(token as String, peer)
+	if banned.has(token as String) or banned_accounts.has(_account_of(peer)):
 		barred_knocks += 1
 		print("[room] a barred rider knocks; the door stays shut")
 		_rpc_kicked.rpc_id(peer, true)
@@ -809,7 +827,8 @@ func beacon_info() -> Dictionary:
 			seated += 1
 	return {"id": NetClock.player_token, "name": host_name(), "port": NetClock.session_port(),
 		"people": people(), "seated": seated, "chairs": chairs(), "rules": sim.rules.describe(),
-		"phase": "riding" if phase == Phase.RIDING else "room"}
+		"phase": "riding" if phase == Phase.RIDING else "room",
+		"code": SteamLink.lobby_code() if NetClock.is_steam() else ""}
 
 
 ## "In the lobby (3/4)" (docs/UI_FLOW.md §6): never a name or an address.

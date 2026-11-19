@@ -16,7 +16,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 echo "== purse shots at $RES into $OUT"
 timeout 900 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 res://tools/purse_shots.tscn -- \
-	"--out=$OUT" "--only=$STOP" --no-discord --audio-log --no-intro --road-pilot=champion \
+	"--out=$OUT" "--only=$STOP" --no-discord --no-steam --audio-log --no-intro --road-pilot=champion \
 	"--settings-path=$TMP/settings.json" "--stats-path=$TMP/progression.json" 2>&1 \
 	| grep -E "^\[shot\]|^\[road\] (event|game|shop|den|spoils)|SCRIPT ERROR|Parse Error|^ERROR" | head -160
 echo

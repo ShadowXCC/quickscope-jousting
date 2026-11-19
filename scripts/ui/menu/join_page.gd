@@ -8,9 +8,16 @@ class_name JoinPage
 ## [b]And the rooms on the LAN (M15, docs/UI_FLOW.md §4.9)[/b], heard by a [LanScout] while this
 ## page is up and listed first, because a room somebody on the same network just opened is the
 ## likeliest thing to want. Every join from here is ready to be shown a lobby room.
+##
+## [b]And a lobby code (M23, docs/UI_FLOW.md §4.3)[/b], above the address: a room hosted over Steam
+## is joined by its code, through Steam's relay. A Steam room heard on the LAN is joined the same
+## way. Without Steam the field is greyed and says why; everything else works.
 
 var address := "127.0.0.1"
 var port := NetTransport.DEFAULT_PORT
+## The lobby code being typed (M23).
+var code := ""
+var _code_field: LineEdit
 var roster: DeviceRoster
 
 var _address_field: LineEdit
@@ -25,6 +32,7 @@ func _init() -> void:
 
 
 func _build() -> void:
+	_code_rows()
 	scout = LanScout.new()
 	add_child(scout)
 	scout.changed.connect(_refresh_lan)
@@ -81,6 +89,43 @@ func _build() -> void:
 	add_action(go)
 
 
+## The lobby code and its button (M23), greyed with the reason when Steam cannot carry a join.
+func _code_rows() -> void:
+	var steam := SteamTransport.available()
+	var row := UiKit.text_field(Lines.line("steam", "code", "Lobby code"), code, func(t: String) -> void:
+		code = t.strip_edges(), 20, Lines.line("steam", "code_help"),
+		func(_t: String) -> void: join_code(code), "K7QM-2XA9")
+	_code_field = UiKit.field_of(row)
+	_code_field.name = "Field"
+	row.name = "Code"
+	_code_field.set_meta(&"keys", "address")
+	add_row(row)
+	var labels := Lines.label("code_go")
+	var go := UiKit.button(labels[0], func() -> void: join_code(code), labels[1])
+	go.name = "CodeGo"
+	add_row(go)
+	if not steam:
+		_code_field.editable = false
+		_code_field.focus_mode = Control.FOCUS_NONE
+		go.disabled = true
+		go.focus_mode = Control.FOCUS_NONE
+		var off := add_text(SteamLink.off_reason, &"Crumb")
+		off.name = "SteamOff"
+
+
+## Join the room [param text] names over Steam. Public for the checks.
+func join_code(text: String) -> void:
+	if not SteamTransport.available():
+		say(SteamLink.off_reason)
+		return
+	var lobby := LobbyCode.decode(text)
+	if lobby == 0:
+		say(Lines.line("steam", "bad_code", "That code has a typo."))
+		return
+	MenuPages._ride({"mode": "join", "carrier": "steam", "address": "lobby:%d" % lobby,
+		"devices": roster.devices() if roster != null else [MenuMemory.menu_device], "room": true})
+
+
 func _on_port(t: String) -> void:
 	if t.is_valid_int():
 		port = clampi(int(t), 1, 65535)
@@ -115,8 +160,13 @@ func _fill_lan() -> void:
 	for room: Dictionary in rooms:
 		var label := Lines.line("misc", "lan_room") % [String(room.name), int(room.seated), int(room.chairs),
 			"riding" if String(room.phase) == "riding" else String(room.rules)]
-		var b := UiKit.button(label, _join.bind(String(room.address), int(room.port)),
-			"%s:%d" % [room.address, room.port])
+		# A room hosted over Steam says its code, and is joined through Steam (M23).
+		var room_code := String(room.get("code", ""))
+		var press := join_code.bind(room_code) if room_code != "" \
+			else _join.bind(String(room.address), int(room.port))
+		var b := UiKit.button(label, press,
+			"%s %s" % [Lines.line("steam", "on_steam"), room_code] if room_code != "" \
+			else "%s:%d" % [room.address, room.port])
 		b.name = "LanRoom%d" % _lan_heard.size()
 		b.set_meta(&"lan_room", room)
 		_wire(b)
@@ -173,13 +223,9 @@ func _star_typed() -> void:
 	var prefs := MenuPages.prefs()
 	if prefs == null or address == "":
 		return
-	var keyboard := KeyboardPage.new()
-	keyboard.title = "Name this host"
-	keyboard.text = address
-	keyboard.done.connect(func(name: String) -> void:
+	open_keyboard("Name this host", address, 64, "full", func(name: String) -> void:
 		prefs.star(name, address, port)
 		_rebuild())
-	open_over(keyboard)
 
 
 func _unhandled_input(event: InputEvent) -> void:

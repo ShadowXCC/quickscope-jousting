@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 
 echo "== world sheet at $RES into $OUT"
 WORLD_OUT="$OUT" WORLD_ONLY="${WORLD_ONLY:-}" timeout 600 "$ROOT/tools/godot.sh" --resolution "$RES" \
-	--position 40,40 res://tools/world_shots.tscn -- --no-discord 2>&1 \
+	--position 40,40 res://tools/world_shots.tscn -- --no-discord --no-steam 2>&1 \
 	| grep -E "^\[world\]|SCRIPT ERROR|Parse Error" | head -30
 
 echo

@@ -34,7 +34,7 @@ mkdir -p perf/logs
 rm -f perf/settings.cfg perf/stats.cfg
 # The bare -- is required: an exported binary keeps everything before it for the engine.
 "$GAME" -- "${args[@]}" --settings-path="$HERE/perf/settings.cfg" --stats-path="$HERE/perf/stats.cfg" \
-	--mute --no-discord >"perf/logs/$name.log" 2>&1
+	--mute --no-discord --no-steam >"perf/logs/$name.log" 2>&1
 code=$?
 echo "EXIT $code" >>"perf/logs/$name.log"
 rm -f perf/current.args

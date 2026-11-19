@@ -4,9 +4,9 @@ class_name ChatPage
 ## the results and the pause menu - never mid-pass with the rifle up (decided at Start M15).
 ##
 ## [b]Keyboard first, pad welcome.[/b] The field types on a keyboard straight away and Enter sends;
-## a pad's A on it opens the on-screen keyboard (the M14 [KeyboardPage]) and SEND sends what came
-## back. Steam's own keyboard would need Steamworks, which arrives with M10; on a Deck, Steam+X
-## still summons it over this field. Below, every quick-chat line is one press.
+## a pad's A on it opens an on-screen keyboard - Steam's on a Deck, else the M14 [KeyboardPage]
+## (M23, [method MenuPage.open_keyboard]) - and SEND sends what came back. Below, every quick-chat
+## line is one press.
 
 var room: Room
 

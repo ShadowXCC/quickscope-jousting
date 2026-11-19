@@ -16,7 +16,7 @@ mkdir -p "$OUT"
 
 echo "== weather sheet at $RES into $OUT"
 WEATHER_OUT="$OUT" WEATHER_ONLY="${ONLY:-}" timeout 900 "$ROOT/tools/godot.sh" --resolution "$RES" \
-	--position 40,40 res://tools/weather_shots.tscn -- --no-discord 2>&1 \
+	--position 40,40 res://tools/weather_shots.tscn -- --no-discord --no-steam 2>&1 \
 	| grep -E "^\[weather\]|SCRIPT ERROR|Parse Error" | head -40
 
 echo

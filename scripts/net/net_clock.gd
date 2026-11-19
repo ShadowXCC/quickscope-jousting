@@ -337,7 +337,7 @@ func host(port: int = NetTransport.DEFAULT_PORT, max_peers: int = 4, with_transp
 	_session_port = port
 	var err := t.host(port, max_peers)
 	if err != OK:
-		_report_failure("host on port %d failed: error %d" % [port, err])
+		_report_failure(t.why() if t.why() != "" else "host on port %d failed: error %d" % [port, err])
 		return err
 	return await _begin(t)
 
@@ -347,9 +347,18 @@ func join(address: String, port: int = NetTransport.DEFAULT_PORT, with_transport
 	var t := with_transport if with_transport != null else ENetTransport.new()
 	_remember_link(t)
 	_session_port = port
-	var err := t.join(address, port)
+	# A carrier that has to look the host up first: a Steam lobby answers with its owner (M23).
+	# Given up on if the session is closed while it asks - Cancel on the Connecting page.
+	var epoch := _epoch
+	var dial: String = await t.resolve(address)
+	if epoch != _epoch:
+		return ERR_UNAVAILABLE
+	if dial.is_empty():
+		_report_failure(t.why() if t.why() != "" else "nobody answers at %s" % address)
+		return ERR_CANT_RESOLVE
+	var err := t.join(dial, port)
 	if err != OK:
-		_report_failure("join %s:%d failed: error %d" % [address, port, err])
+		_report_failure(t.why() if t.why() != "" else "join %s:%d failed: error %d" % [address, port, err])
 		return err
 	return await _begin(t)
 
@@ -512,23 +521,37 @@ func rejoin(address: String, port: int) -> Error:
 
 ## Remember the shape of the link so a later session can be carried the same
 ## way. See [member _link].
+##
+## [b]The carrier is part of the shape (M23).[/b] A migrated Steam session that
+## came back up on ENet would dial a SteamID as if it were an IP address, and the
+## handover would fail for a reason that has nothing to do with migration.
 func _remember_link(t: NetTransport) -> void:
 	var wrapper := t as DebugLatencyTransport
+	var base: NetTransport = wrapper.inner if wrapper != null else t
+	_link = {"steam": base is SteamTransport}
 	if wrapper == null:
-		_link = {}
 		return
-	_link = {
+	_link.merge({
 		"delay": wrapper.one_way_delay_ms, "jitter": wrapper.jitter_ms,
 		"loss": wrapper.loss_pct, "seed": wrapper.rng_seed,
-	}
+	})
 
 
 func _rebuild_link() -> NetTransport:
-	if _link.is_empty():
-		return ENetTransport.new()
-	return DebugLatencyTransport.wrapping(ENetTransport.new(),
+	var base: NetTransport = SteamTransport.make() if bool(_link.get("steam", false)) else ENetTransport.new()
+	if not _link.has("delay"):
+		return base
+	return DebugLatencyTransport.wrapping(base,
 		float(_link["delay"]), float(_link["jitter"]), float(_link["loss"]),
 		int(_link["seed"]))
+
+
+## Whether the session up now is carried by Steam (M23): the room shows a lobby code rather than
+## addresses, and its door is a Steam lobby rather than the LAN.
+func is_steam() -> bool:
+	var wrapper := transport as DebugLatencyTransport
+	var base: NetTransport = wrapper.inner if wrapper != null else transport
+	return base is SteamTransport
 
 
 ## Shut the session down on purpose. Unlike [method suspend], this is the end of
@@ -536,6 +559,9 @@ func _rebuild_link() -> NetTransport:
 ## being left deliberately.
 func close() -> void:
 	_epoch += 1
+	# The room's Steam lobby goes with the session (M23) - only here, never on a migration's
+	# suspend, which keeps it so the code still finds the match.
+	SteamLink.leave_lobby()
 	migration_armed = false
 	migration_held = false
 	# A frozen tree outlives this scene, so the pause is lifted even on the way

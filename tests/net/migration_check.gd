@@ -252,11 +252,13 @@ func _parse_args() -> void:
 
 
 func _build_transport() -> NetTransport:
-	var enet := ENetTransport.new()
+	# The Steam stand-in when the shell asked for it (CARRIER=steam, M23): --fake-steam set SteamLink
+	# up, and --connect is the host's SteamID.
+	var base: NetTransport = SteamTransport.make() if SteamLink.fake else ENetTransport.new()
 	if _delay_ms <= 0.0 and _jitter_ms <= 0.0 and _loss_pct <= 0.0:
-		return enet
+		return base
 	var role_seed := 0 if _seed == 0 else _seed + (0 if _is_server else 7919)
-	return DebugLatencyTransport.wrapping(enet, _delay_ms, _jitter_ms, _loss_pct, role_seed)
+	return DebugLatencyTransport.wrapping(base, _delay_ms, _jitter_ms, _loss_pct, role_seed)
 
 
 func _build_sim() -> void:

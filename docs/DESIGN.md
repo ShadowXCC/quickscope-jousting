@@ -2331,6 +2331,24 @@ So this is two projects in one: online play for the game, and an Azure build-out
 - **M27:** the rewards' names and the lobby's layout.
 - **M28:** the party UI.
 
+**Settled at Start M23 (2026-11-18).** Eight questions in two rounds, every answer the recommended option but one, marked *:
+- **A room rides one carrier, picked on the Host page.** A Godot session takes one `MultiplayerPeer`, so a room open to Steam and to LAN/IP at once needs a peer that merges both, and a migration across carriers. Instead the Host page has **Over: STEAM / LAN & IP**, Steam by default where it runs. A Steam room still announces itself on the LAN, with its code, and a LAN joiner joins it through Steam.
+- **The lobby code is the lobby id**, eight characters ("K7QM-2XA9"): the low 32 bits of the Steam lobby id in seven Crockford base-32 characters, and a Luhn mod 32 check. Nothing is searched for, so the lobby need not be listed and app 480's shared lobby list never comes into it. A lobby whose top half is not the usual one would be joined by its id in digits.
+- **Anyone with the code may come in**, friends also by Steam's Join Game. Kick bars by Steam account.
+- **\* Invites: both the game's own friend list and Steam's overlay.** The list works however the game was launched; the overlay's button shows only where the overlay is drawing.
+- **GodotSteam 4.24** (2026-11-07), for its fix to how the multiplayer peer claims peer ids.
+- **The 480 proof runs here**, with the user's Steam Web API key in the gitignored `.secrets/steam_web_api_key`, read by `tools/steam_live_check.sh` only.
+- **A Steam invite during a match is asked first:** a toast, a JOIN on the pause menu, "Leave this match to join?", and the match's own way out. Accepted from Steam's UI, the pause menu opens with the question.
+- **On a Deck, Steam's keyboard, else the game's.**
+- Taken as defaults, and said so: a second player at a Steam machine keeps their profile's name; Steam names only online (Open Field), never in a Duel, the couch, a tourney or the Long Road; Steam's link timeout is 3 s; a forged token is seated as a newcomer rather than refused.
+
+**What the build found:**
+- **GodotSteam's peer can mesh a whole lobby, and is driven as a star instead.** Its lobby mode (`host_with_lobby` / `connect_to_lobby`) connects every member to every other. Everything above the seam - the seat table, the room, migration - was built on a client connected to the host alone, so `SteamTransport` uses `create_host` / `create_client` and the lobby is only the door: its owner is who is dialled.
+- **The room keys its people by token too.** Binding a token to its account in the seating alone would have let a forged token overwrite the real member in the room. `HostMigration.claim` is the one door both go through: the request for a chair and the room's hello.
+- **GodotSteam 4.24 does not bind Steam's `IsSteamRunningOnSteamDeck`.** The Deck is told by Valve's documented `SteamDeck=1` (or SteamOS in `/etc/os-release`); Steam can still refuse its keyboard, and the game's opens.
+- **A person's SteamID passed for a lobby id** in the long form until the unit test caught it: the check looked at the universe only. It reads the account type now.
+- **Every windowed check would have started real Steam**, showing the user "playing Spacewar" for the length of a check. `SteamLink` is off for a headless run and for any run naming a harness scene or script, unless `--steam`; the windowed checks pass `--no-steam` beside `--no-discord` too.
+
 **How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
 
 - **The server's composition (M24).**
@@ -2388,8 +2406,10 @@ scripts/
   net/
     net_transport.gd            # interface
     enet_transport.gd
-    steam_transport.gd          # M23: Open Field over Steam (invites, lobby
-                                #   codes, the relay); never matchmade play
+    steam_transport.gd          # M23 (built): Open Field over Steam (invites, lobby
+                                #   codes, the relay); never matchmade play. A
+                                #   stand-in (--fake-steam) carries the checks over
+                                #   ENet on loopback with SteamIDs for addresses
     debug_latency_transport.gd  # delay/jitter/loss injection
     net_clock.gd                # tick loop + clock sync (netfox or custom)
     snapshot.gd                 # delta-compressed state serialization — not written:
@@ -2414,9 +2434,13 @@ scripts/
     lan_beacon.gd, lan_scout.gd # M15: a room announcing itself on the LAN, and
                                 #   Join listening. Four ports, because Godot
                                 #   cannot share one between sockets
-  online/                       # M26: the Online autoload - Steam identity, the
-                                #   service's client, the queue, the banner and
-                                #   the accept prompt (planned at v0.22.2)
+  online/                       # M23: steam_link.gd (autoload SteamLink - identity,
+                                #   the room's lobby, invites, friends, the Web API
+                                #   ticket, Steam's keyboard on a Deck) and
+                                #   lobby_code.gd (the eight-character code).
+                                #   M26: the Online autoload - the service's
+                                #   client, the queue, the banner and the accept
+                                #   prompt (planned at v0.22.2)
   sim/                          # AUTHORITATIVE — no rendering, no input polling
     match_sim.gd                # root of authority
     match_state.gd              # serializable snapshot (host migration + ranked)
@@ -2789,6 +2813,8 @@ M17 and M18 split the world from its weather (settled at v0.16.3) for the same r
 **M20 is built (v0.20.0)**: its done-when is `tools/tourney_check.sh`, and the pages are shot by `tools/tourney_shots.sh`. Two things it measures differently from the row above: the ride runs a pilot (plain Champion bots in the person's chairs, `--tourney-pilot`), since nobody is at the keys; and the couch is ridden by bots in the people's own chairs (`--tourney-autoride`), which keeps them seated and credited - an idle rider against a knight once lasted fifteen passes at 140 m unshot, so waiting on a kill made the check a matter of luck. A whole couch tourney rides to its end that way, the pair's final a split duel, and each profile's record holds exactly the matches its lineups seated it in. What was settled at Start M20 is in [The field and the tourney](#the-field-and-the-tourney-m19-m20).
 
 M19 and M20 split the field from the tourney (settled at v0.18.5). The knights reach every mode, so they stand on their own and are checked on their own before a bracket is drawn from them. M19 carries the risk to the netcode: knight ids on the wire and styles under rollback. M20 carries most of the new pages, and the crowd. **M19 is built (v0.19.0)**: its done-when is `tools/field_check.sh`, with two changes to how it measures. The ladder is measured against a rider that keeps its line, since bots aim where a rider is and bot_check's square-wave strafe made one tier's cadence miss every head. "In the turnaround" became "at a back", once the horses have crossed. What was settled at Start M19 is in [The field and the tourney](#the-field-and-the-tourney-m19-m20).
+
+**M23 is built (v0.23.0)**: its done-when is `tools/steam_check.sh`, and `tools/steam_live_check.sh` is real Steam on this machine, run only when asked. What was settled at Start M23 and what the build found are in [Online play](#online-play-m23-m28).
 
 **M22 is built (v0.22.0)**: its done-when is `tools/purse_check.sh`, and the pictures are `tools/purse_shots.sh`'s. What was settled at Start M22 and what the build found are in [The Long Road](#the-long-road-m21-m22).
 

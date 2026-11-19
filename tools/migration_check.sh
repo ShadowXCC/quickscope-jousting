@@ -65,6 +65,7 @@
 #   QUICK=1 tools/migration_check.sh    # duel, teams and control only
 #   DELAY=125 tools/migration_check.sh  # 250 ms rtt throughout
 #   ARM_POLL=0.05 tools/migration_check.sh  # kill each host the moment it arms
+#   CARRIER=steam tools/migration_check.sh  # over the Steam stand-in (M23): SteamIDs for addresses
 #
 # DELAY is one way, per end, so the round trip is twice it - matching every
 # other check in this directory.
@@ -101,6 +102,9 @@ AFTER="${AFTER:-2400}"
 TIMEOUT="${TIMEOUT:-240}"
 FPS="${FPS:-60}"
 QUICK="${QUICK:-0}"
+# What the runs ride over (M23): "enet", or "steam" for the stand-in Steam transport - ENet on
+# loopback with a SteamID for every address, the way tools/steam_check.sh carries a migration.
+CARRIER="${CARRIER:-enet}"
 # How long to wait for the host to report that there is something worth losing.
 ARM_WAIT="${ARM_WAIT:-90}"
 # How often to look, in seconds. The kill lands anywhere up to one poll after
@@ -291,10 +295,20 @@ check_run() {
 # Sets PEER_PID.
 peer() {
 	local name="$1"; shift
+	local steam=()
+	if [[ "$CARRIER" == steam ]]; then
+		# An account per peer, distinct within a run: the host's is its run's port, a client's its
+		# migrate port, each less 47900. A client dials the host by SteamID, never by address.
+		local account=$(((RUN_PORT - 47900) % 250)) arg
+		for arg in "$@"; do
+			[[ "$arg" == --migrate-port=* ]] && account=$(((${arg#--migrate-port=} - 47900) % 250))
+		done
+		steam=("--fake-steam=$account" "--connect=$((76561197960265728 + (RUN_PORT - 47900) % 250))")
+	fi
 	"$ROOT/tools/godot.sh" --headless "$SCENE" -- \
 		"--port=$RUN_PORT" "--timeout=$TIMEOUT" "--fps=$FPS" "--seed=$SEED" \
 		"--ticks=$TICKS" "--after=$AFTER" \
-		"--delay=$DELAY" "--jitter=$JITTER" "--loss=$LOSS" "$@" \
+		"--delay=$DELAY" "--jitter=$JITTER" "--loss=$LOSS" "$@" "${steam[@]}" \
 		>"$OUT/$name.log" 2>&1 &
 	PEER_PID=$!
 }
@@ -302,7 +316,7 @@ peer() {
 echo "== migration check"
 echo "   logs in $OUT"
 rtt=$(python3 -c "print(2 * $DELAY)")
-note "${rtt} ms rtt (${DELAY} ms each way), ${JITTER} ms jitter, ${LOSS}% loss"
+note "${rtt} ms rtt (${DELAY} ms each way), ${JITTER} ms jitter, ${LOSS}% loss, over $CARRIER"
 
 # --- 1: a duel whose opponent was the host --------------------------------
 

@@ -51,7 +51,7 @@ mode() { # name, windowed (0/1), timeout
 	local name="$1" windowed="$2" limit="$3"
 	local how=(--headless)
 	[[ "$windowed" == "1" ]] && how=(--resolution "$RES" --position 40,40)
-	timeout "$limit" "$GODOT" "${how[@]}" "$SCENE" -- "--mode=$name" "--seeds=$SEEDS" --no-discord \
+	timeout "$limit" "$GODOT" "${how[@]}" "$SCENE" -- "--mode=$name" "--seeds=$SEEDS" --no-discord --no-steam \
 		>"$OUT/$name.log" 2>&1
 	grep -E "^WORLD (plan|field|plans|road|edges worlds|edges |raise|FAIL)" "$OUT/$name.log" \
 		| grep -v "^WORLD edges .*escaped_px=0$" | sed 's/^WORLD /   /'

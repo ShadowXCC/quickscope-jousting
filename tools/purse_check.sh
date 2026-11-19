@@ -38,7 +38,7 @@ report() { timeout 600 "$GODOT" --headless tools/road_report.tscn -- "$@" 2>&1; 
 ride() {
 	local name="$1" limit="$2" store="$3"; shift 3
 	PORT=$((PORT + 1))
-	timeout "$limit" "$GODOT" --headless -- --ready --no-discord --mute --road-instant \
+	timeout "$limit" "$GODOT" --headless -- --ready --no-discord --no-steam --mute --road-instant \
 		"--port=$PORT" "--stats-path=$OUT/$store.json" "--settings-path=$OUT/settings.json" "$@" \
 		>"$OUT/$name.log" 2>&1
 }

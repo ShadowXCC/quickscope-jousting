@@ -114,7 +114,7 @@ run() { # name, players, team, [extra flag]; players 0 measures the menu (M14)
 	# road drawn, a full stand, the spring's crowns - ridden by a pilot. Its world is the road's own.
 	[[ "$name" == *road* ]] && sky=("--road=$ROAD_CODE" --road-at=6.last --road-pilot=champion --ready)
 	timeout $((SECONDS_EACH + 90)) "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 \
-		-- "${what[@]}" "--render-scale=$SCALE" "${sky[@]}" --world-seed=1818 --mute --no-discord $extra \
+		-- "${what[@]}" "--render-scale=$SCALE" "${sky[@]}" --world-seed=1818 --mute --no-discord --no-steam $extra \
 		>"$OUT/$name.log" 2>&1
 	if ! grep -q "^PERF done" "$OUT/$name.log"; then
 		echo "   FAILED to produce a report; see $OUT/$name.log"

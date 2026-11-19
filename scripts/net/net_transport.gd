@@ -2,9 +2,10 @@ extends RefCounted
 class_name NetTransport
 ## How a match gets carried over the wire. One interface, several carriers.
 ##
-## This seam exists so that Steam Networking (M10) slots in beside ENet without
-## the game knowing, and so that the debug impairment wrapper can sit in front
-## of either. See docs/DESIGN.md, "Transport abstraction".
+## This seam exists so that Steam Networking slots in beside ENet without the
+## game knowing - it did, at M23 ([SteamTransport]) - and so that the debug
+## impairment wrapper can sit in front of either. See docs/DESIGN.md, "Transport
+## abstraction".
 ##
 ## A transport only builds and owns a [MultiplayerPeer]; it does not drive the
 ## session. Connection ordering and the netfox clock lifecycle belong to
@@ -57,6 +58,26 @@ func watch(_peer_id: int) -> void:
 ## different kind of address.
 func address_of(_peer_id: int) -> String:
 	return ""
+
+
+## Turn what a player gave into something [method join] can dial, or empty with [method why]
+## saying what went wrong. A coroutine for a carrier that has to ask somebody: Steam answers a
+## lobby with its owner (M23). Most carriers have nothing to look up.
+func resolve(address: String) -> String:
+	return address
+
+
+## Why the last [method host], [method join] or [method resolve] failed, as a player reads it, or
+## empty.
+func why() -> String:
+	return ""
+
+
+## Whether [method address_of] names an account the carrier vouches for rather than wherever a
+## packet came from (M23). Steam authenticates every connection; ENet's address is an IP, which a
+## NAT can share and a peer can change.
+func verifies_accounts() -> bool:
+	return false
 
 
 func is_up() -> bool:

@@ -75,8 +75,9 @@ func announce() -> void:
 		print("[lan] could not broadcast on this network")
 
 
-## The announcement for [param info]: {id, name, port, people, seated, chairs, rules, phase, v}.
-## Everything is clamped, because a scout trusts none of it either.
+## The announcement for [param info]: {id, name, port, people, seated, chairs, rules, phase, v,
+## code}. Everything is clamped, because a scout trusts none of it either. [code]code[/code] is a
+## Steam room's lobby code (M23), which a LAN joiner joins it by; empty for a room on ENet.
 static func encode(info: Dictionary) -> PackedByteArray:
 	var wire := {
 		"magic": MAGIC,
@@ -89,6 +90,7 @@ static func encode(info: Dictionary) -> PackedByteArray:
 		"chairs": int(info.get("chairs", 2)),
 		"rules": str(info.get("rules", "")).left(80),
 		"phase": str(info.get("phase", "room")).left(12),
+		"code": str(info.get("code", "")).left(24),
 	}
 	return JSON.stringify(wire).to_utf8_buffer()
 
@@ -115,8 +117,13 @@ static func decode(packet: PackedByteArray) -> Dictionary:
 	var port := int(d.port)
 	if port <= 0 or port > 65535 or String(d.id).is_empty():
 		return {}
+	# A code that does not decode is no code: the room is listed as an ENet one, which is what an
+	# older build announcing without one is.
+	var code: Variant = d.get("code", "")
+	var steam_code := String(code) if code is String and LobbyCode.decode(String(code)) != 0 else ""
 	return {
 		"v": String(d.v), "id": String(d.id), "name": String(d.name).strip_edges().left(48),
 		"port": port, "people": clampi(int(d.people), 0, 99), "seated": clampi(int(d.seated), 0, 4),
 		"chairs": clampi(int(d.chairs), 0, 4), "rules": String(d.rules), "phase": String(d.phase),
+		"code": steam_code,
 	}
