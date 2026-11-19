@@ -26,6 +26,10 @@ yet; Casual and Ranked Joust open at M26. Settled in eight questions over two ro
 - **The result is POSTed** to the service, signed with a second per-match key, and retried.
 - **No host migration on a dedicated server**, and no succession order: it would hand strangers
   each other's addresses.
+- **Signed in twice:** the new connection takes the chair, and the old one goes home with "Signed
+  in elsewhere." instead of dialling back and taking it again.
+- **The Pavilion on a dedicated server** shows your chair rather than offering others, and its
+  chat offers the quick lines only: the server takes no free text from strangers.
 
 **For developers**
 - `tools/dedicated_check.sh` is the done-when (eight sections; `DOCKER=1` runs the image and

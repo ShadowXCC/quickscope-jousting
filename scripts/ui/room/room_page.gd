@@ -69,7 +69,11 @@ func _rows_for_room() -> void:
 	# --- Your riders ---
 	add_heading(Lines.line("room", "your_riders"))
 	for slot in range(sim.local_players):
-		add_row(_seat_spinner(slot))
+		# A dedicated server's chairs are its orders' (M24): shown, not offered.
+		if room.matchmade:
+			_seat_line(slot)
+		else:
+			add_row(_seat_spinner(slot))
 	# --- On Steam (M23): the code and the invites, near the top, where they are looked for ---
 	if not room.local and NetClock.is_steam():
 		_steam_rows()
@@ -203,6 +207,18 @@ func _seat_spinner(slot: int) -> Button:
 		"The chair this player rides in")
 	b.name = "Seat%d" % slot
 	return b
+
+
+## A player's chair on a dedicated server (M24): where the orders put them, and whether they are
+## ready. Text, because the server refuses a move.
+func _seat_line(slot: int) -> void:
+	var mine := sim.local_riders[slot].target_id() if slot < sim.local_riders.size() else -1
+	var who := String(room.local_names()[slot]) if slot < room.local_names().size() else "P%d" % (slot + 1)
+	var ready := mine >= 0 and sim.is_ready(mine)
+	var l := add_text("P%d · %s — %s%s" % [slot + 1, who,
+		chair_name(mine) if mine >= 0 else Lines.line("room", "no_chair", "on the bench"),
+		"  ✓" if ready else ""], &"Strong")
+	l.name = "Seat%d" % slot
 
 
 ## The host's hand on an empty or bot-filled chair: nobody, a knight of any tier, or a target.

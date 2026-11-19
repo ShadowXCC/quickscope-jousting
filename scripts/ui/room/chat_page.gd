@@ -20,6 +20,11 @@ func _init() -> void:
 
 func _build() -> void:
 	add_row(ChatLog.new(room, 8, false))
+	# Between strangers, quick-chat only (docs/DESIGN.md, M26; a dedicated server refuses free text
+	# from M24): no field to type a line nobody will read.
+	if room != null and room.matchmade:
+		_quick_rows()
+		return
 	var row := UiKit.text_field("Say", "", func(t: String) -> void: _draft = t, Room.CHAT_MAX,
 		"A line to everyone in the room", _send_typed, "Huzzah…")
 	_field = UiKit.field_of(row)
@@ -27,6 +32,10 @@ func _build() -> void:
 	var send := UiKit.button("SEND", func() -> void: _send_typed(_draft), "Send what is typed")
 	send.name = "Send"
 	add_row(send)
+	_quick_rows()
+
+
+func _quick_rows() -> void:
 	add_heading(Lines.title("quick_chat"))
 	var lines := Room.quick_lines()
 	for i in lines.size():

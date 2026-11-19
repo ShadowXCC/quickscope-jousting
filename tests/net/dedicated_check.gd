@@ -283,6 +283,9 @@ class Driver extends Node:
 		if not await _arrive():
 			return
 		check(room() != null and room().matchmade and room().mode != "", "a %s room on a dedicated server" % room().mode)
+		# Only before the match: a player coming back mid-match has no Pavilion to read.
+		if room().phase != Room.Phase.RIDING:
+			await _pavilion()
 		if not await until(riding, "the match", 120.0):
 			return
 		if blip_at >= 0.0:
@@ -303,6 +306,26 @@ class Driver extends Node:
 		_no_migration()
 		page.main_menu.emit()
 		await until(func() -> bool: return boot() != null, "home", 30.0)
+
+	## The Pavilion on a dedicated server shows the chair the orders gave, as text: the server refuses
+	## a move, so there is nothing to choose.
+	func _pavilion() -> void:
+		# Found by name: a label is not a row the focus walks, so row_named cannot see it. And only a
+		# live one: a rebuilt page's old rows wait to be freed under the same name, and the first
+		# build can come before the chair does ("on the bench").
+		var found := func() -> Label:
+			if screen() == null or screen().page == null:
+				return null
+			for n: Node in screen().page.find_children("Seat0*", "Label", true, false):
+				if not n.is_queued_for_deletion() and (n as Label).text.contains("Lane"):
+					return n as Label
+			return null
+		await until(func() -> bool: return found.call() != null or riding(), "the Pavilion's chair", 30.0)
+		if riding() and found.call() == null:
+			return
+		var seat: Label = found.call()
+		check(seat != null, "the Pavilion shows the chair the orders gave, not a choice (%s)" % (seat.text if seat != null else "none"))
+		check(screen().page.find_children("Seat0*", "Button", true, false).is_empty(), "and offers no other")
 
 	func _refused() -> void:
 		await until(func() -> bool: return boot() != null and boot().stack() != null, "sent home", 60.0)

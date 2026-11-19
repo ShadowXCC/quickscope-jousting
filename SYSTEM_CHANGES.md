@@ -370,5 +370,8 @@ put in Docker, and what the checks do while they run:
   the record nor the settings file. In a container, that log is inside the container and goes with
   it.
 - **`export/server/`** (gitignored, like the rest of `export/`) holds the server export.
+- **A git worktree of v0.23.1** in the session's scratch folder, for the A/B, with `.tools`,
+  `native/bin` and `addons/godotsteam` symlinked into it from this tree. The links were removed
+  and the worktree with `git worktree remove` once the A/B was done.
 
 `config/version` moved from 0.23.1 to 0.24.0.

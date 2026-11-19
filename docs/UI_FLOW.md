@@ -898,7 +898,8 @@ riding: "Match found" with **ACCEPT** and a 15 s countdown.
 **Built at M24, ahead of the queue** (v0.24.0), so a command-line join on a ticket
 (`--join=ADDRESS --ticket=JWT`) reads sensibly. The lines are in `lines.json` under `online`:
 - **Before the match:** the Pavilion (§4.9) with READY and nothing of the host's, crumbs
-  "Online › Casual › Pavilion". It starts itself once everyone is ready, or 30 s after everyone is
+  "Online › Casual › Pavilion". Your chair is a line, "P1 · Ann — Lane A · primary", not a
+  choice, and its chat page has the quick lines only. It starts itself once everyone is ready, or 30 s after everyone is
   seated. Leaving asks first: "Your rider rides on without you."
 - **On the feed** (the room's own lines): "Ann dropped. 60 s to return.", "Ann is back.",
   "Ann forfeits." in ranked, "A knight rides for Ann." in casual. Free text is refused between

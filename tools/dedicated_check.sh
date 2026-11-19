@@ -131,7 +131,7 @@ server_pid() {
 }
 
 # ticket <account> <name> [extra mint args]
-ticket() { "$MINT" ticket --key "$TICKET_KEY" --match "$MATCH" --account "$1" --name "$2" "${@:3}"; }
+ticket() { "$MINT" ticket "--key=$TICKET_KEY" --match "$MATCH" --account "$1" --name "$2" "${@:3}"; }
 
 # client <dir> <name> <ticket> [driver args...]: sets CPID.
 client() {
@@ -182,7 +182,10 @@ except FileNotFoundError:
 r = rows[-1] if rows else {}
 b = r.get("body") or {}
 p = {x["account"]: x for x in b.get("players", [])}
-print(eval(expr, {"r": r, "b": b, "p": p, "rows": rows}))
+try:
+    print(eval(expr, {"r": r, "b": b, "p": p, "rows": rows}))
+except (KeyError, TypeError, IndexError):
+    print(None)  # no such report, or not that shape: the expectation fails on its own line
 PY
 }
 
@@ -214,9 +217,11 @@ sample() {
 
 TICKET_KEY="$("$MINT" key)"
 REPORT_KEY="$("$MINT" key)"
-python3 "$ROOT/tools/report_sink.py" --key "$REPORT_KEY" --out "$OUT/reports.jsonl" --bind "$SINK_HOST" \
+python3 "$ROOT/tools/report_sink.py" "--key=$REPORT_KEY" --out "$OUT/reports.jsonl" --bind "$SINK_HOST" \
 	--port "$SINK_PORT" >"$OUT/sink.log" 2>&1 &
-sleep 0.5
+# Every key is passed as --key=...: a base64url key can start with "-", which argparse would take
+# for an option (it did, one run in 64, and the sink never came up).
+wait_for "^report sink on" "$OUT/sink.log" 10 || { echo "the report sink did not start:"; cat "$OUT/sink.log"; exit 2; }
 
 want() { [[ " $SECTIONS " == *" $1 "* ]]; }
 
@@ -231,11 +236,11 @@ if want 1; then
 		client "$D" Bo "$(ticket $BO Bo)" --expect=complete --target=2; bo=$CPID
 		wait_for "^\[dedicated\] everyone is in" "$D/server.log" 60
 		# Turned away: signed with the wrong key, unsigned, for another match, and expired unused.
-		client "$D" Mal "$("$MINT" ticket --key "$("$MINT" key)" --match "$MATCH" --account $ANN --name Mal)" \
+		client "$D" Mal "$("$MINT" ticket "--key=$("$MINT" key)" --match "$MATCH" --account $ANN --name Mal)" \
 			--expect=refused "--line=Ticket refused."; mal=$CPID
-		client "$D" Nan "$("$MINT" ticket --key "$TICKET_KEY" --match "$MATCH" --account $ANN --alg none)" \
+		client "$D" Nan "$("$MINT" ticket "--key=$TICKET_KEY" --match "$MATCH" --account $ANN --alg none)" \
 			--expect=refused "--line=Ticket refused."; nan=$CPID
-		client "$D" Eve "$("$MINT" ticket --key "$TICKET_KEY" --match "m-elsewhere" --account $ANN --name Eve)" \
+		client "$D" Eve "$("$MINT" ticket "--key=$TICKET_KEY" --match "m-elsewhere" --account $ANN --name Eve)" \
 			--expect=refused "--line=Wrong server."; eve=$CPID
 		client "$D" Old "$(ticket $BO Old --issued=-400)" --expect=refused "--line=Ticket expired."; old=$CPID
 		wait $ann $bo $mal $nan $eve $old
