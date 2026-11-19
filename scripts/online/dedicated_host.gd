@@ -210,7 +210,8 @@ func _on_returned(target: int, token: String) -> void:
 ## A shot landed. Noted when it struck a rider whose player is away: the proof they can still be hit.
 func _on_shot(shot: Dictionary) -> void:
 	var zone := int(shot.get("zone", Hitboxes.ZONE_NONE))
-	if zone in [Hitboxes.ZONE_NONE, Hitboxes.ZONE_WORLD] or bool(shot.get("dummy", false)):
+	# A dummy is an index, -1 for none: bool(-1) is true, which hid every hit at first.
+	if zone in [Hitboxes.ZONE_NONE, Hitboxes.ZONE_WORLD] or int(shot.get("dummy", -1)) >= 0:
 		return
 	var target := Hitboxes.target_id(int(shot.get("target", -1)), int(shot.get("seat", 0)))
 	if sim.seats.peer_of(target) != MatchSim.ABSENT_PEER_ID:

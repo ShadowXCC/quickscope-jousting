@@ -159,7 +159,11 @@ static func _json(part: String) -> Variant:
 	var raw := _unb64url(part)
 	if raw.is_empty():
 		return null
-	return JSON.parse_string(raw.get_string_from_utf8())
+	# Quietly: JSON.parse_string prints an engine error for every garbled ticket a stranger sends.
+	var json := JSON.new()
+	if json.parse(raw.get_string_from_utf8()) != OK:
+		return null
+	return json.data
 
 
 static func _b64url(raw: PackedByteArray) -> String:

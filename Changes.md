@@ -1,5 +1,40 @@
 # Changes
 
+## 0.24.0 - M24: the dedicated server (2026-11-19)
+
+The game can run as a dedicated server: headless, nobody in a chair, one match, run by orders the
+service (M25) will give it. Players sit down on a signed join ticket. Nothing in the menus uses it
+yet; Casual and Ranked Joust open at M26. Settled in eight questions over two rounds.
+
+**New**
+- **`--dedicated`**, and a **Linux Server export** that is nothing else (`tools/export.sh Server`):
+  no window, no sound, no Steam, no Discord, no save file. Its frame rate is capped at the tick
+  rate.
+- **A container image** (`tools/server_image.sh`): the server export on a distroless base, glibc and
+  nothing else.
+- **Join tickets**: a JWT signed with a key made for each match. A forged, unsigned, expired or
+  wrong-match ticket is turned away and never gets a chair. A ticket must be fresh to sit down;
+  once it has seated its player, it brings them back for as long as the server lives.
+- **A dropped player's rider rides on**, neutral, and can still be hit. They have 60 s to come back
+  to the same chair. After that, ranked is a forfeit and a loss, and casual puts a knight in the
+  chair. If the casual player comes back later, the knight makes way.
+- **A client whose link drops dials its server again** every 2 s for 60 s ("Link lost. Riding back
+  to the server..."), then gives up: "Server lost. Match void."
+- **The match starts itself**: when everyone has pressed READY, or 30 s after everyone is seated.
+- **Void**: nobody loses anything if a rider never arrives (90 s), the server dies, or the server
+  reaches its lifetime cap (90 min). The local record keeps what was ridden, as a quit does.
+- **The result is POSTed** to the service, signed with a second per-match key, and retried.
+- **No host migration on a dedicated server**, and no succession order: it would hand strangers
+  each other's addresses.
+
+**For developers**
+- `tools/dedicated_check.sh` is the done-when (eight sections; `DOCKER=1` runs the image and
+  measures its size and cold start). `tools/mint_ticket.py` and `tools/report_sink.py` stand in for
+  the service. `tests/online/dedicated_test.gd` holds tickets, orders and the absent rider.
+- New flags: `--dedicated`, `--orders=PATH`, `--ticket=JWT`, `--reconnect-window=SEC`.
+- The server's orders come from `QSJ_ORDERS`, with the keys in `QSJ_TICKET_KEY` and
+  `QSJ_REPORT_KEY` (`scripts/online/server_orders.gd`).
+
 ## 0.23.1 - a lone rider wins once (2026-11-19)
 
 Found on the Deck, in the hand test of M23.

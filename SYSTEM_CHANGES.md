@@ -344,3 +344,31 @@ over it in `~/QuickscopeJousting/`, and booted there headless once to check it l
 the library entry is unchanged.
 
 `config/version` moved from 0.23.0 to 0.23.1.
+
+## v0.24.0: the dedicated server (M24)
+
+Docker was already installed and running here; this project changed none of its settings. What it
+put in Docker, and what the checks do while they run:
+
+- **Docker's image store** (outside the project, under Docker's own data folder) now holds the
+  distroless base, `gcr.io/distroless/cc-debian12:nonroot`, and the images built from it,
+  `qsj-server:<version>` and `qsj-server:latest`. Reverse with
+  `docker rmi $(docker images -q qsj-server) gcr.io/distroless/cc-debian12:nonroot`. Each build
+  also leaves Docker's build cache, which `docker builder prune` clears.
+- **`DOCKER=1 tools/dedicated_check.sh` runs containers** named `qsj-check-*`, always with `--rm`,
+  so none is left behind; its exit trap kills any still running. While one runs, Docker publishes
+  its UDP port (47960 by default) on every interface of this machine and adds the firewall rules
+  that takes, and takes them away when the container stops. The check also saves the image to a
+  tar in its log folder for the cold-start measure and deletes it.
+- **The dedicated server listens on UDP on every interface** while it runs, like a hosted match:
+  47910 by default, 47960 in `tools/dedicated_check.sh`. Nothing is opened in a firewall and no
+  port is forwarded.
+- **`tools/report_sink.py` listens on TCP** while a check runs: 48991 on `127.0.0.1`, or on the
+  Docker bridge's gateway address (`172.17.0.1` here) under `DOCKER=1`, so a container can reach it.
+- **A dedicated server run from the project** (`--dedicated`) writes Godot's own log to the
+  game's existing `~/.local/share/QuickscopeJousting/logs/`, as every run does. It opens neither
+  the record nor the settings file. In a container, that log is inside the container and goes with
+  it.
+- **`export/server/`** (gitignored, like the rest of `export/`) holds the server export.
+
+`config/version` moved from 0.23.1 to 0.24.0.

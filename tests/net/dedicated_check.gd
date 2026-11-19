@@ -15,6 +15,9 @@ extends Node
 ##   --target=N             the chair the orders give this account, checked on arrival
 ##   --ready-after=SEC      press READY this long after sitting down; -1 never (the ready cap)
 ##   --blip-at=SEC          drop the link this long into the match, in process, and dial back
+##   --hold-fire            ride without shooting: an absent opponent is a sitting duck, and a
+##                          section about what happens after 60 s needs the match to last that long
+##   --fire-after=SEC       hold fire until this long after the server says somebody came back
 ##   --note=TEXT            complete: the line the results must carry ("Ann forfeits.")
 ##   --line=TEXT            refused / notice: the line expected on The Lists
 
@@ -42,6 +45,9 @@ class Driver extends Node:
 	var blip_at := -1.0
 	var note := ""
 	var line := ""
+	var hold_fire := false
+	var fire_after := -1.0
+	var _back_msec := -1
 	var checks := 0
 	var failures := 0
 	var _deadline := 0
@@ -83,6 +89,11 @@ class Driver extends Node:
 				ready_after = float(value)
 			elif arg.begins_with("--blip-at="):
 				blip_at = float(value)
+			elif arg == "--hold-fire":
+				hold_fire = true
+			elif arg.begins_with("--fire-after="):
+				fire_after = float(value)
+				hold_fire = true
 			elif arg.begins_with("--note="):
 				note = value
 			elif arg.begins_with("--line="):
@@ -197,6 +208,13 @@ class Driver extends Node:
 			return
 		if _riding_msec < 0:
 			_riding_msec = Time.get_ticks_msec()
+		if hold_fire:
+			# Fire again once the other player has been back a while, if asked: the room says so.
+			if fire_after >= 0.0 and _back_msec < 0 and room() != null \
+					and room().chat.any(func(e: Dictionary) -> bool: return String(e.text).ends_with(" is back.")):
+				_back_msec = Time.get_ticks_msec()
+			if _back_msec < 0 or (Time.get_ticks_msec() - _back_msec) / 1000.0 < fire_after:
+				return
 		for rider: Rider in sim().local_riders:
 			if rider.get_node_or_null("HarnessBot") == null:
 				var brain := BotRider.new()

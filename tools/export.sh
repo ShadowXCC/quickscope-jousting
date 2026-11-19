@@ -2,6 +2,10 @@
 # Exports the Linux and Windows release builds into export/.
 # Pass a preset name ("Linux" or "Windows") to export just one.
 #
+# "Server" (M24) exports the dedicated server, export/server/qsj_server.x86_64: the "Linux Server"
+# preset, a dedicated_server export with its visuals stripped and neither Steam nor Discord in it.
+# It is never exported by default; tools/server_image.sh builds it into the container image.
+#
 # Since v0.13.6 each export first builds the release qsj_native for its platform
 # (Discord Rich Presence), and Godot copies it and Discord's library next to the
 # game. Both are optional: without tools/setup_native.sh's toolchain, or without
@@ -24,9 +28,24 @@ for preset in "${presets[@]}"; do
 	case "$preset" in
 		Linux) out="$ROOT/export/linux"; platform=linux; sdk="libdiscord_partner_sdk.so" ;;
 		Windows) out="$ROOT/export/windows"; platform=windows; sdk="discord_partner_sdk.dll" ;;
+		Server) out="$ROOT/export/server"; platform=server; sdk="" ;;
 		*) echo "Unknown preset: $preset" >&2; exit 1 ;;
 	esac
 	mkdir -p "$out"
+
+	# The dedicated server (M24): no native code at all - no Discord, no Steam - so nothing to build,
+	# check or copy. Exported fresh, so a stale library from an older layout cannot linger in it.
+	if [[ "$platform" == server ]]; then
+		rm -rf "$out" && mkdir -p "$out"
+		echo "== exporting the dedicated server"
+		"$ROOT/tools/godot.sh" --headless --export-release "Linux Server" >/dev/null
+		if [[ ! -x "$out/qsj_server.x86_64" || ! -f "$out/qsj_server.pck" ]]; then
+			echo "== the server export failed: no qsj_server.x86_64 and .pck in $out" >&2
+			exit 1
+		fi
+		echo "   server: $(cd "$out" && ls -1 | tr '\n' ' ')($(du -sh "$out" | cut -f1))"
+		continue
+	fi
 
 	if [[ -x "$ROOT/.venv/bin/scons" ]]; then
 		echo "== building qsj_native for $preset"

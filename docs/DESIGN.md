@@ -2351,6 +2351,37 @@ So this is two projects in one: online play for the game, and an Azure build-out
 - **The lobby code sat at the bottom of the room page**, out of sight below the rules - also a picture. It is in the room's status line now, always in view, and the On Steam block with INVITE A FRIEND sits under Your riders.
 - **Every windowed check would have started real Steam**, showing the user "playing Spacewar" for the length of a check. `SteamLink` is off for a headless run and for any run naming a harness scene or script, unless `--steam`; the windowed checks pass `--no-steam` beside `--no-discord` too.
 
+**Settled at Start M24 (2026-11-19).** Eight questions in two rounds, every answer the recommended option:
+- **Tickets: fresh to sit, good to return.** A ticket must be under its two minutes to take a chair the first time. Once it has seated its account, the same ticket brings that account back to its chair for as long as the server lives, so a return never needs the service. A fresh ticket from the service works too.
+- **A key per match (HS256).** The service makes a random key for each server, hands it over in the container's secret environment beside the report secret, and signs that match's tickets with it. A leaked key opens one match, and nothing is baked into the image.
+- **The start: ready-up, with a 30 s cap.** Players press READY as everywhere; 30 s after everyone is seated, whoever is unready rides anyway.
+- **A no-show voids the match, and is named.** Nobody arrives within 90 s: "A rider didn't arrive. Match void." The report names who never came, so M26 can cool them down. It may be the server's fault, so nobody loses rating.
+- **Casual: the knight makes way.** A player back after the knight took their chair gets their horse back, wounds and all.
+- **The stand-in knight's tier is the orders'.** A random knight of that tier from the 128. From M26 the service picks it from the leaver's ranked tier, Knight for the unranked; M24 defaults to Knight.
+- **Distroless** (`gcr.io/distroless/cc-debian12:nonroot`): glibc and nothing else, no shell. The smallest pull and the least to patch; debugged from its logs.
+- **A void keeps what was ridden in the local record**, as a quit does, and adds no win or loss. The online record moves for nobody.
+- Taken as defaults, and said so:
+  - **The orders** come in the environment: `QSJ_ORDERS` (JSON) and the two keys as secure variables `QSJ_TICKET_KEY` and `QSJ_REPORT_KEY`. Locally, `--orders=PATH`. See `ServerOrders`.
+  - **The report is signed, not sent with a password:** `X-QSJ-Signature: sha256=<hex>`, HMAC-SHA256 of the exact body under the report key. Retried five times over about half a minute.
+  - **The seat token is a hash of the match and the account.** Anybody can compute it and nobody can present it: a matchmade server takes only tickets. So a client knows its own without being told.
+  - **The name is the ticket's**, the Steam persona the service read, with the player's honorific in front if they chose one. The client's word is not taken for it.
+  - **A ticket names its build**, and the server refuses another: "Update the game."
+  - **A client dials its server for 60 s**, every 2 s, the length the server holds the chair. LEAVE gives up at once.
+  - **Lifetime: 90 minutes a joust.** At the cap the match is void ("Server time limit. Match void."), the report goes, and the server quits 45 s later whatever is happening. The tourney's 3 h is M27's.
+  - **After the result the server waits** up to 30 s for people to leave, then quits; at once once they have. M26's rematch lives in that window.
+  - **Free text is refused between strangers** on a dedicated server, ahead of M26's quick-chat-only rule.
+  - **Ranked 2v2 (M28's to confirm):** a partner still riding means the leaver's chair empties and the side rides short; with nobody left on the side, it forfeits. The report names the leaver either way.
+  - **DTLS stays off**, as planned: a ticket is short-lived and no secret travels in game traffic.
+
+**What the build found:**
+- **An absent rider is a sitting duck, and that decides most dropouts before the 60 s do.** Measured at 80 ms / 5%: a champion took three rounds off a neutral rider in about 20 s, one every 346 ticks, each on the first pass - a first-to-3 is over well inside the 60 s. That is the decided rule - the rider rides on and can be hit - so a ranked leaver usually loses the match by the score, a loss either way, and the forfeit is for a match that cannot be won by shooting. The check's opponent holds fire where it measures the forfeit and the knight.
+- **The room stayed RIDING after its one match**, and a client's room screen clears every page while a match rides - the results page with it, the moment it opened. The server's room goes back to OPEN once it concludes, with nothing able to start again.
+- **A client whose results were in read the server leaving as a lost link**, and would have dialled a server that had finished for 60 s and then said the match was void. Once the results arrive, reconnecting is disarmed and the session ending is expected.
+- **A practice dummy is an index, -1 for none, and `bool(-1)` is true**, so the server's count of hits on an absent rider counted nothing. It reads `>= 0` now.
+- **The stand-in report sink's SIGTERM handler deadlocked**, calling `shutdown()` from its own serving thread, and a stopped check left the port held. It leaves its loop by an exception now.
+- **The server image is 41 MB to pull** (146 MB unpacked): a 73.5 MB Godot binary and a 3.4 MB pack on 37 MB of base. The export links nothing but glibc. Stripping visuals saves almost nothing, because the art is generated meshes.
+- **Godot asks `xdg-user-dir` for the desktop folder at startup**, through `/bin/sh`, and distroless has no shell, so a container's log opens with one harmless `ERROR: Cannot create pipe`. Nothing in the game calls it.
+
 **How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
 
 - **The server's composition (M24).**
@@ -2440,6 +2471,13 @@ scripts/
                                 #   the room's lobby, invites, friends, the Web API
                                 #   ticket, Steam's keyboard on a Deck) and
                                 #   lobby_code.gd (the eight-character code).
+                                #   M24: the dedicated server's - dedicated_host.gd
+                                #   (the director: tickets, the join window, the
+                                #   ready cap, the absent rider's 60 s, forfeit,
+                                #   the stand-in knight, void, the lifetime cap),
+                                #   join_ticket.gd (HS256 tickets and the seat
+                                #   token), server_orders.gd (QSJ_ORDERS) and
+                                #   match_report.gd (the signed result POST)
                                 #   M26: the Online autoload - the service's
                                 #   client, the queue, the banner and the accept
                                 #   prompt (planned at v0.22.2)
@@ -2752,9 +2790,11 @@ server/                         # M25: the C# service (ASP.NET Core) - auth, que
 infra/                          # M25: Terraform - the state bootstrap, modules, and
                                 #   dev and prod variables; any file holding an
                                 #   address or an email is gitignored
-deploy/                         # M24-M25: the game server's Dockerfile and the
-                                #   Docker Compose stack (service, SQL Server,
-                                #   game server)
+deploy/                         # M24: game-server/Dockerfile, the dedicated
+                                #   server's export on distroless (built by
+                                #   tools/server_image.sh). M25: the Docker
+                                #   Compose stack (service, SQL Server, game
+                                #   server)
 .github/workflows/              # M25: tests, images and plan on main; a release
                                 #   and an approved prod deploy on a version tag
 docs/azure/                     # M25-M27: BUILD, ARCHITECTURE, OPERATIONS and

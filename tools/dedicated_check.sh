@@ -119,6 +119,7 @@ server() {
 
 kill_server() {
 	if [[ $DOCKER == 1 ]]; then docker kill -s KILL "$SRV" >/dev/null 2>&1; else kill -KILL "$SRV_PID" 2>/dev/null; fi
+	wait "$SRV_PID" 2>/dev/null
 }
 
 # The process ID of the server's game itself, for /proc.
@@ -138,6 +139,9 @@ client() {
 		"--no-discord" "--no-steam" "--mute" "$@" >"$dir/$name.log" 2>&1 &
 	CPID=$!
 }
+
+# SIGKILL a client and reap it quietly (bash would announce "Killed" with the whole command line).
+kill_client() { kill -KILL "$1" 2>/dev/null; wait "$1" 2>/dev/null; }
 
 passed() { grep -q "^DEDI ${1^^} PASS" "$2/$1.log"; }
 
@@ -258,18 +262,20 @@ fi
 if want 2; then
 	echo; echo "== 2. a client killed mid-match comes back on its ticket; the ready cap"
 	D="$OUT/s2"; mkdir -p "$D"; MATCH="m-check2-$$"
-	orders "$D" "$MATCH" casual 'wins=2' 'ready_sec=12'
+	# First to 5: Bo keeps shooting while Ann is away (that is the point), and must not win it all
+	# before she is back.
+	orders "$D" "$MATCH" casual 'wins=5' 'ready_sec=12'
 	if server "$D"; then
 		# A ticket that has expired by the time it is shown again: the return rule, not the clock.
 		ann_ticket="$(ticket $ANN Ann --ttl=20)"
 		client "$D" Ann "$ann_ticket" --expect=away --target=0; ann=$CPID
-		client "$D" Bo "$(ticket $BO Bo)" --expect=complete --target=2 --ready-after=-1; bo=$CPID
+		client "$D" Bo "$(ticket $BO Bo)" --expect=complete --target=2 --ready-after=-1 --timeout=400; bo=$CPID
 		wait_for "^DEDI Ann rides" "$D/Ann.log" 120
 		sleep 6
-		kill -KILL $ann; echo "   Ann killed"
+		kill_client $ann; echo "   Ann killed"
 		wait_for "^\[dedicated\] $ANN dropped" "$D/server.log" 30
-		sleep 14
-		client "$D" Ann2 "$ann_ticket" --expect=complete --target=0; ann2=$CPID
+		sleep 10
+		client "$D" Ann2 "$ann_ticket" --expect=complete --target=0 --timeout=400; ann2=$CPID
 		wait $ann2 $bo
 		wait_server_gone 60
 		expect "passed Ann2 $D && passed Bo $D" "Ann (back) and Bo pass"
@@ -292,10 +298,13 @@ if want 3; then
 	orders "$D" "$MATCH" ranked 'wins=5'
 	if server "$D"; then
 		client "$D" Ann "$(ticket $ANN Ann)" --expect=away --target=0; ann=$CPID
-		client "$D" Bo "$(ticket $BO Bo)" --expect=complete --target=2 "--note=Ann forfeits." --timeout=400; bo=$CPID
+		# Bo holds fire: a rider left neutral is a sitting duck, and a champion would win the match
+		# long before the 60 s are up - a loss for Ann either way, but not the forfeit this measures.
+		client "$D" Bo "$(ticket $BO Bo)" --expect=complete --target=2 "--note=Ann forfeits." --timeout=400 \
+			--hold-fire; bo=$CPID
 		wait_for "^DEDI Ann rides" "$D/Ann.log" 120
 		sleep 5
-		kill -KILL $ann; echo "   Ann killed, and stays away"
+		kill_client $ann; echo "   Ann killed, and stays away"
 		wait $bo
 		wait_server_gone 60
 		expect "passed Bo $D" "Bo passes: \"Ann forfeits.\" on the results"
@@ -315,10 +324,11 @@ if want 4; then
 	if server "$D"; then
 		ann_ticket="$(ticket $ANN Ann)"
 		client "$D" Ann "$ann_ticket" --expect=away --target=0; ann=$CPID
-		client "$D" Bo "$(ticket $BO Bo)" --expect=complete --target=2 --timeout=500; bo=$CPID
+		# Bo holds fire until Ann has been back three seconds, so the knight cannot be outscored first.
+		client "$D" Bo "$(ticket $BO Bo)" --expect=complete --target=2 --timeout=500 --fire-after=3; bo=$CPID
 		wait_for "^DEDI Ann rides" "$D/Ann.log" 120
 		sleep 5
-		kill -KILL $ann; echo "   Ann killed"
+		kill_client $ann; echo "   Ann killed"
 		if wait_for "rides for $ANN" "$D/server.log" 90; then
 			good "a knight rides for Ann after 60 s: $(sed -n "s/^\[dedicated\] \(k[0-9]*\) rides for.*/\1/p" "$D/server.log")"
 			sleep 6

@@ -6,7 +6,8 @@ Things added for this project that you may want to remove later.
 
 **None.** Everything below lives inside the project folder.
 
-Already on the system and used, but **not** installed by this project:
+Already on the system and used, but **not** installed by this project: Docker 29.9.3 (from M24,
+for the dedicated server's image),
 `wine` 10.0 (used to run the Windows export), `curl`, `unzip`, `python3`, `git`,
 and `objdump` (binutils), which `tools/glibc_floor.sh` reads libraries with
 from v0.18.4. `g++` built the Linux half of `qsj_native` from v0.13.6 until
@@ -171,6 +172,32 @@ then delete `native/`, `scripts/client/discord.gd` and its `Discord` line in
 `project.godot`'s `[autoload]`. Leaving the extension unbuilt is enough to turn
 presence off: the game then prints three "can't open library" errors at start
 and runs normally.
+
+## v0.24.0: the dedicated server (M24)
+
+**Docker was already on this machine** (Docker Engine 29.9.3, with its buildx and compose plugins,
+and this account in the `docker` group). This project installed none of it and changed none of its
+settings.
+
+**One download: the server image's base**, `gcr.io/distroless/cc-debian12:nonroot` (about 37 MB
+unpacked), pulled into Docker's own image store and pinned in `deploy/game-server/Dockerfile` by
+its digest (`sha256:9dac0a79…`). It is glibc, libgcc and libstdc++ and nothing else.
+
+**Built here, into the same store:** `qsj-server:<version>` and `qsj-server:latest`, by
+`tools/server_image.sh` - the game's own dedicated-server export on that base. Nothing is pushed
+anywhere; a registry is M25's.
+
+`tools/mint_ticket.py` and `tools/report_sink.py` are standard-library Python, like
+`tools/net_sim.py`. Nothing was installed with apt, snap, flatpak or pip.
+
+To take it all out:
+
+```
+docker rmi $(docker images -q qsj-server) gcr.io/distroless/cc-debian12:nonroot
+rm -rf export/server
+```
+
+Removing Docker itself is not this project's to do: it was here first.
 
 ## v0.18.1: the Steam Deck
 
