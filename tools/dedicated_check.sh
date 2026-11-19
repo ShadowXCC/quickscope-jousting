@@ -20,6 +20,8 @@
 #   6  a no-show: void after the join window, the report naming who never came
 #   7  the lifetime cap: void, reported, and the server gone
 #   8  idle: a server waiting for players stays under an idle CPU cap
+#   9  the same account signs in again elsewhere: the new connection takes the chair, and the old one
+#      is sent home with "Signed in elsewhere." instead of dialling back
 #   With DOCKER=1, also the image's size and its cold start.
 #
 # The stand-ins: tools/mint_ticket.py signs tickets as the service will, and tools/report_sink.py
@@ -45,7 +47,7 @@ LOSS="${LOSS:-5}"
 SEED="${SEED:-20261119}"
 DOCKER="${DOCKER:-0}"
 IMAGE="${IMAGE:-qsj-server:latest}"
-SECTIONS="${SECTIONS:-1 2 3 4 5 6 7 8}"
+SECTIONS="${SECTIONS:-1 2 3 4 5 6 7 8 9}"
 # Idle CPU, percent of one core, that a server waiting for players may use.
 IDLE_CPU_CAP="${IDLE_CPU_CAP:-10}"
 OUT="${OUT:-$(mktemp -d)}"
@@ -421,6 +423,31 @@ if want 8; then
 	else bad "the server came up"; fi
 fi
 
+# --- 9: signed in twice ---
+if want 9; then
+	echo; echo "== 9. the same account signs in again elsewhere"
+	D="$OUT/s9"; mkdir -p "$D"; MATCH="m-check9-$$"
+	orders "$D" "$MATCH" casual 'wins=3'
+	if server "$D"; then
+		client "$D" Ann "$(ticket $ANN Ann)" --expect=complete --target=0 --timeout=400 --fire-after=3; ann=$CPID
+		client "$D" Bo "$(ticket $BO Bo)" --expect=replaced "--line=Signed in elsewhere." --target=2 --hold-fire; bo=$CPID
+		wait_for "^DEDI Bo rides" "$D/Bo.log" 120
+		sleep 3
+		# Bo again, on a fresh ticket of his own, while the first connection is still riding.
+		client "$D" Bo2 "$(ticket $BO Bo)" --expect=complete --target=2 --timeout=400; bo2=$CPID
+		wait $ann $bo $bo2
+		wait_server_gone 60
+		expect "passed Ann $D && passed Bo $D && passed Bo2 $D" "Ann and the second Bo ride it out; the first Bo is sent home"
+		grep -hE "^DEDI (FAIL) " "$D"/*.log | sed 's/^/     /'
+		expect "grep -q 'is replaced by peer' $D/server.log" "the server hands the chair to the new connection"
+		expect "! grep -q 'back on the server' $D/Bo.log" "the first Bo does not dial back in"
+		a=$(sed -n 's/^DEDI Ann results=//p' "$D/Ann.log"); b=$(sed -n 's/^DEDI Bo2 results=//p' "$D/Bo2.log")
+		r=$(report_field "b.get('digest')")
+		expect '[[ -n "$a" && "$a" == "$b" && "$a" == "$r" ]]' "one results digest ($a / $b / $r)"
+		common_logs "$D"
+	else bad "the server came up"; fi
+fi
+
 # --- The image ---
 if [[ $DOCKER == 1 ]]; then
 	echo; echo "== the image"
@@ -432,13 +459,19 @@ if [[ $DOCKER == 1 ]]; then
 	orders "$D" "$MATCH" casual 'join_sec=5'
 	t0=$(date +%s.%N); server "$D"; t1=$(date +%s.%N); kill_server
 	echo "   warm start (docker run to listening): $(python3 -c "print('%.2f s' % ($t1 - $t0))")"
-	# Cold: unpacked from nothing, which is the part of a pull that is not the network.
-	docker save "$IMAGE" -o "$D/image.tar"
-	docker rmi "$IMAGE" >/dev/null
+	# Cold: the game's layers unpacked from nothing, which is the part of a pull that is not the
+	# network. Every tag of the image goes, or Docker keeps its layers and the load is free; the
+	# distroless base stays (its layers would come back too, but a later build would then pull it).
+	tags=$(docker image inspect -f '{{join .RepoTags " "}}' "$IMAGE")
+	# shellcheck disable=SC2086
+	docker save $tags -o "$D/image.tar"
+	# shellcheck disable=SC2086
+	docker rmi $tags >/dev/null
 	t0=$(date +%s.%N); docker load -i "$D/image.tar" >/dev/null; t1=$(date +%s.%N)
 	server "$D"; t2=$(date +%s.%N); kill_server
 	rm -f "$D/image.tar"
-	echo "   cold start: load $(python3 -c "print('%.2f s' % ($t1 - $t0))"), then run to listening $(python3 -c "print('%.2f s' % ($t2 - $t1))")"
+	echo "   cold start: the game's layers loaded in $(python3 -c "print('%.2f s' % ($t1 - $t0))"), then run to listening $(python3 -c "print('%.2f s' % ($t2 - $t1))")"
+	echo "   (on Azure the pull's network time comes first: about $((gz / 1048576)) MB from the registry)"
 fi
 
 echo

@@ -12,6 +12,7 @@ extends Node
 ##   --expect=notice        the server voids the match; sent home with --line
 ##   --expect=lost          the server dies; sent home with "Server lost. Match void."
 ##   --expect=away          ride until killed by the harness (tools/dedicated_check.sh SIGKILLs it)
+##   --expect=replaced      ride until the same account signs in elsewhere; sent home with --line
 ##   --target=N             the chair the orders give this account, checked on arrival
 ##   --ready-after=SEC      press READY this long after sitting down; -1 never (the ready cap)
 ##   --blip-at=SEC          drop the link this long into the match, in process, and dial back
@@ -261,6 +262,8 @@ class Driver extends Node:
 				await _lost()
 			"away":
 				await _away()
+			"replaced":
+				await _replaced()
 			_:
 				await _complete()
 		finish()
@@ -331,6 +334,16 @@ class Driver extends Node:
 		await until(riding, "the match", 120.0)
 		print("DEDI %s rides, waiting to be killed" % me)
 		await until(func() -> bool: return false, "the end", float(timeout_sec))
+
+	func _replaced() -> void:
+		if not await _arrive():
+			return
+		await until(riding, "the match", 120.0)
+		print("DEDI %s rides, waiting to be signed in elsewhere" % me)
+		await until(func() -> bool: return boot() != null and boot().stack() != null, "sent home", float(timeout_sec))
+		await wait(0.5)
+		check(home_with(line), "sent home with \"%s\" (\"%s\")" % [line, home_note()])
+		check(not NetClock.reconnect_armed and not NetClock.is_up, "not dialling back")
 
 	func _no_migration() -> void:
 		var m := sim().migration if sim() != null else null

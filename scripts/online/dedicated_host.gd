@@ -77,6 +77,8 @@ func setup(p_sim: MatchSim, p_room: Room, p_orders: ServerOrders) -> void:
 	sim.ticket_gate = _gate
 	sim.rider_absent.connect(_on_absent)
 	sim.rider_returned.connect(_on_returned)
+	sim.peer_replaced.connect(func(old: int) -> void:
+		room.refuse(old, Lines.line("online", "elsewhere", "Signed in elsewhere.")))
 	room.results_ready.connect(_on_results)
 	sim.shot_resolved.connect(_on_shot)
 	room.mode = orders.mode

@@ -196,6 +196,9 @@ const ABSENT_PEER_ID := -2
 signal rider_absent(target: int, token: String)
 ## A matchmade rider came back to its chair, from away or from a knight riding for it. Host only.
 signal rider_returned(target: int, token: String)
+## A matchmade account signed in again on a new connection, which took its chairs (M24): the old
+## connection, [param old_peer], is to be shown out. Host only.
+signal peer_replaced(old_peer: int)
 
 ## How long a side has to stand empty before it forfeits the match, in ticks. Two
 ## seconds at 60 Hz.
@@ -933,8 +936,10 @@ func _reclaim_seats(peer_id: int, token: String) -> bool:
 	for old: int in stale:
 		_wanted.erase(old)
 		print("[sim] peer %d is replaced by peer %d and shown out" % [old, peer_id])
-		if multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(old):
-			multiplayer.multiplayer_peer.disconnect_peer(old)
+		# Told why before the door closes, or a client that was only slow would dial straight back
+		# in on the same ticket and take the chair back - and the two would trade it every two
+		# seconds. See DedicatedHost.
+		peer_replaced.emit(old)
 	return true
 
 

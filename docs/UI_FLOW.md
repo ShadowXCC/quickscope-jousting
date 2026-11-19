@@ -909,6 +909,8 @@ riding: "Match found" with **ACCEPT** and a 15 s countdown.
   Match void." or "Server time limit. Match void."
 - **A ticket turned away:** The Lists with "Ticket refused.", "Ticket expired.", "Wrong server."
   or "Update the game."
+- **The same account joined again elsewhere:** the new connection takes the chair, and the old one
+  goes to The Lists with "Signed in elsewhere." rather than dialling back.
 - **Results:** the Reckoning with the outcome under the score ("Ann forfeits.") and one way out,
   MAIN MENU, until M26 brings REQUEUE and REMATCH. Once the results are in, the server going away
   is the end of the match, not a lost link, so the page stays until it is read.
