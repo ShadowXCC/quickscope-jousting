@@ -69,6 +69,13 @@ plan_apply env -var-file="$target.tfvars" -var "image_tag=$version" -var "tfstat
 rg=$("$TF" -chdir="$D/env" output -raw resource_group)
 url=$("$TF" -chdir="$D/env" output -raw service_url)
 
+# A new environment's service cannot start without its two secrets (it refuses to). Set any that are
+# missing; CI cannot (no Key Vault Secrets Officer), and by then they exist.
+if [[ -z "${CI:-}" ]]; then
+	"$ROOT/tools/azure_secrets.sh" "$target"
+	init env "env-$target.tfstate"
+fi
+
 echo "== 3. the migration"
 job=$("$TF" -chdir="$D/env" output -raw migrate_job)
 run=$("$AZ" containerapp job start -n "$job" -g "$rg" --query name -o tsv)

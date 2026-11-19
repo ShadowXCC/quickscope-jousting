@@ -1,18 +1,33 @@
 # ── Container Apps: the service (scales to zero, at most one replica), the migration and the janitor ──
 
 resource "azurerm_container_app_environment" "cae" {
+  count                      = var.host_environment == null ? 1 : 0
   name                       = "cae-qsj-${var.env}-${local.region}"
   resource_group_name        = local.rg
   location                   = local.location
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.logs.id
-  # Consumption only: no workload profiles, no VNet, nothing billed while nothing runs.
+  # Consumption only: no dedicated profiles, no VNet, nothing billed while nothing runs. Azure adds this
+  # one Consumption profile itself, and names it on every app and job; said here so plans stay quiet.
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
   tags = local.tags
 }
 
+# dev runs inside prod's environment (var.host_environment): one environment per subscription here.
+data "azurerm_container_app_environment" "host" {
+  count               = var.host_environment == null ? 0 : 1
+  name                = var.host_environment.name
+  resource_group_name = var.host_environment.resource_group
+}
+
 locals {
+  cae_id      = var.host_environment == null ? azurerm_container_app_environment.cae[0].id : data.azurerm_container_app_environment.host[0].id
+  cae_domain  = var.host_environment == null ? azurerm_container_app_environment.cae[0].default_domain : data.azurerm_container_app_environment.host[0].default_domain
   app_name    = "ca-qsj-${var.env}-${local.region}"
-  service_url = "https://${local.app_name}.${azurerm_container_app_environment.cae.default_domain}"
+  service_url = "https://${local.app_name}.${local.cae_domain}"
   sql_conn = { for r in ["service", "migrate"] : r => join(";", [
     "Server=tcp:${azurerm_mssql_server.sql.fully_qualified_domain_name},1433",
     "Database=${azapi_resource.db.name}",
@@ -53,7 +68,8 @@ locals {
 resource "azurerm_container_app" "service" {
   name                         = local.app_name
   resource_group_name          = local.rg
-  container_app_environment_id = azurerm_container_app_environment.cae.id
+  container_app_environment_id = local.cae_id
+  workload_profile_name        = "Consumption"
   revision_mode                = "Single"
   tags                         = local.tags
 
@@ -127,7 +143,8 @@ resource "azurerm_container_app_job" "migrate" {
   name                         = "caj-qsj-${var.env}-migrate"
   resource_group_name          = local.rg
   location                     = local.location
-  container_app_environment_id = azurerm_container_app_environment.cae.id
+  container_app_environment_id = local.cae_id
+  workload_profile_name        = "Consumption"
   replica_timeout_in_seconds   = 600
   replica_retry_limit          = 1
   tags                         = local.tags
@@ -180,7 +197,8 @@ resource "azurerm_container_app_job" "janitor" {
   name                         = "caj-qsj-${var.env}-janitor"
   resource_group_name          = local.rg
   location                     = local.location
-  container_app_environment_id = azurerm_container_app_environment.cae.id
+  container_app_environment_id = local.cae_id
+  workload_profile_name        = "Consumption"
   replica_timeout_in_seconds   = 300
   replica_retry_limit          = 0
   tags                         = local.tags
@@ -217,4 +235,10 @@ resource "azurerm_container_app_job" "janitor" {
       }
     }
   }
+}
+
+# The environment became optional at M25 (var.host_environment); prod's state knew it without an index.
+moved {
+  from = azurerm_container_app_environment.cae
+  to   = azurerm_container_app_environment.cae[0]
 }

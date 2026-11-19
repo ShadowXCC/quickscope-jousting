@@ -28,9 +28,17 @@ database in East US 2.
 - **Docs:** `docs/azure/BUILD.md` (step by step, from an empty subscription) and
   `docs/azure/ARCHITECTURE.md` (why each piece, the cost model, the security model).
 
-**Changed**
+**Changed from the plan**
 - The database is in Central US; everything else is in East US 2, as planned. Azure would not make
   a SQL server in East US 2 for this subscription.
+- dev's service runs inside prod's Container Apps environment, with its own database, vault and
+  logs. This subscription may have only one environment.
+
+**Fixed along the way**
+- A fresh checkout could not export the dedicated server alone: the export listed folders that did
+  not exist yet and failed (found by CI).
+- The admin page showed every tab at once, and stretched a lone card and the sign-in button (found
+  by looking at pictures of it).
 
 **For developers**
 - `tools/setup_cloud.sh` pins .NET 10.0.404, Terraform 1.17.2, Azure CLI 2.93.0 and GitHub CLI

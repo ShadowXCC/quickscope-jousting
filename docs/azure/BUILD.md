@@ -94,13 +94,19 @@ and `tools/gh.sh` keep each tool's sign-in and caches in `.tools/` too (`tools/c
 ## 3. Sign in, and bootstrap
 
 ```bash
-tools/az.sh login --use-device-code
+tools/az.sh login
 tools/azure_bootstrap.sh
 ```
 
-**Sign-in** prints a code; open <https://login.microsoft.com/device> and enter it. The token is
-cached in `.tools/azure-config/`. **Check:** `tools/az.sh account show -o table` names the
-subscription.
+**Sign-in** opens a Microsoft page in your browser, which returns to a local port when you finish.
+The token is cached in `.tools/azure-config/`. **Check:** `tools/az.sh account show -o table` names
+the subscription.
+
+> **Found at M25: prefer the browser sign-in.** The tenant's *security defaults* (Entra's free
+> baseline: MFA for everyone, legacy sign-ins blocked) cut off the CLI's session after a few hours
+> with `AADSTS530035`. A fresh `--use-device-code` sign-in then claimed success and saved nothing,
+> and the browser sign-in worked. Device codes are a phishing favourite, which is why security
+> defaults treat them warily. Use `--use-device-code` only on a machine with no browser.
 
 **The bootstrap** makes what Terraform needs before it can run, since Terraform cannot create the
 storage its own state lives in:
@@ -220,8 +226,10 @@ to `az` as files, never on a command line, where `ps` would show them.
 
 > **Why** not Terraform: everything Terraform sets is written in plain text into its state.
 
-Until this step, the service fails to start (no signing key) and says so in its log. That is
-intended: a service without its keys should not run.
+`tools/azure_deploy.sh` runs this itself after applying, so a first deploy needs no extra step.
+Without its keys the service refuses to start and says so in its log, which is intended. M25's first
+deploy predated that, and its smoke test waited on a service that could not start until the secrets
+went in by hand.
 
 ---
 
@@ -245,13 +253,80 @@ tools/azure_check.sh prod                 # policy, the service, admin, a server
 STEAM=1 tools/azure_check.sh prod          # and a real Steam login (you show as "playing Spacewar")
 ```
 
-It runs the done-when of M25 against the live environment (results below).
+It runs the done-when of M25 against the live environment. **Prod, 2026-11-19, all 18 passed:**
+
+| # | What | Result |
+|---|---|---|
+| 1 | Policy | A Standard registry, a resource group in West US 2 and a Premium storage account: each refused with `RequestDisallowedByPolicy`, before anything existed |
+| 2 | The service | `/healthz` answers; `/v1/status` reads SQL (Central US) from the service (East US 2) in 0.4 s while the database is online |
+| 3 | Admin | An Entra token for `qsj-prod-admin` carries the Admin role and is believed; no token, the dev admin key and a stand-in Steam ticket are all refused |
+| 4 | **A real Steam login** | A Web API ticket from the Steam client on this machine, made for the identity `qsj`, verified by the live service against Steam: the right SteamID and a name, read back from Azure SQL |
+| 5 | **A game server on ACI** | Started by the service, said it was ready (signed), and two headless clients here reached its public UDP port and rode a match to the end on the service's tickets. The result landed in Azure SQL with the clients' digest. **Request to ready: 44 s** |
+| 6 | The janitor | The server quit after its match; the janitor job removed its container group |
+| 7 | The database | On the free offer, `AutoPause` when spent, pausing after 60 minutes |
+
+Two first-run timings: the very first request to the service took **22.5 s** (a replica starting from
+zero), and the ready note met `503 no address yet` twice before ACI reported the group's IP. That is
+the case its retries exist for.
+
+**By hand, the admin page:** open `<service url>/admin/` and choose *Sign in with Microsoft*. The
+first time, Entra asks you to consent to the `admin.api` scope.
+
+**Rolling the same version again** (as M25 did for a CSS fix): push the image under its tag, then
+`tools/az.sh containerapp update -n ca-qsj-prod-eus2 -g rg-qsj-prod --image <registry>/qsj-service:<v>
+--revision-suffix <new>`. The same image name alone makes no new revision, so nothing would pull.
+Better is a new version.
 
 ---
 
 ## 9. GitHub
 
-To be written in this section when it is done (the repository, CI, OIDC, Deploy).
+```bash
+tools/gh.sh auth login --hostname github.com --git-protocol https --web --scopes repo,workflow
+tools/gh.sh repo create ShadowXCC/quickscope-jousting --private
+git remote add origin https://github.com/ShadowXCC/quickscope-jousting.git
+git config --local credential.https://github.com.helper ""
+git config --local --add credential.https://github.com.helper "!'$PWD/tools/gh.sh' auth git-credential"
+tools/azure_github.sh
+tools/azure_deploy.sh shared        # only if azure_github.sh printed a new sub_claim_prefix (below)
+git push -u origin main
+```
+
+- **Sign-in** is a device code again (<https://github.com/login/device>). `gh` keeps the token in
+  the desktop keyring when there is one (SYSTEM_CHANGES.md).
+- **The credential helper is repo-local**: git asks `tools/gh.sh` for the token when pushing to
+  github.com, and your global git config is untouched.
+- **`tools/azure_github.sh`** does two things:
+  1. It **customises the repository's OIDC subject** to carry the workflow file (ARCHITECTURE.md
+     §4), so CI and Deploy, both on `main`, sign in to Azure as different identities.
+  2. It sets five **repository variables**: tenant, subscription, the two identities' client ids,
+     the state account. None is a secret: a client id opens nothing without a token GitHub signs.
+
+> **Found at M25: immutable subjects.** GitHub gave this new repository *immutable subject
+> claims*. Its OIDC subject names the owner and repository by numeric id too, so that a rename can
+> never hand the Azure identity to a new repository of the old name:
+> `repo:ShadowXCC@16102246/quickscope-jousting@1464640352:ref:refs/heads/main:job_workflow_ref:...`.
+> `tools/azure_github.sh` prints it as `sub_claim_prefix`. The shared root's `github_subject_repo`
+> must match it exactly, since a federated credential takes no wildcards.
+
+**What runs where:**
+
+| Workflow | When | Signs in to Azure as | Does |
+|---|---|---|---|
+| `ci.yml` | every push to `main`, every pull request | `id-qsj-gh-ci` (read only), on `main` only | the service's tests; both images; the gdUnit suite; `terraform fmt`, `validate`, and `plan` against dev |
+| `deploy.yml` | run by hand: `tools/gh.sh workflow run deploy.yml -f env=prod -f version=v0.25.0` | `id-qsj-gh-deploy` | checks out the tag, builds and pushes both images, applies the environment, runs the migration, smoke-tests |
+
+**Check:** `tools/gh.sh run list` shows CI, and `tools/gh.sh run view <id> --log-failed` explains a
+failure. A failed Azure sign-in names the subject GitHub presented (`AADSTS700213` /
+`AADSTS70021`), which is the thing to compare with the federated credential.
+
+**A release** (decided at Start M25: built here, uploaded by script):
+
+```bash
+tools/release.sh            # exports Linux and Windows, zips them, writes the notes from Changes.md
+tools/release.sh --publish  # tags vX.Y.Z, pushes the tag, creates the GitHub Release
+tools/gh.sh workflow run deploy.yml -f env=prod -f version=vX.Y.Z   # the approval: deploys that tag
+```
 
 ---
 
@@ -263,8 +338,15 @@ tools/azure_check.sh dev
 YES=1 tools/azure_destroy.sh dev
 ```
 
-dev is prod's shape with a server cap of 2. It exists to try an infrastructure change before prod
-sees it, then goes. `tools/azure_destroy.sh` deletes its game servers, then everything Terraform made
+dev is prod's shape with a server cap of 2, and one difference: **its app and jobs run inside prod's
+Container Apps environment** (`host_environment` in `dev.tfvars`). This subscription may have only
+one environment in all, a free-trial limit found at M25. The per-region usages API shows only the
+per-region quota, so it said Central US was free when it was not:
+```bash
+tools/az.sh rest --method get -o table --query "value[].{name:name.value, used:currentValue, limit:limit}" \
+  --url "https://management.azure.com/subscriptions/$ARM_SUBSCRIPTION_ID/providers/Microsoft.App/locations/eastus2/usages?api-version=2024-03-01"
+```
+It exists to try an infrastructure change before prod sees it, then goes. `tools/azure_destroy.sh` deletes its game servers, then everything Terraform made
 for it (the vault is purged, so its name is free again). Its resource groups, identities and Entra
 app stay, being the shared root's.
 

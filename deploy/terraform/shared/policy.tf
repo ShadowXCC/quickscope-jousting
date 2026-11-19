@@ -71,7 +71,12 @@ locals {
           { field = "name", notEquals = "master" },
           { anyOf = [
             { field = "Microsoft.Sql/servers/databases/sku.tier", notEquals = "GeneralPurpose" },
-            { field = "Microsoft.Sql/servers/databases/sku.name", notIn = ["GP_S_Gen5_1", "GP_S_Gen5_2"] },
+            # A request may name the size ("GP_S_Gen5_2"); Azure stores the family and a capacity.
+            { field = "Microsoft.Sql/servers/databases/sku.name", notIn = ["GP_S_Gen5", "GP_S_Gen5_1", "GP_S_Gen5_2"] },
+            { allOf = [
+              { field = "Microsoft.Sql/servers/databases/sku.capacity", exists = true },
+              { field = "Microsoft.Sql/servers/databases/sku.capacity", notIn = [1, 2] },
+            ] },
           ] },
         ] }
         then = { effect = "deny" }

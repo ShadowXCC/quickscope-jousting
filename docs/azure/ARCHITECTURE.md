@@ -70,12 +70,20 @@ with a certificate, revisions, logs and scale to zero.
 - **Managed identity** for pulling images and calling Azure: no passwords.
 
 **Its limits, which shaped the design.**
+- **One environment in the whole subscription** (found at M25: a free-trial limit). prod's is it, so
+  **dev's app and jobs run inside prod's environment**, as separate apps. dev keeps its own database,
+  vault and Application Insights; its console logs land in prod's workspace. An environment-level
+  change can't be tried on dev first, which is the price. An upgrade to pay-as-you-go is the usual way
+  out of trial limits.
 - **HTTP and TCP only, never UDP.** The game's ENet traffic is UDP, so game servers cannot live
   here. That is why they are on Container Instances.
 - **At most one replica** (decided). From M26 the queues live in memory, and two replicas would hold
   two queues. Scaling out later would mean moving queue state to a store (Redis, or SQL with row
   locks), which is the classic "how would you scale this" answer.
-- **A cold start.** The first request after scale-to-zero waits a few seconds for a replica.
+- **A cold start.** The first request after scale-to-zero waits for a replica to start. Measured at
+  M25: 22.5 s the first time, and over 60 s after a long idle. With the database paused as well, the
+  first call that reads it took about 2 min 13 s in all (73 s of it the database resuming). Awake,
+  0.14 s. M26's queue has to allow for it.
 
 **No environment fee.** Container Apps charges $0.10 an hour to manage an environment only when it
 has a *dedicated* workload profile. This one has none: consumption only.

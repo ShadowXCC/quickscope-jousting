@@ -35,3 +35,6 @@ service/**/TestResults/
 
 # Docker Compose secrets for the local stand-in (M25, tools/compose.sh)
 deploy/compose/.env
+
+# Python bytecode (tools/*.py imported by other tools)
+__pycache__/

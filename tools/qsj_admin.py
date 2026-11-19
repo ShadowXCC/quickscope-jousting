@@ -66,9 +66,10 @@ def target(env: str) -> tuple[str, str]:
         key = next((l.split("=", 1)[1].strip() for l in envfile.read_text().splitlines() if l.startswith("QSJ_ADMIN_DEV_KEY=")), "")
         token = call(url, "", "POST", "/v1/admin/dev-token", {"key": key})["token"]
         return url, token
+    # The environment's one app, whichever region it is in (dev's is in Central US).
     url = os.environ.get("QSJ_URL") or "https://" + az(
-        "containerapp", "show", "-n", f"ca-qsj-{env}-eus2", "-g", f"rg-qsj-{env}",
-        "--query", "properties.configuration.ingress.fqdn", "-o", "tsv")
+        "containerapp", "list", "-g", f"rg-qsj-{env}",
+        "--query", "[0].properties.configuration.ingress.fqdn", "-o", "tsv")
     app_uri = f"api://qsj-{env}-admin"
     token = az("account", "get-access-token", "--scope", f"{app_uri}/admin.api", "--query", "accessToken", "-o", "tsv")
     return url, token

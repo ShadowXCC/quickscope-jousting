@@ -61,3 +61,5 @@ code { font-size: 12px; word-break: break-all; }
   .queue input:not([type=checkbox]) { grid-column: 1 / -1; }
   header { flex-direction: column; align-items: flex-start; }
 }
+/* The sign-in buttons keep their own width (the section is a flex column, which stretches them). */
+#signin > button, #signin form > button { align-self: flex-start; }

@@ -46,3 +46,18 @@ variable "sql_location" {
   type        = string
   default     = "centralus"
 }
+
+variable "host_environment" {
+  description = <<-EOT
+    Run in another environment's Container Apps environment instead of making one. This subscription
+    may have only one Container Apps environment in all (MaxNumberOfGlobalEnvironmentsInSubExceeded,
+    found at M25), and prod's is it, so dev's app and jobs run inside prod's (decided during the
+    build). dev keeps its own database, vault and Application Insights; its console logs land in the
+    host's workspace. Tearing dev down never touches the host. Empty: make one (prod).
+  EOT
+  type = object({
+    name           = string
+    resource_group = string
+  })
+  default = null
+}

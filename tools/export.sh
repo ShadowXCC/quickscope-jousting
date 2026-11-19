@@ -90,4 +90,10 @@ done
 
 echo
 echo "== artifacts"
-ls -la "$ROOT/export/linux" "$ROOT/export/windows" 2>/dev/null
+# Only what exists: a fresh checkout that exported just the server has no linux/ or windows/, and a
+# failing ls would fail the export (found by CI at M25).
+for dir in "$ROOT/export/linux" "$ROOT/export/windows" "$ROOT/export/server"; do
+	if [[ -d "$dir" ]]; then
+		ls -la "$dir"
+	fi
+done

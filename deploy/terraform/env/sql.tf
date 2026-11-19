@@ -41,7 +41,8 @@ resource "azapi_resource" "db" {
   location  = var.sql_location
   tags      = local.tags
   body = {
-    sku = { name = "GP_S_Gen5_2", tier = "GeneralPurpose", family = "Gen5", capacity = 2 }
+    # As Azure stores it: "GP_S_Gen5" with a capacity, not the request's "GP_S_Gen5_2" (M25's plan drifted).
+    sku = { name = "GP_S_Gen5", tier = "GeneralPurpose", family = "Gen5", capacity = 2 }
     properties = {
       useFreeLimit = true
       # When the month's free vCore-seconds are spent, pause until the next month rather than bill.
