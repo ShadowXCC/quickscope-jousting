@@ -34,6 +34,8 @@ two rounds.
   App ID 480 (Spacewar) for now: Steam shows players as "playing Spacewar".
 - `tools/steam_check.sh` is the done-when. `tools/steam_live_check.sh` runs real Steam and the 480
   ticket proof, only when asked.
+- **A Steam ticket for app 480 verifies** at Steam's Web API with an ordinary user key, so online
+  identity is verified from the start rather than waiting on an own App ID.
 - Harness scenes and headless runs never start Steam; windowed checks pass `--no-steam`.
 - New flags: `--carrier=steam`, `--code=CODE`, `--no-steam`, `--steam`, `--fake-steam=N[:NAME]`,
   `--steam-log`.

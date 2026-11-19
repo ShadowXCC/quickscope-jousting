@@ -319,7 +319,15 @@ as itself. Nothing else:
 - **`tools/steam_live_check.sh` ran once** (2026-11-19, agreed at Start M23), headless: about 20
   seconds as "playing Spacewar", one Steam lobby opened and closed, one Web API ticket issued.
   Checked afterwards: nothing for app 480 was written under `~/.local/share/Steam` (no
-  `appmanifest_480.acf`, no `userdata/*/480`).
+  `appmanifest_480.acf`, no `userdata/*/480`). It ran a second time once the key was in place,
+  the same 20 seconds, and sent the key and one ticket to `api.steampowered.com` - the key from
+  the file on curl's stdin, never on a command line.
+- **The v0.23.0 build was copied to the Deck** (2026-11-19, asked for), over the old one in
+  `~/QuickscopeJousting/` as `tools/deck_check.sh` copies it, with GodotSteam's two libraries and
+  its licence beside it. The library entry (appid 4190131133) was already there and is unchanged.
+  One headless boot there to check it loads GodotSteam wrote a log to the Deck's
+  `~/.local/share/QuickscopeJousting/logs/`, already listed above; settings and record went to a
+  temp folder it removed. Played from the Deck's library, the game now starts Steam as app 480.
 - **The stand-in binds UDP ports on `127.0.0.1`** while it runs: 48400-48699 (a host, by account)
   and 48700-48999 (a client). `tools/steam_check.sh`'s LAN arm uses 48460.
 - **`tools/steam_check.sh` section 5 makes a git worktree** of HEAD in a `mktemp -d` folder and

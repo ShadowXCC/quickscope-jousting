@@ -42,8 +42,9 @@ verified="skipped"
 if [[ -f "$TICKET" ]]; then
 	read -r identity hex steam_id <"$TICKET"
 	if [[ -s "$KEY_FILE" ]]; then
-		curl -sS -G "https://api.steampowered.com/ISteamUserAuth/AuthenticateUserTicket/v1/" \
-			--data-urlencode "key@$KEY_FILE" --data-urlencode "appid=480" \
+		# The key goes to curl on stdin, trimmed of a stray newline, never on a command line.
+		tr -d '[:space:]' <"$KEY_FILE" | curl -sS -G "https://api.steampowered.com/ISteamUserAuth/AuthenticateUserTicket/v1/" \
+			--data-urlencode "key@-" --data-urlencode "appid=480" \
 			--data-urlencode "ticket=$hex" --data-urlencode "identity=$identity" \
 			-o "$OUT/answer.json" -w "%{http_code}" >"$OUT/http.txt" 2>"$OUT/curl.err"
 		verified="$(python3 - "$OUT/answer.json" "$steam_id" "$(cat "$OUT/http.txt")" <<'EOF'

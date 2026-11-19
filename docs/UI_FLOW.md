@@ -874,7 +874,7 @@ and line is a draft, settled at the Start of the milestone that builds it. Messa
 - **FIND A JOUST**, then the page shows time in queue, people searching, and your ping to the
   servers. Over ~150 ms: "High ping. Shots may land late."
 - **Ranked** shows your tier and division ("Knight II"), or "Unranked · 3/5" during placements.
-  On 480 without verification, a line reads "Unverified ranks." (M23 decides whether it shows).
+  No "Unverified ranks." line: M23 proved a 480 ticket verifies (2026-11-19).
 - **CANCEL** leaves the queue. Leaving the page does not: the queue keeps running.
 - An older build reads "Update required." and cannot queue. A banned account reads "Banned."
   and the reason.
