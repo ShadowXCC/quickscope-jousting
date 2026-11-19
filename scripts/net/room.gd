@@ -665,6 +665,13 @@ func _on_match_ended(winner_lane: int, wins: Dictionary) -> void:
 	# A room's client waits for the host's word; everybody else concludes from its own count.
 	if active and not hosting:
 		return
+	# [b]A room concludes only a match it is riding (v0.23.1).[/b] Its matches start from START,
+	# and a match that ends while the doors are open was never one of them: concluding it would
+	# show its results and ride a rematch nobody asked for, which is how a lone survivor's room
+	# looped result after result with no page left still enough to leave from.
+	if active and hosting and phase != Phase.RIDING:
+		print("[room] a match ended that the room was not riding; ignored")
+		return
 	_pending = {"winner": winner_lane, "wins": wins.duplicate()}
 	_pending_left = RESULTS_AFTER_SEC
 

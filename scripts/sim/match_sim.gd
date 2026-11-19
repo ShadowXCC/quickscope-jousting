@@ -3533,8 +3533,18 @@ func _award_abandoned() -> void:
 	# the terminal phase may be scheduled a little ahead, so the newest entry is
 	# the one to ask - the same guard [method _end_round] keeps, for the same
 	# reason.
+	#
+	# [b]And nothing between one match and the next (v0.23.1).[/b] A rematch
+	# schedules its forming a few ticks ahead, so for those ticks the clock still
+	# reads the last match's end while the newest entry already reads forming - and
+	# the guard above, asking about only one of them, let the lone rider be handed
+	# a match nobody rode. In a room that is a result, a rematch and the same again
+	# for ever, a new world each time: a 1v1 whose host died (M9) or whose
+	# opponent left. Both are asked now.
 	var phase := flow.phase_at(NetworkTime.tick)
-	if phase == RoundFlow.PHASE_FORMING or flow.latest().phase == RoundFlow.PHASE_MATCH_END:
+	var latest := flow.latest().phase
+	if phase in [RoundFlow.PHASE_FORMING, RoundFlow.PHASE_MATCH_END] \
+			or latest in [RoundFlow.PHASE_FORMING, RoundFlow.PHASE_MATCH_END]:
 		return
 	var standing := []
 	for lane: int in LANES:

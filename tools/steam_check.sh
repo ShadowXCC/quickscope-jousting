@@ -10,6 +10,9 @@
 #                    picks Steam on the Host page; Ann joins from the LAN list by its code and is
 #                    named by her Steam name; Mal types the code with Ann's token, comes in as
 #                    himself, is shown the door, and is barred by his account with a fresh token
+#   3b. one left   - a 1v1 room whose host is SIGKILLed mid-match: the one left takes it over, is
+#                    awarded it once, and the room then stays open and quiet until he leaves - not
+#                    result after result in a new world each time, which the Deck found (v0.23.1)
 #   4. no Steam    - --no-steam: Host offers LAN & IP and says why, Join's code is greyed, and Open
 #                    Field hosts and joins on ENet
 #   5. no GodotSteam - the same pair in a worktree without addons/godotsteam, Steam asked for
@@ -93,7 +96,8 @@ fi
 # One process of the harness. Usage: run <root> <role> <extra args...>; sets PID.
 run() {
 	local where="$1" role="$2"; shift 2
-	(cd "$where" && "$where/tools/godot.sh" --headless "$SCENE" -- "--role=$role" \
+	# exec, so PID is the engine itself and section 3b can SIGKILL it.
+	(cd "$where" && exec "$where/tools/godot.sh" --headless "$SCENE" -- "--role=$role" \
 		"--delay=$DELAY" "--jitter=$JITTER" "--loss=$LOSS" "--seed=$SEED" "--lan-port=$LAN_PORT" \
 		--no-discord --no-intro --attract=off --mute \
 		"--stats-path=$OUT/$role-stats.json" "--settings-path=$OUT/$role-settings.json" "$@" \
@@ -122,6 +126,27 @@ wait $hal $ann $mal
 judge host host
 judge ann ann
 judge mal mal
+
+echo
+echo "== 3b. the host dies in a 1v1, and the one left is not looped"
+run "$ROOT" lone-host --fake-steam=41:Rex --attract=on; rex=$PID
+run "$ROOT" lone --fake-steam=42:Lone --attract=on; lone=$PID
+for _ in $(seq 1 120); do
+	grep -q "kill me" "$OUT/lone-host.log" 2>/dev/null && break
+	kill -0 $rex 2>/dev/null || break
+	sleep 1
+done
+if grep -q "kill me" "$OUT/lone-host.log"; then
+	sleep 8
+	kill -9 $rex 2>/dev/null
+	ok "Rex rode, and was SIGKILLed mid-match"
+else
+	bad "Rex never rode (see $OUT/lone-host.log)"
+	kill -9 $rex 2>/dev/null
+fi
+wait $rex 2>/dev/null
+wait $lone
+judge lone lone
 
 echo
 echo "== 4. no Steam: LAN & IP, as before"

@@ -75,6 +75,12 @@ class Driver extends Node:
 			"lan-host":
 				NetClock.player_token = "lanhost"
 				_lan_host()
+			"lone-host":
+				NetClock.player_token = "rex"
+				_lone_host()
+			"lone":
+				NetClock.player_token = "lone"
+				_lone()
 			_:
 				NetClock.player_token = "lanjoin"
 				_lan_join()
@@ -291,6 +297,68 @@ class Driver extends Node:
 		await until(func() -> bool: return top() != null, "turned away", 60.0)
 		await wait(0.5)
 		check(join_page_note() == Lines.line("misc", "barred"), "barred by account: \"%s\"" % join_page_note())
+		finish()
+
+	# --- The host dies in a 1v1, and the survivor is alone (v0.23.1) ---
+
+	## Rex hosts a 1v1 room over Steam, rides it with Lone, and is SIGKILLed by the shell mid-match.
+	func _lone_host() -> void:
+		if not await menus(["lists", "open_field", "host"]):
+			return finish()
+		(top() as RulesPage).row_named("Go").pressed.emit()
+		if not await until(in_room, "the room", 30.0):
+			return finish()
+		if not await until(func() -> bool: return room().members.size() >= 2, "Lone", 90.0):
+			return finish()
+		await until(func() -> bool:
+			_ready_all()
+			return room().can_start(), "everyone ready", 30.0)
+		check(room().start(), "START")
+		await until(func() -> bool: return room().phase == Room.Phase.RIDING, "riding", 20.0)
+		print("STEAM lone-host riding; kill me")
+		# The shell kills this process. Riding on until it does.
+		await wait(120.0)
+		check(false, "was never killed")
+		finish()
+
+	func _ready_all() -> void:
+		if sim() == null:
+			return
+		for slot in sim().local_riders.size():
+			if not sim().is_ready(sim().local_riders[slot].target_id()):
+				sim().set_local_ready(true, slot)
+
+	## Lone joins Rex's room by code, rides, takes the match over when Rex is killed, and is left
+	## alone in the lists: the match is his, the room opens, and it stays open - no match after
+	## match with nobody to ride against - until he leaves it.
+	func _lone() -> void:
+		await wait(3.0)
+		if not await menus(["lists", "open_field", "join"]):
+			return finish()
+		(top() as JoinPage).join_code(LobbyCode.encode(LobbyCode.stand_in_lobby(LobbyCode.steam_id_of(41))))
+		if not await until(in_room, "Rex's room", 30.0):
+			return finish()
+		await until(func() -> bool:
+			_ready_all()
+			return room().phase == Room.Phase.RIDING, "riding", 60.0)
+		var results := [0]
+		var resets := [0]
+		room().results_ready.connect(func(_d: Dictionary) -> void: results[0] += 1)
+		sim().match_reset.connect(func() -> void: resets[0] += 1)
+		if not await until(func() -> bool: return NetClock.is_server and NetClock.is_up, "taking the match over", 60.0):
+			return finish()
+		check(true, "took the match over")
+		await until(func() -> bool: return results[0] >= 1, "the match awarded", 30.0)
+		check(results[0] >= 1, "the match is awarded to the one left (%d result(s))" % results[0])
+		# Watch: nobody presses anything, and nothing more may happen.
+		await wait(30.0)
+		print("STEAM lone: in 30s alone, %d result(s), %d reset(s), phase %s, flow %s" % [results[0], resets[0],
+			Room.Phase.keys()[room().phase], RoundFlow.PHASE_NAMES.get(sim().flow.phase_at(NetworkTime.tick), "?")])
+		check(results[0] == 1, "one result, not a loop of them (%d)" % results[0])
+		check(room().phase == Room.Phase.OPEN, "the room is open (%s)" % Room.Phase.keys()[room().phase])
+		# And there is a way out: the room's Leave.
+		arena().room_screen().leave.emit("", PackedStringArray())
+		check(await until(func() -> bool: return top() != null, "back to the menus", 20.0), "Leave goes back to the menus")
 		finish()
 
 	# --- No Steam: LAN & IP, as before ---
