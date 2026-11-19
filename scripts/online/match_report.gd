@@ -9,15 +9,24 @@ class_name MatchReport
 ## [code]tools/report_sink.py[/code] checks it the same way, standing in for the service.
 ##
 ## [b]Tried until it lands or the server's life runs out.[/b] A report that never arrives is a match
-## the service has to void, so a failed POST is retried with backoff - five tries over about half a
-## minute - before the server gives up and says so in its log.
+## the service has to void, so a failed POST is retried with backoff before the server gives up and
+## says so in its log. Eight tries, the waits doubling from 1 s to at most 15 s: about two minutes,
+## enough for an Azure SQL free database to resume from its pause (about a minute, M25).
+##
+## [b]The same signed POST says the server is ready[/b] (M25): a second one, tagged [code]ready[/code],
+## goes to the orders' [code]ready_url[/code] once the session listens.
 
 signal finished(ok: bool)
 
-const TRIES := 5
+const TRIES := 8
 const TIMEOUT_SEC := 10.0
+## The longest wait between two tries.
+const MAX_WAIT_SEC := 15.0
 
 var url := ""
+## What the log lines start with: "report", or "ready" for the ready note.
+var tag := "report"
+var tries := TRIES
 var key := PackedByteArray()
 var match_id := ""
 ## Whether a report is being sent now.
@@ -34,9 +43,9 @@ func send(report: Dictionary) -> void:
 		return
 	_body = JSON.stringify(report).to_utf8_buffer()
 	# Its own line, whole, for the checks (memory: new log fields go on new lines).
-	print("[report] %s" % _body.get_string_from_utf8())
+	print("[%s] %s" % [tag, _body.get_string_from_utf8()])
 	if url == "":
-		print("[report] no report URL; not sent")
+		print("[%s] no %s URL; not sent" % [tag, tag])
 		finished.emit(false)
 		return
 	busy = true
@@ -49,7 +58,7 @@ static func signature(body: PackedByteArray, with_key: PackedByteArray) -> Strin
 
 func _send() -> void:
 	var wait := 1.0
-	while attempts < TRIES:
+	while attempts < tries:
 		attempts += 1
 		var http := HTTPRequest.new()
 		http.timeout = TIMEOUT_SEC
@@ -70,13 +79,13 @@ func _send() -> void:
 		if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
 			delivered = true
 			busy = false
-			print("[report] delivered: HTTP %d after %d tr%s" % [code, attempts, "y" if attempts == 1 else "ies"])
+			print("[%s] delivered: HTTP %d after %d tr%s" % [tag, code, attempts, "y" if attempts == 1 else "ies"])
 			finished.emit(true)
 			return
-		print("[report] try %d failed: result %d, HTTP %d" % [attempts, result, code])
-		if attempts < TRIES:
+		print("[%s] try %d failed: result %d, HTTP %d" % [tag, attempts, result, code])
+		if attempts < tries:
 			await get_tree().create_timer(wait).timeout
-			wait *= 2.0
+			wait = minf(wait * 2.0, MAX_WAIT_SEC)
 	busy = false
-	print("[report] not delivered after %d tries" % attempts)
+	print("[%s] not delivered after %d tries" % [tag, attempts])
 	finished.emit(false)

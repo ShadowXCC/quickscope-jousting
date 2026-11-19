@@ -18,6 +18,7 @@ class_name ServerOrders
 ##   "seats": [{"account": "7656...", "target": 0}, ...],   who sits where (Hitboxes target ids)
 ##   "fill_tier": "knight",              casual: the tier of the knight that takes a leaver's chair
 ##   "report_url": "https://.../matches/m-0001/result",
+##   "ready_url": "https://.../servers/m-0001/ready",   told once the server listens (M25)
 ##   "port": 47910,
 ##   "join_sec": 90,      everybody in by then, or the match is void (a no-show)
 ##   "ready_sec": 30,     once everybody is seated, the first round rides this long after at most
@@ -40,6 +41,9 @@ var team := 1
 var seats: Array[Dictionary] = []
 var fill_tier := "knight"
 var report_url := ""
+## Where the server says it is listening (M25): the service hands out its address only after that,
+## since a client dials for 10 s and a container can be running long before Godot listens.
+var ready_url := ""
 var port := DEFAULT_PORT
 var join_sec := 90.0
 var ready_sec := 30.0
@@ -92,6 +96,7 @@ static func from_dict(d: Dictionary) -> ServerOrders:
 	if not BotDifficulty.KEYS.has(o.fill_tier) or not MatchRules.is_duel_tier(o.fill_tier):
 		o.fill_tier = "knight"
 	o.report_url = _str(d.get("report_url"), "")
+	o.ready_url = _str(d.get("ready_url"), "")
 	o.port = clampi(int(_num(d.get("port"), DEFAULT_PORT)), 1, 65535)
 	o.join_sec = clampf(_num(d.get("join_sec"), o.join_sec), 1.0, 3600.0)
 	o.ready_sec = clampf(_num(d.get("ready_sec"), o.ready_sec), 0.0, 600.0)

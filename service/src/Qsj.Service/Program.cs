@@ -10,10 +10,30 @@ using Qsj.Service.Auth;
 using Qsj.Service.Data;
 using Qsj.Service.Servers;
 
-// The Quickscope Jousting service (M25, docs/DESIGN.md "Online play"). One image, three modes:
+// The Quickscope Jousting service (M25, docs/DESIGN.md "Online play"). One image, three modes
+// (and --probe, Compose's health check):
 //   (none)      the web service: Steam sign-in, players, game servers, results, admin
 //   --migrate   bring the schema up to date and make the service's database user, then exit
 //   --janitor   remove finished and expired game servers, then exit (never opens the database)
+
+// A health probe for Compose: the chiseled image has no shell or curl, so the service asks itself.
+if (args.Contains("--probe"))
+{
+    var port = (Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS") ?? "8080").Split(';')[0];
+    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+    try
+    {
+        return (await http.GetAsync($"http://127.0.0.1:{port}/healthz")).IsSuccessStatusCode ? 0 : 1;
+    }
+    catch (HttpRequestException)
+    {
+        return 1;
+    }
+    catch (TaskCanceledException)
+    {
+        return 1;
+    }
+}
 
 if (args.Contains("--janitor"))
 {

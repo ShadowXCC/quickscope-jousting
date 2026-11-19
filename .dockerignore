@@ -1,0 +1,7 @@
+# The service image (deploy/service/Dockerfile) is built from the repo root: send it the service's
+# sources and nothing else. The game server's image has its own context (export/server/).
+*
+!service/
+service/**/bin/
+service/**/obj/
+service/**/TestResults/

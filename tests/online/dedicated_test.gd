@@ -9,6 +9,10 @@ const KEY := "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 const PY_TICKET := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJxc2oiLCJtaWQiOiJtLXZlY3RvciIsInN1YiI6Ijc2NTYxMTkwMDAwMDAwMDAxIiwibmFtZSI6IkFubiIsImlhdCI6MTc5NTAwMDAwMCwiZXhwIjoxNzk1MDAwMTIwLCJqdGkiOiIwMGMwZmZlZTAwYzBmZmVlIiwiYmxkIjoiMC4yNC4wIn0.BaKsPOvoP-Fb-_BaO4yZWv50slaKU-M_j3DSnRfK_3Q"
 const PY_TOKEN := "m239f558da657f5e"
 const PY_SIG := "9eb2cfcbbb2861d10c4c429deeffbe2065d390b9a390592bb5c596d0def15a78"
+## Minted by the service (service/src/Qsj.Service/Game/JoinTickets.cs, M25) with the same key: the
+## third implementation. Its JSON escapes a name's non-ASCII and angle brackets as \uXXXX, upper case,
+## where Python writes lower case, so the bytes differ from the Python minter's and must still read.
+const CS_TICKET := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJxc2oiLCJtaWQiOiJtLWNzMDAwMDAwMDAiLCJzdWIiOiI3NjU2MTE5MDAwMDAwMDAwMiIsIm5hbWUiOiJTZXIgXHUwMEM2bGxyaWMgXHUwMDNDQm9cdTAwM0UiLCJpYXQiOjE3OTUwMDAwMDAsImV4cCI6MTc5NTAwMDEyMCwianRpIjoiMDEyMzQ1Njc4OWFiY2RlZiIsImJsZCI6IjAuMjUuMCJ9.ic1qjm9DuV7OFppTy3tV7aWIxzPg1ix4ihVSlQsacYc"
 const T0 := 1795000000
 const MOUNT_SCENE := preload("res://scenes/rider/mount.tscn")
 
@@ -38,6 +42,14 @@ func test_a_ticket_the_python_minter_made_reads_here() -> void:
 	assert_bool(read.ok).override_failure_message(String(read.why)).is_true()
 	assert_str(String(read.claims.jti)).is_equal("00c0ffee00c0ffee")
 	assert_str(JoinTicket.seat_token("m-vector", "76561190000000001")).is_equal(PY_TOKEN)
+
+
+func test_a_ticket_the_service_minted_reads_here() -> void:
+	var read := JoinTicket.read(CS_TICKET, _key(), T0 + 60)
+	assert_bool(read.ok).override_failure_message(String(read.why)).is_true()
+	assert_str(String(read.claims.name)).is_equal("Ser " + String.chr(0xC6) + "llric <Bo>")
+	assert_str(String(read.claims.mid)).is_equal("m-cs00000000")
+	assert_str(String(read.claims.bld)).is_equal("0.25.0")
 
 
 func test_the_report_signature_matches_the_python_one() -> void:
@@ -125,7 +137,7 @@ func test_a_key_round_trips_through_its_text() -> void:
 func _orders(extra := {}) -> ServerOrders:
 	var d := {"match": "m-1", "mode": "ranked", "team": 1, "fill_tier": "champion",
 		"seats": [{"account": "1", "target": 0}, {"account": "2", "target": 2}],
-		"report_url": "https://example.invalid/r", "ticket_key": KEY}
+		"report_url": "https://example.invalid/r", "ready_url": "https://example.invalid/ready", "ticket_key": KEY}
 	d.merge(extra, true)
 	return ServerOrders.from_dict(d)
 
@@ -137,6 +149,7 @@ func test_orders_read_whole() -> void:
 	assert_int(o.target_of("2")).is_equal(2)
 	assert_str(o.fill_tier).is_equal("champion")
 	assert_int(o.ticket_key.size()).is_equal(32)
+	assert_str(o.ready_url).is_equal("https://example.invalid/ready")
 	# The plan's defaults (docs/DESIGN.md, settled at Start M24).
 	assert_float(o.join_sec).is_equal(90.0)
 	assert_float(o.ready_sec).is_equal(30.0)

@@ -25,8 +25,8 @@ class_name DedicatedHost
 ## The server dying is the one void it cannot report: the service sees a server that ended without
 ## a result (M25), and each client says "Server lost. Match void." once it gives up dialling.
 
-## Seconds a report may take before the server quits without it.
-const REPORT_GRACE_SEC := 45.0
+## Seconds a report may take before the server quits without it: its eight tries (M25), with room.
+const REPORT_GRACE_SEC := 150.0
 
 ## The orders [Boot] read for this process, for the arena to hand over when it comes up.
 static var pending_orders: ServerOrders = null
@@ -35,6 +35,8 @@ var orders: ServerOrders
 var sim: MatchSim
 var room: Room
 var report: MatchReport
+## The note that tells the service this server listens (M25).
+var ready_note: MatchReport
 var build := ""
 
 ## Accounts that have sat down at least once.
@@ -97,6 +99,22 @@ func setup(p_sim: MatchSim, p_room: Room, p_orders: ServerOrders) -> void:
 	sim.seat_people(table)
 	print("[dedicated] up: %s, build %s" % [orders.describe(), build])
 	print("[dedicated] seats: %s" % sim.seats.describe())
+	_say_ready()
+
+
+## Tell the service this server listens, so it can hand out the address (M25). Signed like the report.
+func _say_ready() -> void:
+	ready_note = MatchReport.new()
+	ready_note.name = "ReadyNote"
+	ready_note.tag = "ready"
+	ready_note.url = orders.ready_url
+	ready_note.key = orders.report_key
+	ready_note.match_id = orders.match_id
+	add_child(ready_note)
+	if orders.ready_url == "":
+		return
+	ready_note.send({"match": orders.match_id, "build": build, "port": orders.port,
+		"sent_at": int(Time.get_unix_time_from_system())})
 
 
 # --- Tickets ---

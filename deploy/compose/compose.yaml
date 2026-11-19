@@ -1,0 +1,83 @@
+# The whole online flow on this machine (M25): SQL Server, the schema migration, the service, and
+# game servers started on demand through the Docker socket - the same images Azure runs, with Steam
+# and Entra stood in for. Run it with tools/compose.sh, which writes the secrets into a gitignored
+# .env beside this file; tools/compose_check.sh rides a match through it.
+#
+#   tools/compose.sh up        # build what is missing, start, wait until healthy
+#   tools/compose.sh down      # stop and delete everything, the database included
+name: qsj
+
+services:
+  sql:
+    # Pinned; the integration tests run the same image (service/tests/.../ApiFixture.cs).
+    image: mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${QSJ_SQL_SA_PASSWORD:?run tools/compose.sh}
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
+  # The schema, as an administrator, then a read/write login for the service: Azure's split, locally.
+  migrate:
+    image: qsj-service:${QSJ_VERSION:?}
+    command: ["--migrate"]
+    depends_on:
+      sql: { condition: service_healthy }
+    environment:
+      ConnectionStrings__Sql: "Server=sql;Database=qsj;User Id=sa;Password=${QSJ_SQL_SA_PASSWORD};TrustServerCertificate=true"
+      Sql__ServiceLogin: qsj_service
+      Sql__ServicePassword: ${QSJ_SQL_SERVICE_PASSWORD:?}
+
+  service:
+    image: qsj-service:${QSJ_VERSION:?}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    # The Docker socket's group, so the non-root service user can start game servers. The socket is
+    # root on this machine, which is why only Compose has it.
+    group_add: ["${QSJ_DOCKER_GID:?}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "127.0.0.1:${QSJ_SERVICE_PORT:-48080}:8080"
+    environment: &service-env
+      ConnectionStrings__Sql: "Server=sql;Database=qsj;User Id=qsj_service;Password=${QSJ_SQL_SERVICE_PASSWORD};TrustServerCertificate=true"
+      Qsj__Environment: local
+      Qsj__PublicUrl: http://service:8080
+      Steam__Fake: "true"
+      Tokens__SigningKey: ${QSJ_TOKEN_KEY:?}
+      Admin__DevKey: ${QSJ_ADMIN_DEV_KEY:?}
+      Game__Build: ${QSJ_VERSION}
+      Game__MinBuild: ${QSJ_VERSION}
+      Servers__Provisioner: docker
+      Servers__Image: qsj-server:${QSJ_VERSION}
+      Servers__Docker__Network: qsj-net
+      Servers__Docker__AdvertiseHost: ${QSJ_ADVERTISE_HOST:-127.0.0.1}
+      Servers__Docker__BindHost: ${QSJ_BIND_HOST:-127.0.0.1}
+      Servers__SweepSec: "60"
+    healthcheck:
+      # Chiseled: no shell, no curl. The service answers its own probe.
+      test: ["CMD", "dotnet", "Qsj.Service.dll", "--probe"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  # The janitor, as Azure schedules it. `tools/compose.sh janitor` runs it once.
+  janitor:
+    image: qsj-service:${QSJ_VERSION:?}
+    command: ["--janitor"]
+    profiles: [janitor]
+    group_add: ["${QSJ_DOCKER_GID:?}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      Servers__Provisioner: docker
+      Servers__GraceSec: "300"
+
+networks:
+  default:
+    name: qsj-net

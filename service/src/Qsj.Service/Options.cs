@@ -132,6 +132,9 @@ public sealed class DockerOptions
     /// <summary>The address players dial: a server's UDP port is published on this host.</summary>
     public string AdvertiseHost { get; set; } = "127.0.0.1";
 
+    /// <summary>Where the port is published: this machine only, unless a LAN device (the Deck) should reach it.</summary>
+    public string BindHost { get; set; } = "127.0.0.1";
+
     public int PortFrom { get; set; } = 48100;
     public int PortTo { get; set; } = 48199;
 }

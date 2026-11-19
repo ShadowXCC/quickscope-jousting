@@ -32,3 +32,6 @@ SECRETS.md
 service/**/bin/
 service/**/obj/
 service/**/TestResults/
+
+# Docker Compose secrets for the local stand-in (M25, tools/compose.sh)
+deploy/compose/.env

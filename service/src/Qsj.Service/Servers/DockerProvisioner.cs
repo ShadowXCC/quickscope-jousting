@@ -69,7 +69,7 @@ public sealed class DockerProvisioner : IServerProvisioner, IDisposable
                 ["ExposedPorts"] = new JsonObject { [udp] = new JsonObject() },
                 ["HostConfig"] = new JsonObject
                 {
-                    ["PortBindings"] = new JsonObject { [udp] = new JsonArray(new JsonObject { ["HostIp"] = "0.0.0.0", ["HostPort"] = port.ToString() }) },
+                    ["PortBindings"] = new JsonObject { [udp] = new JsonArray(new JsonObject { ["HostIp"] = _d.BindHost, ["HostPort"] = port.ToString() }) },
                     ["NetworkMode"] = _d.Network == "" ? "bridge" : _d.Network,
                     // ACI's cap is the size it is given; give the local one the same.
                     ["NanoCpus"] = (long)(_o.Cpu * 1e9),

@@ -35,6 +35,8 @@ class Driver extends Node:
 	var me := "Ann"
 	var ticket := ""
 	var port := 47960
+	## Where the server is: this machine for the M24 check, a container group's public IP on Azure (M25).
+	var host := "127.0.0.1"
 	var delay := 40.0
 	var jitter := 8.0
 	var loss := 5.0
@@ -72,6 +74,8 @@ class Driver extends Node:
 				ticket = value
 			elif arg.begins_with("--port="):
 				port = int(value)
+			elif arg.begins_with("--host="):
+				host = value
 			elif arg.begins_with("--delay="):
 				delay = float(value)
 			elif arg.begins_with("--jitter="):
@@ -246,7 +250,7 @@ class Driver extends Node:
 		# As Boot._join does with --ticket.
 		var claims := JoinTicket.peek(ticket)
 		NetClock.migration_enabled = false
-		NetClock.request_join("127.0.0.1", port, transport())
+		NetClock.request_join(host, port, transport())
 		NetClock.requested_ticket = ticket
 		NetClock.player_token = JoinTicket.seat_token(String(claims.get("mid", "")), String(claims.get("sub", "")))
 		NetClock.requested_room = true
