@@ -375,3 +375,53 @@ put in Docker, and what the checks do while they run:
   and the worktree with `git worktree remove` once the A/B was done.
 
 `config/version` moved from 0.23.1 to 0.24.0.
+
+## v0.25.0: the service and Azure (M25)
+
+M25 is the first milestone that changes things **outside this machine**: an Azure subscription, a
+Microsoft Entra ID tenant and a GitHub account. Everything below is listed with how to take it away.
+[docs/azure/BUILD.md](docs/azure/BUILD.md) has the whole teardown in order at its end.
+
+### On Azure (subscription "Azure subscription 1", opened 2026-11-18)
+
+| Change | Created by | Reverse with |
+|---|---|---|
+| 11 resource providers registered (`Microsoft.App`, `.ContainerInstance`, `.ContainerRegistry`, `.Sql`, `.KeyVault`, `.OperationalInsights`, `.Insights`, `.ManagedIdentity`, `.Storage`, `.PolicyInsights`, `.AlertsManagement`). Registering costs nothing | `tools/azure_bootstrap.sh` | `tools/az.sh provider unregister -n <namespace>`, once nothing uses it; or leave them |
+| `rg-qsj-shared` (East US 2) with the Terraform state storage `stqsjtf4hnjfed5` (Standard LRS, keys off, versioned, container `tfstate`), and your **Storage Blob Data Contributor** role on it | `tools/azure_bootstrap.sh` | Last of all: `tools/az.sh group delete -n rg-qsj-shared --yes` |
+| The **shared root**: registry `acrqsjfm2let` (Basic, ~$5 a month: the one fixed cost); resource groups `rg-qsj-{dev,prod}` and `rg-qsj-{dev,prod}-servers`; nine managed identities in `rg-qsj-shared` and their role assignments; two GitHub federated credentials; the cost workbook "QSJ costs" | `tools/azure_deploy.sh shared` (Terraform, `deploy/terraform/shared`) | `tools/tf.sh -chdir=deploy/terraform/shared destroy` (after both environments are gone) |
+| **Azure Policy** at subscription scope: five custom definitions, the initiative `qsj-cost-guards` and its assignment. It **denies** anything outside East US 2 (Central US for SQL alone), 28 expensive resource types, and costly SKUs, **for anything made in this subscription, not only this project's** | the shared root | the same destroy; or `tools/az.sh policy assignment delete -n qsj-cost-guards` to lift just the denials |
+| A **budget** `qsj-monthly` of $10 a month, emailing your Azure sign-in address at 50%, 80%, 100% and on forecast | the shared root | the same destroy |
+| The **prod environment** in `rg-qsj-prod`: Log Analytics `log-qsj-prod-eus2`, Application Insights `appi-qsj-prod-eus2`, Key Vault `kv-qsj-prod-<suffix>` (the Steam Web API key and the token-signing key), SQL server `sql-qsj-prod-cus-<suffix>` in **Central US** with the free database `qsj`, the Container Apps environment `cae-qsj-prod-eus2`, the app `ca-qsj-prod-eus2`, and jobs `caj-qsj-prod-migrate` and `caj-qsj-prod-janitor` (every 15 minutes). Images `qsj-service:0.25.0` and `qsj-server:0.25.0` in the registry | `tools/azure_deploy.sh prod`, `tools/azure_secrets.sh prod` | `CONFIRM=prod tools/azure_destroy.sh prod`; images: `tools/az.sh acr repository delete -n acrqsjfm2let --repository qsj-service --yes` (and `qsj-server`) |
+| **Game servers**: container groups `qsj-m-<id>` in `rg-qsj-<env>-servers`, made by the service for each match and removed by the janitor | the service | `tools/az.sh container list -g rg-qsj-prod-servers -o table`; `tools/azure_destroy.sh` deletes any left |
+| Three throwaway container groups `qsj-region-probe*` in `rg-qsj-prod-servers` (Microsoft's hello-world image, a few seconds each), to learn whether Container Instances works in East US 2 and whether the policy lets 1 vCPU through and stops 3 | by hand, during the build | Already deleted |
+
+### In Microsoft Entra ID (tenant "Default Directory")
+
+| Change | Created by | Reverse with |
+|---|---|---|
+| App registrations `qsj-dev-admin` and `qsj-prod-admin`, their service principals (assignment required), the **Admin** app role assigned to you, and the Azure CLI pre-authorised for their `admin.api` scope | the shared root | the shared root's destroy |
+| Security groups `qsj-dev-sql-admins` and `qsj-prod-sql-admins` (you and each migrate identity) | the shared root | the same |
+
+### On GitHub
+
+Added when the repository is made (below, once it exists).
+
+### On this machine
+
+| Change | Created by | Reverse with |
+|---|---|---|
+| **Docker images and build cache**: SQL Server 2022 (2.2 GB), `testcontainers/ryuk`, the .NET SDK and runtime bases, `qsj-service`; a Docker network `qsj-net` while Compose is up | `tools/compose.sh`, the integration tests, image builds | see `INSTALLED_SOFTWARE.md` (v0.25.0); `tools/compose.sh down` removes the network and containers |
+| **The GitHub CLI's token is in your desktop keyring** (GNOME Keyring, through the Secret Service), as `gh:github.com`, not in `.tools/gh-config/`: `gh` prefers the keyring when one is there. Encrypted, and safer than a file, but outside the project | `tools/gh.sh auth login` (scopes `repo`, `workflow`, `gist`, `read:org`) | `tools/gh.sh auth logout`, which removes it; or delete it in Seahorse (Passwords and Keys) |
+| .NET refreshed its certificate-revocation cache in the **existing** `~/.dotnet/corefx/cryptography/crls/` (17 small `.crl` files, 13 of them written at 2026-11-19 13:00:07), before its home was moved into `.tools/` | the first `dotnet build` | Leave it: other .NET programs on this machine already use that cache, and it was there in September |
+
+### Not system changes
+
+- **The tools' sign-ins are in `.tools/`**: Azure CLI in `.tools/azure-config/`, registry logins in
+  `.tools/docker-config/`, the GitHub CLI's settings in `.tools/gh-config/`. Nothing went to
+  `~/.azure`, `~/.config/gh` or `~/.docker/config.json`. The exception is below.
+- **The .NET SDK got a home of its own** (`.tools/dotnet-home`) after its first build wrote to
+  `~/.dotnet` (above) and `~/.local/share/NuGet/` (created by that build, and deleted at once).
+- **Firefox** ran headless for the admin page's pictures (`tools/admin_shots.py`) with a throwaway
+  profile under `.tools/`, deleted after each run; your own profile was never opened.
+- **Steam** ran as app 480 for the half minute of the live sign-in check (STEAM=1
+  `tools/azure_check.sh`), as M23's proof did, showing "playing Spacewar".

@@ -32,6 +32,15 @@ for ns in Microsoft.App Microsoft.ContainerInstance Microsoft.ContainerRegistry 
 	fi
 done
 
+# Azure SQL keeps trial subscriptions out of busy regions, and says so only when a server is made
+# (M25: East US 2 refused). Ask first: the database's region is deploy/terraform/env's sql_location.
+SQL_LOCATION="${SQL_LOCATION:-centralus}"
+for loc in "$LOCATION" "$SQL_LOCATION"; do
+	reason=$("$AZ" rest --method get --url "https://management.azure.com/subscriptions/$sub/providers/Microsoft.Sql/locations/$loc/capabilities?api-version=2023-08-01" \
+		--query reason -o tsv 2>/dev/null || true)
+	echo "   SQL in $loc: ${reason:-open}"
+done
+
 echo "== 2. $RG"
 "$AZ" group create -n "$RG" -l "$LOCATION" --tags project=qsj managed_by=bootstrap -o none
 

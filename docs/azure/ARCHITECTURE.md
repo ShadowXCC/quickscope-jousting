@@ -12,7 +12,7 @@ Start M25. Everything else is a default and is marked as one.
 ## 1. The picture
 
 ```
- Player (Godot client, PC/Deck)                       Azure · East US 2
+ Player (Godot client, PC/Deck)                       Azure · East US 2 (SQL: Central US)
  ┌──────────────────────────┐   HTTPS (REST)          ┌────────────────────────────────────────┐
  │ game                      │ ──────────────────────▶ │ Container Apps: ca-qsj-prod-eus2       │
  │  Steam ticket (GodotSteam)│ ◀── token, match ───── │  C# / ASP.NET Core, .NET 10            │
@@ -23,7 +23,8 @@ Start M25. Everything else is a default and is marked as one.
  ┌──────────────────────────┐   POST ready/result   ┌─────────┐ ┌─────────┐ ┌─────────┐ api.steam-
  │ Container Instances        │ ───────────────────▶ │ create/ │ │Azure SQL│ │Key Vault│ powered.com
  │ qsj-m-xxxxxxxxxx           │   (HMAC-signed)      │ delete  │ │free offer│ │2 secrets│
- │ headless Godot server      │                      └─────────┘ └─────────┘ └─────────┘
+ │ headless Godot server      │                      └─────────┘ └─Central─┘ └─────────┘
+ │                            │                                  US
  │ 1 vCPU · 1 GB · public IP  │
  └──────────────────────────┘
    one container group per match, in rg-qsj-prod-servers
@@ -138,9 +139,18 @@ history less well, and "SQL with EF Core" is the more transferable skill.
   will be cached.
 - Backups on **locally redundant** storage.
 
+**The database is in Central US; everything else is in East US 2.** The plan put everything in
+East US 2. At M25, Azure SQL refused this subscription there: "Provisioning is restricted in this
+region". Free and trial subscriptions are often kept out of busy regions. SQL's capabilities API
+(`GET .../providers/Microsoft.Sql/locations/<region>/capabilities`) showed it open in only Central
+US, West US 3 and Canada Central of the regions tried, and the user chose **Central US**: 33 ms
+from East US 2 (Azure's published median), in the US. It costs one cross-region round trip per
+query, a few tens of milliseconds an API call and nothing during play, since game servers never
+touch the database. Moving it back would be a new server and a copy of a small database, once a
+support request ("Service and subscription limits") opens East US 2.
+
 **The region is locked.** All free databases in a subscription share one region, fixed by the first
-one made. That is one reason everything is in East US 2 (decided) and the policy denies other
-regions.
+one made: Central US now, for dev as well as prod. The policy allows Central US for SQL alone.
 
 **Schema** (`service/src/Qsj.Service/Data/QsjDb.cs`, migration `Initial`):
 
@@ -335,7 +345,7 @@ a **private endpoint** and a VNet-integrated environment.
 ### Policy, as security too
 
 Azure Policy's denials double as guard-rails against mistakes, by anyone or anything: no other
-region, no expensive services, no big SKUs. See [§3](#3-the-cost-model) and
+region (Central US for SQL alone), no expensive services, no big SKUs. See [§3](#3-the-cost-model) and
 `deploy/terraform/shared/policy.tf`.
 
 ---

@@ -4,6 +4,12 @@ variable "location" {
   default     = "eastus2"
 }
 
+variable "sql_location" {
+  description = "The one other region allowed, for SQL alone: East US 2 refused this subscription's SQL server (M25)."
+  type        = string
+  default     = "centralus"
+}
+
 variable "envs" {
   description = "The environments: prod stays up, dev is stood up to test infrastructure and torn down after."
   type        = list(string)

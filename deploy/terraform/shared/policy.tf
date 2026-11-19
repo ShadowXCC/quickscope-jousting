@@ -2,7 +2,9 @@
 #
 # Three denials at subscription scope. A deny is checked when a resource is created or changed,
 # before anything is billed, so the request fails with RequestDisallowedByPolicy and costs nothing.
-#   1. East US 2 only (resources and resource groups; "global" resources such as budgets pass)
+#   1. East US 2 only (resources and resource groups; "global" resources such as budgets pass), but
+#      for SQL, which may also be in Central US: East US 2 refused this subscription's SQL server at
+#      M25, and the user chose Central US for the database alone
 #   2. no expensive services this build never uses
 #   3. no costly SKUs of the services it does use
 # Cost tags are not required (decided at Start M25).
@@ -76,20 +78,38 @@ locals {
       }
     }
     aci-small = {
-      display = "Container Instances: at most 2 vCPU and 4 GB a container"
+      display = "Container Instances: at most 2 vCPU and 4 GB a container, in the usual sizes"
+      # Raw JSON, and equality against an allow-list holding both 1 and 1.0. Found by the M25 probe:
+      # a size arrives as an integer (1, from .NET) or a float (1.0, from the Azure CLI); Policy will not
+      # order an integer against a float ("greater": 2 failed on every float), string() refuses floats,
+      # and jsonencode() cannot write 1.0. Equality is not that strict.
+      json = <<-JSON
+        {
+          "if": { "allOf": [
+            { "field": "type", "equals": "Microsoft.ContainerInstance/containerGroups" },
+            { "anyOf": [
+              { "count": {
+                  "field": "Microsoft.ContainerInstance/containerGroups/containers[*]",
+                  "where": { "field": "Microsoft.ContainerInstance/containerGroups/containers[*].resources.requests.cpu",
+                             "notIn": [0.1, 0.2, 0.25, 0.5, 0.75, 1, 1.0, 1.5, 2, 2.0] } },
+                "greater": 0 },
+              { "count": {
+                  "field": "Microsoft.ContainerInstance/containerGroups/containers[*]",
+                  "where": { "field": "Microsoft.ContainerInstance/containerGroups/containers[*].resources.requests.memoryInGB",
+                             "notIn": [0.1, 0.2, 0.25, 0.5, 0.75, 1, 1.0, 1.5, 2, 2.0, 3, 3.0, 4, 4.0] } },
+                "greater": 0 }
+            ] }
+          ] },
+          "then": { "effect": "deny" }
+        }
+      JSON
+    }
+    sql-region-is-for-sql = {
+      display = "The second region is for SQL alone"
       rule = {
         if = { allOf = [
-          { field = "type", equals = "Microsoft.ContainerInstance/containerGroups" },
-          { anyOf = [
-            { count = {
-              field = "Microsoft.ContainerInstance/containerGroups/containers[*]"
-              where = { field = "Microsoft.ContainerInstance/containerGroups/containers[*].resources.requests.cpu", greater = 2 }
-            }, greater = 0 },
-            { count = {
-              field = "Microsoft.ContainerInstance/containerGroups/containers[*]"
-              where = { field = "Microsoft.ContainerInstance/containerGroups/containers[*].resources.requests.memoryInGB", greater = 4 }
-            }, greater = 0 },
-          ] },
+          { field = "location", equals = var.sql_location },
+          { field = "type", notLike = "Microsoft.Sql/*" },
         ] }
         then = { effect = "deny" }
       }
@@ -123,7 +143,7 @@ resource "azurerm_policy_definition" "sku" {
   display_name = "QSJ: ${each.value.display}"
   policy_type  = "Custom"
   mode         = "All"
-  policy_rule  = jsonencode(each.value.rule)
+  policy_rule  = try(each.value.json, jsonencode(each.value.rule))
   metadata     = jsonencode({ category = "Cost" })
 }
 
@@ -138,7 +158,7 @@ resource "azurerm_policy_set_definition" "guards" {
   policy_definition_reference {
     reference_id         = "allowedLocations"
     policy_definition_id = local.builtin.allowed_locations
-    parameter_values     = jsonencode({ listOfAllowedLocations = { value = [var.location] } })
+    parameter_values     = jsonencode({ listOfAllowedLocations = { value = [var.location, var.sql_location] } })
   }
   policy_definition_reference {
     reference_id         = "allowedResourceGroupLocations"
@@ -165,6 +185,6 @@ resource "azurerm_subscription_policy_assignment" "guards" {
   subscription_id      = data.azurerm_subscription.this.id
   policy_definition_id = azurerm_policy_set_definition.guards.id
   non_compliance_message {
-    content = "Blocked by the QSJ cost guards: East US 2 only, no expensive services, no costly SKUs. See docs/azure/ARCHITECTURE.md."
+    content = "Blocked by the QSJ cost guards: East US 2 only (and Central US for SQL), no expensive services, no costly SKUs. See docs/azure/ARCHITECTURE.md."
   }
 }

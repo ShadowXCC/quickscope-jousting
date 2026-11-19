@@ -171,8 +171,6 @@ if want 5; then
 		a=$(sed -n 's/^DEDI Ann results=//p' "$OUT/Ann.log" | tail -1)
 		s=$(field "${r#* }" "d['summary']['digest']")
 		expect '[[ $state == concluded && -n $a && $a == "$s" ]]' "the result is in Azure SQL, one digest with the clients ($a / $s)"
-		rtt=$(grep -o "rtt [0-9.]* ms" "$OUT/Ann.log" | tail -1)
-		[[ -n $rtt ]] && echo "     $rtt"
 	fi
 fi
 

@@ -1,5 +1,48 @@
 # Changes
 
+## 0.25.0 - M25: the service and Azure (2026-11-19)
+
+The game now has a service in the cloud: it checks a player's Steam sign-in, starts a game server on
+Azure for a match, and keeps the result. Nothing in the menus uses it yet; Casual and Ranked Joust
+open at M26. Settled in eleven questions over three rounds, and one more when Azure refused the
+database in East US 2.
+
+**New**
+- **The service** (`service/`): C# on .NET 10, running on Azure Container Apps. It turns a Steam
+  ticket into a player token, starts a game server per match on Azure Container Instances, hands out
+  join tickets, takes the server's signed result, and keeps players, matches, bans and settings in
+  Azure SQL's free database.
+- **A game server says when it is ready.** It POSTs a signed note once it listens, and only then is
+  its address handed out. Its report now keeps trying for about two minutes, long enough for a
+  paused database to wake.
+- **Admin, two ways:** `tools/qsj_admin.sh` and a page at `/admin/` on the service. Both sign in
+  with Microsoft Entra ID and the Admin role. They cover game servers (and a test server), caps,
+  bans, players and matches, the queue switches, and an audit of every change.
+- **The whole flow runs on this machine** with Docker Compose (`tools/compose.sh`): SQL Server, the
+  service, and game servers started as containers.
+- **Azure, all as Terraform** (`deploy/terraform/`): a registry, managed identities everywhere (no
+  passwords), Key Vault, logs, a $10-a-month budget with email alerts, Azure Policy denying other
+  regions, expensive services and costly sizes, and a cost workbook.
+- **On GitHub, private**, with CI (tests, both images, the gdUnit suite, `terraform plan`) and a
+  Deploy workflow, both signing in to Azure with OpenID Connect: no stored secret.
+- **Docs:** `docs/azure/BUILD.md` (step by step, from an empty subscription) and
+  `docs/azure/ARCHITECTURE.md` (why each piece, the cost model, the security model).
+
+**Changed**
+- The database is in Central US; everything else is in East US 2, as planned. Azure would not make
+  a SQL server in East US 2 for this subscription.
+
+**For developers**
+- `tools/setup_cloud.sh` pins .NET 10.0.404, Terraform 1.17.2, Azure CLI 2.93.0 and GitHub CLI
+  2.105.0 into `.tools/`; `tools/dotnet.sh`, `tools/tf.sh`, `tools/az.sh` and `tools/gh.sh` run them.
+- Checks: `tools/compose_check.sh` (the flow on Compose), `tools/azure_check.sh` (on Azure),
+  `tools/admin_shots.py` (pictures of the admin page). `cd service && ../tools/dotnet.sh test` runs
+  45 unit and 10 integration tests (Testcontainers).
+- Azure: `tools/azure_bootstrap.sh`, `tools/azure_deploy.sh`, `tools/azure_secrets.sh`,
+  `tools/azure_destroy.sh`, `tools/azure_github.sh`. Releases: `tools/release.sh`.
+- Orders gain `ready_url`. `tests/net/dedicated_check.gd` takes `--host=`.
+  `tools/steam_live.gd` takes `--ticket-only --identity=`.
+
 ## 0.24.0 - M24: the dedicated server (2026-11-19)
 
 The game can run as a dedicated server: headless, nobody in a chair, one match, run by orders the

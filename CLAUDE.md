@@ -1,8 +1,9 @@
 This directory is for a quickscoper jousting game.
 
-For now this should just be a local git repository. Git Requirements:
+Since M25 (v0.25.0) this repository is also on GitHub, private: ShadowXCC/quickscope-jousting. Git Requirements:
 - Short, concise messages for readability
 - Automatically commit at reasonable points
+- Push at milestone ends and when asked, not every commit (a push runs CI, and a private repository on GitHub Free gets 2,000 Actions minutes a month)
 
 For in game messages, prefer short and concise statements over long winded, wordy ones.
 

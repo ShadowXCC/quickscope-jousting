@@ -4,6 +4,7 @@ resource "azurerm_container_app_environment" "cae" {
   name                       = "cae-qsj-${var.env}-${local.region}"
   resource_group_name        = local.rg
   location                   = local.location
+  logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.logs.id
   # Consumption only: no workload profiles, no VNet, nothing billed while nothing runs.
   tags = local.tags

@@ -2385,7 +2385,7 @@ So this is two projects in one: online play for the game, and an Azure build-out
 - **The first cold start measured nothing**: removing `:latest` only untagged the image, since `:0.24.0` still held its layers, so the "load" took no time. The check removes every tag now, and loads the game's layers back from a saved tar.
 - **Godot asks `xdg-user-dir` for the desktop folder at startup**, through `/bin/sh`, and distroless has no shell, so a container's log opens with one harmless `ERROR: Cannot create pipe`. Nothing in the game calls it.
 
-**Settled at Start M25 (2026-11-19).** Eleven questions in three rounds. Two answers differ from the recommended option, marked *:
+**Settled at Start M25 (2026-11-19).** Eleven questions in three rounds, and a twelfth when Azure refused SQL in East US 2 (below). Two answers differ from the recommended option, marked *:
 - **The Azure account was opened on 2026-11-18**, the night before Start M25, so the $200 credit runs to about 2026-12-18.
 - **Pushes go at milestone ends and on request.** Local commits stay automatic. A private repo on GitHub Free gets 2,000 Actions minutes a month.
 - **Prod is approved by running a workflow.** GitHub Free cannot hold a private repo's deploy for a reviewer: required reviewers on private repositories need Enterprise. So a `vX.Y.Z` tag builds and tests and deploys nothing, and running **Deploy prod** (the button, or `gh workflow run`) is the approval.
@@ -2411,6 +2411,19 @@ So this is two projects in one: online play for the game, and an Azure build-out
   - **Each workflow signs in as its own identity**: user-assigned managed identities with federated credentials, keyed to the workflow file.
   - **Migrations run as a Container Apps Job** whose identity is in the SQL admin group.
   - **On Compose, game servers are started through the Docker socket**, and SQL Server runs in a container.
+- **Asked during the build: the database is in Central US**, everything else in East US 2. Azure SQL refused this subscription in East US 2 ("Provisioning is restricted in this region"), and its capabilities API showed Central US, West US 3 and Canada Central open. Offered SQL alone in Central US (33 ms from East US 2, in the US), in Canada Central (22 ms), everything moved to Central US, or a support request to open East US 2, the user chose **SQL alone in Central US**. The policy allows Central US for SQL and nothing else. The free offer's region lock now holds every free database of the subscription there.
+
+**What the build found:**
+- **Azure SQL is closed in East US 2 for this subscription**, and in East US, West US, West US 2, North and South Central US. Only the server's creation said so, after the plan had passed. Free and trial subscriptions are kept out of busy regions. SQL's capabilities API (`.../providers/Microsoft.Sql/locations/<region>/capabilities`) tells which regions are open before anything is tried, and `docs/azure/BUILD.md` now starts with it.
+- **The policy's first size rule would have blocked every game server.** "CPU greater than 2" compared a float with an integer, and Azure Policy will not order mixed types: the request fails with `InvalidPolicyEvaluation`, which works as a deny. The Azure CLI sends `1.0` and the .NET SDK `1`. `string()` refuses floats, and Terraform's `jsonencode` cannot write `1.0`. The rule is now raw JSON: equality against an allow-list holding both `1` and `1.0`. A throwaway container group found it before the service made a single server, and confirmed the fixed rule lets 1 vCPU through and refuses 3.
+- **Entra wants an app's role and scope values unique, ignoring case**: the scope `admin` collided with the role `Admin` ("DuplicateValue"). The scope is `admin.api`.
+- **azurerm 5.14 has no argument for SQL's free offer** (`useFreeLimit`), so the database is an `azapi` resource on ARM's 2025-01-01 API. And 5.x wants `logs_destination = "log-analytics"` beside a Container Apps environment's workspace.
+- **A new subscription is slow the first time:** registering eleven resource providers took 14 minutes, and the first Container Apps environment 14 min 40 s.
+- **The Azure CLI from PyPI cannot run from its venv's launcher here**: the launcher's shebang is the venv's path, and the space in "Quickscope Jousting" breaks a shebang. `tools/az.sh` runs `python -m azure.cli`, and a shim `.tools/bin/az` serves Terraform's providers, which sign in by running `az`.
+- **SQL Server's .NET client refuses invariant globalization**, so the service runs with ICU, on the chiseled `-extra` image.
+- **The .NET 10 SDK's `dotnet test` wants Microsoft.Testing.Platform named in `global.json`** with xunit.v3.
+- **The admin page's first pictures showed every tab at once**: author CSS (`section { display: flex }`) beats the `hidden` attribute. A card's flex basis also stretched it tall when alone, and the queue rows touched. No check could have seen any of it (`tools/admin_shots.py`).
+- **The first `dotnet build` wrote outside the project**, into `~/.dotnet` (a revocation cache) and `~/.local/share/NuGet`. Neither honours `DOTNET_CLI_HOME`, so `tools/dotnet.sh` gives .NET a home of its own in `.tools/`.
 
 **How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
 

@@ -35,3 +35,14 @@ variable "log_daily_quota_gb" {
   type        = number
   default     = 0.15
 }
+
+variable "sql_location" {
+  description = <<-EOT
+    Where the database lives. Not East US 2: Azure SQL refused to provision there for this
+    subscription ("Provisioning is restricted in this region", 2026-11-19), and SQL's capabilities API
+    showed Central US, West US 3 and Canada Central open. Central US was chosen (33 ms from East US 2,
+    in the US). The free offer then holds every free database of the subscription to this region.
+  EOT
+  type        = string
+  default     = "centralus"
+}

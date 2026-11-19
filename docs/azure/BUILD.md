@@ -107,8 +107,8 @@ storage its own state lives in:
 
 1. **Registers resource providers.** Each Azure service is a *resource provider*
    (`Microsoft.App`, `Microsoft.Sql`, ...), and a new subscription must opt in to each before using
-   it. This is the slow part, a minute or more each the first time: about **N** minutes on
-   2026-11-19 (see the result below).
+   it. This is the slow part: eleven took **14 minutes** on 2026-11-19.
+   It also asks SQL which regions it may use, before any server is tried (next box).
 2. **Makes `rg-qsj-shared`** in East US 2.
 3. **Makes the state storage account** `stqsjtf<random>` with **account keys turned off**, so only
    Entra sign-in works and nobody can use a leaked key. It has blob **versioning** (every state
@@ -119,6 +119,18 @@ storage its own state lives in:
    - `deploy/terraform/backend.hcl`: the account's name (committed: just a name).
    - `deploy/terraform/azure.env`: your subscription and tenant (gitignored).
    - `deploy/terraform/shared/budget.auto.tfvars`: your sign-in address for budget alerts (gitignored).
+
+> **Found at M25: SQL may be closed in a region for your subscription.** Free and trial
+> subscriptions are kept out of busy regions. Here SQL refused East US 2, East US, West US, West US 2,
+> and North and South Central US, and said so only when the server was being made. SQL's
+> *capabilities* API answers first:
+> ```bash
+> tools/az.sh rest --method get --query reason -o tsv --url \
+>   "https://management.azure.com/subscriptions/$ARM_SUBSCRIPTION_ID/providers/Microsoft.Sql/locations/eastus2/capabilities?api-version=2023-08-01"
+> ```
+> Empty means open. This build's database is in **Central US**; everything else stays in East US 2
+> (decided during the build: DESIGN.md "Settled at Start M25"). A support request ("Service and
+> subscription limits") can open a region.
 
 **Concept: Terraform state.** Terraform records what it made in a **state file**, so the next run
 knows what exists. Kept in Azure Storage it survives this machine, can be **locked** (a blob lease)

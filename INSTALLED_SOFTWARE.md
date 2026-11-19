@@ -221,3 +221,42 @@ To take it out: `rm -rf .tools/linux-sdk`. Linux builds of `qsj_native` then
 stop and ask for `tools/setup_native.sh`. That is deliberate: falling back to
 the machine's `g++` is how the 2.38 build shipped. The game itself runs
 without the extension.
+
+## v0.25.0: the service and Azure (M25)
+
+**Four tools, all pinned into `.tools/` (gitignored) by `tools/setup_cloud.sh`, each checked against
+its publisher's checksum.** Nothing installed system-wide; no apt, snap or flatpak. The wrappers
+(`tools/dotnet.sh`, `tools/tf.sh`, `tools/az.sh`, `tools/gh.sh`, through `tools/cloud_env.sh`) keep
+each tool's sign-ins, caches and config in `.tools/` too.
+
+| What | Where | Size | Why | Remove with |
+|---|---|---|---|---|
+| .NET SDK 10.0.404 (runtime 10.0.15, LTS) | `.tools/dotnet/` | 629 MB | Builds and tests the C# service | `rm -rf .tools/dotnet .tools/dotnet-home` |
+| NuGet packages, pinned in `service/Directory.Packages.props` and locked (EF Core 10.0.15, Azure SDK, xunit.v3, Testcontainers, ...), and the local tool `dotnet-ef` 10.0.15 | `.tools/nuget/` (+ `.tools/xdg-data/NuGet`) | 1.4 GB | Restored from nuget.org by the SDK | `rm -rf .tools/nuget .tools/xdg-data` |
+| Terraform 1.17.2, and its providers azurerm 5.14.0, azuread 3.10.0, azapi 2.14.0, random 3.9.1 (pinned, `.terraform.lock.hcl` committed) | `.tools/terraform/` (providers in its `plugin-cache/`) | 872 MB | The Azure infrastructure | `rm -rf .tools/terraform deploy/terraform/*/.terraform` |
+| Azure CLI 2.93.0, from PyPI into its own venv (pip checks each wheel against the index's hashes) | `.tools/azure-cli/`; its sign-in in `.tools/azure-config/`; `.tools/bin/az` is a shim for Terraform | 748 MB | Signing in, the bootstrap, the scripts | `rm -rf .tools/azure-cli .tools/azure-config .tools/bin` |
+| GitHub CLI 2.105.0 | `.tools/gh/`; its sign-in in `.tools/gh-config/` | 41 MB | The repository, Actions, Releases | `rm -rf .tools/gh .tools/gh-config .tools/xdg-state` |
+
+**Docker images** (in Docker's own storage, so also listed in `SYSTEM_CHANGES.md`):
+
+| Image | Size | Why |
+|---|---|---|
+| `mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04` | 2.2 GB | SQL Server for Compose and the integration tests |
+| `testcontainers/ryuk:0.14.0` | 5 MB | Testcontainers' reaper, which removes its test containers |
+| `mcr.microsoft.com/dotnet/sdk:10.0.404-noble-amd64` and `aspnet:10.0.15-noble-chiseled-extra-amd64` (pinned by digest) | in the build cache | The service image's two stages |
+| `qsj-service:0.25.0` (and `:latest`, and its registry tag) | 356 MB | Built here |
+
+To take M25's local tools out:
+
+```
+rm -rf .tools/dotnet .tools/dotnet-home .tools/nuget .tools/terraform .tools/azure-cli \
+       .tools/azure-config .tools/gh .tools/gh-config .tools/docker-config .tools/bin .tools/xdg-*
+rm -rf deploy/terraform/*/.terraform service/**/bin service/**/obj
+tools/compose.sh down
+docker rmi mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04 testcontainers/ryuk:0.14.0 \
+       $(docker images -q qsj-service) $(docker images -q '*/qsj-service') $(docker images -q '*/qsj-server')
+docker builder prune
+```
+
+Removing the sign-in folders signs this machine out of Azure and GitHub. The cloud side is in
+`SYSTEM_CHANGES.md`.
