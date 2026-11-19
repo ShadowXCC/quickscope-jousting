@@ -215,9 +215,10 @@ func _seat_line(slot: int) -> void:
 	var mine := sim.local_riders[slot].target_id() if slot < sim.local_riders.size() else -1
 	var who := String(room.local_names()[slot]) if slot < room.local_names().size() else "P%d" % (slot + 1)
 	var ready := mine >= 0 and sim.is_ready(mine)
-	var l := add_text("P%d · %s — %s%s" % [slot + 1, who,
+	# One line in the body's own size: the chairs below say the rest (the first picture wrapped it).
+	var l := add_text("%s — %s%s" % [who,
 		chair_name(mine) if mine >= 0 else Lines.line("room", "no_chair", "on the bench"),
-		"  ✓" if ready else ""], &"Strong")
+		"  ✓" if ready else ""])
 	l.name = "Seat%d" % slot
 
 

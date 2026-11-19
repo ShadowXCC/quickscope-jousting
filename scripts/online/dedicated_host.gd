@@ -241,7 +241,10 @@ func _expire(target: int) -> void:
 			sim.drop_absent(target)
 			return
 		print("[dedicated] %s forfeits" % account)
-		room.outcome = {"reason": "forfeit", "note": Lines.line("online", "forfeits", "%s forfeits.") % who}
+		# The score as ridden, not the one the forfeit writes to end the match: "0 — 0, Odo forfeits."
+		# rather than a 3 — 0 nobody rode (found by a picture).
+		room.outcome = {"reason": "forfeit", "note": Lines.line("online", "forfeits", "%s forfeits.") % who,
+			"score": [int(sim.round_wins[RailsPath.LANE_A]), int(sim.round_wins[RailsPath.LANE_B])]}
 		room.say_as_room(room.outcome.note)
 		# Already decided is fine: its own results are on their way.
 		sim.forfeit(lane)

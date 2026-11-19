@@ -496,6 +496,9 @@ func _rematch_prompt() -> String:
 		return _ready_prompt()
 	if NetClock.is_server:
 		return "%s — RIDE AGAIN" % key_name(&"ride_reset", pad)
+	# A dedicated server has no host to wait for, and rides one match (M24; M26 brings REMATCH).
+	if NetClock.requested_ticket != "":
+		return ""
 	return "WAITING FOR THE HOST"
 
 

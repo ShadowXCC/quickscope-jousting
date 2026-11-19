@@ -31,7 +31,14 @@ yet; Casual and Ranked Joust open at M26. Settled in eight questions over two ro
 - **The Pavilion on a dedicated server** shows your chair rather than offering others, and its
   chat offers the quick lines only: the server takes no free text from strangers.
 
+**Fixed along the way** (found by looking at pictures of the new pages)
+- A forfeit's results showed the winner with a full score nobody rode ("3 — 0"). They show the
+  score as it stood, with "Ann forfeits." under it.
+- The HUD said "WAITING FOR THE HOST" after a match on a dedicated server, which has no host.
+
 **For developers**
+- `tools/dedicated_shots.sh` photographs the new pages (12 pictures), with its own server and
+  opponent.
 - `tools/dedicated_check.sh` is the done-when (eight sections; `DOCKER=1` runs the image and
   measures its size and cold start). `tools/mint_ticket.py` and `tools/report_sink.py` stand in for
   the service. `tests/online/dedicated_test.gd` holds tickets, orders and the absent rider.
