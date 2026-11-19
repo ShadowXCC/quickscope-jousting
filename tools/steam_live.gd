@@ -39,7 +39,8 @@ func _run() -> void:
 
 	# A real session: GodotSteam's peer hosting, and the lobby it opens.
 	var err := await NetClock.host(NetTransport.DEFAULT_PORT, 4, SteamTransport.make())
-	_say(err == OK and NetClock.is_steam(), "a Steam session hosts (%s)" % NetClock.describe())
+	# The kind only: describe() carries this account's SteamID.
+	_say(err == OK and NetClock.is_steam(), "a Steam session hosts (%s)" % NetClock.describe().get_slice(",", 0))
 	var deadline := Time.get_ticks_msec() + 15000
 	while SteamLink.lobby_id == 0 and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame

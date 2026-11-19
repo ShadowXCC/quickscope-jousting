@@ -314,9 +314,12 @@ as itself. Nothing else:
 - **GodotSteam lives in `addons/godotsteam/`** (gitignored), fetched by `tools/setup_steam.sh`
   through a `mktemp -d` folder it deletes on exit. See `INSTALLED_SOFTWARE.md`.
 - **`.secrets/`** (gitignored, mode 700) is in the project, for the user's Steam Web API key.
-- **No check in this session started real Steam.** Every check runs headless or in a harness
-  scene, where Steam stays off; the Steam paths ran on the stand-in (`--fake-steam`).
-  `tools/steam_live_check.sh` is the one that starts it, and only when asked.
+- **The checks never start real Steam.** Every check runs headless or in a harness scene, where
+  Steam stays off; the Steam paths run on the stand-in (`--fake-steam`).
+- **`tools/steam_live_check.sh` ran once** (2026-11-19, agreed at Start M23), headless: about 20
+  seconds as "playing Spacewar", one Steam lobby opened and closed, one Web API ticket issued.
+  Checked afterwards: nothing for app 480 was written under `~/.local/share/Steam` (no
+  `appmanifest_480.acf`, no `userdata/*/480`).
 - **The stand-in binds UDP ports on `127.0.0.1`** while it runs: 48400-48699 (a host, by account)
   and 48700-48999 (a client). `tools/steam_check.sh`'s LAN arm uses 48460.
 - **`tools/steam_check.sh` section 5 makes a git worktree** of HEAD in a `mktemp -d` folder and

@@ -9,8 +9,9 @@
 #     the proof docs/DESIGN.md asks M23 for first, since Steam's docs disagree
 #
 # The key is read from .secrets/steam_web_api_key (gitignored), passed to curl from the file so it
-# never appears on a command line, and sent only to api.steampowered.com. Nothing here prints it,
-# or a name, or a SteamID.
+# never appears on a command line, and sent only to api.steampowered.com. What this prints holds no
+# key, name or SteamID; the full game log in OUT is the game's own, whose [net] lines name SteamIDs
+# as every Steam session's do.
 #
 #   tools/steam_live_check.sh
 set -uo pipefail
