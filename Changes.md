@@ -1,5 +1,45 @@
 # Changes
 
+## 0.22.2 - M23-M28 planned: online play (2026-11-18)
+
+A design session, not a build. No code changed. What changed is the plan:
+- In `docs/DESIGN.md`:
+  - a new section, Online play;
+  - three new locked decisions and three amended ones;
+  - six milestone rows, with M10 folded into M23;
+  - new folders in the project structure, eight new risks, and pointers from Transport, Progression and the tourney sketch.
+- In `docs/UI_FLOW.md`: The Lists' tiles, Open Field over Steam, a new §4.13 for the online pages, and the Discord lines and planned checks.
+
+Asked as 72 questions over 18 rounds.
+
+**Why**
+- CASUAL JOUST and RANKED JOUST have been locked since v0.16.1, waiting on Steam (M10, skipped) and a server-validated record.
+- TODO.md asks for both, plus an online tourney, deployed on Azure with Terraform, and documented well enough to learn Azure from.
+
+**The shape**
+- Steam (App ID 480 for now) carries identity and Open Field: invites, lobby codes, no port forwarding.
+- Matchmade play rides on dedicated game servers on Azure Container Instances, one per match, where nobody sits in a chair.
+- A C# service on Azure Container Apps queues, matches, rates and records, with Azure SQL, Key Vault and a container registry.
+- Terraform builds it, dev and prod. GitHub Actions deploys it on a version tag, after approval. The repo goes to GitHub, private.
+- Budget alerts, Azure Policy and a cost workbook, under $10 a month once the credit is gone.
+
+**The modes**
+- **Casual Joust:** 1v1, first come first served.
+- **Ranked Joust:** 1v1, OpenSkill ratings shown as the knights' tiers, 5 placements, no seasons.
+- **GRAND TOURNEY:** 8 entrants, public or private lobbies, ready-up starts the draw, knights fill the gaps, one match at a time while everyone watches.
+- **2v2 for all three at M28:** duos or solos, a separate ladder.
+- A 15 s accept, a queue that runs while you browse, 60 s to reconnect, and a void if a server dies.
+
+**The milestones**
+- **M23:** Steam.
+- **M24:** the dedicated server.
+- **M25:** the service and Azure.
+- **M26:** Casual and Ranked Joust.
+- **M27:** the Grand Tourney.
+- **M28:** 2v2.
+
+Four Azure docs come with them, written to teach as they go: build, architecture, operations, and a study guide.
+
 ## 0.22.1 - models drawn right side out (2026-11-16)
 
 The horse, the riders, the trees and most props were drawn inside out from

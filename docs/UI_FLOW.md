@@ -17,6 +17,11 @@ Start M19 marked **settled at Start M19**. M20 opens the Tourney (§4.11) and br
 They touch §4.2, §4.4, §4.5, §4.8-§4.10 and §6-§7, marked where they do. The decisions are in
 [DESIGN.md](DESIGN.md#the-field-and-the-tourney-m19-m20).
 
+**Planned at v0.22.2 (2026-11-18): online play, M23-M28.** Open Field gains Steam at M23 (§4.3).
+CASUAL JOUST and RANKED JOUST open at M26, and the GRAND TOURNEY arrives at M27, all on the pages
+of a new §4.13. 2v2 follows at M28. They touch §4.3, §4.8, §6 and §7 too, marked where they do.
+The decisions are in [DESIGN.md](DESIGN.md#online-play-m23-m28).
+
 ## 1. Everywhere
 
 - **Every step is a full-screen page**, as in nOSS (`~/Projects/nOSS/docs/UI_FLOW.md` §1).
@@ -234,14 +239,25 @@ their title (M16) - and a small version string in another.
 
 | Tile | Subtitle | State |
 |---|---|---|
-| **CASUAL JOUST** | Online casual · matchmaking | Locked (v0.16.1): the casual form of Ranked; needs matchmaking and Steam (M10), but no server-validated stats, being unranked |
-| **RANKED JOUST** (draft) | Online comp · matchmaking | Locked: needs matchmaking, Steam (M10) and server-validated stats (`ServerProgressionStore`) |
-| **OPEN FIELD** (draft) | Online · host or join | Live. Its breadcrumb is **Private** from v0.16.1 ("Multiplayer › Private › Host"), since "Online casual" is Casual Joust's now |
+| **CASUAL JOUST** | Online casual · matchmaking | Locked (v0.16.1): the casual form of Ranked; needs matchmaking and Steam (M10), but no server-validated stats, being unranked. **Opens at M26** (planned at v0.22.2): §4.13 |
+| **RANKED JOUST** (draft) | Online comp · matchmaking | Locked: needs matchmaking, Steam (M10) and server-validated stats (`ServerProgressionStore`). **Opens at M26** (planned at v0.22.2): §4.13 |
+| **GRAND TOURNEY** (draft) | Online tourney · 8 entrants | **New at M27** (planned at v0.22.2): §4.13 |
+| **OPEN FIELD** (draft) | Online · host or join | Live. Its breadcrumb is **Private** from v0.16.1 ("Multiplayer › Private › Host"), since "Online casual" is Casual Joust's now. **Over Steam from M23** (planned at v0.22.2), below |
 | **SAME COUCH** (draft) | Local · two players, one screen | Live |
 
 - **The order** (settled at v0.16.1): matchmaking first, as shooters lead with it, though both
   are locked. **The page opens on OPEN FIELD**, the first tile that goes somewhere; coming back
   from a match still focuses the last pick (`MenuMemory`).
+  - **From M26** the page opens on CASUAL JOUST, once it goes somewhere (planned at v0.22.2).
+    The GRAND TOURNEY sits third, after the two jousts.
+- **Open Field over Steam (M23, planned at v0.22.2):**
+  - **Host:** an **INVITE A FRIEND** button opens Steam's friend list, and the page shows the
+    room's **lobby code**. LAN and direct IP are unchanged.
+  - **Join:** a **lobby code** field above the address. A Steam invite accepted from Steam lands
+    on Connecting directly.
+  - **Without Steam running**, both buttons are greyed out with "Steam is not running." and
+    everything else works.
+  - **Names** in rooms become Steam names with the profile's title, when Steam is up.
 
 **Same Couch:**
 - **M14:** a *Squire up* page claims devices: whoever is driving the menus holds slot 0 (the
@@ -822,6 +838,61 @@ capital, and more of it as your renown grows.
 - While riding: "The Long Road · Day 4 · vs Ser N0sc0pe · Rain, dusk".
 - A knight may be named; a person never is.
 
+### 4.13 Online (planned at v0.22.2, built M26-M28)
+
+The decisions are in [DESIGN.md](DESIGN.md#online-play-m23-m28). These are the pages. Every label
+and line is a draft, settled at the Start of the milestone that builds it. Messages stay short.
+
+**The queue page** (CASUAL JOUST and RANKED JOUST, M26):
+- **FIND A JOUST**, then the page shows time in queue, people searching, and your ping to the
+  servers. Over ~150 ms: "High ping. Shots may land late."
+- **Ranked** shows your tier and division ("Knight II"), or "Unranked · 3/5" during placements.
+  On 480 without verification, a line reads "Unverified ranks." (M23 decides whether it shows).
+- **CANCEL** leaves the queue. Leaving the page does not: the queue keeps running.
+- An older build reads "Update required." and cannot queue. A banned account reads "Banned."
+  and the reason.
+
+**The banner** (M26): while queued, a strip on every page and over a local match: "Ranked · 1:24 ·
+CANCEL". Inside an Open Field room, the online tiles say "Leave the room to queue."
+
+**Match found** (M26): a prompt over whatever is on screen, the pause menu first if a match is
+riding: "Match found" with **ACCEPT** and a 15 s countdown.
+- **Declined or timed out:** "Removed from queue." In ranked, a short cooldown with its time.
+- **The other player declined:** "Opponent didn't accept. Back in queue." Back at the front.
+- **Accepted by both:** "Preparing the lists..." until the server is ready, then Connecting. Beyond
+  the cap: "Servers busy. Waiting..."
+
+**In the match:** the arena as ever, the crowd included, with quick-chat only between strangers.
+- **A player dropped:** "Ser X lost connection · 0:52" over their rider.
+- **Back in time:** "Ser X is back."
+- **Out of time:** "Ser X forfeits." in ranked, or "A knight takes Ser X's place." in casual.
+- **The server lost:** "Server lost. Match void." and back to The Lists.
+
+**Results** (§4.8, from M26): the usual page, plus REQUEUE, REMATCH (casual only, lit when both
+press it) and BACK TO THE LISTS.
+- **Ranked** adds the rating's direction and the tier: "Knight II ▲", "Promoted: Knight I".
+- **A placement match** adds "Placement 4/5".
+
+**The ranked page** (M26, from RANKED JOUST): your tier, placements, and record; **TOP 100** with
+your place; **HISTORY** (opponent, score, ▲/▼). The top 100 hides banned accounts.
+
+**The Grand Tourney** (M27):
+- **FIND A TOURNEY** joins a public lobby, and **OPEN A LOBBY** makes a private one (an invite
+  button and a lobby code, as Open Field's).
+- **The lobby page:** eight places, people and empty ("A knight rides here"), each person's ready
+  mark, and the rules. A private leader has the single-player setup's controls.
+- **The draw starts once everyone is ready:**
+  - Public: 2+ people, and "Ready in 0:42 or be removed" to the stragglers.
+  - Private: 2+ people.
+- **Then the single-player tourney's pages** (§4.11), mirrored from the server: the bracket,
+  the match riding, everyone else spectating.
+- **A dropout:** "Ser X lost connection · 0:52", then "A knight rides for Ser X."
+- **Knocked out:** SPECTATE or LEAVE, with your placing either way.
+
+**2v2** (M28): the queue page gains 1v1 and 2v2, a role pick for solos (PRIMARY / SECOND / EITHER),
+and **INVITE A PARTNER** for a duo. A couch pair queues casual 2v2 from Same Couch's seats. A
+partnerless solo in casual reads "No partner yet. A knight rides second in 0:20."
+
 ## 5. Closed sessions
 
 Duel, Practice, Same Couch and the attract mode **do not listen on the network**. There is
@@ -848,6 +919,12 @@ couch", and the score line under it is the match's). **From M21** (built at v0.2
 Road reads "The Long Road · Day 4 · vs Ser N0sc0pe · Rain, dusk", and "The Long Road · Day 4, the
 Moor" on the map. A person's name is still never shown.
 
+**From M23-M28** (planned at v0.22.2; the lines settled at each Start): Open Field over Steam reads as
+it does today. The queue reads "In the ranked queue", and a matchmade match "Ranked Joust 1v1 ·
+Rain, dusk" or "Grand Tourney · Semi-final · Rain, dusk". Steam names are people's names, so an
+opponent who is a person is never named; a knight still may be. Steam's own rich presence is not
+ours to set on App ID 480.
+
 ## 7. What changes for the checks
 
 As built at M14, and changed at M15 where it says:
@@ -870,3 +947,8 @@ As built at M14, and changed at M15 where it says:
 | **New at M20:** `tools/tourney_check.sh`, `tools/tourney_shots.sh` | M20's done-when, eleven sections: a code draws the same field, venue and plan in two processes; the ramp never falls over 1,000 draws a grade; rolled matches within 3 points of the table over 10,000; a piloted storm tourney of 4 to its end on one ground (one world computed, the rest eased), every match on its plan, two storms with two bolt timetables, a save after every match, the final louder; RESUME after a SIGKILL at the same digest; WITHDRAW and the same match again from round 1; YIELD's placing in the record; a couch pair seated in a split duel, and a whole couch tourney ridden by bots in the people's own chairs (`--tourney-autoride`) where each record holds exactly the matches its lineups seated it in; no crowd in a Duel, louder as it matters, the same on host and joiner; the art and the crowd's voice byte for byte; windowed, the 500 m read at the day's four new hours. `tools/tourney_shots.sh` rides a real tourney in a window and shoots the tile, the setup tabs, the draw, a Reckoning, each bracket animating and scouted, your road, the ceremony, the spoils, the brackets at 4, 8 and 32 (zoomed and whole) and the shelf (27 pictures). `menu_check` expects no crowd in the Duel and the Yard; `menu_kit_test` still holds a joke for the tourney's lock, which no tile shows any more. `perf_check` and `deck_check` gain a tourney-final crowd arm |
 | **New at M21:** `tools/road_check.sh`, `tools/road_shots.sh` | M21's done-when, ten sections: the road folk regenerate byte for byte; a road code rolls the same road in two processes; the ramp in its grade over 1,000 roads; the road clear of the stands, the lands drifting, the seasons under the ceiling; a piloted stretch setting off wounded, its condition carried round to round and joust to joust; a fall back to the town's checkpoint and the same road ahead, then the end; RESUME after a SIGKILL; a couch pair swapping seats at a town; a second player taking a knight's seat; and, windowed, the 500 m read at every joust hour in every season and its weathers. `road_shots` rides a real road and shoots the tile, setup, map, a joust, the Reckoning, the ride, the four seasons, a gate and its town, the capital and its ceremony, a stop, a loss, a fall and the epitaph (33 pictures). `menu_check` walks the tile, the setup, the map and SAVE & QUIT; `menu_kit_test` keeps a joke for STORY's lock and drops the Long Road's. `perf_check` and `deck_check` gain a road arm at the capital |
 | **New at M22:** `tools/purse_check.sh`, `tools/purse_shots.sh` | M22's done-when, seven sections: the house's edge in every game over 10,000 plays, the coin fair and a last life refused; one code's shops, events, dens, perks and spoils the same in two processes; the gear and the purse as arithmetic (`tests/sim/gear_test.gd`, `purse_test.gd`, the killcam's remount marking included); every piece of gear in the live sim (`tests/net/purse_check.tscn`); a piloted stretch where a knight joins, a den deals, a wager is ridden, a gate's boss carries a perk, its spoils are taken and a second player takes the seat at the town; the unlocks read back by a fresh process, `progression.json` still version 5; and the Marksman's and the Pilgrim's kits. `purse_shots` shoots the kit row, the map, the pack, the smith, the stable, a merchant, the inn, all nine cards and a result, each game set, playing and landed, the dealer's refusal, a boss's spoils and the end (37 pictures). Unattended road runs ride past the new stops unless a harness says otherwise, so `road_check` measures what it did |
+| **Planned for M23:** `tools/steam_check.sh` | A stand-in Steam transport (ENet on loopback, SteamIDs for addresses) carries `migration_check`'s runs; with the extension missing or Steam not running, Open Field hosts and joins on ENet. Real Steam, PC against the Deck on a second account, by hand |
+| **Planned for M24:** `tools/dedicated_check.sh` | Two clients on a server with nobody in a chair at 80 ms / 5%: one results digest on all three, reconnect by ticket, forfeit, a knight in casual, void on a killed server, a forged ticket refused, no succession order, a `DOCKER=1` arm. Every `tests/net` check A/B against v0.23.0 |
+| **Planned for M26:** `tools/queue_check.sh` | On Docker Compose with a local stand-in for Container Instances: queue, accept and decline, ride, the result posted, ratings matching a reference, a rematch, a local match interrupted; `menu_check` walks the new tiles and pages, and `menu_shots.sh` shoots them **to be looked at** |
+| **Planned for M27:** `tools/grand_check.sh` | The unready kicked, a private code joined, people seeded apart over 1,000 draws, a dropout's place taken by a knight, one bracket digest on every spectator, placings posted |
+| **Planned for M28:** `tools/team_queue_check.sh` | A duo and two solos ride a ranked 2v2 with roles honoured, OpenSkill's team update against a reference, a couch duo in casual, a knight second after 60 s, a 2v2 Grand Tourney |

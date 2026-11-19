@@ -34,8 +34,8 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | 2v2 seating | **One horse per team, two seats.** The primary drives and shoots over a raised sight; the second screens its chest (decided in M5) |
 | Shield lifecycle | **One per round**; destroyed = gone until next round |
 | Hit registration | **Server-authoritative with lag compensation** (favor-the-shooter hitbox rewind) |
-| Transport | One interface, **ENet first** (LAN + direct IP), **Steam Networking slotted in later** |
-| Hosting | **Player-hosted listen server, with host migration** |
+| Transport | One interface, **ENet first** (LAN + direct IP), **Steam Networking slotted in later**. **Amended at v0.22.2:** Steam arrives at M23 for Open Field only (friend invites and lobby codes over Steam's relay, on App ID 480 until an own App ID); ENet stays for LAN, direct IP and the matchmade dedicated servers. See [Online play](#online-play-m23-m28) |
+| Hosting | **Player-hosted listen server, with host migration**. **Amended at v0.22.2:** the matchmade modes ride on **dedicated servers** (M24) - a headless server nobody sits in, one per match or tourney on Azure Container Instances, with no migration. Open Field stays player-hosted |
 | Splitscreen | **2 players local, side by side**, devices claimed rather than assigned; a local pair can join an online match and may take any two free chairs (decided in M6) |
 | Practice | Static dummies + mobile non-firing bot + **firing duel bot** with difficulty tiers; a tier is a set of human limits and never a hit roll, and the dummies are both a chair holding its line and a row of standing targets at every pass range (decided in M7). **Six tiers and four riding styles from M19** (planned at v0.18.5): Page, Squire, Hedge Knight, Knight, Banneret and Champion, with Squire, Knight and Champion unchanged; Rusher, Marksman, Ambusher and Weaver over them, deciding how a bot rides and when it shoots, never how well it aims |
 | Build order | **Authoritative sim from the first commit**; every mode runs through it |
@@ -49,13 +49,16 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Discord | **Rich Presence, always on, presence only** (decided at v0.13.6). Ported from nOSS's D186: the Discord Social SDK is loaded at runtime by `qsj_native` and `Connect()` is never called, so there is no login and no token - the Discord app already running on the machine publishes what it is handed. A missing extension or a missing library means presence is off and nothing else changes. Shows the screen, or in a match the mode, team size, round, score (this player's side first), party size and match time; **never** an address, a peer's name or a camo. No in-game switch, by choice; off when headless, in harness scenes, and with `--no-discord`. **Linux floor (v0.18.4):** the extension is built with Godot's own Linux SDK and asks for glibc 2.28, as Godot does; status itself needs 2.29, because Discord's library does. **A knight may be named from M19** (planned at v0.18.5): "Duel 1v1 vs Ser N0sc0pe". The 128 knights are characters shipped with the game, not people; a person's name is still never shown |
 | Arena | **One arena, data-driven** lane length / tilt height / gaps / obstacles |
 | World | **A world rolled per match around the one arena** (decided at v0.16.3, built M17-M18, v0.17.0-v0.18.0). The lists are unchanged; what surrounds them comes from a seed: one of four landscapes, one of three terrains, landmarks that suit the landscape, faceted mountains several km out, and a shader sky. Weather (Clear / Rain / Storm / Snow) and time (Dawn / Noon / Dusk / Night) are rolled with it and **fixed for the match**. Random by default; the host may pin any of the four. **Look and sound only**: the one simulation change is a larger flat field, the same size in every world. See [The wider world, weather and time](#the-wider-world-weather-and-time-m17-m18) |
-| Menus | **Full-screen pages over a live joust** (decided at v0.13.7, built M14-M16; M14 built at v0.14.0). nOSS's page framework ported across; flavour names with plain subtitles (RIDE ALONE / THE LISTS / TRAINING YARD / THE ARMORY / THE TINKERER / RAGE QUIT); two bots jousting behind every page; a skippable intro sting; pixel fonts, surface textures, button glyphs and a menu music loop all **generated from numbers in this repo**, extending M12's decision to the UI. Single player: Duel and Tourney live (the Tourney from v0.20.0); THE LONG ROAD live from v0.21.0 (M21), and Story has its own locked tile. Online Casual and Online Comp locked until matchmaking (Casual Joust added at v0.16.1). **The lobby room for online and couch play is a page over the arena** (decided at Start M15, built at v0.15.0), not a menu screen the session crosses out of: no scene change between room and match, and the `tests/net` harnesses never meet it. **The Armory reworked at M16** (v0.16.0): one turning rider showcase, unlocks on, knighthood (honorifics and earned titles), up to eight profiles, a profile picked per seat on Squire Up. The flow is [UI_FLOW.md](UI_FLOW.md) |
+| Menus | **Full-screen pages over a live joust** (decided at v0.13.7, built M14-M16; M14 built at v0.14.0). nOSS's page framework ported across; flavour names with plain subtitles (RIDE ALONE / THE LISTS / TRAINING YARD / THE ARMORY / THE TINKERER / RAGE QUIT); two bots jousting behind every page; a skippable intro sting; pixel fonts, surface textures, button glyphs and a menu music loop all **generated from numbers in this repo**, extending M12's decision to the UI. Single player: Duel and Tourney live (the Tourney from v0.20.0); THE LONG ROAD live from v0.21.0 (M21), and Story has its own locked tile. Online Casual and Online Comp locked until matchmaking (Casual Joust added at v0.16.1). They open at M26, and a GRAND TOURNEY tile joins them at M27 (planned at v0.22.2). **The lobby room for online and couch play is a page over the arena** (decided at Start M15, built at v0.15.0), not a menu screen the session crosses out of: no scene change between room and match, and the `tests/net` harnesses never meet it. **The Armory reworked at M16** (v0.16.0): one turning rider showcase, unlocks on, knighthood (honorifics and earned titles), up to eight profiles, a profile picked per seat on Squire Up. The flow is [UI_FLOW.md](UI_FLOW.md) |
 | Offline sessions | **Closed** (decided at v0.13.7, built M14). Duel, Practice, couch play and the attract mode bind to loopback and take no peers: no port on the LAN, no firewall prompt. Only an online host listens. Pausing still keys off peers (`NetClock.is_solo()`), not the port |
 | Bots | **128 built-in knights** (decided at v0.18.5, built M19). Every bot that shoots is a named knight - full mashup, "Ser N0sc0pe the Bold" - with a heraldic device in a muted tone of its lane colour and any camo. The roster is generated from numbers in this repo and committed, so it is **the same on every install and fixed for ever**: name, epithet, device, tier and style. Knights ride wherever a bot does: Duel, the Training Yard, lobby and couch chairs, and the attract joust. Each profile keeps a record against each knight. See [The field and the tourney](#the-field-and-the-tourney-m19-m20). **One exception, amended at v0.20.1:** a Long Road partner rides at the road's tier under their own name, for that run only, and keeps their fixed tier everywhere else |
-| Tourney | **Single elimination against the field** (decided at v0.18.5, built at v0.20.0). 4 to 32 entrants, best of 3, a ramp of tiers shifted by a grade, the bots' own matches rolled rather than ridden, and a loss puts you out. One venue for the whole tourney, a season, and a day that goes by from dawn to night. Saved between matches. **Multiplayer later**: one match at a time while everyone watches, bots filling the empty places |
+| Tourney | **Single elimination against the field** (decided at v0.18.5, built at v0.20.0). 4 to 32 entrants, best of 3, a ramp of tiers shifted by a grade, the bots' own matches rolled rather than ridden, and a loss puts you out. One venue for the whole tourney, a season, and a day that goes by from dawn to night. Saved between matches. **Multiplayer later**: one match at a time while everyone watches, bots filling the empty places. **Planned at v0.22.2** as the GRAND TOURNEY (M27): 8 entrants, ready-up starts the draw, casual only, and 2v2 brackets at M28 |
 | Crowd | **Heard and seen, but not in Duel or practice** (decided at v0.18.5, built at v0.20.0). Generated stands and spectators, and cheers, gasps and groans. Fullest in a tourney and loudest in its final; also online, on the couch and behind the menus. Duel and the Training Yard have no stands and no crowd sound at all; the herald stays everywhere |
 | Long Road | **A long roguelike road to the capital, then ride on until you fall** (decided at v0.20.1; the road built at M21, v0.21.0; the purse is M22). About seven stretches of jousts, shops, inns, events and games of chance, each ending at a town that is a checkpoint. Then the King's Champion, then a ride-on with no checkpoints. Every death costs a life; out of lives falls back to the last town while fall-backs last. A blended ramp of tiers and styles over four grades; days, four seasons, weather fronts and drifting lands. Crowns, gear, one-use items and curses; roguelite unlocks and kits beside the usual camos, titles and a trophy. 1v1 or 2v2, with a knight or a couch second. See [The Long Road](#the-long-road-m21-m22) |
 | Lives and wounds | **Only on the Long Road** (decided at v0.20.1). Everywhere else a round starts clean and nobody has lives. On the Long Road a living rider's wounds and the horse's lameness carry from round to round and joust to joust until mended; a death clears them. Opponents' wounds carry within their joust only |
+| Online modes | **Casual Joust, Ranked Joust and the GRAND TOURNEY, matchmade on dedicated servers** (decided at v0.22.2, built M23-M28). 1v1 first and 2v2 at M28. A 15 s accept prompt; the queue runs while the player browses the menus and may interrupt a local match; a player who drops has 60 s to come back, then forfeits (ranked) or is replaced by a knight (casual); a crashed server voids the match. Steam persona names with the profile's title; quick-chat only between strangers. Open to anyone with the build. See [Online play](#online-play-m23-m28) |
+| Ratings | **OpenSkill (Weng-Lin), shown as the knights' tiers** (decided at v0.22.2, built at M26). Page to Champion with divisions, the number hidden; 5 placement matches; no seasons; a skill window that widens until it finds anyone. A separate 2v2 ladder at M28. The Grand Tourney never moves a rating |
+| Service & cloud | **A C# service on Azure, built with Terraform** (decided at v0.22.2, built from M25). ASP.NET Core on Container Apps; Azure SQL's free offer; Key Vault; ACR Basic; managed identities; game servers on Container Instances, one per match; East US 2; dev and prod; budget alerts, Azure Policy and a cost workbook under a $10 a month ceiling. A private GitHub repo with Actions over OIDC, ending the local-only rule at M25. Taught as it goes in four docs under `docs/azure/` |
 
 ---
 
@@ -949,6 +952,11 @@ NetTransport (interface)
 
 Note on GodotSteam: its `MultiplayerPeer` needs a matching Steamworks SDK version, and reports say **do not build it with MinGW**. Phase 2 will pin SDK/addon versions explicitly.
 
+> **Planned at v0.22.2:** phase 2 is M23, and `SteamTransport` serves **Open Field only**. The
+> matchmade modes ride on dedicated servers over ENet instead, because they run on Azure,
+> where a server has a public address and needs no relay. GodotSteam comes prebuilt, fetched and
+> checksummed rather than built here. See [Online play](#online-play-m23-m28).
+
 ### Host migration
 
 Chosen, but scheduled late (M9) — it's the most complex networking item here. What matters now is that it stays *possible*: `MatchState` must be a **fully serializable snapshot** of the authoritative sim (round number, pass index, scores, per-rider position/ammo/wounds/shield, RNG seed) from the very first commit. Migration then becomes "serialize, elect, transfer, re-handshake" rather than an archaeology project.
@@ -1157,7 +1165,8 @@ is paused and is in fact still rideable is the one failure this screen can cause
 ```
 ProgressionStore (interface)
 ├── LocalProgressionStore   [now]    user:// save file
-└── ServerProgressionStore  [later]  validated, matchmade-only stats for ranked
+└── ServerProgressionStore  [M26]    validated, matchmade-only stats for ranked
+                                     (the C# service's record - see Online play)
 ```
 
 Tracked: kills, deaths, headshots, no-scopes, shields broken, horse hits, and rounds won / matches won / matches played each split **1v1 / 2v2 / combined**. Combined is **derived, never stored** — three numbers where two would do is three numbers that can disagree.
@@ -1488,7 +1497,7 @@ What the seam does not promise is streaming, or a world that scrolls. A match's 
 - **Where:** fullest in a tourney and loudest in its final. Also online (Open Field, and matchmaking when it comes), Same Couch, and the attract joust, ducked under the music.
 - **Not in Duel or practice.** In the user's words, these "are inherently done without the crowd or fanfare as they are practice and a personal 1v1/2v2 fight". There are no stands, and today's ambient crowd loop goes silent there too. The herald stays.
 
-**The multiplayer tourney** (designed here, built later with Casual and Ranked Joust):
+**The multiplayer tourney** (designed here, built later with Casual and Ranked Joust). *Amended at v0.22.2: it is the GRAND TOURNEY (M27), in [Online play](#online-play-m23-m28). Ready-up replaces the ~60 s fill, it is casual only, and it is 8 entrants. One match at a time while everyone watches, rolled bot matches, and spectating after a knock-out all stand.*
 
 - **One match at a time while everyone watches**, as at a real tourney. That is also how a one-match session already works, and the shape couch entrants give the single-player build. Bot-vs-bot matches are rolled, as in single player.
 - **Knocked out:** spectate any match through to the ceremony, or leave. Either way you keep your placing and spoils.
@@ -2150,6 +2159,210 @@ M21 builds the road. M22 builds the purse.
 
   The Reliquary's first odds kept 26% at half-value and swung from −13% to 32% across stretches. A box priced and stocked with inflation holds about 5% everywhere.
 
+### Online play (M23-M28)
+
+**Why.** The Lists has carried two locked tiles since v0.16.1, CASUAL JOUST and RANKED JOUST, waiting on Steam (M10, skipped at v0.11.0) and a server-validated record (`ServerProgressionStore`). M20 sketched a multiplayer tourney and left it for "later, with Casual and Ranked Joust". The brief (TODO.md) asks for all three - "Casual Joust", "Ranked Joust" and "an Online Tourney Mode", the first two "added to the game in parralel" - using "the Steam Integration stuff skipped from M10 using the public testing app id". It also asks for the result to be "containerized for easy deployment on primarily Microsoft Azure", with Terraform, on "the free Azure pricing tier", because the user is "trying to learn Azure for an possible upcoming position". And it asks for "a couple markdown documents explaining the Azure build out", to refer back to while building it, while running it, and for that position.
+
+So this is two projects in one: online play for the game, and an Azure build-out that is a learning artefact in its own right. M23-M28 build them.
+
+**Decided at planning (v0.22.2, 2026-11-18), before any of it was built.** Asked as 72 questions over 18 rounds, the last five prompted by a read of the code. Where an answer was typed rather than picked, it is quoted:
+1. **The role:** "Its a general role, combining both development and Cloud/DevOps". The build and the docs lean on both: the C# service and how it talks to Azure, and the Terraform, pipelines and operations around it.
+2. **Budget guards:** offered Azure Policy as governance, the user wrote "Guard against expensive resources burning budget", so the policies exist to block costly mistakes.
+3. **The second Steam account:** "I will sign into a different account on the Deck, but it is currently the same account."
+
+**What the platform can and cannot do** (checked 2026-11-18; figures from secondary sources are marked, and all are confirmed in the portal at M25):
+- **Container Apps takes HTTP and TCP, never UDP**, and external TCP needs a VNet. ENet is UDP, so a game server cannot sit there.
+- **The free account's $200 credit lasts 30 days.** Keeping the free grants after that means moving to pay-as-you-go.
+- **Free grants each month:**
+  - Container Apps: 180k vCPU-s, 360k GiB-s and 2M requests.
+  - Azure SQL's free offer: 100k vCore-s and 32 GB per database, auto-pausing when idle.
+  - Log Analytics: 5 GB ingested.
+- **ACR has no always-free tier.** Basic is about $0.167 a day (secondary source), the one fixed cost.
+- **Container Instances bills per second**, about $0.0000125 per vCPU-s (secondary source). A cold start is reportedly 45 s or more, mostly image pull.
+- **Steam's docs disagree** on whether a ticket for app 480 can be verified without a publisher key.
+
+**The shape:**
+
+```
+ Player (Godot client, PC/Deck)                      Azure · East US 2
+ ┌───────────────────────────┐  HTTPS + WebSocket  ┌──────────────────────────────────┐
+ │ Online autoload            │ ──────────────────▶ │ Container Apps: C# API            │
+ │  SteamIdentity (GodotSteam)│ ◀── match found ─── │  auth · queues · matchmaker ·     │
+ │  queue banner · accept     │                     │  OpenSkill · records · admin      │
+ └─────────────┬─────────────┘                     │  1 replica max, scales to zero    │
+               │ ENet/UDP + join ticket             └───┬──────────┬───────────┬───────┘
+               ▼                                        │ ARM SDK  │ EF Core   │ MI
+ ┌───────────────────────────┐  POST result         ┌──▼─────┐ ┌──▼────────┐ ┌▼─────────┐
+ │ ACI container group        │ ───────────────────▶ │create/ │ │ Azure SQL │ │ Key Vault│
+ │ headless Godot server      │  (per-match secret)  │delete  │ │ free offer│ │          │
+ │ one per match / tourney    │                      └────────┘ └───────────┘ └──────────┘
+ └───────────────────────────┘
+ ACR Basic · Log Analytics + App Insights · Budgets · Policy · managed identities
+ Terraform (state in Azure Storage) · GitHub Actions (OIDC) · GitHub Releases
+ Steam App 480: identity tickets, persona names, Open Field P2P (invites, lobby codes)
+```
+
+- **Steam carries identity and Open Field, not matchmade play.** Matchmade matches ride on dedicated servers over plain ENet to a public address, so a server needs no Steamworks.
+- **Azure carries the rest:** a C# service on Container Apps that queues, matches, rates and records; one Container Instances server per match or tourney; Azure SQL; Key Vault; a registry; logs; budgets.
+- **Open Field stays a listen server with host migration**, now reachable over Steam. Only the matchmade modes move to dedicated servers.
+
+**Steam (M23 - M10, finished):**
+- **GodotSteam, prebuilt.** Fetched and checksummed by a setup script into a gitignored path, neither committed nor built here: §Transport abstraction already warns against building it with MinGW. Loaded the way `qsj_native` is, so a missing library or a headless run means off and nothing else changes. Left out of the server export.
+- **App ID 480 (Spacewar), as one setting.** An own App ID (Steam Direct, $100) comes before any public release. Until then players show as "playing Spacewar" and Steam's rich presence is not ours to set; Discord's is unchanged.
+- **Identity is verified.** The client gets a Steam auth ticket; the service checks it with Steam's Web API (the key in Key Vault) and issues its own short-lived token.
+  - **M23 first proves whether a 480 ticket verifies.**
+  - If it cannot, identity stays **unverified until an own App ID**: the claimed SteamID is believed, and the ranked pages say so.
+- **Open Field gains Steam.** A `SteamTransport` behind the `NetTransport` seam: invite a Steam friend, or share a lobby code, and Steam's relay means no port forwarding. That is M10's own done-when.
+  - ENet LAN and direct IP are unchanged and work without Steam running.
+  - Host migration works over Steam, with a SteamID where M9 had an address. That closes the gap M9 left: it "does not work behind NAT".
+- **Names:** the Steam persona name, with the profile's chosen honorific and title beside it ("Ser ShadowXCC · The Unhorsed"). Discord still never shows a person's name.
+
+**The dedicated server (M24):**
+- **Headless Godot where nobody sits in a chair.** A `--dedicated` mode and a `dedicated_server` export preset, as nOSS has.
+  - It is detected by those, never by a missing display, since every harness is a headless player.
+  - It builds on the zero-player path the attract joust and the tourney and road pilots already take.
+  - Its frame rate is capped, since an uncapped headless loop spins a vCPU that is paid for.
+  - It ships as a small Linux container image. Small matters: the image pull is most of a cold start.
+- **Join tickets.** The service hands each player a ticket that is short-lived and bound to one match and one account, sent with the seat request. The seat token every peer sees is derived from it and is never the ticket, because seat tokens are broadcast.
+- **No migration, and no succession order.** The order carries every peer's address, which is fine among friends and not among strangers.
+- **A player drops out:**
+  - Their rider rides on, neutral, and **can still be hit**. Today an empty chair cannot be hit, and its lane is abandoned after two seconds.
+  - They have **60 s to come back into the same chair**, by M9's reseating by token.
+  - After that, ranked is a **forfeit and a loss**. Casual puts **a knight in the chair** so the other player can finish.
+- **The server dies:** the match is **void**. No rating or record moves; both players read "Server lost. Match void."
+- **The result is POSTed by the server**, with a per-match secret from its environment.
+- **Every server has a maximum lifetime.**
+
+**The service and Azure (M25):**
+- **C# / ASP.NET Core** (picked over Go, Python and Node as the most Azure-native, and the most transferable to the role) on **Container Apps**: consumption plan, scaling to zero, **at most one replica** because queues live in memory. REST, plus a WebSocket for queue events.
+- **Azure SQL's free offer** (picked over Cosmos DB). The service never touches it while idle, so it can pause, and leaderboards are cached.
+- **Key Vault** holds the Steam Web API key and the token-signing key.
+- **Managed identities everywhere else**, so there are no passwords: to the registry, the vault and the database (Entra auth). The service's right to create and delete servers is scoped to one resource group.
+- **Container Instances, one container group per match or tourney**, in East US 2 like everything else.
+  - Creation starts **the moment a match is found**, during the accept prompt, so the prompt hides part of the cold start. A decline deletes it.
+  - **Hard caps:** a most-at-once (beyond it, the queue reads "Servers busy") and a maximum lifetime.
+- **ACR Basic**, the main fixed cost. **Log Analytics and App Insights.**
+- **Terraform:**
+  - Remote state in Azure Storage, made once by a bootstrap script.
+  - **dev and prod** from one root with per-environment variables. prod stays up; dev is applied when infrastructure changes need testing, and destroyed after.
+- **Budget guards**, against a ceiling of **$10 a month** once the credit is gone:
+  - Budget alert emails at 50%, 80% and 100%, and on forecast, to the Azure account's email. The address lives in a gitignored variables file, never in the repo.
+  - **Azure Policy denies** other regions and pricey SKUs.
+  - A cost workbook.
+- **Open to anyone with the build**, with rate limits; no allowlist. **Admin actions** (bans, opening and closing queues, the server caps) need an Entra ID token holding an Admin app role.
+- **GitHub, private, with the full history.**
+  - This ends CLAUDE.md's "for now this should just be a local git repository". CLAUDE.md changes at M25, and the user confirms before the first push.
+  - **Actions sign in to Azure with OIDC**, so no secret is stored.
+  - **On main:** the service's tests, both images, the gdUnit4 suite, and `terraform plan` against dev.
+  - **On a `vX.Y.Z` tag:** the release builds go on a GitHub Release, and prod is deployed once the user approves. The game is distributed that way.
+  - The multi-process net harnesses stay local and run before a release, as now.
+- **Docker Compose** runs the service, a SQL Server container and the game-server image on this machine: the whole flow offline, and in the harnesses.
+- **Builds are gated.** The queue pairs only the same build, and tells an older one to update.
+
+**Casual and Ranked Joust (M26):**
+- **Casual:** 1v1, first come first served, no skill involved.
+- **Ranked:** 1v1, rated with **OpenSkill (Weng-Lin)**. It was compared with Elo (no uncertainty, so newcomers crawl and a small pool distorts it), Glicko-2 (good, but not built for teams) and TrueSkill (patented and trademarked by Microsoft, and the heaviest). OpenSkill has Glicko's fast placement and is built for teams, which 2v2 needs.
+  - **Shown as the knights' tiers**, Page to Champion, each with divisions ("Knight II"). The number stays hidden.
+  - **5 placement matches** ("Unranked · 3/5"), then a tier.
+  - **No seasons:** one lifetime ladder. Uncertainty grows back slowly for the inactive. Seasons can come later from the stored history.
+  - **The skill window widens until it finds anyone**, about every 15 s, since the pool will be small. OpenSkill's uncertainty makes a big-gap match move ratings less.
+  - **Conditions are random**, as everywhere.
+- **Queueing:**
+  - **A 15 s accept prompt.** Whoever does not accept is taken out of the queue (with a short cooldown in ranked), and the other goes back to the front.
+  - **The queue runs in the background** while the player browses the menus. A banner says so on any page, and "Match found" appears wherever they are.
+  - **A found match can interrupt a local match**, Duel, Couch or practice. Accepting abandons it, and the rounds already ridden stay in the record, as on a quit. Tourney and Long Road come back to that joust through their own saves.
+  - **The queue is off inside Open Field rooms** ("Leave the room to queue"), so nobody is pulled out of a session other people are in.
+  - **Ping is shown**, and over about 150 ms the queue warns that shots may land late. Nobody is blocked.
+- **The end of a match:** REQUEUE, REMATCH (casual only, both must press it, on the same server) and back to The Lists. Ranked never rematches, so ratings cannot be farmed.
+- **Between strangers, quick-chat only.** Open Field keeps text chat.
+- **An admin ban list:** a banned SteamID cannot queue, and is hidden from the leaderboard.
+- **Stats:**
+  - Matchmade matches count in the local record as Open Field does today, **under the current rule**: a knight in any chair, the casual leaver's included, makes it practice.
+  - The service also keeps the verified casual and ranked record (`ServerProgressionStore`).
+  - The game shows **the top 100 and your place**, and **your match history** (opponent, score, rating change).
+  - Unlocks are still judged on the local save.
+
+**The GRAND TOURNEY (M27).** This amends the M20 sketch above ([The field and the tourney](#the-field-and-the-tourney-m19-m20)). The ~60 s fill becomes ready-up, and Casual and Ranked tourney queues become casual only.
+- **A tile of its own in The Lists, GRAND TOURNEY.** **8 entrants only.**
+- **Lobbies, public and private.** A public lobby is filled by the matchmaker; a private one by Steam invite or lobby code.
+- **Ready-up starts the draw at once**, with knights filling every empty place. The user's words: "Lobbies autoqueue when all players ready up, bots fill in the gaps."
+  - **Public:** 2+ people, and anyone still unready 60 s after the rest is removed.
+  - **Private:** 2+ people. The leader has the single-player setup: grade, best-of-5 final, third-place match, and pins for venue, weather and hour.
+- **Public rules:** best of 3, the final best of 5, no third-place match. The knights' grade comes from the people's ranked tiers, County for the unranked.
+- **One server holds the whole tourney, and one match rides at a time while everyone watches**, as M20 decided. Knight-vs-knight matches are rolled, as in single player.
+- **People are seeded apart**, into different quarters, so they meet as late as possible.
+- **Knocked out:** spectate to the ceremony, or leave, keeping the placing either way (M20).
+- **A dropout** has 60 s to come back, then a knight of the lobby's grade rides their place for the rest. They keep the placing they had reached and earn nothing further.
+- **Casual only:** it never moves a rating. It has **its own online record** on the Shelf (entries, wins, best placing), with **new online rewards**: titles, a trophy, and a camo for a first win.
+
+**2v2 (M28):**
+- **Teams form from duos or solos.** A duo comes from a Steam party invite. Solos are paired with each other, and duos are preferred against duos.
+- **Roles:** a duo picks who rides primary. A solo queues as Primary, Second or Either, honoured where possible.
+- **A separate 2v2 ladder**, with its own rating, tier, placements and top 100.
+- **Couch pairs may queue casual 2v2 only.** Ranked needs each player on their own verified Steam account.
+- **In casual, a solo with no partner after 60 s gets a knight as their second.** Ranked waits for people.
+- **The Grand Tourney gains 2v2 brackets**: eight teams, from duos, paired solos, and knight pairs filling. *Default, to confirm at Start M28: an odd solo gets a knight second.*
+- Everything before M28 stores teams from the start: queues, ratings, match records and server allocation. 2v2 then changes neither the schema nor the protocol.
+
+**The Azure docs (`docs/azure/`).** Four documents, **teaching as they go**:
+- Each Azure concept is explained the first time it appears.
+- Each command comes with what it does, what to expect, and how to check it.
+- "Why" boxes link back to this section.
+
+| Doc | What it holds | Written |
+|---|---|---|
+| `BUILD.md` | From an empty subscription to a live service: the account, the tools, the bootstrap, Terraform, images, the first deploy, a smoke test | M25, grown at M26-M28 |
+| `ARCHITECTURE.md` | The diagram above in full, why each service, and why not AKS with Agones, App Service, Functions or PlayFab; the cost model; the security model | M25 |
+| `OPERATIONS.md` | Logs and metrics, alerts, scaling, rotating secrets, database backup and restore, cost checks, bans, rollback, teardown | M26 |
+| `STUDY_GUIDE.md` | The condensed version: the concepts this build touched, mapped to AZ-900, AZ-104, AZ-204 and AZ-400, with talking points and "how would you scale this" answers | M27 |
+
+**Left for each Start, with the defaults this plan assumes:**
+- **M23:** the GodotSteam version, and the lobby code's format.
+- **M24:**
+  - A server's CPU and memory, set by measurement.
+  - The lifetime caps (about 90 min a joust, 3 h a tourney).
+  - The ticket format (a JWT signed by the service).
+  - DTLS stays off, since tickets are short-lived and no secret travels in game traffic.
+- **M25:**
+  - The .NET LTS version.
+  - Azure resource naming and the resource-group layout.
+  - The policy list, the API surface and the schema.
+- **M26:** divisions per tier, OpenSkill's parameters, the decline cooldown, and the Discord lines.
+- **M27:** the rewards' names and the lobby's layout.
+- **M28:** the party UI.
+
+**How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
+
+- **The server's composition (M24).**
+  - `TournamentGrounds._ready` takes `local_players = maxi(1, …)` (line 119). The dedicated branch builds only Arena, MatchSim, Room and the two directors, **at the same node paths**, since RPCs are addressed by path.
+  - It skips the splitscreen manager, the shot view, the mixer and arena audio, the heralds, the recorder and killcam, the pause menu, the camo dresser, the debug overlay, and `StatsTracker`. The tracker's `_save` would otherwise flush `user://progression.json` every round on a server.
+  - `Engine.max_fps` is set explicitly, since `SettingsApply` normally sets it.
+- **Seating (M24).**
+  - `seat_locals`, `seat_waiting` and `_seat_local_players` assume the host has players. A `seat_people({token: target})` generalises `seat_locals`.
+  - `_on_peer_joined` deals a chair before identity is known, so a matchmade session seats only after the ticket checks out.
+  - The Room's START becomes the server's own: everyone seated and ready, or a timeout.
+- **The absent rider (M24).**
+  - `_on_peer_left` vacates the chair today, which makes the rider unhittable (`lag_compensation.gd`) and the lane abandoned after `ABANDON_GRACE_TICKS`.
+  - An `ABSENT_PEER_ID`, like `BOT_PEER_ID`, keeps the chair occupied. The input is cleared to neutral, and a per-chair deadline runs 3,600 ticks.
+  - `_reclaim_seats` takes ABSENT as well as NOBODY.
+  - The client reuses `HostMigration`'s dialling (`NetClock.rejoin`), and `_on_server_disconnected` gains a "reconnect armed" branch.
+- **Ready means ready (M24).** `CONNECT_TIMEOUT` is 10 s, so the service gives out a server's address only once the server reports its session started, not when Azure says the container runs.
+- **`SteamTransport` (M23).**
+  - `address_of` answers a steam64, and `watch` shortens Steam's timeout to about 2 s, as `_tighten` does for ENet.
+  - `NetClock` names ENet in its `host`/`join` defaults, `_rebuild_link` and `is_closed()`. `_remember_link` has to record the carrier, or a migrated Steam session comes back up on ENet.
+  - `HostMigration._apply_order` drops a port of 0, so Steam peers carry a nominal port.
+  - Steam picks its own new lobby owner, so whoever M9 elects calls `setLobbyOwner`.
+- **The client (M26).**
+  - An `Online` autoload after `NetClock` holds the Steam identity (with `--fake-steam=` for the checks), the HTTP and WebSocket client, and the queue: idle, queued, found, server ready, joining.
+  - The banner is a CanvasLayer above the pause menu and Connecting, processing always.
+  - The accept prompt is pushed onto whichever stack is on screen, never a second one. During a local match it opens the pause menu first, which takes the riders' hands off.
+  - The join is a `Boot.launch({"mode": "matchmade", …})`. Leaving a local match for it reuses `TourneyDirector.withdraw` and `RoadDirector.save_and_quit`, with `MenuMemory` carrying the launch across.
+- **Results.** A server-only report listens to `Room.results_ready`, adds the match id, the account ids from the tickets and a reason (complete, forfeit or void), and POSTs it. Tourney placings come from `Tourney.placing` as the director records each ride.
+- **The tourney (M27).**
+  - Clients get a mirror of the director (`_rpc_tourney`) to build the bracket pages from.
+  - `Tourney._draw`, `person_entrants`, `lineup_for` and `targets_for` assume at most two local people. They generalise to entrant → token.
+- **The checks.** Each milestone has its harness in its row. Automated checks use a stand-in Steam identity over ENet; real Steam-to-Steam play, PC against the Deck on its second account, is tested by hand. Docker counts as load for the timing-sensitive net checks.
+
 ---
 
 ## Project Structure
@@ -2175,7 +2388,8 @@ scripts/
   net/
     net_transport.gd            # interface
     enet_transport.gd
-    steam_transport.gd          # phase 2
+    steam_transport.gd          # M23: Open Field over Steam (invites, lobby
+                                #   codes, the relay); never matchmade play
     debug_latency_transport.gd  # delay/jitter/loss injection
     net_clock.gd                # tick loop + clock sync (netfox or custom)
     snapshot.gd                 # delta-compressed state serialization — not written:
@@ -2200,6 +2414,9 @@ scripts/
     lan_beacon.gd, lan_scout.gd # M15: a room announcing itself on the LAN, and
                                 #   Join listening. Four ports, because Godot
                                 #   cannot share one between sockets
+  online/                       # M26: the Online autoload - Steam identity, the
+                                #   service's client, the queue, the banner and
+                                #   the accept prompt (planned at v0.22.2)
   sim/                          # AUTHORITATIVE — no rendering, no input polling
     match_sim.gd                # root of authority
     match_state.gd              # serializable snapshot (host migration + ranked)
@@ -2503,6 +2720,19 @@ tests/
                                 #   other; from M15 room_check, four copies of
                                 #   the real arena meeting in a lobby room
   spike/                        # the M0 netfox spike, kept as an engine-bump check
+server/                         # M25: the C# service (ASP.NET Core) - auth, queues,
+                                #   matchmaker, OpenSkill, records, admin - its
+                                #   tests and its Dockerfile (planned at v0.22.2)
+infra/                          # M25: Terraform - the state bootstrap, modules, and
+                                #   dev and prod variables; any file holding an
+                                #   address or an email is gitignored
+deploy/                         # M24-M25: the game server's Dockerfile and the
+                                #   Docker Compose stack (service, SQL Server,
+                                #   game server)
+.github/workflows/              # M25: tests, images and plan on main; a release
+                                #   and an approved prod deploy on a version tag
+docs/azure/                     # M25-M27: BUILD, ARCHITECTURE, OPERATIONS and
+                                #   STUDY_GUIDE, written to teach as they go
 ```
 
 **Also in the tree, and deliberately not above.** This block names the files a
@@ -2532,7 +2762,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M7** | ✅ **Done** (v0.8.0) — Bots + practice mode: dummies, mobile targets, a firing duel bot in three tiers, a bot second that screens, and standing dummies at every pass range | All three practice tiers usable; bots fill offline match slots — verified: `tools/bot_check.sh`, eleven runs, each kind played as a real match. Dummies and mobile targets fill every empty chair, fire nothing and are killed by the harness three times each; the three tiers fire through the whole shot path and get harder down the table (hit rate 10% / 16% / 47%, kills 1 / 3 / 9 over one seeded run); **under the shipped rules, with nothing turned off, a knight kills the rider**; a champion with the harness shooting back landed 26 of 30 and took the match 9:2; a lone host rides a 2v2 against three bots with its own second's plate where it meant to be on 176 of 186 chances; the standing dummies resolve as bodies at 465–492 m with no score and no divergence; and a 2v2 over an 80 ms / 5% link gives each player a bot second, 360 of 367 chances screened, with both peers agreeing at every sample tick about the match **and** about the chair nobody is sitting in |
 | **M8** | ✅ **Done** (v0.9.0) — Progression, stats, camo shader + definitions, armory UI | Camos applied to horse and rifle, stats persisting — verified: `tools/armory_check.sh`, six runs. Every mesh in a 2v2 is read back against the published table, so the hide and the barrel wear the camo's own pattern, palette and scale **and the banner, body and plate carry no paint at all**; two peers wearing different camos over an 80 ms / 5% link end up painting all four chairs identically, each seeing the other's choice, because only an id crosses the wire; a match against a knight and then a second one leave the save file holding two matches, nothing in the people bucket and nothing in the 2v2 split; and two real players with no bots fill the other bucket instead, between them recording exactly one match win, one kill and one death. Deck profiling still owed |
 | **M9** | ✅ **Done** (v0.10.0) — Host migration: a snapshot heartbeat, a published succession order, chairs keyed to a token that outlives a peer id, and a pass re-ridden from its line | Host quits mid-round and the match continues — verified: `tools/migration_check.sh`, six runs, the host **SIGKILLed** in every one of them. A **1v1** whose host dies leaves the survivor alone in the lists, so the match is awarded to it and recorded — the survivor took over in 3 ms and its account matched the last snapshot it had received from the dead host **field for field**, down to the round it had just fired and the hit its horse had taken. A **2v2 as four processes** at 80 ms / 5% has exactly one of three survivors take over (3 ms) while the other two dial in and are put back in their own chairs (653 and 654 ms); the re-ridden pass closes 201 m to its crossing with **five shots resolved by the new host** against a rewind history it built from nothing, and the two rejoined peers agree with it at **154 of 154 sample ticks each** about phase, pass, round and both riders' sides, disagreeing at none. A **splitscreen pair** elected as the new host comes back to **both** its chairs, told apart by slot. **Two migrations in one match** carry it as faithfully the second time as the first. The whole 2v2 again at **250 ms** round trip, where dialling and the clock sync take appreciably longer: one takeover, two rejoins in 819 and 820 ms, 154 of 154 ticks compared each, nothing in disagreement, the account unchanged. And a **control arm** with `--no-migrate` where the match is required *not* to survive the kill — without it, none of the above distinguishes a handover from a client that failed to notice. Deck profiling still owed |
-| **M10** | Steam transport: `SteamTransport`, lobbies, friend invites | Internet match between two machines with no port forwarding |
+| **M10** | **Folded into M23** (at v0.22.2) — Steam transport: `SteamTransport`, lobbies, friend invites | Internet match between two machines with no port forwarding - now M23's |
 | **M11** | ✅ **Done** (v0.11.0) — Art pass (CC0, fitted to the hit volumes), audio generated from numbers, the herald, and the Deck perf instrument | The arena is dressed, heard and announced — verified: `tools/pageant_check.sh`, five sections. Every drawn vertex of both figures is **skinned on the CPU into the pose the game puts it in** and measured against the capsules the rewind resolves shots against: the skull lands on the head volume **exactly**, the hands 3.1 cm off the arm capsules, the drawn plate is the slab that stops a round to the millimetre, the barrel ends where a tracer leaves, and nothing on either figure stands more than **8.4 cm** outside something solid — against 25.7 cm before the horse's neck was tucked down its own capsule. A scripted quickscope against a **champion** has both rifles go off: this machine's at its own muzzle with **0 ms** of delay, the bot's at 491 m and 496 m arriving **1432 ms and 1447 ms** later, each within 2 ms of distance over the speed of sound and each in the far recording; the herald calls them `QUICKSCOPE · 483 m · FIRST BLOOD`. Against a **squire**, which cannot reach past 185 m, a report at **70 m** arrives in 205 ms in the near recording. A pass with **nobody shooting** is ridden through the crossing, which is the only place in a round anything is beside you rather than in front, and is the only run where the stereo field moves off centre. All 23 sounds are on disk and **regenerate byte for byte** from `tools/gen_audio.py`. **The Deck number is still owed**: the frame budget is measurable from the shipped build and is now an A/B against `--greybox`, but 60 fps at 1280×800 on Deck-class hardware has not been measured on Deck-class hardware |
 | **M12** | ✅ **Done** (v0.12.0) — Generated combatants: `tools/gen_art.gd`, a faceted horse and rider built from the hit volumes, a gait driven by speed, no skeletons, and the rifle's rail and bipod | No downloaded figure in the build — verified: `tools/forge_check.sh`, five sections. All **7** committed models **regenerate byte for byte**; nothing on either figure stands more than **8.4 cm** outside something solid, against M11's 8.4 cm under the same instrument and the same 10 cm threshold; the skull lands on `HEAD_CENTRE` at **0.0 cm** and both hands on their arm capsules at **0.0 cm**, against 3.1 cm at M11, because the arm is built along `Hitboxes.ARMS` rather than solved onto it; `scale_horse=1.0000` and `scale_knight=1.0000`, which is the proof that no fitting happens any more; every part the build names loads; surface 0 takes the camo and nothing above it does, read back off a real mount through `MountView.paint`; and a dressed mount draws **2,678** triangles against about 10,400 at M11 — of which **6,912** turned out to be a greybox capsule M11 was drawing inside every occupied chair. The second is now a different figure rather than the same one lower down, and is measured as one. **The Deck number is still owed** |
 | **M13** | ✅ **Done** (v0.13.0) — Generated ground: trees, rocks, fence, lists, towers, banners and pennants, pavilions behind the start lines, the armory preview instancing real models, and the last of the downloaded art removed | `ATTRIBUTION.md` says nothing in this build is downloaded — verified: `tools/ground_check.sh`, six sections. All **12** props load, each inside the box its placement expects and filling at least 80% of it, with its colours on the mesh; the dressing draws **1,400** fence panels, **502** lists panels, **20** tower courses, **16** pennants, **4** pavilions and **324** trees and rocks, every count recomputed from the layout rather than remembered, and **every one of them instanced at 1.0** — the ground's equivalent of M12's `scale_horse=1.0000`, and the proof that the authored sizes and the placement numbers are now one set of numbers. The barrier still withdraws to **0** panels and re-lays at **140** and **500**; a rider flies the generated cloth at the foot M11 fitted, in its lane's colour, with the greybox plate not drawn and no LOD on the one silhouette this document names by range. Every colour in the build is measured: the ground, the stone, the rails, the posts and all 20 prop colours sit under **0.35** of saturation and the sky under 0.45, while both lane colours clear **0.60** — a stated margin, not two limits that happen to pass. `resources/art/` holds **19 generated models, 208 KB and nothing else**, no script or scene names a pack, and the dressing is **85,632** triangles in **49** draw calls over the whole 700 m arena. **The Deck number is still owed** |
@@ -2545,6 +2775,12 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M20** | ✅ **Done** (v0.20.0) — The tourney ([The field and the tourney](#the-field-and-the-tourney-m19-m20)) - Ride Alone's TOURNEY goes live: a setup page in three tabs; a single-elimination draw of 4 to 32 against the field on four grades; best of 3, with an optional best-of-5 final and third-place match; the bots' own matches rolled; one venue with a season and Through the day, the weather changed without a rebuild; the herald calling each match; the animated bracket page, your road and the ceremony; save and resume, YIELD and WITHDRAW; couch entrants; the tourney code; record, titles, camos and the trophy shelf. The crowd, heard and seen, everywhere but Duel and practice | **A tourney rides to its end in one arena, measured** by `tools/tourney_check.sh`. A code gives the same draw twice and in two processes; the ramp never falls over 1,000 draws per grade; the odds land within 3 points over 10,000 rolls. A 4-entrant tourney is ridden end to end: the ground never changes and no second world is computed, the weather and hour follow the plan, two storms do not share a bolt, and the save is written after every match. RESUME after a SIGKILL carries on at the same digest; WITHDRAW restarts 0-0, and YIELD gives a placing. A couch pair meet in a split duel, and a benched player earns nothing. **A rider reads at 500 m at every new hour in every weather.** No crowd in Duel or the Yard, louder in the final, the same on both peers. New models and sounds regenerate byte for byte; every `tests/net` check passes A/B against M19; the setup, the brackets at 4 to 32, scouting, your road, the ceremony and the shelf are shot **and looked at**. `perf_check` gains a tourney crowd arm; the Deck number is still owed |
 | **M21** | ✅ **Done** (v0.21.0) — The Long Road, part one: the road ([The Long Road](#the-long-road-m21-m22)) - Ride Alone's THE LONG ROAD goes live, "Ride till you die'd", beside a locked STORY tile. A setup page (team, grade, road code, rules); about seven stretches of stops with forks, gate bosses and towns, to the capital and the King's Champion, then a ride-on with no checkpoints; blockers and offers; the blended ramp over four grades, styles phasing in; the 128, a rival and the road folk; lives, carried wounds, fall-backs and YIELD; days, four seasons (new autumn and spring palettes), weather fronts and drifting lands, with the road drawn; the ride and the parchment map; the crowd by place and renown; save after every stop; a bot partner at the road's tier or a couch second; the epitaph and your road. Starts from v0.20.2's five rounds a pass | **A stretch rides to its town, measured** by `tools/road_check.sh`. A road code gives the same road twice and in two processes; the ramp stays in its grade's spread over 1,000 roads, and styles arrive in order. A pilot rides a stretch to its town: wounds carry from round to round and joust to joust, every death costs one life and leaves rider and horse fresh, and an opponent's wounds end with their joust. Out of lives falls back to the town at its snapshot's digest, and the road ahead is the same; with no fall-back left the run ends. RESUME after a SIGKILL carries on at the same stop. Lands blend between stops, the road clears the stands, and **a rider reads at 500 m at every joust hour in every season and weather**; autumn and spring pass the palette test. A couch partner swaps seats at a town. Every `tests/net` check passes A/B against v0.20.2. `tools/road_shots.sh` shoots the setup, the map, the ride, the four seasons, a gate, a town, the capital and the epitaph, **and the shots are looked at**. `perf_check` gains a road arm — verified: `tools/road_check.sh`, ten sections. **The road folk regenerate byte for byte** (30). **One code rolls the same 72 stops, lands, towns and fronts in two processes.** Over 1,000 roads a grade, 88-89% of stops sit inside their stretch's band, none further than a tier out, no Champion comes before the grades table says, the styles arrive in order, and the mean tier climbs every stretch (Drover's Road 0.82 to 4.39). The road clears the stands' backs by 5.6 m in 200 worlds, and each stop stands further toward the next land. A Knight pilot sets off wounded on a twice-lame horse and rides a stretch to its town: all 6 jousts' first rounds ride in with it, every round keeps it, and every opponent starts fresh; 24 saves for 8 stops. From that town's save, out of lives falls back once to the town at its checkpoint's digest, meets the same joust and knight again, and with no fall-back left ends "FELLED BY SER FL1CK · DAY 2 · THE MOOR". A death leaves rider and horse fresh the next round. Each death costs one life. **A run SIGKILLed mid-joust resumes at the saved digest and rides that joust again from 0-0.** A couch pair swap seats at a town and the next lineup seats them the other way round. A second player takes a knight's seat at a town, and the arena rides again with both devices. **Windowed, a rider reads at 500 m in all 88 combinations of season, joust hour and weather**: worst 73% through the scope and 81% at the hip, against a floor of 70%, after heavy noon rain and snow were lifted (see Settled at Start M21). The palette test holds autumn and spring under the ceiling (worst 0.333). **Every `tests/net` check passes A/B against v0.20.2**: 23 checks on each tree, including the full latency sweep, the clamp and the proxy, with the shot counts within one hit. `tools/road_shots.sh` rode a real road and shot 33 pictures, **and they were looked at**. They found what no check could: a map that zigzagged like lightning with names off its edge, a horse riding the ride backwards, a town at 450 m that was a speck, the season shots never leaving the first arena, and the debug report and the crosshair over the ride and the ceremony. `menu_check` walks the tile, the setup, the map and SAVE & QUIT. `perf_check` and `deck_check` gain a road arm at the capital: on an RTX 3080 it rides the King's Champion with the walled city in view at 0.84 ms a frame and 233 draw calls (the plain one-view arm: 0.64 ms, 186). **The Deck number is still owed** |
 | **M22** | ✅ **Done** (v0.22.0) — The Long Road, part two: the purse ([The Long Road](#the-long-road-m21-m22)) - crowns and how they are earned; the smith, the stable, the inn and the tavern, road merchants and boss spoils; ten pieces of gear and nine one-use items that fire on their own; curses; perks on bosses, rivals, the back half and the ride-on; ten events, played as cards or ridden for real, among them A knight seeks to join and the couch player who may take that seat; five games of chance; renown's rewards; roguelite unlocks and starting kits; Long Road camos, titles and a Shelf trophy | **Every item does what it says, measured** by `tools/purse_check.sh`. Each piece of gear and each item is ridden in the sim and read off the result: a Breastplate's first torso hit is a graze, a Great helm turns one headshot into a wound and breaks, Remount reseats a second mid-round and the killcam shows it, Bigger chamber chambers one more. Shops, events and games roll the same from a road code, the house edge holds over 10,000 plays, and Heads or Headshots refuses a last life. A pilot rides a stretch with a den, an event joust and a knight who joins, and a couch player takes that seat at the next town. Unlocks and kits outlive the run, and `progression.json` migrates to version 5. `tools/purse_shots.sh` shoots a shop, the cards, every game and the spoils, **and the shots are looked at** — verified: `tools/purse_check.sh`, seven sections. **The house keeps its edge over 10,000 plays**: Crown & Scope 3.7%, Rota Fortunae 5.4% on a stake of the whole purse, Thimblerig 5.9% against an eye right six times in ten, the Reliquary 3.6-6.9% at stretches 1, 4 and 7. The coin lands heads 50.5% of the time, and the dealer refuses a last life ("No. You need that one."). **One code's 86 shops, events, dens, perks and spoils are the same in two processes.** 35 unit cases hold the gear and the purse as arithmetic. Among them is the killcam's marking of a remounted rider (fall, back on, fall again), unit-tested because a killcam only plays in a window; one has not yet been watched replaying a Remount. **In the live sim** (`tests/net/purse_check.tscn`, a 2v2 against two dummies carrying a boss's perks), every goal lands in turn. The second is shot dead while the primary rides on and climbs back on exactly 180 ticks later. The Buckler stops a chest shot, the Great helm turns a headshot to a wound, Iron will holds the next, the Breastplate grazes, and the remounted second and then the primary die for good. The harness's own chair carries six rounds at the first charge. Its bolt measures 52 ticks against 49 geared and 65 plain, its sway is exactly ¾ with a wound adding half, its snap window reaches 310 ms, and its Destrier tops out at 18.9 m/s against 18.0. A carried wound is mended by a Field dressing at round 2. **A Knight pilot rides a stretch with the purse** and earns 298 crowns in five jousts. A knight seeks to join and the next four jousts are ridden as a pair; the den deals Crown & Scope; a wager is ridden and won (24 crowns). The gate's boss carries a Twin chamber and its spoils are taken, and at the town a second player takes the knight's seat, bringing 30 crowns. **A fresh process reads back what it unlocked** (the Marksman kit, the Great helm, Glass cannon), and `progression.json` is still version 5. The Marksman sets off with Steady hands and the Pilgrim with four lives. `tools/purse_shots.sh` rode a real arena and shot 37 pictures, **and they were looked at**: they found PLAY below the fold, the wheel's words cut, the headshot's ring off the felt, a horseshoe that read as a C, and the Buckler and the Breastplate invisible in the body's colour. `tools/forge_shots.sh` with `GEAR=` drew the gear on the figure. **The whole of `tools/run_tests.sh` passes on v0.22.0**: 863 unit cases and every check from the netfox spike to the purse. The shot and ride sweeps at 0 to 600 ms and through the proxy, the migration and the 2v2s all pass with nothing to compare against, because nothing failed. Its one failure was M21's road check, which read the joust and result lines M22 had added to; they were put back as they were, and the road check passes standalone. |
+| **M23** | Steam, M10 finished ([Online play](#online-play-m23-m28)) - GodotSteam prebuilt, fetched and checksummed; App ID 480 as one setting; a verified identity (a ticket the service checks), proven on 480 first; `SteamTransport` for Open Field with friend invites and a lobby code; host migration over Steam; Steam names with the profile's title. Planned at v0.22.2 | **An Open Field match between the PC and the Deck over the internet, with no port forwarding**, measured by `tools/steam_check.sh`: a stand-in Steam transport carries `migration_check`'s runs with SteamIDs for addresses, and with the extension missing or Steam not running, Open Field still hosts and joins on ENet. By hand: the Deck on its second account, an invite and a lobby code, the host SIGKILLed and the match carried on |
+| **M24** | The dedicated server ([Online play](#online-play-m23-m28)) - `--dedicated` and a `dedicated_server` export with nobody in a chair; a container image; join tickets; no migration and no succession order; an absent rider who can still be hit and 60 s to come back; a forfeit, a knight in the chair, a void; the result POSTed; a lifetime cap. Planned at v0.22.2 | **Two clients ride a match on a containerised server**, measured by `tools/dedicated_check.sh` at 80 ms / 5%: the server takes no chair, both clients and the server's report give the same results digest, a SIGKILLed client comes back to its chair on its ticket, no return is a forfeit (ranked) or a knight (casual), a killed server voids, a forged ticket gets no chair, no succession order is sent, idle CPU stays under a cap, and a `DOCKER=1` arm runs the image. **The cold start is measured.** Every `tests/net` check passes A/B against v0.23.0 |
+| **M25** | The service and Azure ([Online play](#online-play-m23-m28)) - the C# service (Steam ticket to token, players, Entra-guarded admin), the SQL schema, the Container Instances provisioner, Terraform for all of it with remote state and dev and prod, budgets, Azure Policy and a cost workbook, a private GitHub repo with Actions over OIDC, Docker Compose. **Docs:** `BUILD.md` and `ARCHITECTURE.md`. Planned at v0.22.2 | **The live service verifies a Steam login**, and the whole flow runs on Compose: unit and integration tests with Testcontainers; `terraform plan` in CI; a denied SKU refused by policy. By hand: a server's UDP port reachable, SQL pausing when idle, dev torn down and stood up again |
+| **M26** | Casual and Ranked Joust ([Online play](#online-play-m23-m28)) - the `Online` autoload, queues, the accept prompt, a server started on match found, OpenSkill, tiers and placements, the top 100 and match history, the banner and the interrupt, ping, quick-chat, bans; CASUAL JOUST and RANKED JOUST go live. **Docs:** `OPERATIONS.md`. Planned at v0.22.2 | **A ranked match is matchmade and ridden on Azure**, measured by `tools/queue_check.sh` on Compose with a local stand-in for Container Instances: queue, accept and decline, ride, the result posted, ratings matching a reference implementation, a rematch, a local match interrupted; the pages shot **and looked at**. By hand: PC against the Deck on Azure dev |
+| **M27** | The GRAND TOURNEY ([Online play](#online-play-m23-m28)) - public and private lobbies, ready-up, people seeded apart, the director run on the server with a mirror on every client, spectating, dropouts replaced by knights, the online record and rewards. **Docs:** `STUDY_GUIDE.md`. Planned at v0.22.2 | **An 8-entrant tourney rides to its ceremony on Azure**, measured by `tools/grand_check.sh`: the unready kicked, a private code joined, people seeded apart over 1,000 draws, a dropout's place taken by a knight, every spectator printing the same bracket digest, the placings posted; the lobby and brackets shot **and looked at** |
+| **M28** | 2v2 ([Online play](#online-play-m23-m28)) - duo parties and paired solos, roles by choice and by preference, a separate 2v2 ladder, couch pairs in casual, a knight second for a partnerless solo, and 2v2 brackets in the Grand Tourney. Planned at v0.22.2 | **A duo and two solos ride a ranked 2v2**, measured by `tools/team_queue_check.sh`: roles honoured, OpenSkill's team update matching a reference, a couch duo queued in casual, a knight second after 60 s; a 2v2 Grand Tourney ridden |
 
 M12 and M13 replace M11's CC0 packs rather than revising them, and deliberately inherit its instruments: the fit discipline, the four thresholds in `tools/pageant_report.gd` and the `--greybox` A/B all carry over unchanged, which is what makes the swap measurable rather than a matter of taste.
 
@@ -2564,6 +2800,12 @@ M21 and M22 split the road from the purse (settled at v0.20.1).
 - **First, v0.20.2:** a patch of its own takes the base supply from three rounds a pass to five and the cap to seven, as TODO.md asks, so the purse's chamber upgrades have room.
 
 M10's Steam transport was skipped rather than dropped: nothing in M11 depends on it, and the `NetTransport` seam it slots into is unchanged. Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerProgressionStore`, headless-capable `sim/`, and serializable `MatchState` seams built in from the start.
+
+**M23-M28 were planned at v0.22.2** ([Online play](#online-play-m23-m28)). M10 folds into M23. They split by risk, each standing on the one before:
+- **M23 carries Steam:** a native library, a second transport under host migration, and a 480 ticket that may not verify.
+- **M24 carries the dedicated server:** the first arena with nobody in a chair, and the absent rider.
+- **M25 is the cloud, and has no new gameplay.** The Azure account is opened at Start M25, not before, so the 30-day credit covers the first deploys.
+- **M26-M28 are the modes** over those seams.
 
 ---
 
@@ -3110,3 +3352,11 @@ M10's Steam transport was skipped rather than dropped: nothing in M11 depends on
 | 500m readability on a 1280×800 Deck screen | Heraldic banner spotting aid + silhouette-preserving LODs; tested explicitly at M4. At M2, readable scoped and findable unscoped at 500 m **on a desktop** — the banner is doing its job. The Deck screen is the actual risk and is still untested |
 | Mobile renderer limits discovered late | **Locked in M0** and verified live (`Vulkan 1.4.351 - Forward Mobile`) in both exports, before any shader was authored. M2 authored the first one — the scope overlay — and it compiles and runs on Mobile in an exported build. It reads no screen texture, so the overlay costs no render-target copy, which is the part of a full-screen pass Mobile minds |
 | Shield + wound + horse-degrade interactions create a degenerate meta | All values in `.tres` tuning resources; balance pass gated on M5 playtesting |
+| Steam's ticket for app 480 cannot be verified (planned at v0.22.2) | M23 proves it first. If it cannot, identity stays unverified until an own App ID, and the ranked pages say so - decided rather than discovered |
+| A Container Instances cold start (planned at v0.22.2) | Reportedly 45 s or more, mostly image pull. The server is created the moment a match is found, during the accept prompt; the image is kept small; M24 measures it. A warm server costs more than the whole monthly ceiling |
+| The free account's 30-day credit (planned at v0.22.2) | The account is opened at Start M25, so the credit covers the first deploys, and moved to pay-as-you-go before day 30 to keep the free grants. Budgets alert at 50/80/100% of $10 a month, and Azure Policy refuses costly SKUs |
+| Azure SQL never pausing (planned at v0.22.2) | The service holds a WebSocket while anyone queues, so Container Apps stays up; the database must still pause. Nothing polls it, and leaderboards are cached |
+| The queue lives in one process (planned at v0.22.2) | At most one replica. A restart drops the queue and clients queue again; matches already riding are on their own servers and finish |
+| Open access to paid servers (planned at v0.22.2) | Hard caps on servers at once and on a server's lifetime, rate limits, an admin ban list, and budget alerts |
+| ENet carries no encryption (planned at v0.22.2) | Join tickets are single-use, short-lived and bound to one match and one account; no secret travels in game traffic |
+| Docker beside the timing-sensitive net checks (planned at v0.22.2) | Containers are load like any other; run the multi-process checks with nothing else busy, as they already need |
