@@ -147,3 +147,11 @@ resource "azurerm_role_assignment" "deploy_assigns" {
   role_definition_name = "Managed Identity Operator"
   principal_id         = azurerm_user_assigned_identity.gh["deploy"].principal_id
 }
+
+# dev runs inside prod's Container Apps environment (one per subscription here, M25), so CI's plan of
+# dev reads that environment. Reader on it alone, not on prod's group.
+resource "azurerm_role_assignment" "ci_read_host_env" {
+  scope                = "${azurerm_resource_group.env["prod"].id}/providers/Microsoft.App/managedEnvironments/cae-qsj-prod-eus2"
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.gh["ci"].principal_id
+}
