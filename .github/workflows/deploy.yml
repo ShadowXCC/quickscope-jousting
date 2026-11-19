@@ -38,6 +38,8 @@ jobs:
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       YES: "1"
+      # The runner's az may need an extension for `az containerapp`; install it rather than ask.
+      AZURE_EXTENSION_USE_DYNAMIC_INSTALL: yes_without_prompt
     steps:
       - name: Only a release tag
         run: |
