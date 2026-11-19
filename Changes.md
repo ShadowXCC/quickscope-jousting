@@ -1,5 +1,23 @@
 # Changes
 
+## 0.23.1 - a lone rider wins once (2026-11-19)
+
+Found on the Deck, in the hand test of M23.
+
+**Fixed**
+- **A 1v1 room left with one rider looped for ever.** When the host died and the Deck took the
+  match over, it was awarded the match, then another, then another, each in a new weather and
+  hour, and nothing could stop it but closing the game. It happened to any room a rider was left
+  alone in, an opponent leaving mid-match included. Now the one left is awarded the match once,
+  and the room opens and waits, for somebody to join or for them to leave.
+- **A room only takes a result from a match it started.** If anything ever ends a match while the
+  room's doors are open, the room ignores it, so its pages can never be driven in a loop again.
+
+**Why it happened**
+- A side left empty for two seconds loses the match. A rematch schedules its first moment a few
+  ticks ahead, and in those ticks the old match still read as "in play", so the empty side lost
+  again. The room showed the result, rode a rematch, and round it went.
+
 ## 0.23.0 - M23: Open Field over Steam (2026-11-18)
 
 Open Field can ride over Steam: invite a friend or share a code, and Steam's relay carries the

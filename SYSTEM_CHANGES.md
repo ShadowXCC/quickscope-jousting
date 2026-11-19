@@ -336,3 +336,11 @@ as itself. Nothing else:
   folder, as before.
 
 `config/version` moved from 0.22.2 to 0.23.0.
+
+## v0.23.1
+
+No system changes. The fixed build was copied to the Deck the same way as v0.23.0's (2026-11-19),
+over it in `~/QuickscopeJousting/`, and booted there headless once to check it loads GodotSteam;
+the library entry is unchanged.
+
+`config/version` moved from 0.23.0 to 0.23.1.
