@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>QSJ Admin</title>
+  <link rel="stylesheet" href="admin.css">
+  <script src="admin.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>QSJ Admin <span id="env" class="tag"></span></h1>
+    <div id="who"></div>
+  </header>
+
+  <section id="signin" hidden>
+    <h2>Sign in</h2>
+    <p id="signin-note"></p>
+    <form id="dev-form" hidden>
+      <label>Dev admin key <input id="dev-key" type="password" autocomplete="off" required></label>
+      <button>Sign in</button>
+    </form>
+    <button id="entra-btn" hidden>Sign in with Microsoft</button>
+  </section>
+
+  <nav id="tabs" hidden>
+    <button data-tab="servers" class="on">Servers</button>
+    <button data-tab="players">Players &amp; matches</button>
+    <button data-tab="bans">Bans</button>
+    <button data-tab="queues">Queues</button>
+    <button data-tab="audit">Audit</button>
+  </nav>
+
+  <main id="main" hidden>
+    <div id="flash" role="status" aria-live="polite"></div>
+
+    <section data-pane="servers">
+      <div class="row">
+        <h2>Game servers <span id="provisioner" class="tag"></span></h2>
+        <span class="grow"></span>
+        <button id="refresh-servers">Refresh</button>
+        <button id="sweep">Sweep now</button>
+      </div>
+      <div class="scroll"><table id="servers-table"></table></div>
+      <div id="orphans"></div>
+
+      <div class="cards">
+        <form id="start-form" class="card">
+          <h3>Start a test server</h3>
+          <label>Team <select id="start-team"><option value="1">1v1</option><option value="2">2v2</option></select></label>
+          <div id="start-accounts"></div>
+          <label>Mode <select id="start-mode"><option>casual</option><option>ranked</option></select></label>
+          <label>Rounds to win <input id="start-wins" type="number" min="0" max="9" value="0"> <small>0 is the standard</small></label>
+          <button>Start</button>
+          <div id="start-out"></div>
+        </form>
+        <form id="caps-form" class="card">
+          <h3>Caps</h3>
+          <label>Most servers at once <input id="caps-max" type="number" min="0" max="50" required></label>
+          <label>A joust's most life (minutes) <input id="caps-life" type="number" min="10" max="240" required></label>
+          <button>Save caps</button>
+        </form>
+      </div>
+    </section>
+
+    <section data-pane="players" hidden>
+      <form id="player-search" class="row">
+        <input id="player-q" placeholder="SteamID or name" aria-label="SteamID or name">
+        <button>Search</button>
+        <span class="grow"></span>
+        <button type="button" id="recent-matches">Recent matches</button>
+      </form>
+      <div class="scroll"><table id="players-table"></table></div>
+      <div id="detail"></div>
+    </section>
+
+    <section data-pane="bans" hidden>
+      <form id="ban-form" class="card">
+        <h3>Ban an account</h3>
+        <label>SteamID <input id="ban-id" pattern="7656119[0-9]{10}" required></label>
+        <label>Reason <input id="ban-reason" maxlength="200" required></label>
+        <button>Ban</button>
+      </form>
+      <div class="scroll"><table id="bans-table"></table></div>
+    </section>
+
+    <section data-pane="queues" hidden>
+      <p class="muted">What players read on a closed queue. Casual and Ranked open at M26, the Grand Tourney at M27.</p>
+      <div id="queues"></div>
+    </section>
+
+    <section data-pane="audit" hidden>
+      <div class="scroll"><table id="audit-table"></table></div>
+    </section>
+  </main>
+</body>
+</html>
