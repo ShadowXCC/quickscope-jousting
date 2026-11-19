@@ -2385,6 +2385,33 @@ So this is two projects in one: online play for the game, and an Azure build-out
 - **The first cold start measured nothing**: removing `:latest` only untagged the image, since `:0.24.0` still held its layers, so the "load" took no time. The check removes every tag now, and loads the game's layers back from a saved tar.
 - **Godot asks `xdg-user-dir` for the desktop folder at startup**, through `/bin/sh`, and distroless has no shell, so a container's log opens with one harmless `ERROR: Cannot create pipe`. Nothing in the game calls it.
 
+**Settled at Start M25 (2026-11-19).** Eleven questions in three rounds. Two answers differ from the recommended option, marked *:
+- **The Azure account was opened on 2026-11-18**, the night before Start M25, so the $200 credit runs to about 2026-12-18.
+- **Pushes go at milestone ends and on request.** Local commits stay automatic. A private repo on GitHub Free gets 2,000 Actions minutes a month.
+- **Prod is approved by running a workflow.** GitHub Free cannot hold a private repo's deploy for a reviewer: required reviewers on private repositories need Enterprise. So a `vX.Y.Z` tag builds and tests and deploys nothing, and running **Deploy prod** (the button, or `gh workflow run`) is the approval.
+- **.NET 10 LTS**, supported to 2028-11-14. .NET 8 and 9 ended on 2026-11-10, and .NET 11 (STS, 2026-11-10) ends on the same day as 10.
+- **Shared, plus two groups per environment:**
+  - `rg-qsj-shared`: the one registry, Terraform state, the budget, the policy and the cost workbook.
+  - `rg-qsj-<env>`: the service, SQL, Key Vault and logs.
+  - `rg-qsj-<env>-servers`: game servers and nothing else. It is the only place the service may create or delete.
+- **Policy denies three things:**
+  - any region but East US 2;
+  - costly SKUs;
+  - expensive services this build never uses.
+
+  Cost tags are not required.
+- **Release builds are made here** and uploaded by `tools/release.sh`: the same bytes the checks ran, Discord included. CI builds the two container images.
+- **\* Admin actions: a CLI and a web page**, the CLI first. The answer was the page at first, then changed to both. The page is **plain**\*, a neutral ops console rather than the game's look. It holds **game servers** (with the caps and a test server), **bans**, **players and matches**, and the **queue switches**.
+- **SQL: an admin group, and a service that only reads and writes.** An Entra group is the server's admin. The service's managed identity is a database user with read and write and nothing else, so schema changes run as a deploy step.
+- Taken as defaults, and said so:
+  - **Player tokens** last an hour, and are renewed with a fresh Steam ticket.
+  - **The server says when it is ready.** The orders gain a `ready_url`, and the server POSTs a signed note there once it listens. Only then does the service hand out its address.
+  - **Secrets go into Key Vault by script**, never through Terraform, so they are never in its state.
+  - **The janitor reads container tags only**, so a sweep never wakes the paused database.
+  - **Each workflow signs in as its own identity**: user-assigned managed identities with federated credentials, keyed to the workflow file.
+  - **Migrations run as a Container Apps Job** whose identity is in the SQL admin group.
+  - **On Compose, game servers are started through the Docker socket**, and SQL Server runs in a container.
+
 **How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
 
 - **The server's composition (M24).**

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Qsj.Service/Qsj.Service.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Qsj.Service.IntegrationTests/Qsj.Service.IntegrationTests.csproj" />
+    <Project Path="tests/Qsj.Service.Tests/Qsj.Service.Tests.csproj" />
+  </Folder>
+</Solution>

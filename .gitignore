@@ -27,3 +27,8 @@ SECRETS.md
 
 # Keys that must never be committed (M23: the Steam Web API key for tools/steam_live_check.sh)
 /.secrets/
+
+# The C# service's build output (M25)
+service/**/bin/
+service/**/obj/
+service/**/TestResults/
