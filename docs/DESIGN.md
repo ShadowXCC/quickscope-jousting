@@ -2434,6 +2434,18 @@ So this is two projects in one: online play for the game, and an Azure build-out
 - **The admin page's first pictures showed every tab at once**: author CSS (`section { display: flex }`) beats the `hidden` attribute. A card's flex basis also stretched it tall when alone, and the queue rows touched. No check could have seen any of it (`tools/admin_shots.py`).
 - **The first `dotnet build` wrote outside the project**, into `~/.dotnet` (a revocation cache) and `~/.local/share/NuGet`. Neither honours `DOTNET_CLI_HOME`, so `tools/dotnet.sh` gives .NET a home of its own in `.tools/`.
 
+**Settled at Start M26 (2026-11-19).** Nine questions in three rounds. Four answers differ from the recommended option, marked *:
+- **Divisions: III, II, I in Page to Banneret** (15 steps). **Champion has none and shows its place** on the top 100: "Champion · 7th".
+- **The tier follows the cautious estimate**, OpenSkill's ordinal (skill minus three times its uncertainty). After placements a player lands a little low and climbs as the rating firms up.
+- **Win or loss only.** A 3-0 and a 3-2 move ratings the same.
+- **\* No cooldown at all.** A decline or a timed-out prompt takes the player out of the queue, in ranked as in casual, and nothing more.
+- **No cooldown for a no-show either.** The match is void and both go back to The Lists.
+- **Wake the service early, in two steps.** Opening Multiplayer pings the service (a replica starts; the database stays paused). Opening CASUAL or RANKED signs in, which wakes the database. A first visitor of the day waits about 75 s at most, on the free tiers.
+- **\* Both queues at once.** A player may sit in casual and ranked together. The first match found takes them out of the other. The banner reads "Casual + Ranked · 1:24".
+- **\* Ranked is first to 5, casual first to 3** (a Duel's length).
+- **\* Discord shows the player's own tier** in ranked: "In the ranked queue · Knight II", "Ranked Joust · Knight II · Rain, dusk". Casual lines stay plain. An opponent who is a person is never named.
+- **At the end: push, tag v0.26.0, run Deploy prod, and check prod** (`tools/azure_check.sh`). No new resources.
+
 **How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
 
 - **The server's composition (M24).**
