@@ -8,10 +8,15 @@ extends Node
 ## the shell to verify - the shell holds the key, never this process. Prints no names.
 ##
 ##   tools/godot.sh --headless res://tools/steam_live.tscn -- --steam --ticket-out=PATH
+##
+## M25's live service check (tools/azure_check.sh) asks only for a ticket, for the service's own
+## identity string: [code]--ticket-only --identity=qsj[/code]. No session, no lobby.
 
 const IDENTITY := "qsj-proof"
 
 var _ticket_out := ""
+var _identity := IDENTITY
+var _ticket_only := false
 var _fails := 0
 
 
@@ -19,6 +24,10 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--ticket-out="):
 			_ticket_out = arg.get_slice("=", 1)
+		elif arg.begins_with("--identity="):
+			_identity = arg.get_slice("=", 1)
+		elif arg == "--ticket-only":
+			_ticket_only = true
 	_run()
 
 
@@ -34,6 +43,9 @@ func _run() -> void:
 		return _end()
 	_say(LobbyCode.account_of(SteamLink.steam_id) >= 0, "this account's SteamID is an individual's")
 	_say(SteamLink.persona != "", "a Steam name (%d characters)" % SteamLink.persona.length())
+	if _ticket_only:
+		await _ticket()
+		return _end()
 	var friends := SteamLink.friends()
 	print("LIVE friends online: %d" % friends.size())
 
@@ -55,19 +67,23 @@ func _run() -> void:
 		var tag := String(Engine.get_singleton("Steam").call("getLobbyData", lobby, SteamLink.LOBBY_KEY))
 		_say(tag == str(ProjectSettings.get_setting("application/config/version")), "it says which build opened it")
 
-	# The 480 proof's half: a ticket for the Web API, handed to the shell to verify.
-	var hex := await SteamLink.web_ticket(IDENTITY)
+	await _ticket()
+	_end()
+
+
+## The 480 proof's half: a ticket for the Web API, handed to the shell to verify.
+func _ticket() -> void:
+	var hex := await SteamLink.web_ticket(_identity)
 	_say(hex.length() > 32, "a Web API ticket (%d bytes)" % (hex.length() / 2))
 	if _ticket_out != "" and hex != "":
 		var f := FileAccess.open(_ticket_out, FileAccess.WRITE)
-		f.store_string("%s %s %d" % [IDENTITY, hex, SteamLink.steam_id])
+		f.store_string("%s %s %d" % [_identity, hex, SteamLink.steam_id])
 		f.close()
 		# The shell verifies it now, while this process holds it.
 		print("LIVE ticket written")
 		var wait_until := Time.get_ticks_msec() + 20000
 		while FileAccess.file_exists(_ticket_out) and Time.get_ticks_msec() < wait_until:
 			await get_tree().create_timer(0.2).timeout
-	_end()
 
 
 func _end() -> void:

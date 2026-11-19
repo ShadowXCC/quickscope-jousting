@@ -1,0 +1,116 @@
+# CI (M25, docs/azure/BUILD.md): on every push to main, and on pull requests.
+#   service    the C# service's unit and integration tests (Testcontainers: a real SQL Server)
+#   images     both container images build: the service's, and the game server's from a fresh export
+#   game       the gdUnit4 suite, headless
+#   terraform  fmt and validate both roots; on main, `terraform plan` against dev, signed in to Azure
+#              with OpenID Connect as id-qsj-gh-ci, which can read and nothing more
+# The multi-process net checks (tools/*_check.sh) stay on the developer's machine, run before a
+# release, as before M25.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: service/global.json
+      - name: Restore (locked)
+        working-directory: service
+        run: dotnet restore Qsj.slnx --locked-mode
+      - name: Test
+        working-directory: service
+        run: dotnet test --solution Qsj.slnx --no-restore
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: .tools/godot
+          key: godot-4.7.2-${{ hashFiles('tools/setup_dev.sh') }}
+      - name: Godot and its templates
+        run: NO_NATIVE=1 tools/setup_dev.sh
+      - name: The service image
+        run: docker build -f deploy/service/Dockerfile --build-arg "VERSION=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)" -t qsj-service:ci .
+      - name: The game server image
+        run: tools/server_image.sh
+      - name: Both start
+        run: |
+          docker run --rm qsj-service:ci --janitor
+          v=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
+          # No orders: the server must say so and stop, not hang.
+          timeout 60 docker run --rm "qsj-server:$v" 2>&1 | tee server.log || true
+          grep -q "no orders" server.log
+
+  game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: .tools/godot
+          key: godot-4.7.2-${{ hashFiles('tools/setup_dev.sh') }}
+      - name: Godot
+        run: NO_NATIVE=1 tools/setup_dev.sh
+      - name: gdUnit4
+        run: |
+          tools/godot.sh --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+            -a res://tests/sim -a res://tests/client -a res://tests/online --ignoreHeadlessMode -rd res://reports 2>&1 | tee gdunit.log
+          grep -q "Exit code: 0" gdunit.log
+
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_CI }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - name: Format
+        run: terraform fmt -check -recursive deploy/terraform
+      - name: Validate
+        run: |
+          for root in shared env; do
+            terraform -chdir=deploy/terraform/$root init -backend=false -input=false >/dev/null
+            terraform -chdir=deploy/terraform/$root validate
+          done
+      - name: Plan dev
+        if: github.event_name != 'pull_request'
+        run: |
+          v=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
+          terraform -chdir=deploy/terraform/env init -input=false -reconfigure \
+            -backend-config=../backend.hcl -backend-config=key=env-dev.tfstate
+          # Read only: no lock, since the CI identity may read the state and never write it.
+          terraform -chdir=deploy/terraform/env plan -input=false -lock=false \
+            -var-file=dev.tfvars -var "image_tag=$v" -var "tfstate_account=${{ vars.TFSTATE_ACCOUNT }}"

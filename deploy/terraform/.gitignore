@@ -1,0 +1,8 @@
+# Terraform's working files, and anything that may hold an address or a secret.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+budget.auto.tfvars
+azure.env

@@ -22,8 +22,11 @@ export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false
 # MSBuild leaves worker nodes running for reuse; one build at a time is plenty here.
 export MSBUILDDISABLENODEREUSE=1
 
-# Azure CLI: the sign-in, its token cache and config.
-export AZURE_CONFIG_DIR="$QSJ_TOOLS/azure-config"
+# Azure CLI: the sign-in, its token cache and config. On a GitHub runner, azure/login has signed the
+# runner's own az in at its usual place, and that is the one used (tools/az.sh).
+if [[ -z "${GITHUB_ACTIONS:-}" ]]; then
+	export AZURE_CONFIG_DIR="$QSJ_TOOLS/azure-config"
+fi
 export AZURE_CORE_COLLECT_TELEMETRY=false
 export AZURE_CORE_ONLY_SHOW_ERRORS=true
 
@@ -39,4 +42,24 @@ export GH_PROMPT_DISABLED=1
 export XDG_STATE_HOME="$QSJ_TOOLS/xdg-state"
 export XDG_DATA_HOME="$QSJ_TOOLS/xdg-data"
 
-export PATH="$DOTNET_ROOT:$QSJ_TOOLS/terraform:$QSJ_TOOLS/gh/bin:$QSJ_TOOLS/azure-cli/bin:$PATH"
+# Docker: registry sign-ins (az acr login) go here, not ~/.docker/config.json.
+export DOCKER_CONFIG="$QSJ_TOOLS/docker-config"
+
+# Which subscription and tenant Terraform works in: written by tools/azure_bootstrap.sh (gitignored).
+if [[ -f "$QSJ_ROOT/deploy/terraform/azure.env" ]]; then
+	set -a
+	# shellcheck source=/dev/null
+	source "$QSJ_ROOT/deploy/terraform/azure.env"
+	set +a
+fi
+
+export PATH="$DOTNET_ROOT:$QSJ_TOOLS/terraform:$QSJ_TOOLS/gh/bin:$PATH"
+# Terraform's azurerm and azapi providers sign in by running `az`: a shim that is tools/az.sh.
+if [[ -z "${GITHUB_ACTIONS:-}" ]]; then
+	if [[ ! -x "$QSJ_TOOLS/bin/az" ]]; then
+		mkdir -p "$QSJ_TOOLS/bin"
+		printf '#!/usr/bin/env bash\nexec "%s/tools/az.sh" "$@"\n' "$QSJ_ROOT" >"$QSJ_TOOLS/bin/az"
+		chmod +x "$QSJ_TOOLS/bin/az"
+	fi
+	export PATH="$QSJ_TOOLS/bin:$PATH"
+fi

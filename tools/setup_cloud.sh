@@ -84,14 +84,14 @@ if want gh; then
 fi
 
 if want az; then
-	if [[ -x "$TOOLS/azure-cli/bin/az" ]] && "$TOOLS/azure-cli/bin/pip" show azure-cli 2>/dev/null | grep -q "^Version: $AZ\$"; then
+	if [[ -x "$TOOLS/azure-cli/bin/python" ]] && "$TOOLS/azure-cli/bin/python" -m pip show azure-cli 2>/dev/null | grep -q "^Version: $AZ\$"; then
 		echo "Azure CLI $AZ is already in .tools/azure-cli"
 	else
 		# Microsoft ships the CLI for Linux as distro packages (apt/rpm) or from PyPI. PyPI into its own
 		# venv keeps it out of the system; pip checks each wheel against the index's hashes.
 		echo "== installing Azure CLI $AZ into its own venv (~700 MB)"
 		python3 -m venv "$TOOLS/azure-cli"
-		PIP_CACHE_DIR="$WORK/pip-cache" "$TOOLS/azure-cli/bin/pip" install -q --disable-pip-version-check "azure-cli==$AZ"
+		PIP_CACHE_DIR="$WORK/pip-cache" "$TOOLS/azure-cli/bin/python" -m pip install -q --disable-pip-version-check "azure-cli==$AZ"
 	fi
 fi
 
@@ -102,5 +102,5 @@ echo "== in place:"
 want dotnet && echo "   dotnet $("$TOOLS/dotnet/dotnet" --version)"
 want tf && echo "   $("$TOOLS/terraform/terraform" version | head -1)"
 want gh && echo "   $("$TOOLS/gh/bin/gh" --version | head -1)"
-want az && echo "   azure-cli $("$TOOLS/azure-cli/bin/pip" show azure-cli | sed -n 's/^Version: //p')"
+want az && echo "   azure-cli $("$TOOLS/azure-cli/bin/python" -m pip show azure-cli | sed -n 's/^Version: //p')"
 exit 0

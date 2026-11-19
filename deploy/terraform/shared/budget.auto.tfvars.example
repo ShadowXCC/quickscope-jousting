@@ -1,0 +1,3 @@
+# Copy to budget.auto.tfvars (gitignored) and put the addresses that should get budget alerts.
+# tools/azure_bootstrap.sh writes it with your Azure sign-in address.
+budget_emails = ["you@example.com"]

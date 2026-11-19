@@ -26,7 +26,7 @@ Where and who:
   local  Compose (tools/compose.sh): http://127.0.0.1:48080, a dev admin token bought with the
          key in deploy/compose/.env. Nothing leaves this machine.
   dev, prod  Azure: the service's URL and an Entra ID token both come from your `tools/az.sh
-         login`. The token is for the admin app's "admin" scope; the service believes it only if
+         login`. The token is for the admin app's "admin.api" scope; the service believes it only if
          your account holds the app's Admin role (deploy/terraform/shared assigns it).
   QSJ_URL overrides the URL.
 
@@ -70,7 +70,7 @@ def target(env: str) -> tuple[str, str]:
         "containerapp", "show", "-n", f"ca-qsj-{env}-eus2", "-g", f"rg-qsj-{env}",
         "--query", "properties.configuration.ingress.fqdn", "-o", "tsv")
     app_uri = f"api://qsj-{env}-admin"
-    token = az("account", "get-access-token", "--scope", f"{app_uri}/admin", "--query", "accessToken", "-o", "tsv")
+    token = az("account", "get-access-token", "--scope", f"{app_uri}/admin.api", "--query", "accessToken", "-o", "tsv")
     return url, token
 
 

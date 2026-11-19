@@ -49,7 +49,7 @@ public static class Endpoints
             environment = qsj.Value.Environment,
             tenant_id = admin.Value.TenantId,
             client_id = admin.Value.ClientId,
-            scope = admin.Value.AppIdUri == "" ? "" : admin.Value.AppIdUri + "/admin",
+            scope = admin.Value.AppIdUri == "" ? "" : admin.Value.AppIdUri + "/admin.api",
             dev_login = qsj.Value.IsLocal && admin.Value.DevKey != "",
         }));
         app.MapPost("/v1/admin/dev-token", DevToken).RequireRateLimiting("auth");

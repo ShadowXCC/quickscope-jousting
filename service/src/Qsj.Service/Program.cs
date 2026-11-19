@@ -62,6 +62,7 @@ if (args.Contains("--migrate"))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+Setup.Secrets(builder.Configuration);
 Setup.Core(builder.Services, builder.Configuration);
 Setup.Database(builder.Services, builder.Configuration);
 Setup.Web(builder);
@@ -95,6 +96,22 @@ namespace Qsj.Service
     /// <summary>Wiring, shared by the three modes and the tests.</summary>
     public static class Setup
     {
+        /// <summary>
+        /// On Azure, the Steam Web API key and the token-signing key come from Key Vault at startup,
+        /// read with the service's managed identity (Key Vault Secrets User on its resource group).
+        /// A secret named Steam--WebApiKey is the setting Steam:WebApiKey. They are put there by
+        /// tools/azure_secrets.sh, never by Terraform, so they are in no state file; a new value
+        /// takes effect at the next restart.
+        /// </summary>
+        public static void Secrets(IConfigurationManager c)
+        {
+            var uri = c["KeyVault:Uri"];
+            if (!string.IsNullOrEmpty(uri))
+            {
+                c.AddAzureKeyVault(new Uri(uri), new Azure.Identity.DefaultAzureCredential());
+            }
+        }
+
         /// <summary>Options and the provisioner: all the janitor needs.</summary>
         public static void Core(IServiceCollection s, IConfiguration c)
         {

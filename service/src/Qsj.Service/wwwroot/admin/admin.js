@@ -3,7 +3,7 @@
 //
 // Sign-in: on Azure, Microsoft Entra ID with the authorization-code flow and PKCE, which a browser
 // page can do on its own against an app registration of the "single-page application" type. The
-// access token is for the admin app's "admin" scope, and carries the Admin role if the signed-in
+// access token is for the admin app's "admin.api" scope, and carries the Admin role if the signed-in
 // account holds it. On Compose, a dev admin key instead (local only, refused anywhere else).
 "use strict";
 

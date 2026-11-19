@@ -1,0 +1,64 @@
+# Deploy (M25, docs/azure/BUILD.md): run by hand - the Run workflow button, or
+#   tools/gh.sh workflow run deploy.yml -f env=prod -f version=v0.25.0
+# Running it is the approval (decided at Start M25: GitHub Free cannot hold a private repository's
+# deploy for a reviewer). The workflow itself always runs from main; it checks out the tag it is
+# given and deploys that.
+#
+# Signs in to Azure with OpenID Connect as id-qsj-gh-deploy: push to the registry, Contributor on
+# the environments' app groups. It cannot grant roles, touch the shared group or game servers, or
+# change the policy or budget.
+name: Deploy
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Which environment
+        type: choice
+        options: [prod, dev]
+        default: prod
+      version:
+        description: The tag to deploy, e.g. v0.25.0
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-${{ inputs.env }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_DEPLOY }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      YES: "1"
+    steps:
+      - name: Only a release tag
+        run: |
+          [[ "${{ inputs.version }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must look like v0.25.0"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ inputs.version }}
+      - uses: actions/cache@v4
+        with:
+          path: .tools/godot
+          key: godot-4.7.2-${{ hashFiles('tools/setup_dev.sh') }}
+      - name: Godot and its templates (for the server export)
+        run: NO_NATIVE=1 tools/setup_dev.sh
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_DEPLOY }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - name: Deploy
+        run: tools/azure_deploy.sh "${{ inputs.env }}" "${{ inputs.version }}"
