@@ -286,6 +286,9 @@ class Driver extends Node:
 	func _complete() -> void:
 		if not await _arrive():
 			return
+		# The chair can be granted a moment before the room's state arrives: over the internet (M25's
+		# Azure check) one client read an empty mode here, then rode the match to its end.
+		await until(func() -> bool: return room() != null and room().mode != "", "the room's state", 10.0)
 		check(room() != null and room().matchmade and room().mode != "", "a %s room on a dedicated server" % room().mode)
 		# Only before the match: a player coming back mid-match has no Pavilion to read.
 		if room().phase != Room.Phase.RIDING:

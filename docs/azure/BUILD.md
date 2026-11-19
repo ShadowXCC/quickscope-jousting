@@ -346,7 +346,20 @@ per-region quota, so it said Central US was free when it was not:
 tools/az.sh rest --method get -o table --query "value[].{name:name.value, used:currentValue, limit:limit}" \
   --url "https://management.azure.com/subscriptions/$ARM_SUBSCRIPTION_ID/providers/Microsoft.App/locations/eastus2/usages?api-version=2024-03-01"
 ```
-It exists to try an infrastructure change before prod sees it, then goes. `tools/azure_destroy.sh` deletes its game servers, then everything Terraform made
+It exists to try an infrastructure change before prod sees it, then goes.
+
+**M25's cycle, 2026-11-19:**
+
+| Step | Took |
+|---|---|
+| up | 3 min 8 s (finishing what an earlier attempt left) |
+| down | 59 s |
+| up again from nothing | 4 min 38 s |
+| down, then up again | 4 min 18 s |
+| `tools/azure_check.sh dev` | 1 min 47 s: all 17 checks, a 36 s cold start |
+| down | 56 s; the group is left empty |
+
+A standup is quick because it makes no environment. `tools/azure_destroy.sh` deletes its game servers, then everything Terraform made
 for it (the vault is purged, so its name is free again). Its resource groups, identities and Entra
 app stay, being the shared root's.
 
