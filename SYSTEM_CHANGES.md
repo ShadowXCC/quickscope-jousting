@@ -402,9 +402,20 @@ Microsoft Entra ID tenant and a GitHub account. Everything below is listed with 
 | App registrations `qsj-dev-admin` and `qsj-prod-admin`, their service principals (assignment required), the **Admin** app role assigned to you, and the Azure CLI pre-authorised for their `admin.api` scope | the shared root | the shared root's destroy |
 | Security groups `qsj-dev-sql-admins` and `qsj-prod-sql-admins` (you and each migrate identity) | the shared root | the same |
 
-### On GitHub
+### On GitHub (account ShadowXCC)
 
-Added when the repository is made (below, once it exists).
+| Change | Created by | Reverse with |
+|---|---|---|
+| The **private repository `ShadowXCC/quickscope-jousting`**, with the full history (152 commits at the first push, 2026-11-19). `TODO.md` was never pushed | `tools/gh.sh repo create`, `git push` | `tools/gh.sh repo delete ShadowXCC/quickscope-jousting --yes` (needs the `delete_repo` scope: `tools/gh.sh auth refresh -s delete_repo`) |
+| Its **OIDC subject template** (repo, context, job workflow) and five **repository variables** (`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_CLIENT_ID_CI`, `AZURE_CLIENT_ID_DEPLOY`, `TFSTATE_ACCOUNT`: ids, no secrets) | `tools/azure_github.sh` | Deleting the repository removes them; or `tools/gh.sh variable delete <name>` |
+| **Actions runs** of `ci.yml` (about 2 minutes each, from the 2,000 free minutes a month for private repositories) | each push to `main` | Nothing to reverse; runs and their logs expire after 90 days |
+
+### In this repository's `.git/config` (local, not global)
+
+| Change | Reverse with |
+|---|---|
+| The remote `origin` → `https://github.com/ShadowXCC/quickscope-jousting.git` | `git remote remove origin` |
+| A credential helper for github.com that asks `tools/gh.sh` for the token. Your global git config is untouched | `git config --local --unset-all credential.https://github.com.helper` |
 
 ### On this machine
 
