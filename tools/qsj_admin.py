@@ -6,7 +6,8 @@
   whoami                              who the service thinks you are
   servers                             live and recent matches, with their servers; orphans
   start STEAMID STEAMID [--mode ranked] [--wins N] [--seed N]
-                                      start a test server; prints its tickets
+                                      start a test server; prints its tickets. --mode grand
+                                      [--grade fair|county|royal|kings] starts a test Grand Tourney (M27)
   tickets MATCH                       fresh tickets for a live match
   stop MATCH                          stop a server (its match is void)
   sweep                               void dead matches, remove finished servers, now
@@ -14,6 +15,7 @@
   queues                              the queues' switches
   queue NAME open|close [MESSAGE]     open or close one (casual, ranked, grand)
   waiting                             who is in the queues now, and every open accept prompt (M26)
+  lobbies                             the Grand Tourney's lobbies now: who, ready, and their server (M27)
   bans                                recent bans
   ban STEAMID REASON...               ban an account
   unban STEAMID                       lift it
@@ -146,7 +148,8 @@ def main(argv: list[str]) -> int:
             table(r["orphans"], ["name", "match", "state", "address"])
     elif cmd == "start":
         body, accounts, i = {}, [], 0
-        names = {"--mode": ("mode", str), "--wins": ("wins", int), "--seed": ("world_seed", int)}
+        names = {"--mode": ("mode", str), "--wins": ("wins", int), "--seed": ("world_seed", int),
+                 "--grade": ("grade", str)}
         while i < len(args):
             if args[i] in names and i + 1 < len(args):
                 key, kind = names[args[i]]
@@ -183,6 +186,14 @@ def main(argv: list[str]) -> int:
             print()
             table([dict(f, players=" vs ".join(f["players"])) for f in w["found"]],
                   ["id", "mode", "players", "accepted", "match", "busy", "seconds"])
+    elif cmd == "lobbies":
+        rows = get("/v1/admin/lobbies")["lobbies"]
+        for lb in rows:
+            print(f"{lb['id']} {lb['kind']} {lb['code']} {lb['state']} {lb['grade']} build {lb['build']}"
+                  f"{' match ' + lb['match'] if lb.get('match') else ''}{' (servers busy)' if lb['busy'] else ''}, {lb['seconds']} s")
+            table(lb["members"], ["steam_id", "persona", "ready", "connected"])
+        if not rows:
+            print("No lobbies.")
     elif cmd == "bans":
         table([dict(b, at=short(b["at"]), lifted_at=short(b["lifted_at"])) for b in get("/v1/admin/bans")],
               ["steam_id", "reason", "by", "at", "lifted_at", "lifted_by"])

@@ -687,6 +687,16 @@ func roll_before(key: String) -> PackedStringArray:
 	return rolled
 
 
+## Roll match [param key] now, whoever it was set up for (M27: a match a knight's stand-in leaves
+## to two knights mid-ride is rolled, as theirs always are, rather than watched to its end).
+func roll_match(key: String) -> void:
+	if results.has(key):
+		return
+	var sides := sides_of(key)
+	if sides[0] >= 0 and sides[1] >= 0:
+		_roll(key)
+
+
 func _roll(key: String) -> void:
 	var sides := sides_of(key)
 	var a := entrants[sides[0]]

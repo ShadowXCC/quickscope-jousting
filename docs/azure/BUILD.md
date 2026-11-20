@@ -374,7 +374,8 @@ app stay, being the shared root's.
 ```bash
 tools/qsj_admin.sh --env prod queue casual open
 tools/qsj_admin.sh --env prod queue ranked open
-tools/qsj_admin.sh --env prod queues            # both open, no message
+tools/qsj_admin.sh --env prod queue grand open     # the Grand Tourney (M27)
+tools/qsj_admin.sh --env prod queues            # all three open, no message
 ```
 
 A new database's queues are **closed**, reading "Not open yet." to anyone who opens CASUAL or RANKED:

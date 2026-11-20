@@ -1,5 +1,61 @@
 # Changes
 
+## 0.27.0 - M27: the Grand Tourney (2026-11-20)
+
+The GRAND TOURNEY is open: an online tourney of eight, people and knights, on one server while
+everyone watches. Settled in eight questions over two rounds.
+
+**New**
+- **GRAND TOURNEY** on The Lists, third. **FIND A TOURNEY** joins a public lobby; **OPEN A LOBBY**
+  makes a private one with a code ("K7QM-2XA9") to share, and **INVITE A FRIEND** sends it by Steam.
+  **JOIN BY CODE** takes a friend's.
+- **The lobby**: eight places, people and "A knight rides here", each person's ready mark and tier,
+  and the rules. Everyone ready (two or more) starts the draw at once; knights fill every empty place.
+  A public lobby removes anyone still unready 60 s after the rest ("Ready in 0:42 or be removed").
+- **A public tourney** is best of 3 with a best-of-5 final and no third-place match, everything rolled,
+  the day going by. Its knights' grade comes from the middle person's ranked tier (County for the
+  unranked). **A private lobby's leader** sets the single-player setup's rows: grade, final, third
+  place, season, weather, hour, landscape, terrain, ammo and rounds a pass.
+- **The draw is shown while the server starts**, then the tourney's own pages: the bracket, the
+  Reckoning after each match, and the bracket again. The next match's riders press READY; whoever is
+  still unready rides 30 s later. Everyone else watches.
+- **People are seeded apart**, into different quarters, so they meet as late as possible.
+- **Drop out** and you have 60 s to come back; then a knight of the tourney's grade rides your place
+  for the rest, and you keep the placing you had reached. A match left to two knights is rolled.
+- **Knocked out:** SPECTATE to the ceremony, or LEAVE; you keep your placing either way.
+- **The end:** the final bracket, your road, the ceremony - the Grand Crown rises over the champion -
+  and the spoils.
+- **Its own record**, online and on this machine: entries, wins and the best placing (the page's
+  RECORD tab, and HISTORY). It never moves a rating.
+- **Rewards:** the titles **Grand Champion** (win one), **So Close** (runner-up once) and **Bracket
+  Tourist** (enter ten); **Laurel and Laurelled**, a horse and rifle pair, for a first win; and **the
+  Grand Crown**, on a shelf row of its own in the Armory.
+- **Discord:** "In a Grand Tourney lobby (3/8)", "Grand Tourney · Semi-final · Rain, dusk",
+  "Watching the Grand Tourney · Final".
+
+**Fixed along the way**
+- Stepping from a locked camo onto an owned one in the Armory left "Not earned yet" on screen.
+
+**For admins** (`tools/qsj_admin.sh`, the admin page)
+- `queue grand open|close`: the Grand Tourney's switch. It starts closed.
+- `lobbies`: every lobby, who is in it, who is ready, its server. The admin page's Queues tab too.
+- `start A B --mode grand --grade fair`: a test Grand Tourney with the queues closed.
+- A tourney's match record shows each person's placing, and "left" with the knight for a dropout.
+
+**For developers**
+- Service: `Grand/` (the lobbies over the queue's WebSocket, their rules, the code), a `grand` mode
+  for the fleet (one server, entrants, the draw in the orders, a 3-hour lifetime, a 2-minute linger),
+  and the `Grand` migration (`MatchPlayers.Placing`, nullable). `/v1/ranked/me` gains `grand`.
+- Game: `Tourney.draw_grand`, `stand_in`, `from_wire`; `GrandHost` (the server), `GrandDirector` (the
+  mirror at a fixed path in every arena); `GrandPage`, `GrandLobbyPage`, `GrandBracketPage`;
+  `GrandRecord` on the stat sheet; `CrownArt` and `crown.tres` from `tools/gen_art.gd`.
+- `tools/grand_check.sh` is the done-when (Compose); `tools/azure_check.sh` section 8 rides one on
+  Container Instances; `tools/grand_shots.sh` takes 20 pictures; `tests/sim/grand_test.gd` holds the
+  seeding over 1,000 draws a head count.
+- `docs/azure/STUDY_GUIDE.md`: every concept this build touched, mapped to AZ-900, AZ-104, AZ-204
+  and AZ-400, with talking points.
+- Players on 0.26 must update: the service and its servers move to 0.27.0 with it.
+
 ## 0.26.1 - the Pavilion's Leave leaves (2026-11-20)
 
 Found in the hand test of M26.

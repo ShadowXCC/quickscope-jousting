@@ -2590,6 +2590,10 @@ scripts/
                                 #   WebSocket, the accept prompt, the ladder's
                                 #   reads, Discord's lines) and queue_banner.gd
                                 #   (the strip on every page and over a match)
+                                #   M27 (built): grand_host.gd (the Grand Tourney's
+                                #   server: the draw from its orders, the cycle,
+                                #   dropouts and their knights, one report);
+                                #   Online gains the lobbies' ops and the draw
   sim/                          # AUTHORITATIVE — no rendering, no input polling
     match_sim.gd                # root of authority
     match_state.gd              # serializable snapshot (host migration + ranked)
@@ -2823,6 +2827,9 @@ scripts/
                                 #   new sky on the same ground is eased, not built
     tourney_director.gd         # M20: rides a tourney in one arena - records,
                                 #   rolls, saves, sets the next match up; lineups
+    grand_director.gd           # M27: the Grand Tourney at a fixed path in every
+                                #   arena - the server's mouthpiece, a client's
+                                #   mirror and its pages; the local record
     arena_stands.gd             # M20: the stands and their crowd, as full as
                                 #   the rules' crowd says, outside the dressing
   world/                        # planned (M17): data only, no rendering, so the
@@ -2901,7 +2908,9 @@ service/                        # M25: the C# service (.NET 10, ASP.NET Core, EF
                                 #   results, admin API and page - with unit and
                                 #   integration tests (Testcontainers). M26:
                                 #   Queue/ (the matchmaker, the WebSocket) and
-                                #   Ratings/ (OpenSkill, the ladder, the top 100)
+                                #   Ratings/ (OpenSkill, the ladder, the top 100).
+                                #   M27: Grand/ (the lobbies, their rules, the
+                                #   private code) and the Grand migration
 deploy/                         # M24: game-server/Dockerfile, the dedicated
                                 #   server's export on distroless (built by
                                 #   tools/server_image.sh). M25: service/Dockerfile

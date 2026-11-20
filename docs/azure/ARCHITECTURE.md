@@ -1,7 +1,9 @@
 # Quickscope Jousting on Azure: the architecture
 
 What runs where, why each piece was chosen over the alternatives, what it costs, and how it is
-secured. Written at M25 (v0.25.0). [BUILD.md](BUILD.md) is the step-by-step that stands it up.
+secured. Written at M25 (v0.25.0). [BUILD.md](BUILD.md) is the step-by-step that stands it up;
+[STUDY_GUIDE.md](STUDY_GUIDE.md) (M27) condenses all four documents into the concepts, mapped to the
+exams.
 
 The decisions behind this are recorded in [DESIGN.md, "Online play"](../DESIGN.md#online-play-m23-m28).
 Where this document says *decided*, the decision was the user's, asked at planning (v0.22.2) or at
@@ -94,6 +96,15 @@ server's address and the player's own ticket) the moment they happen, and the cl
 Container Apps' ingress carries WebSockets on the same HTTPS endpoint, and an open connection counts
 as a request in flight, so **a replica is never scaled away from under someone in a queue**, and costs
 nothing when nobody is. A restart empties the queues; clients reconnect in 3 s and queue again.
+
+**The Grand Tourney's lobbies, from M27.** Beside the queues, in the same memory and over the same
+WebSocket: public lobbies filled first come first served, private ones by a code the service makes,
+eight places, ready-up. When everyone in one is ready the service sends every client the draw's seed
+(each client draws the same bracket from it and shows it while the server starts) and asks
+Container Instances for **one server for the whole tourney**, with a 3-hour lifetime rather than a
+joust's 90 minutes. The server rides the bracket one match at a time while everyone watches, and posts
+every person's placing once, at the end, into a nullable column the `Grand` migration added - so the
+M26 service would run on the new schema unchanged. The one-replica rule covers the lobbies too.
 
 **Ratings, from M26.** OpenSkill's Weng-Lin Plackett-Luce model, in C# (`Ratings/OpenSkill.cs`),
 checked against openskill.py itself. A ranked result is rated in the same database save that records

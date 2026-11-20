@@ -374,6 +374,13 @@ loaders.queues = async () => {
     ["Accepted", (f) => `${f.accepted}/${f.players.length}`], ["Server", (f) => f.match || (f.busy ? "busy" : "starting")],
     ["Age", (f) => `${f.seconds} s`],
   ]);
+  // The Grand Tourney's lobbies (M27): who is in each, who is ready, and its server once it has one.
+  const l = await api("GET", "/v1/admin/lobbies");
+  table($("lobbies-table"), l.lobbies, [
+    ["Lobby", (x) => `${x.id} ${x.kind}${x.code ? " " + x.code : ""}`], ["State", (x) => x.state], ["Grade", (x) => x.grade],
+    ["People", (x) => x.members.map((m) => `${m.persona || m.steam_id}${m.ready ? " ✓" : ""}${m.connected ? "" : " (away)"}`).join(", "), () => "wrap"],
+    ["Server", (x) => x.match || (x.busy ? "busy" : "-")], ["Age", (x) => `${x.seconds} s`],
+  ]);
 };
 
 // ── Audit ──

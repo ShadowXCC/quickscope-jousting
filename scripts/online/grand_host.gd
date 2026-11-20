@@ -283,6 +283,23 @@ func _on_results(data: Dictionary) -> void:
 	_publish()
 
 
+## The match riding has nobody in it now - two knights - so it is rolled, as knights' matches always
+## are, rather than watched to its end: its round is rolled with it, and the bracket comes up soon.
+func _roll_riding() -> void:
+	var played := key
+	tourney.roll_match(played)
+	tourney.roll_open(Tourney.round_of(played, tourney.round_count()))
+	print("[grand] %s is two knights now: rolled · digest %s" % [played, tourney.digest()])
+	sim.hold_start = true
+	sim.restart_match()
+	room.hold()
+	phase = TourneyDirector.Phase.RESULTS
+	# A short Reckoning-free pause, then the bracket.
+	_phase_msec = Time.get_ticks_msec() - int((GrandDirector.RESULTS_SEC - 3.0) * 1000.0)
+	key = tourney.next_ride()
+	_publish()
+
+
 func _anyone_still_in() -> bool:
 	for player in tourney.config.person_entrants():
 		if not tourney.is_finished(player):
@@ -344,6 +361,9 @@ func _replace(account: String) -> void:
 			# For the rest of the tourney (decided at planning): unlike a casual joust's, this knight
 			# does not make way if they come back.
 			sim.keep_knight(token)
+		if not tourney.is_ridden(key):
+			_roll_riding()
+			return
 	elif phase == TourneyDirector.Phase.BRACKET:
 		_next()
 		return

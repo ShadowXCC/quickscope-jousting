@@ -144,6 +144,27 @@ so do it rarely and say so.
 keeps the rating either side of it. If one must be corrected, do it in SQL as the admin group (§6), with
 the row before and after noted in the audit by hand.
 
+### The Grand Tourney (M27)
+
+| Task | CLI | What happens |
+|---|---|---|
+| Open it | `queue grand open` | FIND A TOURNEY, OPEN A LOBBY and JOIN BY CODE light within the settings' 30 s cache |
+| Close it with a line | `queue grand close "The lists are being mown."` | Every open lobby is emptied with that line within a tick; lobbies already drawn ride on |
+| See the lobbies | `lobbies` (the admin page's Queues tab too) | Each lobby, public or private (with its code), its grade, who is in it and ready, and its server once drawn |
+| Ride one as a test, queues closed | `start STEAMID STEAMID --mode grand --grade fair` | A tourney server for those accounts and their tickets: what `tools/azure_check.sh` section 8 rides |
+
+**What to expect.** A lobby lives in the service's memory, as the queues do: a restart empties it and
+its people find or open one again. Once everyone is ready the draw is made and a server asked for; the
+lobby is gone the moment the server says it listens and its people are sent their tickets. A tourney's
+server lives up to 3 hours (`Servers:TourneyLifetimeSec`) and lingers 2 minutes after its ceremony.
+
+**Check:** `match MATCH` for a tourney shows each person's `placing` and `outcome` ("placed", or "left"
+for a dropout a knight rode for, with that `knight`). Only lobbies' tourneys count in the online record
+on the players' pages; a test server's never do.
+
+> **Why** a tourney is casual and never rates anyone, and why a dropout's knight is never handed the
+> place back: decided at planning; the rest settled at Start M27.
+
 ---
 
 ## 4. Alerts

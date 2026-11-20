@@ -241,7 +241,7 @@ their title (M16) - and a small version string in another.
 |---|---|---|
 | **CASUAL JOUST** | Online · first come, first served | **Live from v0.26.0** (M26): §4.13. Locked from v0.16.1 until then |
 | **RANKED JOUST** | Online · rated, Page to Champion | **Live from v0.26.0** (M26): §4.13. Locked from v0.16.1 until then |
-| **GRAND TOURNEY** (draft) | Online tourney · 8 entrants | **New at M27** (planned at v0.22.2): §4.13 |
+| **GRAND TOURNEY** | Online tourney · 8 entrants | **Live from v0.27.0** (M27): §4.13 |
 | **OPEN FIELD** (draft) | Online · host or join | Live. Its breadcrumb is **Private** from v0.16.1 ("Multiplayer › Private › Host"), since "Online casual" is Casual Joust's now. **Over Steam from M23** (planned at v0.22.2), below |
 | **SAME COUCH** (draft) | Local · two players, one screen | Live |
 
@@ -866,7 +866,7 @@ capital, and more of it as your renown grows.
 - While riding: "The Long Road · Day 4 · vs Ser N0sc0pe · Rain, dusk".
 - A knight may be named; a person never is.
 
-### 4.13 Online (planned at v0.22.2; Casual and Ranked built at v0.26.0, the rest M27-M28)
+### 4.13 Online (planned at v0.22.2; Casual and Ranked built at v0.26.0, the Grand Tourney at v0.27.0, 2v2 M28)
 
 The decisions are in [DESIGN.md](DESIGN.md#online-play-m23-m28). These are the pages. Every label
 and line is a draft, settled at the Start of the milestone that builds it. Messages stay short.
@@ -946,18 +946,46 @@ riding: "Match found", the mode, a 15 s countdown, **ACCEPT** and **DECLINE** (B
 **The ranked page** (M26, built, from RANKED JOUST): the queue page above, with its tabs. The top 100
 hides banned accounts.
 
-**The Grand Tourney** (M27):
-- **FIND A TOURNEY** joins a public lobby, and **OPEN A LOBBY** makes a private one (an invite
-  button and a lobby code, as Open Field's).
-- **The lobby page:** eight places, people and empty ("A knight rides here"), each person's ready
-  mark, and the rules. A private leader has the single-player setup's controls.
-- **The draw starts once everyone is ready:**
-  - Public: 2+ people, and "Ready in 0:42 or be removed" to the stragglers.
-  - Private: 2+ people.
-- **Then the single-player tourney's pages** (§4.11), mirrored from the server: the bracket,
-  the match riding, everyone else spectating.
-- **A dropout:** "Ser X lost connection · 0:52", then "A knight rides for Ser X."
-- **Knocked out:** SPECTATE or LEAVE, with your placing either way.
+**The Grand Tourney** (M27, built at v0.27.0; settled at Start M27), photographed by
+`tools/grand_shots.sh` (20 pictures):
+- **The page** (GRAND TOURNEY, third on The Lists), crumbs "Multiplayer › Online › Grand Tourney",
+  tabs TOURNEY, RECORD and HISTORY. TOURNEY: "Eight ride: people, and knights in every empty
+  place.", **FIND A TOURNEY** (a public lobby), **OPEN A LOBBY** (a private one), and under "A
+  friend's lobby" a **Lobby code** field with **JOIN BY CODE** ("That code has a typo." before
+  anything is sent). The joust queue's refusals read the same here ("Not open yet.", "Update the
+  game."). Queued for a joust, it asks "Leave the queue?" first: a lobby and the queue don't mix.
+  RECORD: the online record, "6 entered · 1 won · best Champion", and this machine's, with "Win one
+  for the Grand Crown." until it is. HISTORY: "Grand Tourney · Runner-up", the date as the help line.
+- **The lobby page, "The Gathering"**, one column as the Pavilion (settled at Start M27). The header
+  says what happens next and is always in view: "Public · 3/8 · Ready in 0:42 or be removed",
+  "Private · 2/8 · K7QM-2XA9", "The draw needs two people.", "Drawing the tourney…". Then **the
+  places**, a line each - "Ser N0sc0pe — Ready · Banneret I", "A knight rides here" - and **the
+  rules**, as lines ("Grade — County Tourney", "Final — Best of 5" ...). A private leader's rules are
+  the single-player setup's rows, stepped in place; each change unreadies everyone. The leader's
+  view of another person's place is a row that shows them the door. Actions: **Leave**, **READY** /
+  **NOT READY**, and in a private lobby **INVITE A FRIEND** (Steam's game invite, carrying the code).
+- **Removed** (unready, kicked, the lobby closed): back on the page, with the line said: "Removed:
+  not ready in time.", "Removed from the lobby."
+- **Everyone ready:** **the draw**, over the lobby, while the server starts: the single-player
+  draw's slam, the venue, "1v1 · 8 · County Tourney" (no code: a Grand Tourney's people cannot be
+  ridden from one), and "Preparing the lists…". "Servers busy. Waiting…" or "Server failed. Back in
+  the lobby." if it comes to that.
+- **On the server**, the single-player tourney's pages, mirrored ("The Grand Bracket"), with a line
+  over the bracket: "Quarter-final: Wrenfield vs Dame Ygr4ine · Ready in 0:22". Riding next:
+  **READY** (READIED once pressed); still in: **KEEP WATCHING**; out: "You placed Top 4 of 8 · Final:
+  Maud vs Bertrand" with **SPECTATE** and **LEAVE**. Back asks "Leave the Tourney?": "A knight rides
+  for you in 60 s." or "You keep your placing."
+- **After each match:** the Reckoning, with **TO THE BRACKET**; the bracket comes up by itself 12 s
+  after the match ends.
+- **A dropout**, on the feed: "Bo dropped. 60 s to return.", "Bo is back.", "A knight rides for Bo."
+- **The end:** "The Final Bracket" ("Champion: Wrenfield"), YOUR ROAD (your own matches only), the
+  ceremony - the Grand Crown rises over the champion's rider - and the spoils: "Wrenfield takes the
+  Grand Crown", "Grand Tourneys: 2 entered · 1 won · best Champion", and what it earned ("Wrenfield
+  earned Laurel", "... the title Grand Champion"). Then The Lists.
+- **The Armory's Shelf** has the Grand Crown on a row of its own, over the cups, with its line ("3
+  entered · 2 won · best Champion").
+- **Discord:** "In a Grand Tourney lobby (3/8)", "Drawing a Grand Tourney", "Grand Tourney ·
+  Semi-final · Rain, dusk", "Watching the Grand Tourney · Final". A person is never named.
 
 **2v2** (M28): the queue page gains 1v1 and 2v2, a role pick for solos (PRIMARY / SECOND / EITHER),
 and **INVITE A PARTNER** for a duo. A couch pair queues casual 2v2 from Same Couch's seats. A
@@ -993,7 +1021,8 @@ Moor" on the map. A person's name is still never shown.
 it does today. **Built at M26** (settled at Start M26: the player's own tier in ranked): queued, on
 any page, "In the casual queue", "In the ranked queue · Knight II" or "In the casual and ranked
 queues · Knight II"; a matchmade match "Ranked Joust · Knight II · Rain, dusk" or "Casual Joust 1v1
-· Rain, dusk". The Grand Tourney's "Grand Tourney · Semi-final · Rain, dusk" is M27's. Steam names are people's names, so an
+· Rain, dusk". The Grand Tourney (built at v0.27.0) reads "Grand Tourney · Semi-final · Rain, dusk", or "Watching the
+Grand Tourney · Final" for a person not riding it. Steam names are people's names, so an
 opponent who is a person is never named; a knight still may be. Steam's own rich presence is not
 ours to set on App ID 480.
 
@@ -1022,5 +1051,5 @@ As built at M14, and changed at M15 where it says:
 | **New at M23:** `tools/steam_check.sh`, `tools/steam_live_check.sh` | Six sections: GodotSteam pinned, loading headless and binding every name the game calls, under glibc 2.28; the lobby code and the seams (gdUnit, `tests/online`); a room over the stand-in Steam at 80 ms / 5% through the real menus - Steam on the Host page, the code on the room page and the beacon, a join from the LAN list by code, Steam names, a forged token seated as a newcomer, a kick barred by account; `--no-steam` hosting and joining on ENet with the code greyed; the same with no GodotSteam at all; and `migration_check` over the stand-in (`CARRIER=steam`). `steam_live_check.sh` (only when asked) starts real Steam: a real lobby and code, and the 480 Web API proof. Real Steam, PC against the Deck on a second account, by hand. Windowed checks pass `--no-steam` beside `--no-discord`, and a harness scene never starts Steam |
 | **New at M24:** `tools/dedicated_check.sh` | Eight sections at 80 ms / 5% with the server run from the project, or from the image with `DOCKER=1` (which also measures the image and its cold start): a casual match to one results digest on both clients and in the signed report, four bad tickets turned away with no chair, a blip dialled back; a client SIGKILLed and back on its expired ticket, hit while away, and the ready cap; a ranked forfeit; a casual knight that makes way; a killed server voided by both clients; a no-show; the lifetime cap; an idle CPU cap. `tests/online/dedicated_test.gd` holds tickets, orders and the absent rider as unit cases, against vectors from `tools/mint_ticket.py`. Every `tests/net` check A/B against v0.23.1. `tools/dedicated_shots.sh` shoots the 12 pages and lines a player meets on a dedicated server, with its own headless server and opponent, **to be looked at** |
 | **New at M26:** `tools/queue_check.sh`, `tools/queue_shots.sh` | Five sections on Docker Compose, the real game from Boot with the stand-in Steam, servers started through the Docker socket, 80 ms / 5%: a decline (the other back at the front, the prompt's server voided), a casual ride and a REMATCH on the same server, ranked in both queues at once to first-to-5 with ratings equal to openskill.py's (`tools/openskill_ref.py --replay`), a prompt over a practice match's pause menu and the match left for the server, the admin's waiting list and a ban's kick. `menu_check` walks CASUAL and RANKED by pad and finds each saying "Steam is not running."; `menu_kit_test` finds them unlocked and the page opening on CASUAL. `tools/queue_shots.sh` shoots 21 pages and states, staged, **to be looked at** |
-| **Planned for M27:** `tools/grand_check.sh` | The unready kicked, a private code joined, people seeded apart over 1,000 draws, a dropout's place taken by a knight, one bracket digest on every spectator, placings posted |
+| **New at M27:** `tools/grand_check.sh`, `tools/grand_shots.sh` | Four sections on Docker Compose with the real game from Boot: the migration and the switch; people seeded apart over 1,000 draws for each count from 2 to 8; a public lobby where the unready is removed 60 s after the rest, a dropout's place is taken by a knight, every client prints the server's bracket digests and the placings land in the service; a private lobby joined by its code and ridden under its leader's rules. `tools/azure_check.sh` section 8 rides a Grand Tourney on Container Instances from here. `tools/grand_shots.sh` shoots the tile, the page's tabs, four lobbies, the draw, the mirrored bracket for a rider, a spectator and the knocked out, the Reckoning, the end pages with the Grand Crown, the Shelf and the Laurel pair (20 pictures), **to be looked at**. `menu_kit_test` finds the tile third and unlocked |
 | **Planned for M28:** `tools/team_queue_check.sh` | A duo and two solos ride a ranked 2v2 with roles honoured, OpenSkill's team update against a reference, a couch duo in casual, a knight second after 60 s, a 2v2 Grand Tourney |
