@@ -28,6 +28,9 @@ class_name Viewmodel
 ## it off, and the eye does not: the camera rides the mount's transform, which
 ## the gait never moves. [b]The bolt is worked[/b] on the cycle.
 
+## No hands at all (--no-viewmodel): tools/perf_check.sh's A/B of what they cost.
+static var disabled := false
+
 ## The render layers the hands are drawn on: one per view (M29), 14 and 15.
 const FIRST_BIT := 14
 const LAYERS := (1 << 14) | (1 << 15)
@@ -92,7 +95,7 @@ func _ready() -> void:
 ## Raise the meshes, if anybody is looking. Nothing is loaded headless, for the
 ## reason [ArtLibrary] gives.
 func _build() -> void:
-	if _built or not ArtLibrary.available():
+	if _built or disabled or not ArtLibrary.available():
 		return
 	_built = true
 	_rifle = Node3D.new()

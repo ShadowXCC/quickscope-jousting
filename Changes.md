@@ -1,5 +1,64 @@
 # Changes
 
+## 0.29.0 - M29: first person (2026-11-20)
+
+Riding is first person now, scoped or not, with a CS-style crosshair at the centre. Planned in 27
+questions at 0.28.1; settled in seven more at Start M29.
+
+**New**
+- **First person.** You ride in your knight's eyes. Scoping in is a zoom and nothing else: the
+  centre of the screen is where the round goes, at the hip and through the glass.
+- **The crosshair**: four lines at the centre, in CS green, whose gap opens with the cone and the
+  sway. It dims while the bolt cycles or the chamber is empty. A second gets a dot.
+- **Your hands**: the M200 in steel gauntlets, wearing your camo, at the hip. It comes up to the eye
+  as you scope, bobs with the gait and works the bolt.
+- **Other riders** hold the rifle at the hip and shoulder it as they scope; their arms follow it and
+  their chests turn half the aim.
+- **The second's plate** moves on the riding keys now (W/S up and down, A/D across), so a second can
+  watch the enemy while covering. It has a vision slit and a tinted window across the top, clearer
+  at night. Bots steer it the same way.
+- **The killcam**: the killer's eyes up to the trigger, then a bullet cam down the round's line,
+  slowing into slow motion for the hit. If you were the one killed, your view falls with your body
+  first.
+- **Spectating** is a rider's eyes. **V** (pad **Y**) toggles a chase camera. A dead 2v2 rider rides
+  along in their teammate's eyes.
+- **Couch split**: top and bottom by default, keeping the full screen's width; side by side is a
+  setting.
+- **Settings** (`settings.json` version 4):
+  - Mouse aim on Counter-Strike's scale: type in your CS number. Your old value is divided by 22, so
+    your aim feels the same (12 becomes 0.55).
+  - Mouse DPI, for a cm/360 readout.
+  - Scoped sensitivity.
+  - **CROSSHAIR**, a page of its own: four presets (Herald, Pinprick, Lancer, Banner), then colour,
+    length, thickness, gap, dot, outline and dynamic/static, with a live preview.
+  - Display gains viewmodel bob, viewmodel field of view (50-90°, default 68) and the couch split.
+
+**Changed**
+- Every shot leaves from the eye (2.85 m), hip or scoped. It used to leave a sight at chest height,
+  or 2.70 m for a 2v2 primary over its second.
+- You can look 85° up and down (was 30° down, 25° up).
+- The turn at the end of each pass eases in and out over the same 1.2 s.
+- A click fires where the crosshair is on that frame. The view no longer trails the mouse by two
+  ticks.
+- Aim magnetism is for pads only. It had pulled mouse aim too since M2.
+- A new round starts looking straight ahead.
+- Reduced flashing and shake also drops the lean's camera roll, and turns the death fall into a fade.
+
+**For developers**
+- Sim: `RifleTuning.sight_offset` is the eye; `sight_offset_raised` and `Mount.sight_is_raised_at`
+  retired. `Hitboxes.carry`, `arms_for` (two capsules an arm) and `twist_for` pose the rifle carrier,
+  and the rewind feeds them (`SeatSample.has_rifle`). `Rider._advance_shield` reads throttle and
+  strafe; `clamped_aim_at` no longer widens for a plate. `Mount._advance_wheel` is eased
+  (`wheel_turned`, `wheel_time`). `MatchSim.fire(rider, aim)` takes the aim drawn.
+- Client: `CameraRig` is an eye (chase mode kept, `orbit_at`); `LocalPlayer.view_aim`;
+  `scripts/client/viewmodel.gd` (layers 14-15); `scripts/client/bullet_cam.gd`; the crosshair in
+  `scope_overlay.gdshader`; `CrosshairPage`; the `view_toggle` action. The generated knight splits
+  into torso, legs, upper arm, forearm and spyglass.
+- `tools/fp_check.sh` is the done-when, in seven sections. `tools/fp_shots.sh` takes the pictures.
+  `tools/shot_check.sh` takes `DRAWN=1`: the simulated aim a degree off, the shot along the drawn one.
+- Players on 0.28 must update: the eye moves every shot's origin, so a 0.28 client and a 0.29
+  server disagree.
+
 ## 0.28.1 - M29 planned: first person (2026-11-20)
 
 A design session, not a build. No code changed. What changed is the plan:

@@ -53,6 +53,7 @@ class_name Boot
 ##   --audio-log             print every cue instead of playing it (M11)
 ##   --greybox               draw the primitives instead of the models (M11),
 ##                           which is how the art pass's frame cost is measured
+##   --no-viewmodel          draw no hands, for perf_check's A/B of what they cost (M29)
 ##   --profile[=SECONDS]     measure frame time and GPU budget, then print it
 ##   --camo=HORSE,RIFLE      paint for the first local player (M8)
 ##   --camo2=HORSE,RIFLE     paint for the second
@@ -991,6 +992,8 @@ func _parse_args() -> String:
 			_audio_log = true
 		elif arg == "--greybox":
 			ArtLibrary.greybox = true
+		elif arg == "--no-viewmodel":
+			Viewmodel.disabled = true
 		elif arg.begins_with("--render-scale="):
 			_render_scale = clampf(float(arg.split("=", true, 1)[1]), 0.5, 1.0)
 			_render_named = true

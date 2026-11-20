@@ -14,7 +14,7 @@
 #   SECONDS_EACH=30 tools/perf_check.sh  # longer samples
 #   RES=1920x1080 tools/perf_check.sh    # a desktop screen
 #   SCALE=0.8 tools/perf_check.sh        # with resolution scaling
-#   AB=0 tools/perf_check.sh             # skip the greybox comparison
+#   AB=0 tools/perf_check.sh             # skip the greybox and no-viewmodel comparisons
 #
 # From M11 each configuration is run twice: once with the models and once with
 # --greybox, which draws the primitives the game had before the art pass. "The
@@ -138,6 +138,9 @@ if [[ "$AB" != "0" ]]; then
 	run "one-view-greybox" 1 1 --greybox || problems=$((problems + 1))
 	run "two-views-greybox" 2 2 --greybox || problems=$((problems + 1))
 	run "menu-greybox" 0 1 --greybox || problems=$((problems + 1))
+	# M29: the hands, as a difference - the same arms with none drawn.
+	run "one-view-no-vm" 1 1 --no-viewmodel || problems=$((problems + 1))
+	run "two-views-no-vm" 2 2 --no-viewmodel || problems=$((problems + 1))
 fi
 
 echo
@@ -149,7 +152,7 @@ made() { grep -m1 "^PERF under_60hz_pct=" "$OUT/$1.log" | cut -d= -f2; }
 calls() { grep -m1 "^PERF draw_calls=" "$OUT/$1.log" | sed 's/.*draw_calls=\([0-9]*\).*/\1/'; }
 
 for name in one-view two-views menu one-view-storm two-views-storm one-view-tourney two-views-tourney one-view-road \
-		one-view-greybox two-views-greybox menu-greybox; do
+		one-view-greybox two-views-greybox menu-greybox one-view-no-vm two-views-no-vm; do
 	[[ -f "$OUT/$name.log" ]] || continue
 	printf '   %-18s mean %s ms · p99 %s ms · %s%% inside 16.67 ms · %s draw calls\n' \
 		"$name" "$(mean "$name")" "$(p99 "$name")" "$(made "$name")" "$(calls "$name")"

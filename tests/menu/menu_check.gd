@@ -596,6 +596,8 @@ class Driver extends Node:
 						await press(JOY_BUTTON_DPAD_LEFT)
 						await press(JOY_BUTTON_DPAD_LEFT)
 				check(JSON.stringify(store.settings.to_dict()) != before, "the pad changed %s" % label)
+			if t == 0:
+				await crosshair_write(page, store)
 		await press(JOY_BUTTON_B)
 		await await_main()
 		var file := FileAccess.open(expect_path, FileAccess.WRITE)
@@ -604,12 +606,59 @@ class Driver extends Node:
 		check(not store.has_unsaved(), "the settings were written on the way out")
 		print("MENU wrote %s" % JSON.stringify(store.settings.to_dict()))
 
-	## Every row on the tab showing that a setting lives on: the focus targets, less Reset and Back.
+	## Every row on the tab showing that a setting lives on: the focus targets, less Reset and Back,
+	## and the two buttons that open a page of their own.
 	func _settings_rows(page: TinkererPage) -> Array[Control]:
 		var out: Array[Control] = []
 		for child in page.body.get_children():
 			var t := UiKit.focus_target(child as Control) if child is Control else null
-			if t != null and t.name != "Reset" and t.name != "Bindings":
+			if t != null and t.name != "Reset" and t.name != "Bindings" and t.name != "Crosshair":
+				out.append(t)
+		return out
+
+	## The Crosshair page (M29), by pad: a preset, then every row changed, then back to Controls.
+	func crosshair_write(page: TinkererPage, store: LocalSettingsStore) -> void:
+		var open := page.row_named("Crosshair")
+		if not check(open != null, "Controls has a Crosshair row"):
+			return
+		await walk_to(open)
+		await press(JOY_BUTTON_A)
+		await _frames(6)
+		var cross := top() as CrosshairPage
+		if not check(cross != null, "the Crosshair page opened"):
+			return
+		var before := JSON.stringify(store.settings.to_dict())
+		await walk_to(cross.row_named("Pinprick"))
+		await press(JOY_BUTTON_A)
+		await _frames(6)
+		check(store.settings.crosshair_preset() == "pinprick", "the pad picked the Pinprick preset")
+		check(JSON.stringify(store.settings.to_dict()) != before, "a preset changed the crosshair")
+		var count := _cross_rows(cross).size()
+		for i in count:
+			var rows := _cross_rows(cross)
+			if not check(rows.size() == count, "the Crosshair page still has its %d rows" % count):
+				break
+			var c: Control = rows[i]
+			before = JSON.stringify(store.settings.to_dict())
+			await walk_to(c)
+			if c is CheckButton:
+				await press(JOY_BUTTON_A)
+			else:
+				await press(JOY_BUTTON_DPAD_RIGHT)
+				if JSON.stringify(store.settings.to_dict()) == before:
+					await press(JOY_BUTTON_DPAD_LEFT)
+					await press(JOY_BUTTON_DPAD_LEFT)
+			check(JSON.stringify(store.settings.to_dict()) != before,
+				"the pad changed the crosshair's %s" % String(c.accessibility_name))
+		await press(JOY_BUTTON_B)
+		await _frames(6)
+		check(top() == page, "back on the Tinkerer from the Crosshair page")
+
+	func _cross_rows(page: CrosshairPage) -> Array[Control]:
+		var out: Array[Control] = []
+		for child in page.body.get_children():
+			var t := UiKit.focus_target(child as Control) if child is Control else null
+			if t != null and not String(t.name).begins_with("Preset"):
 				out.append(t)
 		return out
 

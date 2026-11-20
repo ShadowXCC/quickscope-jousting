@@ -136,6 +136,14 @@ func _report_horse(mount: Mount) -> void:
 		_problems += 1
 
 
+## The arm segments [method Hitboxes.arms_for] gives [param rider] as it stands (M29), seat-local.
+func _arms_of(rider: Rider) -> Array:
+	var tick := NetworkTime.tick
+	var blend := rider.rifle.scope_blend(rider.scope_time) if rider.rifle != null else 0.0
+	var eye := rider.rifle_tuning.sight_offset if rider.rifle_tuning != null else Vector3.ZERO
+	return Hitboxes.arms_for(rider.aim_yaw, rider.aim_pitch, blend, eye, rider.holds_rifle_at(tick))
+
+
 ## The rider, against the head, the torso, the arms, and - for its legs - the
 ## horse's body capsule, which is what covers them.
 func _report_rider(rider: Rider) -> void:
@@ -144,14 +152,17 @@ func _report_rider(rider: Rider) -> void:
 		print("ART FAIL no rider was drawn")
 		_problems += 1
 		return
+	# The arms where the figure holds them (M29): the rifle carrier's follow its rifle, so the
+	# volumes they are measured against are the ones the rewind resolves this pose against.
+	var arms := _arms_of(rider)
 	var volumes: Array[Volume] = [
 		Volume.of("head", Hitboxes.HEAD_CENTRE, Hitboxes.HEAD_CENTRE, Hitboxes.HEAD_RADIUS),
 		Volume.of("torso", Hitboxes.TORSO_A, Hitboxes.TORSO_B, Hitboxes.TORSO_RADIUS),
-		Volume.of("arm+", Hitboxes.ARMS[0][0], Hitboxes.ARMS[0][1], Hitboxes.ARM_RADIUS),
-		Volume.of("arm-", Hitboxes.ARMS[1][0], Hitboxes.ARMS[1][1], Hitboxes.ARM_RADIUS),
 		Volume.of("horse", Hitboxes.HORSE_BODY_A, Hitboxes.HORSE_BODY_B,
 			Hitboxes.HORSE_BODY_RADIUS),
 	]
+	for segment: Array in arms:
+		volumes.append(Volume.of("arm", segment[0], segment[1], Hitboxes.ARM_RADIUS))
 	var points := _points_of(art, rider)
 	var measured := _measure(points, volumes, -INF)
 	print("ART rider_verts=%d rider_lo=(%.2f,%.2f,%.2f) rider_hi=(%.2f,%.2f,%.2f)" % [
@@ -183,7 +194,7 @@ func _report_rider(rider: Rider) -> void:
 	for index in 2:
 		var suffix := art.plus_x() if index == 0 else ("L" if art.plus_x() == "R" else "R")
 		var palm := art.joint("Palm.%s" % suffix)
-		var want: Vector3 = Hitboxes.ARMS[index][1]
+		var want: Vector3 = (arms[index * 2 + 1] as Array)[1]
 		print("ART hand%d=(%.3f,%.3f,%.3f) want=(%.3f,%.3f,%.3f) off_cm=%.1f" % [
 			index, palm.x, palm.y, palm.z, want.x, want.y, want.z,
 			palm.distance_to(want) * 100.0])

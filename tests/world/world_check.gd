@@ -248,13 +248,24 @@ func _poses(mount: Mount, rig: CameraRig, rifle: RifleTuning) -> Array:
 			var seat := mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
 			var pivot := seat.global_position + Vector3(0.0, rig.look_height, 0.0)
 			riders["%s_%s" % [lane, spot[0]]] = mount.global_position
+			# The chase camera (the spectator's toggle from M29, and the riding view
+			# until then), as it was.
 			for aim_deg: float in [0.0, 90.0, -90.0, 170.0]:
 				for pitch_deg: float in [0.0, 25.0]:
 					var yaw := mount.heading + deg_to_rad(aim_deg)
 					var pitch := deg_to_rad(pitch_deg)
 					var at := rig.orbit_at(pivot, yaw, pitch)
-					out.append(["rider_%s_%s_aim%d_up%d" % [RailsPath.lane_name(lane), spot[0], aim_deg,
+					out.append(["chase_%s_%s_aim%d_up%d" % [RailsPath.lane_name(lane), spot[0], aim_deg,
 						pitch_deg], at, Transform3D(Basis.IDENTITY, at).looking_at(pivot, Vector3.UP).basis, 75.0])
+			# The rider's eye (M29), at the hip field of view, through the whole of
+			# the ±85 degrees of pitch it can look.
+			var eye := mount.global_transform * seat.sight_offset_at(0)
+			for aim_deg: float in [0.0, 90.0, -90.0, 170.0]:
+				for pitch_deg: float in [-85.0, -30.0, 0.0, 25.0, 85.0]:
+					var basis := Basis.from_euler(Vector3(deg_to_rad(pitch_deg),
+						mount.heading + deg_to_rad(aim_deg), 0.0))
+					out.append(["rider_%s_%s_aim%d_up%d" % [RailsPath.lane_name(lane), spot[0], aim_deg,
+						pitch_deg], eye, basis, rifle.fov_for(0.0)])
 			if spot[0] == "start":
 				var sight := mount.global_transform * seat.sight_offset_at(0)
 				for aim_deg: float in [0.0, 90.0, -90.0]:

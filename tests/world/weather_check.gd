@@ -437,7 +437,8 @@ func _shot(arena: ArenaBuilder, pick: WorldPick, camera: Camera3D, far: Mount, a
 	for view: Array in [["scope", 14.0, 1.0], ["hip", 75.0, 0.0]]:
 		_scoped = view[2]
 		camera.fov = view[1]
-		camera.global_position = a_at + Vector3(0.0, 2.6, 0.0)
+		# The rider's eye (M29), scoped and at the hip.
+		camera.global_position = a_at + Vector3(0.0, RifleTuning.new().sight_offset.y, 0.0)
 		camera.look_at(b_at + Vector3.UP * 2.0, Vector3.UP)
 		await get_tree().process_frame
 		arena.weather().hold(true)

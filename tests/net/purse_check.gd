@@ -65,6 +65,11 @@ var _round := 1
 
 
 func _ready() -> void:
+	# [b]Never the player's own files (M29)[/b]: this skips Boot, which is what reads --stats-path and
+	# --settings-path, so until M29 every match it rode was counted in the real practice record. Its
+	# own files under user://tests/ instead.
+	NetClock.requested_stats_path = "user://tests/purse-progression.json"
+	NetClock.requested_settings_path = "user://tests/purse-settings.json"
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--timeout="):
 			_timeout_sec = int(arg.split("=", true, 1)[1])

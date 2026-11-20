@@ -494,15 +494,28 @@ static func consider_mount(best: Hit, origin: Vector3, dir: Vector3, pose: Trans
 ##
 ## [param arms] are the segments [method arms_for] gives, seat-local; empty for
 ## the rest pose, which is what a dummy and a second hold.
+##
+## [b]An arm only catches a round that would otherwise miss the body (decided at
+## Start M29).[/b] Once the arms followed the rifle they hung in front of the
+## chest, and shouldered, the support hand stood in front of the face: measured
+## from straight ahead they covered 51% of the reachable chest at the hip, and 40%
+## of the head and 50% of the chest scoped, where v0.28's arms out to the sides
+## covered 0% and 9%. A round on an arm is only a graze, so that was most of the
+## game's wounds and kills turned into grazes. So a ray through this rider's head
+## or torso is resolved against them and never against its arms; the arms take
+## what passes beside the body, where they are drawn.
 static func consider_seat(best: Hit, origin: Vector3, dir: Vector3, pose: Transform3D,
 		lane: int, seat: int, seat_offset: Vector3 = Vector3.ZERO, dummy: int = -1,
 		arms: Array = []) -> void:
-	consider(best, RayMath.ray_sphere(origin, dir, pose * (seat_offset + HEAD_CENTRE), HEAD_RADIUS),
-		ZONE_HEAD, lane, seat, dummy)
+	var head := RayMath.ray_sphere(origin, dir, pose * (seat_offset + HEAD_CENTRE), HEAD_RADIUS)
+	consider(best, head, ZONE_HEAD, lane, seat, dummy)
 
-	consider(best, RayMath.ray_capsule(origin, dir, pose * (seat_offset + TORSO_A),
-		pose * (seat_offset + TORSO_B), TORSO_RADIUS), ZONE_TORSO, lane, seat, dummy)
+	var torso := RayMath.ray_capsule(origin, dir, pose * (seat_offset + TORSO_A),
+		pose * (seat_offset + TORSO_B), TORSO_RADIUS)
+	consider(best, torso, ZONE_TORSO, lane, seat, dummy)
 
+	if RayMath.is_hit(head) or RayMath.is_hit(torso):
+		return
 	if arms.is_empty():
 		arms = arms_for(0.0, 0.0, 0.0, Vector3.ZERO, false)
 	for arm: Array in arms:

@@ -268,8 +268,9 @@ class Driver extends MenuCheck.Driver:
 		await press(JOY_BUTTON_B)
 		await await_main()
 		var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(MenuPages.settings.path))
-		check(disk is Dictionary and int(disk.get("version", 0)) == 3 and (disk.bindings as Dictionary).has("ride_sprint"),
-			"the bindings are in settings.json, version 3")
+		check(disk is Dictionary and int(disk.get("version", 0)) == LocalSettingsStore.VERSION \
+				and (disk.bindings as Dictionary).has("ride_sprint"),
+			"the bindings are in settings.json, version %d" % LocalSettingsStore.VERSION)
 
 	## Hold `event` for a moment in the arena and read the seat 1 rider's throttle.
 	func throttle_with(arena: TournamentGrounds, press_event: InputEvent, release_event: InputEvent) -> float:

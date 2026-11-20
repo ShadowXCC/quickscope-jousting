@@ -274,9 +274,15 @@ func _process(delta: float) -> void:
 		_orbit += delta
 		var replay := view.replay_rig()
 		var camera := replay.camera() if replay != null else null
-		if camera != null and _orbit < ORBIT_SEC:
+		# Inside the lead-in (M29): the bullet cam takes the window at the trigger.
+		var span := minf(ORBIT_SEC, maxf(0.5, _killcam.lead_in_seconds()))
+		if camera != null and _orbit < span:
+			# Outside the shooter now, so the whole of it is drawn and no hands are (M29): the rig
+			# set an eye's mask on this camera a moment ago.
+			camera.cull_mask = (CameraRig.ALL_LAYERS & ~Weather.VIEW_LAYERS & ~Viewmodel.LAYERS) \
+				| view.weather_bit()
 			var pivot := _orbit_ghost.global_position + Vector3.UP * 1.6
-			var turn := Basis(Vector3.UP, TAU * _orbit / ORBIT_SEC)
+			var turn := Basis(Vector3.UP, TAU * _orbit / span)
 			var offset := camera.global_position - pivot
 			camera.global_position = pivot + turn * Vector3(offset.x, 0.0, offset.z).normalized() * 4.5 \
 				+ Vector3.UP * 0.6

@@ -1652,10 +1652,12 @@ func _crown() -> void:
 		var p1 := base + side - out
 		var p2 := base + side + out
 		var p3 := base - side + out
-		art.tri(p3, tip, p2, PAINT)
-		art.tri(p2, tip, p1, PAINT)
-		art.tri(p1, tip, p0, PAINT)
-		art.tri(p0, tip, p3, PAINT)
+		# Wound outward (v0.29.0): until then all eight were wound in, so from outside the crown
+		# culled them and drew a band with no points. tools/facing_report.gd found it.
+		art.tri(p2, tip, p3, PAINT)
+		art.tri(p1, tip, p2, PAINT)
+		art.tri(p0, tip, p1, PAINT)
+		art.tri(p3, tip, p0, PAINT)
 		# A ball at the top of each tall point.
 		if i % 2 == 0:
 			art.box(tip + Vector3(0.0, 0.008, 0.0), Vector3(0.009, 0.009, 0.009), PAINT)

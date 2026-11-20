@@ -88,6 +88,8 @@ var _pending := {}
 var _waiting := -1.0
 ## When the killing shot was heard of, for fitting the replay into the hold.
 var _heard_msec := 0
+## The lead-in this replay was given, seconds.
+var _lead_s := 2.0
 
 
 func _ready() -> void:
@@ -111,6 +113,13 @@ func setup(p_sim: MatchSim, p_recorder: ReplayRecorder, p_shots: ShotView) -> vo
 
 func is_playing() -> bool:
 	return _playing
+
+
+## Seconds of the killer's eyes before the trigger in this replay (M29): what is left of the hold
+## once the bullet cam's flight and the trail are counted. The attract joust's trick shot fits its
+## orbit inside it.
+func lead_in_seconds() -> float:
+	return float(_shot_tick - _from_tick) / NetworkTime.tickrate if _playing else _lead_s
 
 
 ## The tick the replay is showing. Read by the arena, which has to stage the
@@ -232,7 +241,8 @@ func _play(shot: Dictionary) -> void:
 	# Shortened to what was actually recorded rather than opened on a frozen
 	# frame: a peer that joined moments ago has a buffer with only a second in
 	# it, and a short killcam is better than a still one.
-	var want_from := _shot_tick - roundi(_lead_in_for() * NetworkTime.tickrate)
+	_lead_s = _lead_in_for()
+	var want_from := _shot_tick - roundi(_lead_s * NetworkTime.tickrate)
 	_from_tick = maxi(want_from, recorder.earliest_tick())
 	_to_tick = _shot_tick + roundi(trail * NetworkTime.tickrate)
 	if _from_tick >= _shot_tick:

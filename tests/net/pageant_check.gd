@@ -86,6 +86,11 @@ var _problems := 0
 
 
 func _ready() -> void:
+	# [b]Never the player's own files (M29)[/b]: this skips Boot, which is what reads --stats-path and
+	# --settings-path, so until M29 every match it rode was counted in the real practice record. Its
+	# own files under user://tests/ instead.
+	NetClock.requested_stats_path = "user://tests/pageant-progression.json"
+	NetClock.requested_settings_path = "user://tests/pageant-settings.json"
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--timeout="):
 			_timeout_sec = int(arg.split("=", true, 1)[1])
@@ -169,7 +174,13 @@ func _drive(rider: Rider, tick: int) -> void:
 	rider.input.strafe = 0.0
 	rider.input.lean = 0.0
 	var target := _sim.rider_for_lane(RailsPath.opposing_lane(rider.lane))
-	if target != null:
+	# [b]Eyes front when nobody is shooting (M29).[/b] The ear is the eye from M29, so a rider
+	# tracking its opponent hears it dead ahead all the way past - correctly - and the crossing
+	# arm, which exists to hear the other horse swing across the field, would hear nothing move.
+	if _fire_within <= 0.0:
+		rider.input.aim_yaw = 0.0
+		rider.input.aim_pitch = 0.0
+	elif target != null:
 		var aim := _assist.aim_from(rider.mount.heading,
 			_led(rider) * rider.sight_offset_at(tick), _led(target) * HEAD_POINT)
 		rider.input.aim_yaw = aim.x

@@ -51,16 +51,20 @@ func _ready() -> void:
 	axis = axis.normalized()
 	var high := AttractRig.framing(AttractRig.Shot.HIGH, a_at, b_at, axis)
 	var track := AttractRig.framing(AttractRig.Shot.TRACKSIDE, a_at, b_at, axis)
-	var eye := a_at + Vector3(1.1, 5.2, 0.0) - axis * 7.0
+	# The rider's eye (M29): the riding view is first person, at the helm's 2.85 m. The old orbit,
+	# behind and above, is the chase camera now.
+	var eye := a_at + Vector3.UP * RifleTuning.new().sight_offset.y + axis * 0.02
+	var chase := a_at + Vector3(1.1, 5.2, 0.0) - axis * 7.0
 	var views := [
 		["rider", eye, a_at + axis * 60.0 + Vector3.UP * 2.0, 75.0],
 		["rider-aside", eye, eye + axis.cross(Vector3.UP) * 100.0 + Vector3.UP * 3.0, 75.0],
 		["rider-behind", eye, eye - axis * 100.0 + Vector3.UP * 1.0, 75.0],
-		["scope-500m", a_at + Vector3(0.0, 2.6, 0.0), b_at + Vector3.UP * 2.0, 14.0],
+		["scope-500m", eye, b_at + Vector3.UP * 2.0, 14.0],
 		["menu-high", high[0], high[1], 75.0],
 		["menu-trackside", track[0], track[1], 75.0],
 		["menu-still", AttractJoust.STILL_AT, AttractJoust.STILL_LOOK, AttractJoust.STILL_FOV],
-		["hero", eye, Vector3.ZERO, 50.0],
+		["chase", chase, a_at + axis * 60.0 + Vector3.UP * 2.0, 75.0],
+		["hero", chase, Vector3.ZERO, 50.0],
 	]
 	var sheets := {}
 	var index := 0

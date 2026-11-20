@@ -389,7 +389,10 @@ func _refresh_glass() -> void:
 		elif _rider.glass_up_at(tick):
 			parts.append("GLASS UP")
 		if _rider.shield_intact_at(tick):
-			parts.append("PLATE" if not _rider.glass_up_at(tick) else "PLATE HELD")
+			# From M29 the plate moves on the riding keys, so the line names them.
+			parts.append("PLATE HELD" if _rider.glass_up_at(tick) else "PLATE %s/%s %s/%s" % [
+				key_name(&"ride_sprint", pad), key_name(&"ride_brake", pad),
+				key_name(&"ride_left", pad), key_name(&"ride_right", pad)])
 		else:
 			parts.append("PLATE GONE")
 	_glass_label.text = "  ·  ".join(parts)

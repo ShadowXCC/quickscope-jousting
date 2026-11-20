@@ -151,7 +151,7 @@ Throttle is the mind-game layer: brake to stabilise your sway and line up a long
 
 **The bolt is worked unscoped (v0.12.1).** A shot leaves a spent chamber: the cycle does not begin until the player lets the scope down, and the scope cannot come back up until the bolt is home. Firing does not drop the scope for you, and no separate reload input exists — coming off the glass is the reload. So a missed shot costs a scope-out, 900 ms unscoped with no magnification, and a fresh scope-in, where before the bolt cycled under a scope that never had to come down and there was no reason ever to leave it. A held scope button brings the sight back up the tick the block lifts, on a fresh snap window; the unscoped cycle is paid in full either way, and the scope has never been a press anywhere in this codebase.
 
-**From M29 (planned at v0.28.1) the rifle is aimed in first person** with a centred crosshair, and every shot, hip or scoped, leaves from the eye in the helm rather than a sight at chest height; aim pitch widens to ±85°. None of the numbers above change. See [First person](#first-person-m29).
+**From M29 (built at v0.29.0) the rifle is aimed in first person** with a centred crosshair, and every shot, hip or scoped, leaves from the eye in the helm rather than a sight at chest height; aim pitch widens to ±85°. None of the numbers above change. See [First person](#first-person-m29).
 
 The accuracy curve is the whole game: wide cone at the hip, a perfect-accuracy spike as the scope settles, then sway-governed precision if you hold it. Magnetism is applied **client-side** on the local player's own view (aim direction is player input and is sent to the host as such) — this is required for the mechanic to feel right on a controller and is how the reference games did it.
 
@@ -185,7 +185,7 @@ on each other. Everything M1 to M4 measured about the geometry is untouched.
 | "The gap" | Between **each team's foremost rider** — with one horse a team that is one body, so the ladder reads exactly as it did |
 | Who drives | **The primary.** Throttle, weave and lean stay the rifle carrier's, as in 1v1 |
 | The second's body | **Real cover.** Another volume in the ray order: the second crouches in front, so the primary's chest is screened and its **head, plus a hand's breadth of shoulder**, is what is left. The crouch is forced by the geometry — see below |
-| The primary's sight | **Raised to 2.70 m — the rifle comes up, not the rider**, so the view and the shot line clear the second without lifting the primary out of its own cover. **Retired at M29 (planned at v0.28.1):** every sight is the eye, about 2.84 m, which clears the second by 0.31 m whatever the formation |
+| The primary's sight | **Raised to 2.70 m — the rifle comes up, not the rider**, so the view and the shot line clear the second without lifting the primary out of its own cover. **Retired at M29 (v0.29.0):** every sight is the eye, at 2.85 m, which clears the second by 0.32 m whatever the formation |
 | The handoff | The corpse falls and **the survivor slides back into the saddle**, which is the already-tuned 1v1 silhouette. Built in full at v0.18.2: every dead rider leaves the horse before the reseat, and the survivor sits up as a primary |
 | The shield | **One plate, one job per shot.** Its pose follows the second's aim through ±60°, and it covers the primary's head *or* the second's chest, never both. A plate screening the head stands in front of the primary's sight, so a scoped camera leaves out its own team's plate (v0.18.3) |
 | Passing a round | **Dropped: one shared pool.** Sharing a horse means sharing the ammunition, so the pair have one chamber count and the hand-off is not a mechanic |
@@ -194,7 +194,7 @@ on each other. Everything M1 to M4 measured about the geometry is untouched.
 
 The second's kit, as built:
 - **Spyglass** — held up, it ranges whatever it is pointed at and puts a range and lead readout on its primary's HUD. Also the answer to unscoped spotting at 400 m+. Raising it is the second's own `scope` input, so it rolls back exactly as the rifle's scope-in does.
-- **Shield** — a movable plate, ~1.2 × 1.0 m, carried through a ±60° arc by the second's aim and held flat to what is coming. **From M29 (planned at v0.28.1) it is steered on the second's riding keys instead**, so a second in first person can watch the enemy while it covers, and it gains a vision slit and a tinted window. Blocks exactly one shot, then is ripped away. One per round, restored at round start. It freezes where it was while the glass is up, which is the trade the role turns on. At the stated size it never leaves the centre line, so what the second chooses is whether it is up and which round it spends — see below.
+- **Shield** — a movable plate, ~1.2 × 1.0 m, carried through a ±60° arc by the second's aim and held flat to what is coming. **From M29 (v0.29.0) it is steered on the second's riding keys instead** - throttle raises and lowers it, strafe carries it across -, so a second in first person can watch the enemy while it covers, and it gains a vision slit and a tinted window. Blocks exactly one shot, then is ripped away. One per round, restored at round start. It freezes where it was while the glass is up, which is the trade the role turns on. At the stated size it never leaves the centre line, so what the second chooses is whether it is up and which round it spends — see below.
 - **Its body** — the screen, and the reason the role has a geometry rather than a loadout. See below.
 - **Inherit the rifle** — on the primary's death the survivor reseats into the saddle and takes the rifle, and the team collapses into the already-tuned 1v1 ruleset. No new systems for the endgame state.
 
@@ -2716,6 +2716,28 @@ What the code did at v0.28.0, read before any question was asked:
 | Settings | **A crosshair editor, CS-matched mouse sensitivity, scoped sensitivity, and viewmodel bob and field of view**, plus the couch split |
 | Bots | **Unchanged: they never fire from the hip** |
 
+**Settled at Start M29 (v0.29.0, 2026-11-20).** Seven questions in two rounds, on what the plan left to Start M29 or did not show the cost of:
+
+| Area | Decision |
+|---|---|
+| The crosshair's colour | **CS green** by default (offered: white, today's cream, CS green, yellow), with a dark outline so it reads on sky and on sand |
+| Viewmodel field of view | **50-90°, default 68** (vertical degrees, as the hip's are: about 95° across a 16:10 screen) |
+| The chase toggle | **V on a keyboard, Y on a pad**: a new action, `view_toggle`, on the Reins as "Chase camera" |
+| A new install's mouse aim | **0.55, today's feel** - about 94 cm a full turn at 800 DPI. Asked with the number beside CS2's default of 1.25 (about 42 cm), because the plan's "12 becomes 0.55" is slow on Counter-Strike's scale; a saved file still divides by 22 |
+| Other riders' torsos | **Half the aim, up to 60°** ([constant Hitboxes.TWIST_SHARE], `TWIST_MAX`) |
+| The crosshair presets | **Medieval names:** Herald (the dynamic cross, the default), Pinprick (a dot), Lancer (a static cross and dot), Banner (a large, thick cross) |
+| Reduced flashing and shake | **Also takes the lean's roll off**, as well as turning the fall into a fade |
+
+**Fitted by render at Start M29**, where the plan said the pictures would decide:
+- **The eye** is (0.04, 2.85, −0.02) seat-local: behind the helm's band of shades (2.85-2.88 m), 1.3 cm off the head's centre, 4 cm to the rifle side. The plan's "about 2.84" became 2.85 to sit on the band. A second's is 2.35 m.
+- **The world rifle's hip**: its scope's centre at (0.12, 2.15, −0.15), carried round the body by the aim's yaw so a rider aiming behind holds it there and not through its chest; shouldered on an eased curve to the eye by a blend of 0.625 ([method Hitboxes.carry], `shoulder_for`).
+- **The arms**: shoulders at (±0.26, 2.42, 0.06) turned with the torso, 0.36 m to the elbow and 0.38 m to the hand, the hands on the pistol grip and the fore-end, the elbows bent down and out. In the rewind each arm is **two capsules**, upper arm and forearm, radius 0.12, in the old order; a rider without the rifle keeps the old rest pose, each arm cut at its middle, which is the same volume.
+- **The slit is cut through the window**, not beside it: the window spans the plate's top band, 0.96 × 0.21 m, tinted (0.32 opaque by day, 0.10 at night, on the sun's energy), and the slit is a 0.60 × 0.07 m opening in its middle - so the second looks through the slit wherever the plate stands on its arc, and the primary through either.
+- **The viewmodel is not a second camera.** It is drawn through the view's own camera, shrunk toward the eye by 0.15 (a perspective projection cannot see that) and squashed across the view by tan(fov/2) / tan(viewmodel/2), which is exactly what drawing it at its own field of view would do. So it sits inside the nearest quarter-metre, in front of anything but the helm the eye is inside, and costs a view its meshes and nothing more. At the hip the scope's centre is at (0.21, −0.22, −0.30) in the eye's frame, toed out 0.03 rad and canted 0.10; the arms are drawn at 0.55 of the volumes' girth, from shoulders closer in than the body's. It is hidden once co-axial (a blend of 0.625), because the receiver below the open scope tube would otherwise cross the glass.
+- **The bullet cam**: the whole range in 0.24 s, then the last 5 m over 0.36 s, the replay held at the fire tick through the flight and run at 0.3× through the hit, back to full over 0.5 s. To fit M3's 3 s hold the lead-in is cut to what is left (0.6-2.0 s) and the trail is 0.6 s, which covers the victim's slump, topple and landing at a 0.5 s reseat. For a player who died here the replay waits 0.5 s while the view rides the falling helm.
+- **The glass in a stacked half** is 0.62 of the half's height, against 0.42 alone.
+- **The mouse** is read as `screen_relative`. The project has no stretch mode, so it equals `relative`, and the ÷22 migration keeps a player's turn per inch exactly. Whether the OS accelerates captured motion was not measured: that needs a hand on a mouse, and it stays a risk below.
+
 **One thing was not asked, because the brief decides it: the view leads the tick.** CS and CoD turn the view the frame the mouse moves and fire where the crosshair is drawn. So M29 does both (below). Asking would have been asking whether the brief meant it.
 
 **The view (`CameraRig`).**
@@ -2727,7 +2749,7 @@ What the code did at v0.28.0, read before any question was asked:
 - **No visor frame.**
 
 **The eye is the sight (sim).**
-- **`RifleTuning.sight_offset` moves to the eye:** from (0.22, 2.12, −0.42) to about (0.04, 2.84, −0.02) seat-local, inside the head sphere. It is fitted by render at Start M29, the way M11 fitted the banner.
+- **`RifleTuning.sight_offset` moves to the eye:** from (0.22, 2.12, −0.42) to (0.04, 2.85, −0.02) seat-local, inside the head sphere, fitted by render at Start M29 (above), the way M11 fitted the banner.
 - **What that moves:** 1v1 shots leave 0.72 m higher, 0.18 m further in and 0.40 m further back. A 2v2 primary's leave 0.14 m higher.
 - **`sight_offset_raised` and `Mount.sight_is_raised_at` retire.** The eye clears the crouched second's 2.53 m top by 0.31 m, so the formation no longer moves the origin. The M5 note that the raised sight is a function of the formation becomes history.
 - **A second looks from its own eye**, about 2.34 m: the same point through its seat offset. Its glass looks from there; `Spyglass` already ranges from the head.
@@ -2772,7 +2794,7 @@ What the code did at v0.28.0, read before any question was asked:
 
 **Other riders.**
 - **At v0.28.0** the torso is one rigid mesh, with arms laid along the fixed `Hitboxes.ARMS`. Only the helm turns, and the rifle is drawn at the sight turning through ±170° while the arms stay put.
-- **From M29 the world rifle sits at the hip and is shouldered with the scope blend**, its scope at the eye. The arms (upper arm and forearm each) follow its grips, and the torso twists with the aim yaw, by a share settled at Start M29.
+- **From M29 the world rifle sits at the hip and is shouldered with the scope blend**, its scope at the eye. The arms (upper arm and forearm each) follow its grips, and the torso twists with the aim yaw, by half up to 60° (settled at Start M29).
 - **Arm hitboxes follow.** A function of aim yaw, aim pitch and scope blend replaces the constant `ARMS`; the radius stays 0.12 and the ray order is unchanged. `HitboxHistory.SeatSample` already keeps `aim_yaw`, `aim_pitch` and `scope_time`, so the rewind needs no new field. The drawn arms are built from the same function, as the plate's extent is `SHIELD_HALF`. An arm is a graze, so a graze is what is at stake.
 
 **The turnaround.**
@@ -2791,7 +2813,7 @@ What the code did at v0.28.0, read before any question was asked:
 - **The plate's art (new):** a steel frame, a vision slit and a lightly tinted window.
   - **Held level**, the plate spans 1.45 to 2.45 m about 0.9 m in front of the second, whose eye (2.34 m) is 0.11 m below its top edge.
   - **Raised fully**, it spans 1.93 to 2.93 m about 1.3 m in front of the primary, whose eye (2.84 m) is 0.09 m below its top edge.
-  - **So both look through the same top band.** Whether the slit is cut through the window or beside it is fitted by render at Start M29.
+  - **So both look through the same top band.** The slit is cut through the window (fitted by render at Start M29, above).
   - **The window's opacity follows the light**, clearer at dusk and dawn and clearest at night.
   - **Seen by everyone, and drawing only.** The plate's volume is still `SHIELD_HALF`, so a round through the slit or the window spends the plate.
 
@@ -2813,7 +2835,7 @@ What the code did at v0.28.0, read before any question was asked:
   - DPI, default 800, used only for a cm/360 readout.
   - Scoped sensitivity: a multiplier on the zoom-scaled aim, 0.2 to 2.0, default 1.0. It is `scoped_aim_multiplier`, hidden until now.
   - The crosshair: a sub-page ([UI_FLOW.md](UI_FLOW.md) §4.6).
-- **Display:** viewmodel bob on/off (on) and viewmodel field of view, its range settled at Start M29; and the couch split.
+- **Display:** viewmodel bob on/off (on) and viewmodel field of view, 50-90° and 68 by default (settled at Start M29); and the couch split.
 - **`fov_scoped` stays locked**, because the zoom is the mechanic.
 
 **What stays:** the 6° hip cone and the accuracy curve; the scope's timings and the bolt worked unscoped; ammunition; aim relative to the heading; ±170° of yaw; magnetism's numbers; the bots, who never fire from the hip; the cinematics; the herald's NO-SCOPE.
@@ -3876,8 +3898,8 @@ M10's Steam transport was skipped rather than dropped: nothing in M11 depends on
 | Open access to paid servers (planned at v0.22.2) | Hard caps on servers at once and on a server's lifetime, rate limits, an admin ban list, and budget alerts |
 | ENet carries no encryption (planned at v0.22.2) | Join tickets are single-use, short-lived and bound to one match and one account; no secret travels in game traffic |
 | Docker beside the timing-sensitive net checks (planned at v0.22.2) | Containers are load like any other; run the multi-process checks with nothing else busy, as they already need |
-| Mouse input that is not raw (planned at v0.28.1) | CS-matched sensitivity means one count is 0.022° times the number and nothing else. Godot's `relative` motion is scaled by the content scale, so M29 reads `screen_relative`; whether the OS adds acceleration in captured mode on X11, Wayland and Windows is checked at Start M29, not assumed |
-| A view that leads a 60 Hz rollback (planned at v0.28.1) | The view and the shot use the aim drawn; everything other people see uses the sim's, two ticks later. The fire RPC already carries aim and the host only clamps it, so the shot is unchanged in kind; `fp_check` section 2 and the `shot_check` A/B are what show it |
-| The HUD and the glass in a 1280x400 half (planned at v0.28.1) | Top and bottom keeps a rider's pixels but halves the glass circle and the HUD's height. The pictures decide whether the glass grows when stacked; side by side stays a setting |
+| Mouse input that is not raw (planned at v0.28.1; open at M29) | CS-matched sensitivity means one count is 0.022° times the number and nothing else. M29 reads `screen_relative` (the project has no stretch mode, so it equals `relative` and the ÷22 migration is exact). **Whether the OS accelerates captured motion on X11, Wayland and Windows was not measured at Start M29**: it needs a hand on a mouse and a ruler, and a session has neither. The developer machine runs Wayland. Until somebody measures a fixed swipe at two speeds, CS-matched is a claim about the arithmetic only |
+| A view that leads a 60 Hz rollback (planned at v0.28.1; measured at M29) | The view and the shot use the aim drawn; everything other people see uses the sim's, two ticks later. The fire RPC already carries aim and the host only clamps it, so the shot is unchanged in kind. `shot_check DRAWN=1` holds the simulated aim a degree off the chest and fires along the drawn one: every shot found a rider (18 of 18 resolved on the host, 17 of 17 on the client) with nothing diverged, which a host resolving the simulated aim could not do |
+| The HUD and the glass in a 1280x400 half (planned at v0.28.1) | Top and bottom keeps a rider's pixels but halves the glass circle and the HUD's height. From M29 the glass grows to 0.62 of a stacked half's height (0.42 alone); side by side stays a setting |
 | Motion in first person (planned at v0.28.1) | The wheel turns the whole view through 180° in 1.2 s. It is eased; the eye never bobs; the lean's roll is a few degrees; the fall is a fade with reduced shake |
 | The viewmodel on a Deck (planned at v0.28.1) | Another pass and more draw calls in every view. `perf_check` measures it at one view and two at M29; the Deck number waits for `deck_check`, run when asked |

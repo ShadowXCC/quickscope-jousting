@@ -94,6 +94,11 @@ var _done := false
 
 
 func _ready() -> void:
+	# [b]Never the player's own files (M29)[/b]: this skips Boot, which is what reads --stats-path and
+	# --settings-path, so until M29 every match it rode was counted in the real practice record. Its
+	# own files under user://tests/ instead.
+	NetClock.requested_stats_path = "user://tests/screenshot-progression.json"
+	NetClock.requested_settings_path = "user://tests/screenshot-settings.json"
 	_parse_args()
 	DirAccess.make_dir_recursive_absolute(_out)
 	_deadline_msec = Time.get_ticks_msec() + _timeout_sec * 1000
@@ -338,8 +343,9 @@ func _on_before_tick_loop() -> void:
 		# full zoom is honest for no shot anybody takes. Nothing had ever looked
 		# at this moment: it is how a rotation blend that left the camera 7.9
 		# degrees off the shot line here survived eleven milestones, and why
-		# v0.11.2 added CameraRig.basis_lead. Captured before scoped-live, which
-		# is the settled picture and was never the one at risk.
+		# v0.11.2 added CameraRig.basis_lead - retired at M29, when the view
+		# became the eye at every blend. Captured before scoped-live, which is the
+		# settled picture and was never the one at risk.
 		if _rider.scope_time > RIFLE.snap_start_seconds():
 			_capture_once("scoped-window")
 		# The live scoped view, for comparison with the killcam's: both are the

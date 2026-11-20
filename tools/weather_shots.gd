@@ -55,14 +55,18 @@ func _ready() -> void:
 	axis.y = 0.0
 	axis = axis.normalized()
 	var high := AttractRig.framing(AttractRig.Shot.HIGH, a_at, b_at, axis)
-	var eye := a_at + Vector3(1.1, 5.2, 0.0) - axis * 7.0
+	# The rider's eye (M29): the riding view is first person, at the helm's 2.85 m. The old orbit,
+	# behind and above, is the chase camera now.
+	var eye := a_at + Vector3.UP * RifleTuning.new().sight_offset.y + axis * 0.02
+	var chase := a_at + Vector3(1.1, 5.2, 0.0) - axis * 7.0
 	# The first torch down one rail, from close by and from along the rail (M18).
 	var torch: Vector3 = DressingSpec.torches(LAYOUT.lane_length * 0.5, LAYOUT.lane_width)[1]
 	var inward := -signf(torch.x)
 	var views := [
 		["rider", eye, a_at + axis * 60.0 + Vector3.UP * 2.0, 75.0, 0.0],
 		["rider-aside", eye, eye + axis.cross(Vector3.UP) * 100.0 + Vector3.UP * 3.0, 75.0, 0.0],
-		["scope-500m", a_at + Vector3(0.0, 2.6, 0.0), b_at + Vector3.UP * 2.0, 14.0, 1.0],
+		["chase", chase, a_at + axis * 60.0 + Vector3.UP * 2.0, 75.0, 0.0],
+		["scope-500m", eye, b_at + Vector3.UP * 2.0, 14.0, 1.0],
 		["close", a_at + Vector3(-3.0, 2.4, 0.0) - axis * 5.0, a_at + Vector3(0.0, 1.6, 0.0), 60.0, 0.0],
 		["torch", torch + Vector3(inward * 6.0, 2.0, -7.0), torch + Vector3(0.0, 1.8, 0.0), 60.0, 0.0],
 		["torches", torch + Vector3(inward * 4.0, 3.2, -40.0), torch + Vector3(0.0, 1.0, 260.0), 60.0, 0.0],
