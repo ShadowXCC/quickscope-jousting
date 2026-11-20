@@ -427,6 +427,16 @@ class Driver extends Node:
 			check(qp != null and qp.row_named("Find") == null, "%s offers no FIND A JOUST without Steam" % mode)
 			await press(JOY_BUTTON_B)
 			await await_page("lists")
+		# The GRAND TOURNEY (M27), the same way: no Steam, so it says so and offers nothing to press.
+		await choose(tile("grand"))
+		await await_page("grand")
+		var gp := (get_tree().current_scene as Boot).stack().top() as GrandPage
+		var g_said := gp.find_child("Status", true, false) as Label if gp != null else null
+		check(g_said != null and g_said.text == SteamLink.off_reason,
+			"grand without Steam says \"%s\" (%s)" % [SteamLink.off_reason, g_said.text if g_said else "no page"])
+		check(gp != null and gp.row_named("Find") == null, "grand offers no FIND A TOURNEY without Steam")
+		await press(JOY_BUTTON_B)
+		await await_page("lists")
 
 		# The Lists: Same Couch.
 		await choose(tile("couch"))
