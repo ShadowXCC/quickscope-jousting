@@ -19,7 +19,7 @@ public sealed class FleetException(string code, string line) : Exception(line)
 /// </summary>
 public sealed record StartRequest(IReadOnlyList<string> Accounts, string Mode = "casual", int Team = 1,
     string Origin = "test", int Wins = 0, long WorldSeed = 0, string FillTier = "knight",
-    IReadOnlyDictionary<string, string>? FillTiers = null);
+    IReadOnlyDictionary<string, string>? FillTiers = null, Grand.GrandSpec? Grand = null);
 
 /// <summary>How a server's note was taken: an HTTP status and why.</summary>
 public sealed record NoteResult(int Status, string Why);
@@ -47,16 +47,31 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
         {
             throw new FleetException("account", "Not a SteamID.");
         }
+        var grand = req.Mode == "grand";
         IReadOnlyList<Orders.Seat> seats;
-        try
+        if (grand)
         {
-            seats = Orders.SeatsFor(req.Accounts, req.Team)
-                .Select(s => req.FillTiers is not null && req.FillTiers.TryGetValue(s.Account, out var t) ? s with { Tier = t } : s).ToList();
+            // A Grand Tourney (M27): one to eight people, each an entrant; nobody has a chair until the
+            // bracket gives them one.
+            if (req.Grand is null || req.Accounts.Count is < 1 or > 8 || req.Accounts.Distinct().Count() != req.Accounts.Count)
+            {
+                throw new FleetException("seats", "A Grand Tourney is one to eight people, each once.");
+            }
+            seats = [];
         }
-        catch (ArgumentException e)
+        else
         {
-            throw new FleetException("seats", e.Message);
+            try
+            {
+                seats = Orders.SeatsFor(req.Accounts, req.Team)
+                    .Select(s => req.FillTiers is not null && req.FillTiers.TryGetValue(s.Account, out var t) ? s with { Tier = t } : s).ToList();
+            }
+            catch (ArgumentException e)
+            {
+                throw new FleetException("seats", e.Message);
+            }
         }
+        var lifetime = grand ? _o.TourneyLifetimeSec : 0;
 
         await StartLock.WaitAsync(ct);
         try
@@ -70,6 +85,10 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
 
             var now = clock.GetUtcNow();
             var id = MatchIds.New();
+            if (!grand)
+            {
+                lifetime = caps.JoustLifetimeSec;
+            }
             var match = new Match
             {
                 Id = id,
@@ -81,19 +100,22 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
                 CreatedBy = createdBy,
                 CreatedAt = now,
                 // Its lifetime runs from when it starts; give it the join window to get there.
-                ExpiresAt = now.AddSeconds(caps.JoustLifetimeSec + _o.JoinSec),
+                ExpiresAt = now.AddSeconds(lifetime + _o.JoinSec),
                 ServerName = MatchIds.ServerName(id),
                 Wins = req.Wins,
                 TicketKey = JoinTickets.NewKey(),
                 ReportKey = JoinTickets.NewKey(),
-                Players = seats.Select(s => new MatchPlayer
-                {
-                    MatchId = id,
-                    SteamId = s.Account,
-                    Side = Orders.SideOf(s.Target),
-                    Target = s.Target,
-                    Seat = Orders.SeatName(s.Target),
-                }).ToList(),
+                Players = grand
+                    // An entrant, in the draw's order: player i.
+                    ? req.Accounts.Select((a, i) => new MatchPlayer { MatchId = id, SteamId = a, Side = 0, Target = i, Seat = "entrant" }).ToList()
+                    : seats.Select(s => new MatchPlayer
+                    {
+                        MatchId = id,
+                        SteamId = s.Account,
+                        Side = Orders.SideOf(s.Target),
+                        Target = s.Target,
+                        Seat = Orders.SeatName(s.Target),
+                    }).ToList(),
             };
             var orders = new Orders
             {
@@ -108,11 +130,15 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
                 JoinSec = _o.JoinSec,
                 ReadySec = _o.ReadySec,
                 ReturnSec = _o.ReturnSec,
-                LifetimeSec = caps.JoustLifetimeSec,
-                LingerSec = _o.LingerSec,
+                LifetimeSec = lifetime,
+                // A tourney lingers for its ceremony and spoils (M27).
+                LingerSec = grand ? _o.TourneyLingerSec : _o.LingerSec,
                 RematchUrl = req.Origin == "casual" ? $"{qsj.Value.PublicUrl.TrimEnd('/')}/v1/servers/{id}/rematch" : null,
                 Wins = req.Wins,
                 WorldSeed = req.WorldSeed,
+                Entrants = grand ? req.Accounts.Select((a, i) => new Orders.Entrant(a, i < req.Grand!.Names.Count ? req.Grand.Names[i] : "",
+                    req.Grand.Tiers.GetValueOrDefault(a, "knight"))).ToList() : null,
+                Tourney = grand ? new Orders.GrandDraw(req.Grand!.Config, req.Grand.Seed) : null,
             };
             // The row first: a server never runs without its match on record, so a sweep can never
             // mistake a new server for an orphan.
@@ -239,7 +265,9 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
                     continue;
                 }
                 var outcome = Str(p, "outcome");
-                mp.Outcome = outcome is "win" or "loss" or "left" or "no_show" or "void" ? outcome : "void";
+                mp.Outcome = outcome is "win" or "loss" or "left" or "no_show" or "void" or "placed" ? outcome : "void";
+                // A Grand Tourney's placing (M27): 1 champion, 2 runner-up, then 3, 4, 8.
+                mp.Placing = p.TryGetProperty("placing", out var pl) && pl.TryGetInt32(out var place) && place is >= 1 and <= 32 ? place : null;
                 var knight = Str(p, "knight");
                 mp.Knight = knight == "" ? null : Trim(knight, 16);
             }

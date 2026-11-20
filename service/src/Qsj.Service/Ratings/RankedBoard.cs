@@ -145,6 +145,10 @@ public sealed class RankedBoard(QsjDb db, IMemoryCache cache, TimeProvider clock
         var casual = await db.MatchPlayers.AsNoTracking().Where(p => p.SteamId == steamId)
             .Join(db.Matches.Where(m => m.Mode == "casual" && m.State == MatchState.Concluded), p => p.MatchId, m => m.Id, (p, m) => p.Outcome)
             .GroupBy(o => o).Select(g => new { g.Key, n = g.Count() }).ToListAsync(ct);
+        // The Grand Tourney's online record (M27): entries, wins and the best placing, from the verified placings.
+        var grand = await db.MatchPlayers.AsNoTracking().Where(p => p.SteamId == steamId)
+            .Join(db.Matches.Where(m => m.Mode == "grand" && m.Origin == "grand" && m.State == MatchState.Concluded), p => p.MatchId, m => m.Id,
+                (p, m) => p.Placing).ToListAsync(ct);
         return new
         {
             standing = Queue.Matchmaker.StandingJson(standing),
@@ -156,6 +160,13 @@ public sealed class RankedBoard(QsjDb db, IMemoryCache cache, TimeProvider clock
             {
                 wins = casual.Where(c => c.Key == "win").Sum(c => c.n),
                 losses = casual.Where(c => c.Key is "loss" or "left").Sum(c => c.n),
+            },
+            grand = new
+            {
+                entered = grand.Count,
+                won = grand.Count(p => p == 1),
+                second = grand.Count(p => p == 2),
+                best = grand.Where(p => p is > 0).Select(p => p!.Value).DefaultIfEmpty(0).Min(),
             },
         };
     }
@@ -188,7 +199,7 @@ public sealed class RankedBoard(QsjDb db, IMemoryCache cache, TimeProvider clock
     {
         var mine = await db.MatchPlayers.AsNoTracking().Where(p => p.SteamId == steamId)
             .Join(db.Matches.AsNoTracking().Where(m => m.State == MatchState.Concluded || m.State == MatchState.Void)
-                .Where(m => m.Origin == "casual" || m.Origin == "ranked"), p => p.MatchId, m => m.Id, (p, m) => new { p, m })
+                .Where(m => m.Origin == "casual" || m.Origin == "ranked" || m.Origin == "grand"), p => p.MatchId, m => m.Id, (p, m) => new { p, m })
             .Where(x => mode == null || x.m.Mode == mode)
             .OrderByDescending(x => x.m.CreatedAt).Take(Math.Clamp(take, 1, 50))
             .ToListAsync(ct);
@@ -209,8 +220,10 @@ public sealed class RankedBoard(QsjDb db, IMemoryCache cache, TimeProvider clock
                     at = x.m.EndedAt ?? x.m.CreatedAt,
                     outcome = x.m.State == MatchState.Void ? "void" : x.p.Outcome,
                     score = mineFirst,
-                    opponents = others.Where(o => o.MatchId == x.m.Id && o.Side != x.p.Side).Select(o => o.Persona).ToArray(),
+                    opponents = x.m.Mode == "grand" ? [] : others.Where(o => o.MatchId == x.m.Id && o.Side != x.p.Side).Select(o => o.Persona).ToArray(),
                     rating = change is null ? null : ChangeJson(change, null),
+                    // A Grand Tourney's (M27): where they finished, and the field rather than an opponent.
+                    placing = x.p.Placing,
                 };
             }).ToList(),
         };

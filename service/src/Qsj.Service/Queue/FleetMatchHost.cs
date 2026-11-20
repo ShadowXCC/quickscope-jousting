@@ -7,8 +7,18 @@ using Qsj.Service.Servers;
 namespace Qsj.Service.Queue;
 
 /// <summary>The matchmaker's way to the database and the fleet: a scope per call, since the matchmaker outlives them.</summary>
-public sealed class FleetMatchHost(IServiceScopeFactory scopes, IOptions<QueueOptions> options, TimeProvider clock) : IMatchHost
+public sealed class FleetMatchHost(IServiceScopeFactory scopes, IOptions<QueueOptions> options, TimeProvider clock)
+    : IMatchHost, Grand.IGrandHost
 {
+    /// <summary>A Grand Tourney's server (M27): its people as entrants, its draw in the orders.</summary>
+    public async Task<string> StartGrandAsync(Grand.GrandSpec spec, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var match = await scope.ServiceProvider.GetRequiredService<Fleet>().StartAsync(
+            new StartRequest(spec.Accounts, "grand", 1, "grand", Grand: spec), "lobby", ct);
+        return match.Id;
+    }
+
     public async Task<QueueProfile> ProfileAsync(string steamId, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();

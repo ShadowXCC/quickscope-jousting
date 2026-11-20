@@ -88,6 +88,12 @@ public sealed class ServerOptions
     public int MaxAtOnce { get; set; } = 4;
     public int JoustLifetimeSec { get; set; } = 5400;
 
+    /// <summary>A Grand Tourney's most life (M27, planned at v0.22.2: about 3 h).</summary>
+    public int TourneyLifetimeSec { get; set; } = 3 * 3600;
+
+    /// <summary>A Grand Tourney's server waits this long after its ceremony for people to read the spoils and go.</summary>
+    public int TourneyLingerSec { get; set; } = 120;
+
     public int JoinSec { get; set; } = 90;
     public int ReadySec { get; set; } = 30;
     public int ReturnSec { get; set; } = 60;

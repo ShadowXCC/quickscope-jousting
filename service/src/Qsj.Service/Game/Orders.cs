@@ -33,6 +33,17 @@ public sealed class Orders
     [JsonPropertyName("wins"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Wins { get; init; }
 
+    /// <summary>
+    /// A Grand Tourney's people (M27), in the service's order: each is person entrant and player i
+    /// of the draw. Its seats are empty - who sits where is the bracket's business, match by match.
+    /// </summary>
+    [JsonPropertyName("entrants"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Entrant>? Entrants { get; init; }
+
+    /// <summary>A Grand Tourney's draw (M27): its rules as TourneyConfig.to_dict writes them, and the seed every client drew from.</summary>
+    [JsonPropertyName("tourney"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GrandDraw? Tourney { get; init; }
+
     /// <summary>Harness only: the first world's seed, 0 for random.</summary>
     [JsonPropertyName("world_seed"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public long WorldSeed { get; init; }
@@ -48,7 +59,18 @@ public sealed class Orders
         [property: JsonPropertyName("target")] int Target,
         [property: JsonPropertyName("tier"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Tier = null);
 
-    public static readonly string[] Modes = ["casual", "ranked"];
+    /// <summary>One of a Grand Tourney's people (M27): their account, the name the service holds, and the tier their stand-in would ride at.</summary>
+    public sealed record Entrant(
+        [property: JsonPropertyName("account")] string Account,
+        [property: JsonPropertyName("name")] string Name,
+        [property: JsonPropertyName("tier")] string Tier);
+
+    public sealed record GrandDraw(
+        [property: JsonPropertyName("config")] IReadOnlyDictionary<string, object> Config,
+        [property: JsonPropertyName("seed")] int Seed);
+
+    /// <summary>The Grand Tourney (M27) is a mode of its own: one server, one tourney, up to eight people.</summary>
+    public static readonly string[] Modes = ["casual", "ranked", "grand"];
 
     /// <summary>
     /// The Hitboxes target each account sits at: side A's riders first, then side B's.

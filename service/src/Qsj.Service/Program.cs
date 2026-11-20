@@ -165,8 +165,20 @@ namespace Qsj.Service
             s.AddHostedService<FleetSweeper>();
             // The queues (M26): in memory, ticked twice a second while anybody is in them.
             s.Configure<QueueOptions>(c.GetSection("Queue"));
-            s.AddSingleton<IMatchHost, FleetMatchHost>();
-            s.AddSingleton<Matchmaker>();
+            s.AddSingleton<FleetMatchHost>();
+            s.AddSingleton<IMatchHost>(sp => sp.GetRequiredService<FleetMatchHost>());
+            s.AddSingleton<Matchmaker>(sp =>
+            {
+                var mm = ActivatorUtilities.CreateInstance<Matchmaker>(sp);
+                // A Grand Tourney lobby and the joust queues don't mix (M27): asked lazily, since the
+                // lobbies are built with the matchmaker in hand.
+                mm.InLobby = id => sp.GetRequiredService<Qsj.Service.Grand.GrandLobbies>().Has(id);
+                return mm;
+            });
+            // The Grand Tourney's lobbies (M27): in memory beside the queues, ticked by the same loop.
+            s.Configure<Qsj.Service.Grand.GrandOptions>(c.GetSection("Grand"));
+            s.AddSingleton<Qsj.Service.Grand.IGrandHost>(sp => sp.GetRequiredService<FleetMatchHost>());
+            s.AddSingleton<Qsj.Service.Grand.GrandLobbies>();
             s.AddHostedService<MatchmakerLoop>();
             s.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
             if (c.GetValue<bool>("Steam:Fake"))

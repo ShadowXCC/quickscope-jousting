@@ -261,6 +261,9 @@ namespace Qsj.Service.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(16)");
 
+                    b.Property<int?>("Placing")
+                        .HasColumnType("int");
+
                     b.Property<string>("Seat")
                         .IsRequired()
                         .HasMaxLength(8)

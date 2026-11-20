@@ -11,9 +11,11 @@ namespace Qsj.Service.Queue;
 /// The queue's WebSocket, /v1/queue?build=0.26.0 (M26), with the player's token as a bearer. JSON
 /// text frames, snake_case, one object each, keyed by "op".
 ///
-/// <para>The client says: join {queues}, leave {queues} (none: all), accept, decline, ping {t}.</para>
+/// <para>The client says: join {queues}, leave {queues} (none: all), accept, decline, ping {t}; and for the
+/// Grand Tourney (M27) grand_find, grand_open, grand_join {code}, grand_ready {ready}, grand_rules {rules},
+/// grand_kick {steam_id}, grand_leave.</para>
 /// <para>The service says: hello, status (every 2 s), found, accepted, busy, ready, requeued, removed,
-/// error, pong, closed.</para>
+/// error, pong, closed; and grand_lobby, grand_draw, grand_ride, grand_said, grand_left.</para>
 ///
 /// While it is open the service stays up: Container Apps counts an open connection as work, so a
 /// replica is never scaled away from under someone waiting in the queue.
@@ -24,7 +26,7 @@ public static class QueueSocket
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
-    public static async Task Handle(HttpContext ctx, Matchmaker matchmaker, ILoggerFactory logs)
+    public static async Task Handle(HttpContext ctx, Matchmaker matchmaker, Grand.GrandLobbies lobbies, ILoggerFactory logs)
     {
         if (!ctx.WebSockets.IsWebSocketRequest)
         {
@@ -42,6 +44,11 @@ public static class QueueSocket
         try
         {
             await matchmaker.AttachAsync(steamId, persona, build, client, stop);
+            if (!client.Closing)
+            {
+                lobbies.Attach(steamId, client);
+            }
+            var who = new Who(steamId, persona, build);
             var buffer = new byte[MaxMessage];
             while (ws.State == WebSocketState.Open && !client.Closing)
             {
@@ -50,7 +57,7 @@ public static class QueueSocket
                 {
                     break;
                 }
-                await DispatchAsync(text, steamId, matchmaker, client, stop);
+                await DispatchAsync(text, who, matchmaker, lobbies, client, stop);
             }
         }
         catch (OperationCanceledException)
@@ -63,6 +70,7 @@ public static class QueueSocket
         finally
         {
             matchmaker.Detach(steamId, client);
+            lobbies.Detach(steamId, client);
             client.Complete();
             try
             {
@@ -74,8 +82,12 @@ public static class QueueSocket
         }
     }
 
-    private static async Task DispatchAsync(string text, string steamId, Matchmaker mm, SocketClient client, CancellationToken ct)
+    private sealed record Who(string SteamId, string Persona, string Build);
+
+    private static async Task DispatchAsync(string text, Who who, Matchmaker mm, Grand.GrandLobbies lobbies, SocketClient client,
+        CancellationToken ct)
     {
+        var steamId = who.SteamId;
         JsonElement m;
         try
         {
@@ -100,6 +112,29 @@ public static class QueueSocket
                 break;
             case "decline":
                 mm.Decline(steamId);
+                break;
+            // The Grand Tourney's lobbies (M27).
+            case "grand_find":
+                await lobbies.FindAsync(steamId, who.Persona, who.Build, client, ct);
+                break;
+            case "grand_open":
+                await lobbies.OpenAsync(steamId, who.Persona, who.Build, client, ct);
+                break;
+            case "grand_join":
+                await lobbies.JoinAsync(steamId, who.Persona, who.Build,
+                    m.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String ? code.GetString() : "", client, ct);
+                break;
+            case "grand_ready":
+                lobbies.Ready(steamId, m.TryGetProperty("ready", out var r) && r.ValueKind == JsonValueKind.True);
+                break;
+            case "grand_rules":
+                lobbies.Rules(steamId, m.TryGetProperty("rules", out var rules) ? rules : default);
+                break;
+            case "grand_kick":
+                lobbies.Kick(steamId, m.TryGetProperty("steam_id", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null);
+                break;
+            case "grand_leave":
+                lobbies.Leave(steamId);
                 break;
             case "ping":
                 client.Send(new { op = "pong", t = m.TryGetProperty("t", out var t) && t.TryGetInt64(out var v) ? v : 0 });

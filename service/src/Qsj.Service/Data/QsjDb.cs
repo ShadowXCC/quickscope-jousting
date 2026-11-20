@@ -230,6 +230,9 @@ public sealed class MatchPlayer
     public string? Knight { get; set; }
 
     /// <summary>A ranked match's rating either side of it (M26). Null in casual, and in a void.</summary>
+    /// <summary>A Grand Tourney's placing (M27): 1 champion, 2 runner-up, 3, 4, 8. Null for a joust.</summary>
+    public int? Placing { get; set; }
+
     public double? MuBefore { get; set; }
 
     public double? SigmaBefore { get; set; }

@@ -107,6 +107,9 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
 
     private int _next;
     private DateTimeOffset _lastStatus;
+
+    /// <summary>Whether a player sits in a Grand Tourney lobby (M27): set by <see cref="Grand.GrandLobbies"/>'s owner.</summary>
+    public Func<string, bool>? InLobby { get; set; }
     private bool _serversBusy;
 
     private sealed class Seeker(string steamId)
@@ -186,7 +189,9 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
                 can_queue = why is null,
                 why,
                 standing = StandingJson(profile.Standing),
-                queues = switches.Where(q => Queues.Contains(q.Key)).ToDictionary(q => q.Key, q => new { open = q.Value.Open, message = q.Value.Message }),
+                // The Grand Tourney's switch too (M27), for its page.
+                queues = switches.Where(q => Queues.Contains(q.Key) || q.Key == "grand")
+                    .ToDictionary(q => q.Key, q => new { open = q.Value.Open, message = q.Value.Message }),
             });
             Status(s, Counts());
             // Back mid-prompt, or after the server came up: say it again.
@@ -244,6 +249,12 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
             if (s.Pending is not null)
             {
                 s.Client.Send(Error("found", "Match found already."));
+                return;
+            }
+            // A Grand Tourney lobby and the joust queues don't mix (settled at Start M27).
+            if (InLobby?.Invoke(steamId) == true)
+            {
+                s.Client.Send(Error("lobby", "Leave the lobby to queue."));
                 return;
             }
             foreach (var q in asked)
@@ -837,21 +848,24 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
     }
 }
 
-/// <summary>Ticks the matchmaker twice a second while the service is up.</summary>
-public sealed class MatchmakerLoop(Matchmaker matchmaker, ILogger<MatchmakerLoop> log) : BackgroundService
+/// <summary>Ticks the matchmaker and the Grand Tourney's lobbies (M27) twice a second while the service is up.</summary>
+public sealed class MatchmakerLoop(Matchmaker matchmaker, Grand.GrandLobbies lobbies, ILogger<MatchmakerLoop> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
         while (await timer.WaitForNextTickAsync(stop))
         {
-            if (matchmaker.Idle)
-            {
-                continue;
-            }
             try
             {
-                await matchmaker.TickAsync(stop);
+                if (!matchmaker.Idle)
+                {
+                    await matchmaker.TickAsync(stop);
+                }
+                if (!lobbies.Idle)
+                {
+                    await lobbies.TickAsync(stop);
+                }
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

@@ -71,6 +71,8 @@ public static class AdminApi
         g.MapGet("/queues", async (SettingsStore s, CancellationToken ct) => Results.Ok(await s.QueuesAsync(ct)));
         // Who is waiting and who is mid-prompt, now (M26).
         g.MapGet("/waiting", (Matchmaker queue) => Results.Ok(queue.Snapshot()));
+        // The Grand Tourney's lobbies, now (M27).
+        g.MapGet("/lobbies", (Grand.GrandLobbies lobbies) => Results.Ok(new { lobbies = lobbies.Snapshot() }));
         g.MapPut("/queues/{name}", async (string name, QueueSwitch q, ClaimsPrincipal user, SettingsStore s, QsjDb db, TimeProvider clock,
             CancellationToken ct) =>
         {
@@ -202,7 +204,7 @@ public static class AdminApi
                 players = m.Players.OrderBy(p => p.Target).Select(p => new
                 {
                     steam_id = p.SteamId, persona = names.GetValueOrDefault(p.SteamId, ""), side = p.Side == 0 ? "A" : "B",
-                    seat = p.Seat, outcome = p.Outcome, knight = p.Knight,
+                    seat = p.Seat, outcome = p.Outcome, knight = p.Knight, placing = p.Placing,
                     mu_before = p.MuBefore, sigma_before = p.SigmaBefore, mu_after = p.MuAfter, sigma_after = p.SigmaAfter,
                 }),
                 notes,
@@ -215,7 +217,9 @@ public static class AdminApi
 
     public sealed record BanRequest(string? SteamId, string? Reason);
 
-    public sealed record TestServerRequest(List<string>? Accounts, string? Mode, int? Team, int? Wins, long? WorldSeed);
+    /// <summary>A test server. For a Grand Tourney (M27): <paramref name="Grade"/>, <paramref name="Seed"/> and the people's <paramref name="Names"/>.</summary>
+    public sealed record TestServerRequest(List<string>? Accounts, string? Mode, int? Team, int? Wins, long? WorldSeed,
+        string? Grade = null, int? Seed = null, List<string>? Names = null);
 
     private static async Task<IResult> StartTest(TestServerRequest req, ClaimsPrincipal user, Fleet fleet, QsjDb db, TimeProvider clock,
         CancellationToken ct)
@@ -224,8 +228,18 @@ public static class AdminApi
         Match match;
         try
         {
-            match = await fleet.StartAsync(new StartRequest(req.Accounts ?? [], req.Mode ?? "casual", req.Team ?? 1, "test",
-                Math.Clamp(req.Wins ?? 0, 0, 9), req.WorldSeed ?? 0), who, ct);
+            var accounts = req.Accounts ?? [];
+            // A Grand Tourney on a test server (M27): the public rules at the grade asked for, so an admin
+            // or a check can ride one with the queues closed.
+            var grand = req.Mode == "grand"
+                ? new Grand.GrandSpec("test", accounts,
+                    accounts.Select((a, i) => req.Names is { } n && i < n.Count ? n[i] : Auth.Personas.Fallback(a)).ToList(),
+                    accounts.ToDictionary(a => a, _ => "knight"),
+                    Grand.GrandRules.Public(req.Grade ?? "county").ToConfig(accounts.Count),
+                    Math.Clamp(req.Seed ?? System.Security.Cryptography.RandomNumberGenerator.GetInt32(1 << 24), 0, (1 << 24) - 1))
+                : null;
+            match = await fleet.StartAsync(new StartRequest(accounts, req.Mode ?? "casual", req.Team ?? 1, "test",
+                Math.Clamp(req.Wins ?? 0, 0, 9), req.WorldSeed ?? 0, Grand: grand), who, ct);
         }
         catch (FleetException e)
         {
