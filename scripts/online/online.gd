@@ -229,6 +229,9 @@ func _fail(line: String) -> void:
 	link = Link.FAILED
 	link_error = line
 	_want = false
+	# Off the line for good (refused, banned): no queue is running for this player any more.
+	queued = PackedStringArray()
+	prompt = {}
 	print("[online] %s" % line)
 	changed.emit()
 
@@ -275,20 +278,28 @@ func _process(delta: float) -> void:
 	if _ws != null:
 		_ws.poll()
 		var state := _ws.get_ready_state()
+		if state == WebSocketPeer.STATE_OPEN and _ws_state != WebSocketPeer.STATE_OPEN:
+			link = Link.ONLINE
+			_next_ping = 0.0
+			print("[online] queue connected")
+		# Read whatever came, whatever the state: a last word ("closed", a ban's reason) can arrive in
+		# the same poll as the close that follows it, and is the one message that matters most.
+		while _ws != null and _ws.get_available_packet_count() > 0:
+			var parsed: Variant = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
+			if parsed is Dictionary:
+				_on_message(parsed)
+		if _ws == null:
+			return
 		if state == WebSocketPeer.STATE_OPEN:
-			if _ws_state != WebSocketPeer.STATE_OPEN:
-				link = Link.ONLINE
-				_next_ping = 0.0
-				print("[online] queue connected")
-			while _ws.get_available_packet_count() > 0:
-				var parsed: Variant = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
-				if parsed is Dictionary:
-					_on_message(parsed)
 			if now >= _next_ping:
 				_next_ping = now + PING_SEC
 				_send({"op": "ping", "t": Time.get_ticks_msec()})
 		elif state == WebSocketPeer.STATE_CLOSED and _ws_state != WebSocketPeer.STATE_CLOSED:
 			print("[online] queue connection closed: %d %s" % [_ws.get_close_code(), _ws.get_close_reason()])
+			# Never opened: most likely the token was refused (its key rotated, or it ran out), so the
+			# next try signs in afresh rather than presenting it again for ever.
+			if _ws_state == WebSocketPeer.STATE_CONNECTING:
+				token = ""
 			_ws = null
 			if link != Link.FAILED:
 				link = Link.OFF
@@ -492,7 +503,8 @@ func match_line(conditions: String) -> String:
 # --- The ladder's reads ---
 
 ## A REST call to the service: {code, body}. A coroutine. [param auth]: with the player's token.
-func request(method: String, path: String, body: Variant = null, timeout := REST_TIMEOUT_SEC, auth := true) -> Dictionary:
+func request(method: String, path: String, body: Variant = null, timeout := REST_TIMEOUT_SEC, auth := true,
+		retried := false) -> Dictionary:
 	if url == "":
 		return {"code": 0, "body": {}}
 	if auth and (token == "" or token_until - int(Time.get_unix_time_from_system()) < 60):
@@ -516,8 +528,12 @@ func request(method: String, path: String, body: Variant = null, timeout := REST
 	var got: Array = await http.request_completed
 	http.queue_free()
 	var parsed: Variant = JSON.parse_string((got[3] as PackedByteArray).get_string_from_utf8())
-	return {"code": int(got[1]) if int(got[0]) == HTTPRequest.RESULT_SUCCESS else 0,
-		"body": parsed if parsed is Dictionary else {}}
+	var code := int(got[1]) if int(got[0]) == HTTPRequest.RESULT_SUCCESS else 0
+	# A token the service no longer believes (its signing key rotated): sign in again, once.
+	if code == 401 and auth and not retried:
+		token = ""
+		return await request(method, path, body, timeout, auth, true)
+	return {"code": code, "body": parsed if parsed is Dictionary else {}}
 
 
 ## The player's ranked standing and records, into [member me] and [member standing].

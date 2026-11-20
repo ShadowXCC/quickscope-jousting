@@ -72,7 +72,8 @@ public sealed class ServiceTests(ApiFixture api) : IClassFixture<ApiFixture>
 
         var refused = await api.Client().PostAsJsonAsync("/v1/auth/steam", new { ticket = $"fake:{id}:Cad", build = "0.25.0" }, Ct);
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        Assert.Equal("Banned.", (await Json(refused)).GetProperty("message").GetString());
+        // The reason goes with it (M26), as the queue page shows it.
+        Assert.Equal("Banned. Aimbot", (await Json(refused)).GetProperty("message").GetString());
         var listed = await Json(await admin.GetAsync($"/v1/admin/players?q={id}", Ct));
         Assert.True(listed[0].GetProperty("banned").GetBoolean());
 

@@ -95,10 +95,12 @@ public static class Endpoints
             log.LogInformation("A Steam sign-in was refused: {Why}", who.Why);
             return Err(401, "steam", "Steam sign-in failed.");
         }
-        if (await db.Bans.AnyAsync(b => b.SteamId == who.SteamId && b.LiftedAt == null, ct))
+        var ban = await db.Bans.Where(b => b.SteamId == who.SteamId && b.LiftedAt == null).Select(b => b.Reason).FirstOrDefaultAsync(ct);
+        if (ban is not null)
         {
             log.LogInformation("A banned account tried to sign in: {SteamId}", who.SteamId);
-            return Err(403, "banned", "Banned.");
+            // The reason with it (M26: the queue page says "Banned." and why).
+            return Err(403, "banned", Matchmaker.Banned(ban));
         }
         var now = clock.GetUtcNow();
         var player = await db.Players.FirstOrDefaultAsync(p => p.SteamId == who.SteamId, ct);

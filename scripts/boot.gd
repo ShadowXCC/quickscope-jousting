@@ -538,7 +538,10 @@ func _build_menus() -> void:
 	if not Online.found.is_connected(_on_online_found):
 		Online.found.connect(_on_online_found)
 		Online.ride.connect(_on_online_ride)
-	Online.came_back()
+	# Back from a matchmade ride - unless the menus are only passing a ride through, as when a local
+	# match was left for one.
+	if not MenuMemory.pending_launch.has("ticket"):
+		Online.came_back()
 	if not MenuMemory.pending_launch.is_empty():
 		var intent := MenuMemory.pending_launch
 		MenuMemory.pending_launch = {}

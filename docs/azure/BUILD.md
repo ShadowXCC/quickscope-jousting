@@ -5,7 +5,7 @@ expect, and how to check it**, and each Azure idea is explained where it first c
 M25 (v0.25.0), as it was first done on 2026-11-19. The measurements in it are from that run.
 
 Why it is built this way: [ARCHITECTURE.md](ARCHITECTURE.md). Running it day to day:
-`OPERATIONS.md` (M26).
+[OPERATIONS.md](OPERATIONS.md) (M26).
 
 > **Why boxes** like this one link back to the decision in
 > [DESIGN.md, "Online play"](../DESIGN.md#online-play-m23-m28).
@@ -25,6 +25,7 @@ Why it is built this way: [ARCHITECTURE.md](ARCHITECTURE.md). Running it day to 
 | 8 | Prove it works | `tools/azure_check.sh prod` | ~5 min |
 | 9 | GitHub: the repo, CI, OIDC, Deploy | `tools/gh.sh`, `tools/azure_github.sh` | 10 min |
 | 10 | dev: stand up, test, tear down | `tools/azure_deploy.sh dev`, `tools/azure_destroy.sh dev` | 15 min |
+| 11 | Open the queues (M26) | `tools/qsj_admin.sh --env prod queue ...` | seconds |
 
 ---
 
@@ -365,6 +366,31 @@ It exists to try an infrastructure change before prod sees it, then goes.
 A standup is quick because it makes no environment. `tools/azure_destroy.sh` deletes its game servers, then everything Terraform made
 for it (the vault is purged, so its name is free again). Its resource groups, identities and Entra
 app stay, being the shared root's.
+
+---
+
+## 11. Open the queues (M26)
+
+```bash
+tools/qsj_admin.sh --env prod queue casual open
+tools/qsj_admin.sh --env prod queue ranked open
+tools/qsj_admin.sh --env prod queues            # both open, no message
+```
+
+A new database's queues are **closed**, reading "Not open yet." to anyone who opens CASUAL or RANKED:
+the switches live in the database's Settings table, and a queue nobody has opened is closed. Opening
+them is an admin's act, recorded in the audit, and the same switch closes one later with a line players
+read (OPERATIONS.md §3).
+
+**What to expect:** the game's queue page lights FIND A JOUST within its 30 s settings cache.
+
+**Check:** `curl -s <service url>/v1/status` lists both as open. Then by hand, PC against the Deck on a
+second Steam account (the one test only people can run): both queue casual, accept, ride, and press
+REMATCH; then ranked, and each Reckoning shows "Placement 1/5".
+
+> **Why** the migration (`Ranked`, M26) needs no step of its own: Deploy runs the migrate job before
+> the new service takes traffic, and it only adds a table and nullable columns, so the M25 service
+> would run on it unchanged if a rollback were needed.
 
 ---
 

@@ -108,7 +108,7 @@ func test_every_tile_has_words_in_lines_json() -> void:
 
 ## The Lists (v0.16.1): matchmaking first, both locked, and the page opens on the first tile that
 ## goes somewhere.
-func test_the_lists_lead_with_matchmaking_and_open_on_open_field() -> void:
+func test_the_lists_lead_with_matchmaking_and_open_on_it() -> void:
 	_wide_root()
 	var page := MenuPages.make("lists") as TilePage
 	_stack.push(page)
@@ -118,14 +118,15 @@ func test_the_lists_lead_with_matchmaking_and_open_on_open_field() -> void:
 		if c is Button:
 			ids.append(String(c.get_meta(&"id")))
 	assert_array(ids).is_equal(["casual", "ranked", "open_field", "couch"])
-	assert_bool(bool(page.tile("casual").get_meta(&"locked"))).is_true()
-	assert_bool(bool(page.tile("ranked").get_meta(&"locked"))).is_true()
-	assert_object(get_viewport().gui_get_focus_owner()).is_same(page.tile("open_field"))
+	# Live from M26: nothing on this page is locked, so it opens on its first tile.
+	assert_bool(bool(page.tile("casual").get_meta(&"locked", false))).is_false()
+	assert_bool(bool(page.tile("ranked").get_meta(&"locked", false))).is_false()
+	assert_object(get_viewport().gui_get_focus_owner()).is_same(page.tile("casual"))
 
 
 func test_every_locked_tile_has_a_joke() -> void:
 	# STORY took the Long Road's place as the locked tile at M21; the Long Road and the tourney are
-	# open and need no joke, though the tourney's is kept.
+	# open and need no joke, though the tourney's is kept - as Casual's and Ranked's are since M26.
 	for id: String in ["story", "tourney", "casual", "ranked"]:
 		assert_int(Lines.list("locked.%s" % id).size()).is_greater(0)
 	assert_int(Lines.list("locked.long_road").size()).is_equal(0)
@@ -371,12 +372,11 @@ func test_the_mouse_moves_the_focus_on_a_page_of_tiles() -> void:
 	var page := MenuPages.make("lists") as TilePage
 	_stack.push(page)
 	await _frames(3)
-	assert_object(_focus()).is_same(page.tile("open_field"))
+	assert_object(_focus()).is_same(page.tile("casual"))
 	await _move_to(_middle(page.tile("couch")))
 	assert_object(_focus()).is_same(page.tile("couch"))
-	# A locked tile is focusable so it can be read, by mouse as by pad.
-	await _move_to(_middle(page.tile("casual")))
-	assert_object(_focus()).is_same(page.tile("casual"))
+	await _move_to(_middle(page.tile("ranked")))
+	assert_object(_focus()).is_same(page.tile("ranked"))
 
 
 ## The labels on a plaque pass the mouse to the plaque; only the current tab is a target.

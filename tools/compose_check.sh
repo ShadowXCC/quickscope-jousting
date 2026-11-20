@@ -66,8 +66,8 @@ if want 1; then
 	expect '[[ "$(curl -fsS $U/healthz)" == ok ]]' "the service answers its health check"
 	mig=$(docker inspect -f '{{.State.ExitCode}}' qsj-migrate-1 2>/dev/null)
 	expect '[[ $mig == 0 ]]' "the migration ran and exited 0"
-	tables=$(sqlq qsj_service "$QSJ_SQL_SERVICE_PASSWORD" "SELECT COUNT(*) FROM sys.tables WHERE name IN ('Players','Matches','MatchPlayers','Bans','ServerNotes','AdminActions','Settings')" | tr -d '[:space:]')
-	expect '[[ $tables == 7 ]]' "the service's login sees the schema's seven tables ($tables)"
+	tables=$(sqlq qsj_service "$QSJ_SQL_SERVICE_PASSWORD" "SELECT COUNT(*) FROM sys.tables WHERE name IN ('Players','Matches','MatchPlayers','Bans','ServerNotes','AdminActions','Settings','Ratings')" | tr -d '[:space:]')
+	expect '[[ $tables == 8 ]]' "the service's login sees the schema's eight tables ($tables)"
 	drop=$(sqlq qsj_service "$QSJ_SQL_SERVICE_PASSWORD" "DROP TABLE Settings")
 	expect '[[ $drop == *"permission"* || $drop == *"does not exist or you do not have"* ]]' "the service's login cannot drop a table"
 fi

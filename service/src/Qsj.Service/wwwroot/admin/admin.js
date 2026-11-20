@@ -278,11 +278,15 @@ async function openPlayer(id) {
     ["Outcome", (m) => m.outcome, outcomeCls], ["Score", (m) => (m.score_a ?? "") + (m.score_b !== null ? `-${m.score_b}` : "")],
     ["Knight", (m) => m.knight || ""], ["When", (m) => when(m.created_at)],
   ]);
+  const rating = p.ranked
+    ? h("p", { class: "muted" }, `Ranked: ${p.ranked.standing} · mu ${p.ranked.mu}, sigma ${p.ranked.sigma} · ${p.ranked.wins} W ${p.ranked.losses} L over ${p.ranked.games}`)
+    : h("p", { class: "muted" }, "Ranked: never played");
   const bans = h("table");
   table(bans, p.bans, [["Reason", (b) => b.reason], ["By", (b) => b.by], ["At", (b) => when(b.at)], ["Lifted", (b) => (b.lifted_at ? `${when(b.lifted_at)} by ${b.lifted_by}` : "")]]);
   $("detail").replaceChildren(h("div", { class: "card" },
     h("h3", {}, `${p.persona || "(no name)"} · ${p.steam_id}`),
     h("p", { class: "muted" }, `First seen ${when(p.first_seen)}, last ${when(p.last_seen)} on ${p.last_build || "?"}`),
+    rating,
     h("h3", {}, "Matches"), h("div", { class: "scroll" }, matches),
     h("h3", {}, "Bans"), h("div", { class: "scroll" }, bans)));
 }
@@ -357,6 +361,19 @@ loaders.queues = async () => {
         flash(`${name} ${open.checked ? "opened" : "closed"}.`);
       } }, "Save"));
   }));
+  // Who is waiting now, and every accept prompt still out (M26).
+  const w = await api("GET", "/v1/admin/waiting");
+  $("waiting-note").textContent = `${w.connected} connected · servers ${w.servers_busy ? "busy" : "free"}`;
+  table($("waiting-table"), w.waiting, [
+    ["Player", (x) => h("a", { onclick: () => { show("players"); openPlayer(x.steam_id); } }, x.persona || x.steam_id)],
+    ["Queues", (x) => x.queues.join(" + ")], ["Waiting", (x) => `${x.seconds} s`], ["Standing", (x) => x.standing],
+    ["Connected", (x) => (x.connected ? "yes" : "no")],
+  ]);
+  table($("found-table"), w.found, [
+    ["Prompt", (f) => f.id], ["Mode", (f) => f.mode], ["Players", (f) => f.players.join(" vs ")],
+    ["Accepted", (f) => `${f.accepted}/${f.players.length}`], ["Server", (f) => f.match || (f.busy ? "busy" : "starting")],
+    ["Age", (f) => `${f.seconds} s`],
+  ]);
 };
 
 // ── Audit ──

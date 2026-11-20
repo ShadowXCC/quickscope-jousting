@@ -413,9 +413,22 @@ class Driver extends Node:
 		await press(JOY_BUTTON_B)
 		await await_main()
 
-		# The Lists: Same Couch.
+		# The Lists: CASUAL and RANKED go somewhere (M26). This run has no Steam, so each page says so
+		# and offers nothing to press; tools/queue_check.sh rides them against a real service.
 		await choose(main_button("lists"))
 		await await_page("lists")
+		for mode: String in ["casual", "ranked"]:
+			await choose(tile(mode))
+			await await_page(mode)
+			var qp := (get_tree().current_scene as Boot).stack().top() as QueuePage
+			var said := qp.find_child("Status", true, false) as Label if qp != null else null
+			check(said != null and said.text == SteamLink.off_reason,
+				"%s without Steam says \"%s\" (%s)" % [mode, SteamLink.off_reason, said.text if said else "no page"])
+			check(qp != null and qp.row_named("Find") == null, "%s offers no FIND A JOUST without Steam" % mode)
+			await press(JOY_BUTTON_B)
+			await await_page("lists")
+
+		# The Lists: Same Couch.
 		await choose(tile("couch"))
 		await await_page("couch")
 		await choose(row("Next"))

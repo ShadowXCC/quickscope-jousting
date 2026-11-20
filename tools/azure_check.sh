@@ -7,7 +7,7 @@
 #   3  admin: an Entra token for the admin app, with the Admin role, is believed; none is not
 #   4  STEAM=1 only: a real Steam login - a Web API ticket from the Steam client here, made for the
 #      service's identity - is verified by the live service against Steam's Web API (shows you as
-#      "playing Spacewar" for the half minute it takes)
+#      "playing Spacewar" for the half minute it takes); with its token, the queue's WebSocket (M26)
 #   5  a game server on Container Instances: started for two accounts, ready on its signed note
 #      (the cold start timed), its UDP port reached from here by two headless clients who ride a
 #      match on the service's tickets over the internet; the result lands in Azure SQL
@@ -115,6 +115,9 @@ if want 4; then
 			me=$(field "${r#* }" "d['token']")
 			r=$(api GET /v1/me "" "$me")
 			expect '[[ $(field "${r#* }" "d[\"steam_id\"]") == "$steam_id" ]]' "its token reads that account back from Azure SQL"
+			# The queue's WebSocket through Container Apps' ingress (M26), with that token.
+			ws=$(python3 "$ROOT/tools/ws_probe.py" "$U" "$me" "$BUILD" 2>&1)
+			expect '[[ $ws == *"101"* && $ws == *"\"op\":\"hello\""* ]]' "the queue's WebSocket upgrades through the ingress and says hello"
 		else
 			bad "no ticket from Steam (see $OUT/steam.log)"
 		fi

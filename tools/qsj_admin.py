@@ -13,11 +13,12 @@
   caps [MAX LIFETIME_SEC]             show, or set, the server caps
   queues                              the queues' switches
   queue NAME open|close [MESSAGE]     open or close one (casual, ranked, grand)
+  waiting                             who is in the queues now, and every open accept prompt (M26)
   bans                                recent bans
   ban STEAMID REASON...               ban an account
   unban STEAMID                       lift it
   players [QUERY]                     search by SteamID prefix or name
-  player STEAMID                      one player: bans, matches
+  player STEAMID                      one player: bans, matches, and their hidden rating (M26)
   matches [N]                         the last N matches
   match MATCH                         one match: players, the server's notes
   audit                               the last 100 admin actions
@@ -173,6 +174,15 @@ def main(argv: list[str]) -> int:
         message = " ".join(args[2:]) or ("" if args[1] == "open" else "Not open yet.")
         put(f"/v1/admin/queues/{args[0]}", {"open": args[1] == "open", "message": message})
         table([dict(v, name=k) for k, v in get("/v1/admin/queues").items()], ["name", "open", "message"])
+    elif cmd == "waiting":
+        w = get("/v1/admin/waiting")
+        print(f"{w['connected']} connected, servers {'busy' if w['servers_busy'] else 'free'}")
+        table([dict(x, queues="+".join(x["queues"])) for x in w["waiting"]],
+              ["steam_id", "persona", "queues", "seconds", "standing", "connected"])
+        if w["found"]:
+            print()
+            table([dict(f, players=" vs ".join(f["players"])) for f in w["found"]],
+                  ["id", "mode", "players", "accepted", "match", "busy", "seconds"])
     elif cmd == "bans":
         table([dict(b, at=short(b["at"]), lifted_at=short(b["lifted_at"])) for b in get("/v1/admin/bans")],
               ["steam_id", "reason", "by", "at", "lifted_at", "lifted_by"])
