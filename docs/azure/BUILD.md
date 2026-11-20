@@ -378,6 +378,9 @@ tools/qsj_admin.sh --env prod queue grand open     # the Grand Tourney (M27)
 tools/qsj_admin.sh --env prod queues            # all three open, no message
 ```
 
+**2v2 (M28) has no switch of its own:** casual 2v2 opens and closes with casual, ranked 2v2 with
+ranked, and a 2v2 Grand Tourney with the Grand Tourney's. Nothing new to deploy for it, and no migration.
+
 A new database's queues are **closed**, reading "Not open yet." to anyone who opens CASUAL or RANKED:
 the switches live in the database's Settings table, and a queue nobody has opened is closed. Opening
 them is an admin's act, recorded in the audit, and the same switch closes one later with a line players

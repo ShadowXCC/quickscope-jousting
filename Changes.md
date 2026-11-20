@@ -1,5 +1,55 @@
 # Changes
 
+## 0.28.0 - M28: 2v2 online (2026-11-20)
+
+2v2 comes to Casual Joust, Ranked Joust and the Grand Tourney: duos by a party code, solos paired
+by the seat they ask for, couch pairs in casual, and a knight second for a solo nobody joins.
+Settled in twelve questions over three rounds.
+
+**New**
+- **Size** on CASUAL JOUST and RANKED JOUST: 1v1, 2v2, or Either (both queues at once, for a solo).
+  At 2v2 a solo picks a **Seat**: Either, Primary or Second, kept for 30 s, then whoever is free.
+- **Your partner**: **INVITE A PARTNER** opens a party under a code ("K7QM-2XA9") and sends it by
+  Steam; **JOIN BY CODE** takes a friend's. Paired, either of you queues or cancels for both, and
+  **SWAP** changes who rides primary. A duo waits 30 s for another duo, then takes two solos.
+- **A couch pair** (casual only): a second pad presses A on the casual page at 2v2 and rides second,
+  on the same account, under their own profile's name. Ranked says "Ranked needs a Steam account
+  each."
+- **A knight second**: in casual, a solo nobody joins in 60 s gets one ("No partner yet. A knight
+  rides second in 0:18."), in the seat they did not pick. Two lone solos face each other that way.
+  Ranked waits for people.
+- **The 2v2 ladder**: its own rating, five placements, tiers and top 100. A ranked 2v2 is first to 5
+  and a casual one first to 3, as in 1v1. Leave a ranked 2v2 and your partner rides on short; their
+  loss doesn't count ("Partner left. No loss.").
+- **The Grand Tourney in 2v2**: Size on its page, a 2v2 public lobby, or TEAMS for a private leader.
+  Eight teams: duos, couch pairs, solos paired by seat, and a knight beside an odd one. A teammate
+  who drops is replaced in their own chair; a team with nobody left is knights', rolled.
+- **The prompt** names your seat and partner: "With Ser Bo · you ride second".
+- **Discord**: "In the 2v2 queue", "Casual 2v2 · Rain, dusk", "Ranked 2v2 · Knight II · Rain, dusk".
+
+**Fixed**
+- In 2v2 the first kill played its killcam while the round went on, hiding the live riders for
+  2.8 s mid-charge (seen at 0.18.3). Now a mid-round killcam plays only for the player who died, and
+  only when nobody else at that machine still rides. The round's last kill plays for everyone.
+
+**For admins**
+- A player's record shows the 2v2 ladder beside the 1v1 (`ranked_2v2`), and every match its team size.
+- The 2v2 queues open and close with their mode: `queue casual open` opens casual 2v2 too.
+
+**For developers**
+- Service: `Queue/TwoVTwo.cs` (parties; teams by role; knight seconds; couch pairs; mean-mu windows),
+  four queues (`casual`, `ranked`, `casual_2v2`, `ranked_2v2`), a 2v2 table in the orders (a seat's
+  `slot` and `name` for a couch pair, `knights` for knight seconds), `Rating.Ranked2v2` and the spared
+  stayer in `RankedBoard`, `/v1/ranked/top?ladder=2v2`, `/v1/history?team=2`, and the Grand lobbies'
+  teams (`GrandSpec.Places`, `Orders.Entrant` team/seat/guest). No migration.
+- Game: `Online` (party, role, couch, the 2v2 ladder), `QueuePage` (Size, Seat, Your partner, the
+  couch roster), `ServerOrders` (knights, slots), `MatchSim.seat_people`/`seat_tourney` with a couch
+  pair's two chairs on one token, `Tourney` 2v2 Grand teams (`mate`, `guest`, `seat`, `left`),
+  `Killcam.ends_round_on`/`only_the_dead`, party invites in `SteamLink` ("+qsj_party CODE").
+- `tools/team_queue_check.sh` is the done-when (Compose); `tools/team_shots.sh` takes the pictures;
+  `tools/openskill_ref.py --replay` takes a "spared" list, and its vectors have 2v2 cases.
+- Players on 0.27 must update: the service and its servers move to 0.28.0 with it.
+
 ## 0.27.0 - M27: the Grand Tourney (2026-11-20)
 
 The GRAND TOURNEY is open: an online tourney of eight, people and knights, on one server while

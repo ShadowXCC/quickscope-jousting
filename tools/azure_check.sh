@@ -17,6 +17,9 @@
 #   8  (M27) a Grand Tourney on Container Instances: an admin test server for two accounts (the
 #      queues stay as they are), ridden from here by two headless players to the ceremony over the
 #      internet; the placings land in Azure SQL
+#   9  (M28) a 2v2 on Container Instances: an admin test server for four accounts, two to a horse,
+#      ridden from here by four headless players, each in the chair the orders give them; one
+#      digest in Azure SQL
 #
 #   tools/azure_check.sh [dev|prod]          default prod
 #   SECTIONS="1 2 3" tools/azure_check.sh dev
@@ -27,7 +30,7 @@ TF="$ROOT/tools/tf.sh"
 D="$ROOT/deploy/terraform"
 GODOT="$ROOT/tools/godot.sh"
 ENV="${1:-prod}"
-SECTIONS="${SECTIONS:-1 2 3 4 5 6 7 8}"
+SECTIONS="${SECTIONS:-1 2 3 4 5 6 7 8 9}"
 [[ "${STEAM:-0}" == 1 ]] || SECTIONS="${SECTIONS//4/}"
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
@@ -83,7 +86,7 @@ fi
 
 # --- 3: admin ---
 TOKEN=""
-if want 3 || want 5 || want 6 || want 8; then
+if want 3 || want 5 || want 6 || want 8 || want 9; then
 	TOKEN=$("$AZ" account get-access-token --scope "api://qsj-$ENV-admin/admin.api" --query accessToken -o tsv 2>"$OUT/token.err")
 fi
 if want 3; then
@@ -256,6 +259,53 @@ if want 8; then
 		s=$(field "${r#* }" "d['summary']['digest']")
 		expect '[[ $state == concluded && -n $a && $a == "$b" && $a == "$s" ]]' "the placings are in Azure SQL under the bracket both printed ($a / $b / $s)"
 		echo "     placings: $(field "${r#* }" "' '.join('%s/%s' % (p['outcome'], p['placing']) for p in d['players'])")"
+	fi
+fi
+
+# --- 9: a 2v2 (M28) ---
+if want 9; then
+	echo; echo "== 9. a 2v2 on Container Instances, four riders from here"
+	ACCTS=(76561190000000011 76561190000000012 76561190000000013 76561190000000014)
+	NAMES=(Ann Bo Cy Di)
+	t0=$(date +%s)
+	r=$(api POST /v1/admin/servers "{\"accounts\":[\"${ACCTS[0]}\",\"${ACCTS[1]}\",\"${ACCTS[2]}\",\"${ACCTS[3]}\"],\"mode\":\"casual\",\"team\":2,\"wins\":1,\"world_seed\":28}" "$TOKEN")
+	TEAM=$(field "${r#* }" "d['match']")
+	expect '[[ ${r%% *} == 200 && $TEAM == m-* ]]' "the service asked Azure for a 2v2 server, $TEAM"
+	state=""
+	for _ in $(seq 1 120); do
+		r=$(api GET "/v1/admin/matches/$TEAM" "" "$TOKEN")
+		state=$(field "${r#* }" "d['summary']['state']")
+		[[ $state == ready || $state == failed || $state == void ]] && break
+		sleep 3
+	done
+	addr=$(field "${r#* }" "d['summary']['address']")
+	expect '[[ $state == ready && -n $addr ]]' "it said it was ready at $addr after $(( $(date +%s) - t0 )) s"
+	if [[ $state == ready ]]; then
+		r=$(api GET "/v1/admin/servers/$TEAM/tickets" "" "$TOKEN")
+		HOST=${addr%:*}; SPORT=${addr#*:}
+		pids=()
+		for i in 0 1 2 3; do
+			tk=$(field "${r#* }" "d['tickets']['${ACCTS[$i]}']")
+			"$GODOT" --headless res://tests/net/dedicated_check.tscn -- "--name=${NAMES[$i]}" "--ticket=$tk" "--host=$HOST" "--port=$SPORT" \
+				--delay=0 --jitter=0 --loss=0 "--stats-path=$OUT/t${NAMES[$i]}_stats.json" "--settings-path=$OUT/t${NAMES[$i]}_settings.json" \
+				--no-discord --no-steam --mute --expect=complete "--target=$i" --timeout=600 >"$OUT/team_${NAMES[$i]}.log" 2>&1 &
+			pids+=($!)
+		done
+		for p in "${pids[@]}"; do wait "$p"; done
+		for i in 0 1 2 3; do
+			who=${NAMES[$i]}
+			expect 'grep -q "^DEDI ${who^^} PASS" "$OUT/team_$who.log"' "$who rode in chair $i ($(sed -n "s/^DEDI $who sits in //p" "$OUT/team_$who.log" | head -1)) to the end"
+		done
+		for _ in $(seq 1 60); do
+			r=$(api GET "/v1/admin/matches/$TEAM" "" "$TOKEN")
+			state=$(field "${r#* }" "d['summary']['state']")
+			[[ $state == concluded || $state == void ]] && break
+			sleep 2
+		done
+		a=$(sed -n 's/^DEDI Ann results=//p' "$OUT/team_Ann.log" | tail -1)
+		d=$(sed -n 's/^DEDI Di results=//p' "$OUT/team_Di.log" | tail -1)
+		s=$(field "${r#* }" "d['summary']['digest']")
+		expect '[[ $state == concluded && -n $a && $a == "$d" && $a == "$s" ]]' "a 2v2 in Azure SQL, one digest with the clients ($a / $d / $s; team $(field "${r#* }" "d['summary']['team']"))"
 	fi
 fi
 

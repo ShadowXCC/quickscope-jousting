@@ -16,7 +16,16 @@ extends Node
 ##                          the rating line; REQUEUE, and find the queue page queued again; CANCEL
 ##   --plan=interrupt       queue --queue=MODE, then start a local practice match; the prompt opens
 ##                          over the pause menu; accept; leave the match for the server; ride
-##   --queue=casual|ranked  the queue for the interrupt plan
+##   --queue=casual|ranked  the queue for the interrupt plan, and the page for the 2v2 plans
+##
+## 2v2 (M28, tools/team_queue_check.sh):
+##   --plan=duo-lead        INVITE A PARTNER (a party; its code to --code-file); once the partner is
+##                          in, FIND A JOUST for both; accept; ride; THE LISTS
+##   --plan=duo-join        JOIN BY CODE from --code-file; the leader queues; accept; ride
+##   --plan=solo2           Size 2v2, Seat --role; FIND A JOUST; accept; ride. --knight: alone in
+##                          casual, it reads the knight's countdown and rides with a knight second
+##   --plan=couch           Size 2v2 on CASUAL with a second device seated: a couch pair; ride both
+##   --role=either|primary|second  --code-file=PATH  --knight
 ##   --name=NAME            for the log
 ##   --timeout=SEC          the whole run
 
@@ -36,6 +45,9 @@ class Driver extends Node:
 	var queue_mode := "casual"
 	var both := false
 	var timeout_sec := 900
+	var role := "either"
+	var code_file := ""
+	var knight := false
 	var checks := 0
 	var failures := 0
 	var _deadline := 0
@@ -60,6 +72,12 @@ class Driver extends Node:
 				queue_mode = value
 			elif arg == "--both":
 				both = true
+			elif arg.begins_with("--role="):
+				role = value
+			elif arg.begins_with("--code-file="):
+				code_file = value
+			elif arg == "--knight":
+				knight = true
 			elif arg.begins_with("--timeout="):
 				timeout_sec = int(value)
 		Engine.max_fps = 60
@@ -198,6 +216,14 @@ class Driver extends Node:
 				await _decline_late()
 			"ranked":
 				await _ranked()
+			"duo-lead":
+				await _duo_lead()
+			"duo-join":
+				await _duo_join()
+			"solo2":
+				await _solo2()
+			"couch":
+				await _couch()
 			_:
 				await _casual(plan == "casual-decline")
 		finish()
@@ -450,6 +476,183 @@ class Driver extends Node:
 				room().phase if room() != null else -1, s.local_riders.size() if s != null else -1,
 				s.local_riders[0].ammo if s != null and not s.local_riders.is_empty() and "ammo" in s.local_riders[0] else "?",
 				room().chat.back().text if room() != null and not room().chat.is_empty() else ""])
+
+	# --- 2v2 (M28) ---
+
+	## The 2v2's queue name on this page.
+	func q2() -> String:
+		return Online.queue_of(queue_mode, 2)
+
+	## The prompt's word on a 2v2: the seat, and who rides beside. Then accept.
+	func _answer2(seat: String) -> bool:
+		if not await until(func() -> bool: return found_page() != null, "the accept prompt", 300.0):
+			return false
+		_prompts += 1
+		var p := Online.prompt
+		print("QUEUE %s prompt %d: %s %dv%d, seat %s, with %s, %d to accept" % [me, _prompts, p.get("mode", "?"),
+			int(p.get("team", 1)), int(p.get("team", 1)), p.get("seat", "?"), p.get("partner", "?"), int(p.get("of", 0))])
+		check(int(p.get("team", 1)) == 2, "a 2v2 found")
+		if seat != "":
+			check(String(p.get("seat", "")) == seat, "riding %s, as asked (%s)" % [seat, p.get("seat", "")])
+		var mode_line := found_page().find_child("Mode", true, false) as Label
+		check(mode_line != null and mode_line.text.ends_with("2v2"), "the prompt says 2v2 (%s)" % (mode_line.text if mode_line != null else "?"))
+		found_page().accept()
+		return true
+
+	## A 2v2 ridden to its Reckoning: two horses of two, this machine's riders where the table said.
+	func _ride2(seat: String, players := 1) -> ResultsPage:
+		if not await until(matchmade, "on the %s server" % queue_mode, 300.0):
+			return null
+		if not await until(func() -> bool: return sim() != null and sim().local_riders.size() >= players, "seated", 60.0):
+			return null
+		check(sim().rules.team_size == 2, "a 2v2 server (team size %d)" % sim().rules.team_size)
+		check(Online.match_line("").begins_with("Ranked 2v2" if queue_mode == "ranked" else "Casual 2v2"),
+			"Discord: %s" % Online.match_line(""))
+		var r := sim().local_riders[0]
+		var want := Hitboxes.SEAT_SECOND if seat == "second" else Hitboxes.SEAT_PRIMARY
+		check(r.seat == want, "in the %s's chair (%s)" % [Hitboxes.seat_name(want), Hitboxes.seat_name(r.seat)])
+		if players == 2:
+			check(sim().local_riders.size() == 2 and sim().local_riders[1].lane == r.lane,
+				"the couch pair on one horse (%d riders)" % sim().local_riders.size())
+		var bots := []
+		for t: int in sim().rules.chair_bots:
+			bots.append("%s:%s" % [t, sim().rules.chair_bots[t]])
+		print("QUEUE %s seats: %s · knights %s" % [me, sim().seats.describe(), ", ".join(bots)])
+		return await _ride(queue_mode)
+
+	## The rating line, read and printed: a placement or a tier, or the stayer's spared loss.
+	func _rating2(page: ResultsPage) -> void:
+		if queue_mode != "ranked":
+			return
+		await until(func() -> bool:
+			var l := _rating_label(page)
+			return l != null and l.text != "" and l.text != Lines.line("online", "rating_wait"), "the rating line", 120.0)
+		var l := _rating_label(page)
+		print("QUEUE %s rating line: %s" % [me, l.text if l != null else "?"])
+		check(l != null and l.text != "", "a rating line under the score")
+
+	func _home(page: ResultsPage) -> void:
+		page.to_lists.emit()
+		await until(func() -> bool: return boot() != null and top() != null and String(top().key) == "lists",
+			"back on The Lists", 60.0)
+
+	func _duo_lead() -> void:
+		if not await _to_queue(queue_mode):
+			return
+		queue_page().pick_size(2)
+		await until(func() -> bool: return queue_page() != null and queue_page().row_named("InvitePartner") != null, "INVITE A PARTNER", 10.0)
+		(queue_page().row_named("InvitePartner") as Button).pressed.emit()
+		if not await until(func() -> bool: return String(Online.party.get("code", "")) != "", "a party code", 20.0):
+			return
+		var code := String(Online.party.code)
+		print("QUEUE %s party=%s" % [me, code])
+		# Steam's friends, with the code to send (the stand-in has none to list): looked at, then closed.
+		await until(func() -> bool: return top() is FriendsPage, "the friends page", 10.0)
+		check(top() is FriendsPage, "INVITE A PARTNER opens Steam's friends")
+		if top() is FriendsPage:
+			top().back()
+		var f := FileAccess.open(code_file, FileAccess.WRITE)
+		f.store_string(code)
+		f.close()
+		if not await until(func() -> bool: return Online.in_party(), "a partner in the party", 240.0):
+			return
+		print("QUEUE %s partner=%s" % [me, Online.party_partner().get("name", "?")])
+		check(Online.party_seat() == "primary", "the leader rides primary")
+		await until(func() -> bool: return queue_page() != null and queue_page().row_named("Swap") != null, "SWAP", 10.0)
+		check(queue_page().row_named("Swap") != null and queue_page().row_named("Size") == null, "SWAP, and no Size to pick")
+		await wait(1.0)
+		queue_page().find()
+		if not await until(func() -> bool: return Online.is_queued(q2()), "queued for %s" % q2(), 10.0):
+			return
+		check(Online.queue_line().begins_with("In the 2v2 queue"), "Discord: %s" % Online.queue_line())
+		if not await _answer2("primary"):
+			return
+		var page := await _ride2("primary")
+		if page == null:
+			return
+		await _rating2(page)
+		await _home(page)
+
+	func _duo_join() -> void:
+		if not await _to_queue(queue_mode):
+			return
+		queue_page().pick_size(2)
+		if not await until(func() -> bool: return FileAccess.file_exists(code_file) and FileAccess.get_file_as_string(code_file) != "",
+				"the leader's party code", 120.0):
+			return
+		var code := FileAccess.get_file_as_string(code_file).strip_edges()
+		await until(func() -> bool: return queue_page() != null and queue_page().row_named("PartyCodeGo") != null, "JOIN BY CODE", 10.0)
+		queue_page().join_party(code)
+		if not await until(func() -> bool: return Online.in_party(), "in the party by %s" % code, 30.0):
+			return
+		check(Online.party_seat() == "second", "the one who joined rides second")
+		# The leader queues for both.
+		if not await until(func() -> bool: return Online.is_queued(q2()) or not Online.prompt.is_empty(), "queued by the leader", 120.0):
+			return
+		if not await _answer2("second"):
+			return
+		var page := await _ride2("second")
+		if page == null:
+			return
+		await _rating2(page)
+		await _home(page)
+
+	func _solo2() -> void:
+		if not await _to_queue(queue_mode):
+			return
+		queue_page().pick_size(2)
+		Online.role = role
+		await until(func() -> bool: return queue_page() != null and queue_page().row_named("Role") != null, "the Seat row", 10.0)
+		check(queue_page().row_named("Role") != null, "a solo picks a seat")
+		queue_page().find()
+		if not await until(func() -> bool: return Online.is_queued(q2()), "queued for %s" % q2(), 10.0):
+			return
+		if knight:
+			# A line, not a row: found as a child, since row_named looks only at what takes focus.
+			await until(func() -> bool:
+				var k := queue_page().find_child("Knight", true, false) as Label if queue_page() != null else null
+				return k != null and k.text.begins_with("No partner yet. A knight rides second in"), "the knight's countdown", 20.0)
+			var k := queue_page().find_child("Knight", true, false) as Label if queue_page() != null else null
+			print("QUEUE %s knight line: %s" % [me, k.text if k != null else "?"])
+		var seat := role if role != "either" else ""
+		if not await _answer2(seat):
+			return
+		var waited := Online.waited()
+		if knight:
+			check(String(Online.prompt.get("partner", "")) == "a knight", "a knight rides second (%s)" % Online.prompt.get("partner", ""))
+			print("QUEUE %s found after a wait" % me)
+		var riding_seat := String(Online.prompt.get("seat", "primary"))
+		var page := await _ride2(riding_seat)
+		if page == null:
+			return
+		if knight:
+			var lane := sim().local_riders[0].lane if sim() != null and not sim().local_riders.is_empty() else -1
+			var other := Hitboxes.target_id(lane, Hitboxes.SEAT_SECOND if riding_seat == "primary" else Hitboxes.SEAT_PRIMARY)
+			check(sim() != null and sim().rules.chair_bots.has(other), "the knight in the chair beside (%s)" % [waited])
+		await _rating2(page)
+		await _home(page)
+
+	func _couch() -> void:
+		if not await _to_queue("casual"):
+			return
+		queue_page().pick_size(2)
+		await wait(0.5)
+		queue_page().seat_couch([MenuMemory.menu_device, {"kind": InputDevice.Kind.PAD, "pad": 7}])
+		check(queue_page().team() == 2, "a couch pair rides 2v2")
+		await until(func() -> bool: return queue_page() != null and queue_page().row_named("Find") != null, "FIND A JOUST", 10.0)
+		queue_page().find()
+		if not await until(func() -> bool: return Online.is_queued("casual_2v2"), "queued for casual_2v2", 10.0):
+			return
+		print("QUEUE %s couch=%s" % [me, Online.couch.get("name", "?")])
+		check(not Online.couch.is_empty() and (Online.couch.get("devices", []) as Array).size() == 2, "the couch's two devices kept")
+		if not await _answer2("pair"):
+			return
+		check(String(Online.prompt.get("partner", "")) == String(Online.couch.get("name", "")),
+			"the prompt names the couch's second (%s)" % Online.prompt.get("partner", ""))
+		var page := await _ride2("primary", 2)
+		if page == null:
+			return
+		await _home(page)
 
 	func _action(page: ResultsPage, id: String) -> Button:
 		return page.find_child(id, true, false) as Button

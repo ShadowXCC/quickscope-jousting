@@ -153,7 +153,9 @@ public static class AdminApi
         });
         g.MapGet("/players/{steamId}", async (string steamId, QsjDb db, TimeProvider clock, CancellationToken ct) =>
         {
-            var rating = await db.Ratings.AsNoTracking().FirstOrDefaultAsync(r => r.SteamId == steamId && r.Ladder == Rating.Ranked1v1, ct);
+            var ratings = await db.Ratings.AsNoTracking().Where(r => r.SteamId == steamId).ToListAsync(ct);
+            var rating = ratings.FirstOrDefault(r => r.Ladder == Rating.Ranked1v1);
+            var rating2 = ratings.FirstOrDefault(r => r.Ladder == Rating.Ranked2v2);
             var p = await db.Players.AsNoTracking().FirstOrDefaultAsync(x => x.SteamId == steamId, ct);
             var bans = await db.Bans.AsNoTracking().Where(b => b.SteamId == steamId).OrderByDescending(b => b.At)
                 .Select(b => new { b.Reason, by = b.By, at = b.At, lifted_at = b.LiftedAt, lifted_by = b.LiftedBy }).ToListAsync(ct);
@@ -162,7 +164,7 @@ public static class AdminApi
                 .OrderByDescending(j => j.m.CreatedAt).Take(50)
                 .Select(j => new
                 {
-                    match = j.m.Id, mode = j.m.Mode, origin = j.m.Origin, state = j.m.State.ToString().ToLower(),
+                    match = j.m.Id, mode = j.m.Mode, origin = j.m.Origin, team = j.m.TeamSize, state = j.m.State.ToString().ToLower(),
                     side = j.x.Side == 0 ? "A" : "B", seat = j.x.Seat, outcome = j.x.Outcome, knight = j.x.Knight,
                     mu_before = j.x.MuBefore, mu_after = j.x.MuAfter,
                     score_a = j.m.ScoreA, score_b = j.m.ScoreB, created_at = j.m.CreatedAt, ended_at = j.m.EndedAt,
@@ -176,12 +178,9 @@ public static class AdminApi
                 steam_id = steamId, persona = p?.Persona ?? "", first_seen = p?.FirstSeen, last_seen = p?.LastSeen,
                 last_build = p?.LastBuild, bans, matches,
                 // The number the game never shows (M26), for an admin looking into a complaint.
-                ranked = rating is null ? null : new
-                {
-                    standing = Ladder.Place(Ladder.Idle(rating.Skill, rating.LastPlayed, clock.GetUtcNow()), rating.Games).Label,
-                    mu = Math.Round(rating.Mu, 3), sigma = Math.Round(rating.Sigma, 3), games = rating.Games, wins = rating.Wins,
-                    losses = rating.Losses, last_played = rating.LastPlayed,
-                },
+                ranked = Rung(rating, clock.GetUtcNow()),
+                // The 2v2 ladder's (M28).
+                ranked_2v2 = Rung(rating2, clock.GetUtcNow()),
             });
         });
         g.MapGet("/matches", async (int? limit, QsjDb db, CancellationToken ct) => Results.Ok(await db.Matches.AsNoTracking()
@@ -274,6 +273,13 @@ public static class AdminApi
             orphans = running.Where(s => !known.Contains(s.Name)).Select(s => new { s.Name, match = s.MatchId, s.State, s.Address, expires_at = s.ExpiresAt }),
         });
     }
+
+    private static object? Rung(Rating? rating, DateTimeOffset now) => rating is null ? null : new
+    {
+        standing = Ladder.Place(Ladder.Idle(rating.Skill, rating.LastPlayed, now), rating.Games).Label,
+        mu = Math.Round(rating.Mu, 3), sigma = Math.Round(rating.Sigma, 3), games = rating.Games, wins = rating.Wins,
+        losses = rating.Losses, last_played = rating.LastPlayed,
+    };
 
     private static object Summary(Match m) => new
     {

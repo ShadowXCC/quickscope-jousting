@@ -165,6 +165,25 @@ on the players' pages; a test server's never do.
 > **Why** a tourney is casual and never rates anyone, and why a dropout's knight is never handed the
 > place back: decided at planning; the rest settled at Start M27.
 
+### 2v2 (M28)
+
+| Task | CLI | What happens |
+|---|---|---|
+| Open or close it | `queue casual open`, `queue ranked close "..."` | 2v2 rides its mode's switch: there is none of its own |
+| See who waits, and how | `waiting` | Each waiting player's queues (`casual_2v2`, `ranked_2v2`), their seat pick (`role`), their party's code and a couch pair's second player's name |
+| A player's 2v2 rating | `player STEAMID` | `ranked_2v2` beside `ranked`: the two ladders never touch |
+| Ride one as a test, queues closed | `start A B C D --team 2 --wins 1` | A 2v2 server, A and B against C and D, each primary first: what `tools/azure_check.sh` section 9 rides |
+
+**What to expect.** Parties live in the service's memory with the queues: a restart empties them, and
+pairs form again by their codes. A party keeps a member's place for the queue's 20 s grace while their
+connection is gone, and its other member is told "Your partner left." after that. A 2v2's match record
+holds one row an account: a couch pair is one row with the seat `pair`, and a knight second is not a
+row at all (its tier is in the server's orders, and its log says which knight rode).
+
+**A ranked 2v2's stayer.** When a partner leaves and the side loses, the stayer's rating does not move
+and the match is not counted towards their games: their match row has no rating either side
+(`mu_before` null). That is the rule, not a fault (settled at Start M28).
+
 ---
 
 ## 4. Alerts

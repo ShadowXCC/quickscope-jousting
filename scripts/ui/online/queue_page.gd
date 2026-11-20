@@ -312,6 +312,13 @@ func _partner_rows(mine: bool) -> void:
 			_refresh_shape(false))
 
 
+## Seat a couch pair's two devices as the roster would claim them (M28). Public for the checks: a
+## headless run has no pad to press A on.
+func seat_couch(specs: Array) -> void:
+	_couch_devices = specs.duplicate()
+	_refresh_shape(true)
+
+
 ## JOIN BY CODE for a friend's party. Public for the checks.
 func join_party(text: String) -> void:
 	var raw := LobbyCode.normalize(text)

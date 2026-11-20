@@ -19,7 +19,7 @@ They touch §4.2, §4.4, §4.5, §4.8-§4.10 and §6-§7, marked where they do. 
 
 **Planned at v0.22.2 (2026-11-18): online play, M23-M28.** Open Field gains Steam at M23 (§4.3).
 CASUAL JOUST and RANKED JOUST open at M26 (built at v0.26.0), and the GRAND TOURNEY arrives at
-M27, all on the pages of a new §4.13. 2v2 follows at M28. They touch §4.3, §4.8, §6 and §7 too, marked where they do.
+M27, all on the pages of a new §4.13. 2v2 followed at M28 (v0.28.0). They touch §4.3, §4.8, §6 and §7 too, marked where they do.
 The decisions are in [DESIGN.md](DESIGN.md#online-play-m23-m28).
 
 ## 1. Everywhere
@@ -866,7 +866,7 @@ capital, and more of it as your renown grows.
 - While riding: "The Long Road · Day 4 · vs Ser N0sc0pe · Rain, dusk".
 - A knight may be named; a person never is.
 
-### 4.13 Online (planned at v0.22.2; Casual and Ranked built at v0.26.0, the Grand Tourney at v0.27.0, 2v2 M28)
+### 4.13 Online (planned at v0.22.2; Casual and Ranked built at v0.26.0, the Grand Tourney at v0.27.0, 2v2 at v0.28.0)
 
 The decisions are in [DESIGN.md](DESIGN.md#online-play-m23-m28). These are the pages. Every label
 and line is a draft, settled at the Start of the milestone that builds it. Messages stay short.
@@ -987,9 +987,34 @@ hides banned accounts.
 - **Discord:** "In a Grand Tourney lobby (3/8)", "Drawing a Grand Tourney", "Grand Tourney ·
   Semi-final · Rain, dusk", "Watching the Grand Tourney · Final". A person is never named.
 
-**2v2** (M28): the queue page gains 1v1 and 2v2, a role pick for solos (PRIMARY / SECOND / EITHER),
-and **INVITE A PARTNER** for a duo. A couch pair queues casual 2v2 from Same Couch's seats. A
-partnerless solo in casual reads "No partner yet. A knight rides second in 0:20."
+**2v2** (M28, built at v0.28.0; settled at Start M28):
+- **The queue page** (CASUAL JOUST and RANKED JOUST) gains a **Size** row before FIND A JOUST - 1v1,
+  2v2, or Either (both queues at once, for a solo) - and for a solo at 2v2 a **Seat** row: Either,
+  Primary or Second. The ranked tier and the record shown are the size picked; at Either, "2v2:
+  Squire I" under the 1v1 tier. TOP 100 is the picked size's ladder; HISTORY marks a 2v2 "2v2 · vs
+  Cy & Di · 5 — 3 · Win", and a stayer's spared loss "Partner left. No loss."
+- **"Your partner"**, under it at 2v2: **INVITE A PARTNER** opens a party under a code and then
+  Steam's friends, the invite carrying the code ("+qsj_party CODE"); "Party K7QM-2XA9 · waiting for a
+  partner" until one joins; a **Party code** field with **JOIN BY CODE** for a friend's. Paired:
+  "With Ser Bo · you ride primary", **SWAP** and **LEAVE PARTY**, and no Size row (a pair rides 2v2).
+  Either member's FIND A JOUST or CANCEL is both's.
+- **A couch pair** (casual only): "Or a second pad: press A to ride as your second." over the
+  machine's roster, as on Squire Up; once a second device has a seat, FIND A JOUST queues the couch
+  pair, "Fen rides second, on this couch." Ranked refuses it: "Ranked needs a Steam account each."
+- **Queued**: "Casual 2v2 · In queue 0:42 · 3 searching". A casual solo with nobody: "No partner
+  yet. A knight rides second in 0:18."
+- **Match found**: "CASUAL JOUST · 2v2", "With Ser Bo · you ride second" (or "With Fen · on this
+  couch", or "With a knight · you ride primary"), and "Waiting for the others…" once accepted.
+- **Results**: a stayer whose partner left reads "Partner left. No loss." where the rating goes.
+- **A party invite in a match** waits for the menus: "Party invite · join from the menus".
+- **The Grand Tourney**: the TOURNEY tab gains Size (1v1, 2v2) before FIND A TOURNEY, and "Eight
+  teams ride: duos, couch pairs, solos paired, knights in every gap." A pair has no Size to pick. The
+  lobby's header reads "Public · 2v2 · 3/8"; its places are teams as they would be paired now, "Ann &
+  Bo — Ready", "Jo & a knight — Not ready", "1/2 ready"; then a solo's Seat row, and the couch's
+  second pad. A private leader's rules gain **Teams**, 1v1 or 2v2 ("Pairs are here: 2v2 only." going
+  back with a pair in). The bracket names a team "Hal & Ivy".
+- **Discord**: "In the 2v2 queue", "In the 2v2 queue · Knight II", "Casual 2v2 · Rain, dusk",
+  "Ranked 2v2 · Knight II · Rain, dusk". A Grand lobby counts its teams.
 
 ## 5. Closed sessions
 

@@ -136,6 +136,7 @@ Each row: the idea, in a sentence; where it lives here; the exams that ask about
 | M25 Service and Azure | Everything in §2 | IaC, managed identity, OIDC, serverless containers, serverless SQL |
 | M26 Casual and Ranked | A WebSocket on Container Apps, an in-memory matchmaker, OpenSkill in SQL | Long-lived connections on serverless, why one replica, transactional rating updates |
 | M27 Grand Tourney | Lobbies in memory, a 3-hour server, a placing column | Additive migrations, per-mode lifetimes, admin test paths that leave production switches alone |
+| M28 2v2 | Parties and teams in the same in-memory matchmaker, a second ladder as rows, no migration | Designing a schema for the next feature up front (teams were stored from M25), feature flags that ride an existing switch, a reference implementation as the test oracle |
 
 ---
 
@@ -166,6 +167,11 @@ Short, true stories from this build, each with what it shows.
    blast radius as a design input.
 8. **"A migration you could roll back past."** Every migration so far only adds tables or nullable
    columns, so the previous service still runs on the new schema. *Shows:* expand-and-contract.
+9. **"The feature the schema was ready for."** M25 stored every match player with a side and a seat,
+   and ratings as a row per ladder, though only 1v1 existed. 2v2 (M28) then added a second ladder as
+   rows and needed no migration at all; the one thing the plan had not seen - a couch pair, one
+   account in two chairs - was stored as one row with the seat "pair" rather than a key change.
+   *Shows:* cheap foresight in a schema, and bending to a late fact without a migration.
 
 ---
 

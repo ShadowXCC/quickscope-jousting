@@ -20,6 +20,9 @@ extends Node
 ##   --vanish-at=N          quit without a word as match N (1-based) starts riding with this rider in
 ##                          it: a dropout who never comes back
 ##   --leave-when-out       LEAVE as soon as knocked out, rather than spectating to the ceremony
+##   --team=2               a 2v2 Grand Tourney (M28): FIND A TOURNEY's Size at 2v2
+##   --party=lead|join      a duo (M28): lead opens a party and writes its code to --party-file, join
+##                          joins by it; the leader's FIND brings both into one lobby as one team
 ##   --name=NAME --timeout=SEC
 
 const BOOT := "res://scenes/boot.tscn"
@@ -44,6 +47,9 @@ class Driver extends Node:
 	var port := 47910
 	var vanish_at := -1
 	var leave_when_out := false
+	var team := 1
+	var party := ""
+	var party_file := ""
 	var delay := 0.0
 	var jitter := 0.0
 	var loss := 0.0
@@ -87,6 +93,12 @@ class Driver extends Node:
 					vanish_at = int(value)
 				"--leave-when-out":
 					leave_when_out = true
+				"--team":
+					team = int(value)
+				"--party":
+					party = value
+				"--party-file":
+					party_file = value
 				"--link-delay":
 					delay = float(value)
 				"--link-jitter":
@@ -243,6 +255,9 @@ class Driver extends Node:
 		await until(func() -> bool: return top() is GrandPage, "the Grand Tourney page", 15.0)
 		# The page's own word that a press would take: the service has said hello and the switch is open.
 		await until(func() -> bool: return top() is GrandPage and (top() as GrandPage).ready_to_go(), "FIND A TOURNEY lit", 60.0)
+		GrandPage.team = team
+		if party != "" and not await _pair_up():
+			return finish()
 		match plan:
 			"idle":
 				await _idle()
@@ -257,11 +272,34 @@ class Driver extends Node:
 	func lobby_page() -> GrandLobbyPage:
 		return top() as GrandLobbyPage
 
+	## A duo (M28): the leader's party code, written for the other, who joins by it.
+	func _pair_up() -> bool:
+		if party == "lead":
+			Online.party_open()
+			if not await until(func() -> bool: return String(Online.party.get("code", "")) != "", "a party code", 20.0):
+				return false
+			var f := FileAccess.open(party_file, FileAccess.WRITE)
+			f.store_string(String(Online.party.code))
+			f.close()
+		else:
+			if not await until(func() -> bool: return FileAccess.file_exists(party_file) and FileAccess.get_file_as_string(party_file) != "",
+					"the leader's party code", 120.0):
+				return false
+			Online.party_join(FileAccess.get_file_as_string(party_file).strip_edges())
+		if not await until(func() -> bool: return Online.in_party(), "a pair", 120.0):
+			return false
+		print("GRAND %s in a party with %s, riding %s" % [me, Online.party_partner().get("name", "?"), Online.party_seat()])
+		return true
+
 	func _public() -> void:
-		(top() as GrandPage).find()
-		if not await until(func() -> bool: return lobby_page() != null, "the lobby page", 20.0):
+		# A duo's second waits: the leader's FIND brings both into one lobby (M28).
+		if party != "join":
+			(top() as GrandPage).find()
+		if not await until(func() -> bool: return lobby_page() != null, "the lobby page", 120.0):
 			return
 		check(String(Online.lobby.get("kind", "")) == "public", "a public lobby")
+		if team == 2:
+			check(int(Online.lobby.get("team", 1)) == 2, "a 2v2 lobby")
 		# Ready only once everyone the check means to be here is: two ready people start a lobby at once.
 		if not await until(func() -> bool: return (Online.lobby.get("members", []) as Array).size() >= people,
 				"%d people in the lobby" % people, 240.0):
@@ -332,7 +370,12 @@ class Driver extends Node:
 		if not await until(func() -> bool: return not Online.grand_draw.is_empty(), "the draw", 400.0):
 			return
 		var t := Online.grand_tourney()
-		print("GRAND %s draw=%s people=%d" % [me, t.digest() if t != null else "?", t.config.online if t != null else 0])
+		print("GRAND %s draw=%s people=%d teams=%d" % [me, t.digest() if t != null else "?", t.config.online if t != null else 0,
+			t.config.teams if t != null else 0])
+		if t != null and team == 2:
+			var e := t.entrant_of(t.player_of(Online.steam_id))
+			print("GRAND %s team=%s" % [me, t.name_of(e) if e >= 0 else "?"])
+			check(t.config.teams == 2 and e >= 0, "a 2v2 draw, with this player in a team (%s)" % (t.name_of(e) if e >= 0 else "?"))
 		check(top() is TourneyDrawPage, "the draw shown over the menus while the server starts")
 		await _ride_tourney(t)
 

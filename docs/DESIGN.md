@@ -2595,6 +2595,25 @@ So this is two projects in one: online play for the game, and an Azure build-out
     becomes knights, rolled like any.
   - **Discord:** "In the 2v2 queue", "Casual 2v2 · Rain, dusk", "Ranked 2v2 · Knight II · Rain, dusk".
 
+**What the build found:**
+- **A couch pair did not fit the schema "that stores teams from the start".** A match player is keyed by
+  match and account, and a couch pair is one account in two chairs. Rather than change the key, the
+  pair is one row, its seat "pair", its second player named only in the server's orders (they have no
+  account to record). So 2v2 needed no migration after all - the plan's claim held, with a footnote.
+- **A party has to outlive a match.** The client closes its queue socket 20 s after the online pages
+  close, and the service drops a member whose connection is gone past the queue's grace. A party now
+  keeps the socket open while it exists; a member who quits the game is let go after the grace, and
+  their partner is told "Your partner left."
+- **A replay hides the live riders from every window at a machine**, since the ghosts are drawn where
+  the riders are. So the dead player's mid-round killcam can only play where nobody else there still
+  rides: a couch pair whose partner rides on sees no killcam until the round ends.
+- **A 2v2 Grand draw gave each knight entrant one knight**, the 1v1 draw's habit, until the unit test
+  that every knight entrant is a pair caught it. Single player's draw always took two.
+- **Measured on Compose** (`tools/team_queue_check.sh`, 80 ms / 5%): the duo queued at 14:49:35 and
+  was found at 14:50:05, the 30 s it waits for a duo; Gil queued alone at 14:52:29 and was found with
+  a knight second at 14:53:29, 60 s. A ranked 2v2 between champion bots ran 107 s, 5 - 0. All four
+  ratings matched openskill.py replaying the match with teams, to three decimals.
+
 **How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
 
 - **The server's composition (M24).**
