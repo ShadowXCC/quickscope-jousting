@@ -2544,6 +2544,57 @@ So this is two projects in one: online play for the game, and an Azure build-out
   ridden the final; the spoils counting a record not yet written in that staging; and, older than M27,
   the Armory leaving "Not earned yet" on screen after stepping from a locked camo onto an owned one.
 
+**Settled at Start M28 (2026-11-20).** Twelve questions in three rounds, every answer the recommended option:
+- **A duo is a party under a code, invited by Steam.** The service holds the party, in memory beside
+  the queues, under an eight-character code in the Open Field code's look. INVITE A PARTNER sends
+  Steam's game invite carrying it ("+qsj_party CODE"), as M27's private lobbies do, and a code field
+  joins by hand.
+- **Either member queues or cancels for both, and either may press SWAP.** The inviter starts as
+  primary. Each still answers their own accept prompt.
+- **A solo may sit in the 1v1 and 2v2 queues at once**, in casual and ranked, and the first match found
+  takes them out of the rest, as M26's both-at-once. A duo queues 2v2 only.
+- **A couch pair joins on the page:** on CASUAL JOUST with 2v2 picked, a second pad's START joins as
+  the partner, as the in-match local join does, under that player's profile name.
+- **Roles are firm for 30 s, then anyone.** For a solo's first 30 s only compatible solos are teamed
+  (PRIMARY with SECOND, or anyone with EITHER). After that the longer waiter has their pick and the
+  other takes the free seat.
+- **A duo meets a duo if one turns up within 30 s**, then takes a team of paired solos.
+- **Two lone solos in casual face each other**, each with a knight second, once both have waited 60 s.
+  A match beats a wait. A lone person or a lone duo never faces a team of two knights.
+- **Ranked 2v2's leaver** (M24's default, confirmed): the side rides a rider short, and forfeits once
+  nobody is left on it. The leaver takes a loss. **Their partner is spared**: their rating moves on a
+  win but not on a loss.
+- **A 2v2 is as long as a 1v1:** casual first to 3, ranked first to 5.
+- **The Grand Tourney's 2v2 brackets:** an odd solo gets a knight second (the plan's default,
+  confirmed), and **a couch pair may enter as one team**, since the Grand Tourney is casual.
+- **The 2v2 killcam is fixed for the dead only.** A mid-round death's killcam plays only for the
+  player who died, who has nothing to ride; the living ride on. The round's last kill plays for
+  everyone, as before. (Seen at v0.18.3 and left until now.)
+- **At the end: push, tag v0.28.0, run Deploy prod, and ride a 2v2 on prod** from the check's headless
+  players on an admin test server. The queues and the Grand Tourney stay closed on prod.
+- Taken as defaults, and said so:
+  - **The 2v2 queues ride their mode's switch:** casual 2v2 opens and closes with casual, ranked 2v2
+    with ranked.
+  - **A party lasts until a member leaves it**, across matches and REQUEUE. A party in a Grand
+    Tourney lobby is one team, and either member's FIND or JOIN takes both.
+  - **A decline takes the decliner's partner out with them** ("Partner didn't accept."); everyone
+    else goes back to the front.
+  - **Ranked 2v2 weighs teams by their mean mu**, inside the same widening window as 1v1. A duo may
+    queue ranked whatever the gap between its two ratings.
+  - **The 2v2 ladder is its own:** five placements, the same tiers and divisions, a top 100 of its
+    own. A 2v2 match's stand-in knight rides at the leaver's 2v2 tier, Knight for the unranked; a
+    casual knight second at the solo's.
+  - **A spared loss is not counted** towards the partner's games or record.
+  - **A couch pair is one account in two chairs** (slots 0 and 1), recorded once on the account with
+    the seat "pair". Ranked refuses it: "Ranked needs a Steam account each."
+  - **A knight second takes whatever seat the solo did not pick**; for EITHER, the solo rides primary.
+  - **The Grand Tourney's 2v2:** FIND A TOURNEY gains 1v1 and 2v2, each its own public lobbies, and a
+    private leader's rules gain TEAMS. Eight teams, up to sixteen people. Solos are paired at the
+    draw by the queue's role rule, then in the order they came in. The grade is the middle person's
+    2v2 tier. A person who drops is replaced by a knight in their own chair; a team with nobody left
+    becomes knights, rolled like any.
+  - **Discord:** "In the 2v2 queue", "Casual 2v2 · Rain, dusk", "Ranked 2v2 · Knight II · Rain, dusk".
+
 **How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
 
 - **The server's composition (M24).**
