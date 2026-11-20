@@ -2469,6 +2469,26 @@ So this is two projects in one: online play for the game, and an Azure build-out
 - **Deployed to prod on 2026-11-20** by the Deploy workflow (4 min 52 s, the `Ranked` migration included), and `tools/azure_check.sh prod` passed: build 0.26.0, a game server ridden over the internet after a 31 s cold start, the janitor, the free database. The queues were left **closed** on prod: opening them opens matchmaking to anyone with the build, the user's call (BUILD.md step 11). The queue's WebSocket through the ingress is proven only with a real Steam login (`STEAM=1`) or the hand test.
 - **Measured on Compose** (`tools/queue_check.sh`, five sections, 80 ms / 5%): a decline puts the other back at the front and voids the server started for the prompt; a casual match and its rematch ride one server as two matches; a ranked first to 5 rates both players exactly as openskill.py does, to three decimals; a prompt opens over the pause menu of a practice match, which is left for the server; a ban takes a waiting player out with its reason.
 
+**Settled at Start M27 (2026-11-20).** Eight questions in two rounds, every answer the recommended option:
+- **The server starts at ready-up, and the draw is shown while it does.** The service makes the draw's seed the moment a lobby starts; every client draws the same bracket from it (a `Tourney` is plain data) and plays the reveal over the menus while Azure starts the server, which draws it again from its orders. No server time is spent on a lobby that never fills.
+- **Between matches: the Reckoning (about 10 s), the bracket, then the next match's riders press READY**, and whoever is still unready rides 30 s later, as on any dedicated server. Spectators cannot hold anyone up.
+- **The lobby page is one column, as the Pavilion:** the eight places, then the rules, then the status line and READY.
+- **A public lobby's grade is the middle person's tier** (the lower median), an unranked person counting as Knight: Page and Squire are a Village Fair, Hedge Knight and Knight a County Tourney, Banneret a Royal Tourney, Champion a King's Joust.
+- **The titles:** **Grand Champion** (win one), **So Close** (runner-up once) and **Bracket Tourist** (enter ten).
+- **The camo for a first win: Laurel and Laurelled**, a horse and rifle pair in muted olive green and old gold.
+- **The trophy: the Grand Crown**, a crown rather than a cup, on a shelf row of its own.
+- **At the end: push, tag v0.27.0, run Deploy prod, and ride a Grand Tourney on prod** from the check's headless players, on an admin test server so the queues stay closed.
+- Taken as defaults, and said so:
+  - **The service holds the lobbies**, in memory beside the queues, over the queue's WebSocket.
+  - **A private lobby's code is the service's**, eight characters in the Open Field code's look; a Steam lobby carries only the invites, its data naming the code.
+  - **One person per machine**, on their own Steam account. Couch pairs are M28's, and casual 2v2 only.
+  - **Joining a lobby leaves the joust queues**, asked first ("Leave the queue?"), as an Open Field room does. Leaving the lobby page leaves the lobby.
+  - **The private leader's rows are the single-player setup's** that fit eight 1v1 entrants: grade, final, third place, season, weather, hour, landscape, terrain, ammo and rounds a pass. A leader who leaves hands the lobby to the next person in.
+  - **A no-show is a dropout**: a knight rides the place of a person who never arrives, and only a tourney nobody arrives at is void.
+  - **A replaced person's entrant becomes a knight's**, rolled against other knights like any knight. Their placing is the round they had reached.
+  - **One report, at the end**, with every person's placing. A server that dies voids the tourney online; each client's own record keeps what it saw.
+  - **The tourney's lifetime is 3 hours.**
+
 **How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
 
 - **The server's composition (M24).**
