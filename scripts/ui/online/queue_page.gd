@@ -65,7 +65,7 @@ func _load_me() -> void:
 
 ## What the queue tab's rows are made of: rebuilt when it changes, never otherwise.
 func _shape_now() -> String:
-	return "%d|%s|%s|%s|%s|%s" % [Online.link, Online.link_error, ",".join(Online.queued), Online.can_queue,
+	return "%d|%s|%s|%s|%s|%s|%s" % [Online.link, Online.greeted, Online.link_error, ",".join(Online.queued), Online.can_queue,
 		JSON.stringify(Online.switches.get(mode, {})), String(Online.me.get("label", ""))]
 
 
@@ -123,7 +123,8 @@ func _queue_tab() -> void:
 			retry.name = "Retry"
 			add_row(retry)
 		return
-	if Online.link != Online.Link.ONLINE:
+	# Online, but not yet told whether this build may queue: still waking, not "Update the game." (M27).
+	if Online.link != Online.Link.ONLINE or not (Online.greeted or Online.staged):
 		_status.text = Lines.line("online", "waking", "Waking the lists…")
 		add_text(Lines.line("online", "waking_help", "The first visit of the day can take a minute or two."), &"Crumb").name = "WakingHelp"
 		return

@@ -241,6 +241,8 @@ class Driver extends Node:
 		if not check(Online.link == Online.Link.ONLINE, "online (%s)" % Online.link_error):
 			return finish()
 		await until(func() -> bool: return top() is GrandPage, "the Grand Tourney page", 15.0)
+		# The page's own word that a press would take: the service has said hello and the switch is open.
+		await until(func() -> bool: return top() is GrandPage and (top() as GrandPage).ready_to_go(), "FIND A TOURNEY lit", 60.0)
 		match plan:
 			"idle":
 				await _idle()

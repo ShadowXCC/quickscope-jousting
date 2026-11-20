@@ -111,7 +111,7 @@ if want 2; then
 	echo; echo "== 2. people seeded apart over 1,000 draws a count"
 	"$GODOT" --headless -s -d --remote-debug tcp://127.0.0.1:1 res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
 		-a res://tests/sim/grand_test.gd --ignoreHeadlessMode -rd res://reports >"$OUT/seeding.log" 2>&1
-	line=$(grep -o "test_people_are_seeded_apart_in_every_draw.*" "$OUT/seeding.log" | sed 's/\x1b\[[0-9;]*m//g' | head -1)
+	line=$(sed 's/\x1b\[[0-9;]*m//g' "$OUT/seeding.log" | grep -oE "test_people_are_seeded_apart_in_every_draw.*(PASSED|FAILED).*" | head -1)
 	expect '[[ $line == *PASSED* ]]' "every pair of people meets no sooner than the bracket allows, 2 to 8 people (${line##* })"
 	expect 'grep -q "0 failures" "$OUT/seeding.log"' "the Grand Tourney's data tests ($(grep -o "[0-9]* test cases" "$OUT/seeding.log" | head -1))"
 fi

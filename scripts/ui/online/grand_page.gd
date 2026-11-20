@@ -55,7 +55,7 @@ func _load_me() -> void:
 
 
 func _shape_now() -> String:
-	return "%d|%s|%s|%s|%s" % [Online.link, Online.link_error, Online.can_queue,
+	return "%d|%s|%s|%s|%s|%s" % [Online.link, Online.greeted, Online.link_error, Online.can_queue,
 		JSON.stringify(Online.switches.get("grand", {})), JSON.stringify(Online.me.get("grand", {}))]
 
 
@@ -106,7 +106,8 @@ func _tourney_tab() -> void:
 			retry.name = "Retry"
 			add_row(retry)
 		return
-	if Online.link != Online.Link.ONLINE:
+	# Online, but not yet told whether this build may queue: still waking, not refused.
+	if Online.link != Online.Link.ONLINE or not (Online.greeted or Online.staged):
 		_status.text = Lines.line("online", "waking", "Waking the lists…")
 		add_text(Lines.line("online", "waking_help", "The first visit of the day can take a minute or two."), &"Crumb").name = "WakingHelp"
 		return
@@ -153,6 +154,11 @@ func _why_not() -> String:
 	return ""
 
 
+## Whether FIND A TOURNEY and the rest would take a press now.
+func ready_to_go() -> bool:
+	return Online.link == Online.Link.ONLINE and (Online.greeted or Online.staged) and _why_not() == ""
+
+
 ## FIND A TOURNEY. Public for the checks.
 func find() -> void:
 	_go(func() -> void: Online.grand_find())
@@ -174,7 +180,7 @@ func join_code(text: String) -> void:
 
 ## Queued for a joust? Asked first: a lobby and the queues don't mix (settled at Start M27).
 func _go(then: Callable) -> void:
-	if _why_not() != "" or Online.link != Online.Link.ONLINE:
+	if not ready_to_go():
 		return
 	if not Online.is_queued():
 		then.call()

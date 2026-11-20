@@ -87,6 +87,9 @@ var riding := ""
 ## lead, state, max, now, members: [{steam_id, name, ready, standing, leader, you, deadline}],
 ## rules}. Empty when in none.
 var lobby := {}
+## Whether the service's hello has come on this connection: until it does, whether this build may
+## queue is not known, and a page says "Waking the lists…" rather than refusing (found at M27).
+var greeted := false
 ## The lobby's draw, once it started: {seed, config, entrants}. Every client draws the same bracket
 ## from it while the server starts (settled at Start M27).
 var grand_draw := {}
@@ -277,6 +280,7 @@ func _connect() -> void:
 
 
 func _close_socket() -> void:
+	greeted = false
 	if _ws != null:
 		_ws.close()
 	_ws = null
@@ -295,6 +299,7 @@ func _process(delta: float) -> void:
 		var state := _ws.get_ready_state()
 		if state == WebSocketPeer.STATE_OPEN and _ws_state != WebSocketPeer.STATE_OPEN:
 			link = Link.ONLINE
+			greeted = false
 			_next_ping = 0.0
 			print("[online] queue connected")
 		# Read whatever came, whatever the state: a last word ("closed", a ban's reason) can arrive in
@@ -352,6 +357,7 @@ func _on_message(m: Dictionary) -> void:
 	var op := String(m.get("op", ""))
 	match op:
 		"hello":
+			greeted = true
 			steam_id = String(m.get("steam_id", steam_id))
 			can_queue = bool(m.get("can_queue", false))
 			why_not = String(m.get("why", "")) if m.get("why") is String else ""
