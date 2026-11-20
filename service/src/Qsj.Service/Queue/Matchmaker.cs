@@ -16,10 +16,28 @@ public interface IQueueClient
 }
 
 /// <summary>What the queue needs to know of a player when they connect: read once, from the database.</summary>
-public sealed record QueueProfile(string Persona, Skill Skill, int Games, Standing Standing, string FillTier, string? BanReason);
+public sealed record QueueProfile(string Persona, Skill Skill, int Games, Standing Standing, string FillTier, string? BanReason)
+{
+    /// <summary>The 2v2 ladder (M28), its own rating, placements and tier.</summary>
+    public Skill Skill2 { get; init; } = OpenSkill.Fresh;
 
-/// <summary>A pair the matchmaker found, as the server is asked for it.</summary>
-public sealed record FoundSpec(string Mode, IReadOnlyList<string> Accounts, IReadOnlyDictionary<string, string> FillTiers);
+    public int Games2 { get; init; }
+    public Standing Standing2 { get; init; } = Ladder.Place(OpenSkill.Fresh, 0);
+
+    /// <summary>A 2v2 stand-in's, and a knight second's, tier: the 2v2 tier, Knight for the unranked.</summary>
+    public string FillTier2 => Ladder.FillTier(Standing2);
+}
+
+/// <summary>
+/// A match the matchmaker found, as the server is asked for it. A 2v2 (M28) carries its table: each
+/// person's chair by role, a couch pair's two, and the knights'.
+/// </summary>
+public sealed record FoundSpec(string Mode, IReadOnlyList<string> Accounts, IReadOnlyDictionary<string, string> FillTiers)
+{
+    public int Team { get; init; } = 1;
+    public IReadOnlyList<Orders.Seat>? Seats { get; init; }
+    public IReadOnlyList<Orders.KnightSeat>? Knights { get; init; }
+}
 
 /// <summary>A server that said it listens: where to go, and a ticket each.</summary>
 public sealed record ServerReady(string MatchId, string Address, IReadOnlyDictionary<string, string> Tickets);
@@ -70,6 +88,15 @@ public sealed class QueueOptions
 
     /// <summary>How often everyone connected is told the queue's numbers.</summary>
     public int StatusSec { get; set; } = 2;
+
+    /// <summary>Settled at Start M28: a solo's role is firm for their first 30 s, then anyone.</summary>
+    public int RoleFirmSec { get; set; } = 30;
+
+    /// <summary>Settled at Start M28: a duo meets a duo if one turns up within 30 s, then paired solos.</summary>
+    public int DuoWaitSec { get; set; } = 30;
+
+    /// <summary>Decided at planning: in casual 2v2, a solo with no partner after 60 s gets a knight second.</summary>
+    public int KnightSec { get; set; } = 60;
 }
 
 /// <summary>
@@ -89,15 +116,27 @@ public sealed class QueueOptions
 /// <item><b>Builds:</b> only the build the servers run may queue, so a pair is always one build.</item>
 /// </list>
 /// </summary>
-public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, IOptions<GameOptions> game, TimeProvider clock,
+public sealed partial class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, IOptions<GameOptions> game, TimeProvider clock,
     ILogger<Matchmaker> log)
 {
-    public static readonly string[] Queues = ["casual", "ranked"];
+    /// <summary>The joust queues: 1v1 (M26) and 2v2 (M28). A 2v2 queue rides its mode's switch.</summary>
+    public static readonly string[] Queues = ["casual", "ranked", "casual_2v2", "ranked_2v2"];
+
+    /// <summary>A solo's pick of seat in 2v2 (decided at planning: Primary, Second or Either).</summary>
+    public static readonly string[] Roles = ["either", "primary", "second"];
+
+    /// <summary>casual or ranked: the queue's mode, and the switch it rides.</summary>
+    public static string ModeOf(string queue) => queue.StartsWith("ranked", StringComparison.Ordinal) ? "ranked" : "casual";
+
+    public static int TeamOf(string queue) => queue.EndsWith("_2v2", StringComparison.Ordinal) ? 2 : 1;
 
     private readonly object _gate = new();
     private readonly QueueOptions _o = options.Value;
     private readonly Dictionary<string, Seeker> _seekers = [];
     private readonly List<Found> _found = [];
+
+    /// <summary>Duos by code (M28), in memory like the queues.</summary>
+    private readonly Dictionary<string, Party> _parties = [];
 
     /// <summary>Servers to cancel at the next tick: a prompt that failed after its server was asked for.</summary>
     private readonly List<(string Match, string Cause)> _cancels = [];
@@ -123,12 +162,35 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
         public DateTimeOffset? LostAt { get; set; }
         public Found? Pending { get; set; }
         public bool Waiting => Pending is null && Queues.Count > 0;
+
+        /// <summary>A solo's pick of seat in 2v2 (M28).</summary>
+        public string Role { get; set; } = "either";
+
+        /// <summary>A couch pair's second player's name (M28): this account brings two people to casual 2v2.</summary>
+        public string? Couch { get; set; }
+
+        /// <summary>The party they are in (M28), alone or with a partner.</summary>
+        public Party? Party { get; set; }
+
+        /// <summary>In a party of two: they queue, and are matched, together.</summary>
+        public bool Paired => Party is { Members.Count: 2 };
+
+        public Seeker? Partner => Paired ? Party!.Members.First(m => !ReferenceEquals(m, this)) : null;
+    }
+
+    /// <summary>A duo (M28): two people under a code, the first riding primary.</summary>
+    private sealed class Party
+    {
+        public required string Code { get; init; }
+        public List<Seeker> Members { get; } = [];
     }
 
     private sealed class Found
     {
         public required string Id { get; init; }
         public required string Mode { get; init; }
+        public int Team { get; init; } = 1;
+        public required FoundSpec Spec { get; init; }
         public required List<Seeker> Players { get; init; }
         public required Dictionary<string, (HashSet<string> Queues, DateTimeOffset Since)> Restore { get; init; }
         public required DateTimeOffset Deadline { get; init; }
@@ -189,11 +251,18 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
                 can_queue = why is null,
                 why,
                 standing = StandingJson(profile.Standing),
+                // The 2v2 ladder's (M28), and how long a casual solo waits for a knight second.
+                standing_2v2 = StandingJson(profile.Standing2),
+                knight_sec = _o.KnightSec,
                 // The Grand Tourney's switch too (M27), for its page.
                 queues = switches.Where(q => Queues.Contains(q.Key) || q.Key == "grand")
                     .ToDictionary(q => q.Key, q => new { open = q.Value.Open, message = q.Value.Message }),
             });
             Status(s, Counts());
+            if (s.Party is { } party)
+            {
+                TellParty(party);
+            }
             // Back mid-prompt, or after the server came up: say it again.
             if (s.Pending is { Over: false } p)
             {
@@ -216,9 +285,13 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
             {
                 s.Client = null;
                 s.LostAt = clock.GetUtcNow();
-                if (!s.Waiting && s.Pending is null)
+                if (!s.Waiting && s.Pending is null && s.Party is null)
                 {
                     _seekers.Remove(steamId);
+                }
+                else if (s.Party is { } party)
+                {
+                    TellParty(party);
                 }
             }
         }
@@ -226,7 +299,12 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
 
     // ── What a player asks ──
 
-    public async Task JoinAsync(string steamId, IEnumerable<string> queues, CancellationToken ct)
+    /// <summary>
+    /// Queue for <paramref name="queues"/>. In 2v2 (M28) a solo names a <paramref name="role"/>; a couch
+    /// pair names its second player (<paramref name="couch"/>) and queues casual 2v2 alone; a party of
+    /// two queues 2v2 together, whichever of them asked.
+    /// </summary>
+    public async Task JoinAsync(string steamId, IEnumerable<string> queues, CancellationToken ct, string? role = null, string? couch = null)
     {
         var asked = queues.Distinct().ToList();
         var switches = await host.SwitchesAsync(ct);
@@ -240,6 +318,44 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
             {
                 s.Client.Send(Error("queue", "No such queue."));
                 return;
+            }
+            if (role is not null && !Roles.Contains(role))
+            {
+                s.Client.Send(Error("role", "No such seat."));
+                return;
+            }
+            couch = couch?.Trim();
+            if (couch is { Length: 0 })
+            {
+                couch = null;
+            }
+            if (couch is not null)
+            {
+                // Couch pairs may queue casual 2v2 only (decided at planning).
+                if (asked.Contains("ranked_2v2") || asked.Contains("ranked"))
+                {
+                    s.Client.Send(Error("couch", "Ranked needs a Steam account each."));
+                    return;
+                }
+                if (asked.Count != 1 || asked[0] != "casual_2v2" || s.Paired)
+                {
+                    s.Client.Send(Error("couch", "A couch pair queues casual 2v2."));
+                    return;
+                }
+            }
+            var partner = s.Partner;
+            if (partner is not null)
+            {
+                if (asked.Any(q => TeamOf(q) != 2))
+                {
+                    s.Client.Send(Error("party", "A pair queues 2v2 only."));
+                    return;
+                }
+                if (partner.Client is null || partner.Pending is not null || InLobby?.Invoke(partner.SteamId) == true)
+                {
+                    s.Client.Send(Error("party", "Your partner isn't free."));
+                    return;
+                }
             }
             if (BuildRefusal(s.Build) is { } why)
             {
@@ -259,19 +375,47 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
             }
             foreach (var q in asked)
             {
-                if (!switches.TryGetValue(q, out var sw) || !sw.Open)
+                if (!switches.TryGetValue(ModeOf(q), out var sw) || !sw.Open)
                 {
                     s.Client.Send(Error("closed", sw?.Message is { Length: > 0 } m ? m : SettingsStore.ClosedLine, q));
                     return;
                 }
             }
-            if (s.Queues.Count == 0)
+            if (role is not null)
             {
-                s.Since = clock.GetUtcNow();
+                s.Role = role;
             }
-            s.Queues.UnionWith(asked);
-            log.LogInformation("{SteamId} queues for {Queues}", steamId, string.Join("+", s.Queues.Order()));
-            Status(s, Counts());
+            if (couch is not null)
+            {
+                s.Queues.Clear();
+            }
+            else if (s.Couch is not null)
+            {
+                // The second player went: a solo again, starting over.
+                s.Queues.Clear();
+            }
+            s.Couch = couch;
+            foreach (var x in partner is null ? [s] : new[] { s, partner })
+            {
+                if (x.Queues.Count == 0)
+                {
+                    x.Since = clock.GetUtcNow();
+                }
+                x.Queues.UnionWith(asked);
+                log.LogInformation("{SteamId} queues for {Queues}{Couch}", x.SteamId, string.Join("+", x.Queues.Order()),
+                    x.Couch is null ? "" : " with a couch partner");
+            }
+            // A pair waits from the same moment, so neither is ahead of the other.
+            if (partner is not null)
+            {
+                var since = s.Since < partner.Since ? s.Since : partner.Since;
+                s.Since = partner.Since = since;
+            }
+            var counts = Counts();
+            foreach (var x in partner is null ? [s] : new[] { s, partner })
+            {
+                Status(x, counts);
+            }
         }
     }
 
@@ -285,21 +429,25 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
                 return;
             }
             var named = queues.ToList();
-            if (named.Count == 0)
+            // A pair queues together, so it leaves together (M28).
+            foreach (var x in s.Partner is { } p ? new[] { s, p } : [s])
             {
-                s.Queues.Clear();
-            }
-            else
-            {
-                s.Queues.ExceptWith(named);
-            }
-            if (s.Client is not null)
-            {
-                Status(s, Counts());
-            }
-            else if (!s.Waiting && s.Pending is null)
-            {
-                _seekers.Remove(steamId);
+                if (named.Count == 0)
+                {
+                    x.Queues.Clear();
+                }
+                else
+                {
+                    x.Queues.ExceptWith(named);
+                }
+                if (x.Client is not null)
+                {
+                    Status(x, Counts());
+                }
+                else if (!x.Waiting && x.Pending is null && x.Party is null)
+                {
+                    _seekers.Remove(x.SteamId);
+                }
             }
         }
     }
@@ -354,6 +502,7 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
                 Fail(p, [s], "banned");
             }
             s.Queues.Clear();
+            LeaveParty(s, "");
             s.Client?.Close("banned", Banned(reason));
             _seekers.Remove(steamId);
         }
@@ -398,11 +547,16 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
             {
                 _recent.Remove(key);
             }
-            // Gone too long: their place goes.
+            // Gone too long: their place goes, and their seat in a party (M28).
             foreach (var s in _seekers.Values.Where(s => s.Client is null && s.Pending is null && s.LostAt is { } at
                 && (now - at).TotalSeconds >= _o.GraceSec).ToList())
             {
                 log.LogInformation("{SteamId} left the queue: connection lost", s.SteamId);
+                if (s.Partner is { } partner)
+                {
+                    partner.Queues.Clear();
+                }
+                LeaveParty(s, "Your partner left.");
                 _seekers.Remove(s.SteamId);
             }
             // A queue closed while they waited.
@@ -410,13 +564,13 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
             {
                 foreach (var s in _seekers.Values.Where(s => s.Waiting))
                 {
-                    var closed = s.Queues.Where(q => !switches.TryGetValue(q, out var sw) || !sw.Open).ToList();
+                    var closed = s.Queues.Where(q => !switches.TryGetValue(ModeOf(q), out var sw) || !sw.Open).ToList();
                     if (closed.Count == 0)
                     {
                         continue;
                     }
                     s.Queues.ExceptWith(closed);
-                    var sw0 = switches.GetValueOrDefault(closed[0]);
+                    var sw0 = switches.GetValueOrDefault(ModeOf(closed[0]));
                     s.Client?.Send(new { op = "removed", why = "closed", message = sw0?.Message is { Length: > 0 } m ? m : SettingsStore.ClosedLine, queues = closed });
                 }
             }
@@ -510,6 +664,9 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
                 op = "ready",
                 id = p.Id,
                 mode = p.Mode,
+                team = p.Team,
+                // A couch pair (M28) brings both its players to the server on the one ticket.
+                players = p.Spec.Seats?.Count(x => x.Account == s.SteamId) is > 1 ? 2 : 1,
                 match = p.Ready.MatchId,
                 address = p.Ready.Address,
                 ticket = p.Ready.Tickets.GetValueOrDefault(s.SteamId, ""),
@@ -533,6 +690,10 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
         {
             return;
         }
+        // A pair queued together, so it leaves together (settled at Start M28): the partner of whoever
+        // did not accept goes out with them.
+        var partners = p.Players.Where(x => !out_.Contains(x) && out_.Any(o => ReferenceEquals(o.Partner, x))).ToList();
+        out_ = [.. out_, .. partners];
         p.Over = true;
         _found.Remove(p);
         if (p.MatchId is not null)
@@ -545,8 +706,9 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
             if (out_.Contains(s))
             {
                 s.Queues.Clear();
-                s.Client?.Send(new { op = "removed", why, message = why == "banned" ? "Banned." : "Removed from queue." });
-                if (s.Client is null)
+                var removed = why == "banned" && !partners.Contains(s) ? "Banned." : partners.Contains(s) ? "Partner didn't accept." : "Removed from queue.";
+                s.Client?.Send(new { op = "removed", why = partners.Contains(s) ? "partner" : why, message = removed });
+                if (s.Client is null && s.Party is null)
                 {
                     _seekers.Remove(s.SteamId);
                 }
@@ -556,18 +718,42 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
             s.Queues.UnionWith(queues);
             // The front: their wait, and with it their widened window, is kept.
             s.Since = since;
-            var line = why == "server" ? "Server failed. Back in queue." : "Opponent didn't accept. Back in queue.";
+            var line = why == "server" ? "Server failed. Back in queue."
+                : p.Team == 2 ? "A rider didn't accept. Back in queue." : "Opponent didn't accept. Back in queue.";
             s.Client?.Send(new { op = "requeued", why, message = line, queues = s.Queues.Order().ToArray() });
         }
         log.LogInformation("{Found} failed: {Why}", p.Id, why);
     }
 
-    /// <summary>Ranked first (the closest mu in the wider of the two windows), then casual, first come first served.</summary>
+    /// <summary>
+    /// Ranked first (the closest mu in the wider of the two windows), then casual, first come first
+    /// served; each 1v1 and then 2v2 (M28). Whoever is found leaves every other queue.
+    /// </summary>
     private void Pair(DateTimeOffset now, List<Found> starts)
     {
         var free = _seekers.Values.Where(s => s.Waiting && s.Client is not null).OrderBy(s => s.Since).ThenBy(s => s.SteamId, StringComparer.Ordinal).ToList();
         var taken = new HashSet<string>();
-        var ranked = free.Where(s => s.Queues.Contains("ranked")).ToList();
+        Pair1(free, "ranked", now, taken, starts);
+        Pair2(free, "ranked_2v2", now, taken, starts);
+        Pair1(free, "casual", now, taken, starts);
+        Pair2(free, "casual_2v2", now, taken, starts);
+    }
+
+    /// <summary>A 1v1 queue: solos only - a pair or a couch pair never sits in one.</summary>
+    private void Pair1(List<Seeker> all, string queue, DateTimeOffset now, HashSet<string> taken, List<Found> starts)
+    {
+        var free = all.Where(s => !taken.Contains(s.SteamId) && s.Queues.Contains(queue) && !s.Paired && s.Couch is null).ToList();
+        if (queue == "casual")
+        {
+            for (var i = 0; i + 1 < free.Count; i += 2)
+            {
+                taken.Add(free[i].SteamId);
+                taken.Add(free[i + 1].SteamId);
+                starts.Add(Make("casual", [free[i], free[i + 1]], now));
+            }
+            return;
+        }
+        var ranked = free;
         foreach (var a in ranked)
         {
             if (taken.Contains(a.SteamId))
@@ -596,11 +782,6 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
                 starts.Add(Make("ranked", [a, best], now));
             }
         }
-        var casual = free.Where(s => !taken.Contains(s.SteamId) && s.Queues.Contains("casual")).ToList();
-        for (var i = 0; i + 1 < casual.Count; i += 2)
-        {
-            starts.Add(Make("casual", [casual[i], casual[i + 1]], now));
-        }
     }
 
     /// <summary>The gap in mu <paramref name="s"/> will take by now.</summary>
@@ -619,10 +800,20 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
         {
             pair.Reverse();
         }
+        var spec = new FoundSpec(mode, pair.Select(s => s.SteamId).ToList(), pair.ToDictionary(s => s.SteamId, s => s.Profile.FillTier));
+        return Open(mode, 1, spec, pair, now);
+    }
+
+    /// <summary>A match found: everyone out of every queue and asked to accept, and the server asked for at once.</summary>
+    private Found Open(string mode, int team, FoundSpec spec, List<Seeker> people, DateTimeOffset now)
+    {
+        var pair = people;
         var p = new Found
         {
             Id = $"f-{Interlocked.Increment(ref _next)}",
             Mode = mode,
+            Team = team,
+            Spec = spec,
             Players = pair,
             Restore = pair.ToDictionary(s => s.SteamId, s => (new HashSet<string>(s.Queues), s.Since)),
             Deadline = now.AddSeconds(_o.AcceptSec),
@@ -637,21 +828,61 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
             s.Queues.Clear();
             s.Client?.Send(FoundMessage(p, s));
         }
-        log.LogInformation("{Found}: {Mode} {A} vs {B}", p.Id, mode, pair[0].SteamId, pair[1].SteamId);
+        log.LogInformation("{Found}: {Mode} {Team}v{Team} {Table}", p.Id, mode, team, team, Describe(spec));
         return p;
     }
+
+    private static string Describe(FoundSpec spec) => spec.Seats is null
+        ? string.Join(" vs ", spec.Accounts)
+        : string.Join(" ", spec.Seats.Select(x => $"{x.Target}:{x.Account}{(x.Slot > 0 ? "/couch" : "")}")
+            .Concat((spec.Knights ?? []).Select(k => $"{k.Target}:knight@{k.Tier}")).Order(StringComparer.Ordinal));
 
     private object FoundMessage(Found p, Seeker s) => new
     {
         op = "found",
         id = p.Id,
         mode = p.Mode,
+        team = p.Team,
         seconds = Math.Max(0, (int)Math.Ceiling((p.Deadline - clock.GetUtcNow()).TotalSeconds)),
         count = p.Accepted.Count,
         of = p.Players.Count,
         you = p.Accepted.Contains(s.SteamId),
         busy = p.Busy,
+        // A 2v2's (M28): the seat they ride, and who beside them.
+        seat = SeatOf(p.Spec, s.SteamId),
+        partner = PartnerOf(p, s),
     };
+
+    private static string SeatOf(FoundSpec spec, string steamId)
+    {
+        var mine = spec.Seats?.Where(x => x.Account == steamId).ToList();
+        return mine is null || mine.Count == 0 ? "primary" : mine.Count > 1 ? "pair" : Orders.SeatName(mine[0].Target);
+    }
+
+    /// <summary>The name of whoever rides beside <paramref name="s"/> in a 2v2: a person, the couch's second, or "a knight". Empty in a 1v1.</summary>
+    private static string PartnerOf(Found p, Seeker s)
+    {
+        if (p.Team != 2 || p.Spec.Seats is null)
+        {
+            return "";
+        }
+        var mine = p.Spec.Seats.Where(x => x.Account == s.SteamId).ToList();
+        if (mine.Count == 0)
+        {
+            return "";
+        }
+        if (mine.Count > 1)
+        {
+            return mine.First(x => x.Slot == 1).Name ?? "";
+        }
+        var side = Orders.SideOf(mine[0].Target);
+        var other = p.Spec.Seats.FirstOrDefault(x => x.Account != s.SteamId && Orders.SideOf(x.Target) == side);
+        if (other is null)
+        {
+            return "a knight";
+        }
+        return p.Players.FirstOrDefault(x => x.SteamId == other.Account)?.Profile.Persona ?? "";
+    }
 
     // ── The server, outside the lock ──
 
@@ -660,7 +891,7 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
         FoundSpec spec;
         lock (_gate)
         {
-            spec = new FoundSpec(p.Mode, p.Players.Select(s => s.SteamId).ToList(), p.Players.ToDictionary(s => s.SteamId, s => s.Profile.FillTier));
+            spec = p.Spec;
         }
         string? id = null;
         string? busyOrError = null;
@@ -774,6 +1005,8 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
         searching = counts,
         servers_busy = _serversBusy,
         found = s.Pending is { Over: false },
+        role = s.Role,
+        couch = s.Couch ?? "",
     });
 
     private static object Error(string code, string message, string? queue = null) => new { op = "error", code, message, queue };
@@ -818,11 +1051,16 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
                     seconds = (int)(now - s.Since).TotalSeconds,
                     standing = s.Profile.Standing.Label,
                     connected = s.Client is not null,
+                    role = s.Role,
+                    party = s.Party?.Code ?? "",
+                    couch = s.Couch ?? "",
                 }).ToList(),
                 found = _found.Select(p => new
                 {
                     id = p.Id,
                     mode = p.Mode,
+                    team = p.Team,
+                    table = Describe(p.Spec),
                     players = p.Players.Select(s => s.SteamId).ToArray(),
                     accepted = p.Accepted.Count,
                     match = p.MatchId,
@@ -842,7 +1080,7 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
         {
             lock (_gate)
             {
-                return _seekers.Count == 0 && _found.Count == 0;
+                return _seekers.Count == 0 && _found.Count == 0 && _parties.Count == 0;
             }
         }
     }

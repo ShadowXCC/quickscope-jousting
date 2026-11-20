@@ -15,7 +15,7 @@ public sealed class FleetMatchHost(IServiceScopeFactory scopes, IOptions<QueueOp
     {
         using var scope = scopes.CreateScope();
         var match = await scope.ServiceProvider.GetRequiredService<Fleet>().StartAsync(
-            new StartRequest(spec.Accounts, "grand", 1, "grand", Grand: spec), "lobby", ct);
+            new StartRequest(spec.Accounts, "grand", spec.Team, "grand", Grand: spec), "lobby", ct);
         return match.Id;
     }
 
@@ -24,11 +24,21 @@ public sealed class FleetMatchHost(IServiceScopeFactory scopes, IOptions<QueueOp
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QsjDb>();
         var ban = await db.Bans.AsNoTracking().Where(b => b.SteamId == steamId && b.LiftedAt == null).Select(b => b.Reason).FirstOrDefaultAsync(ct);
-        var row = await db.Ratings.AsNoTracking().FirstOrDefaultAsync(r => r.SteamId == steamId && r.Ladder == Rating.Ranked1v1, ct);
+        var rows = await db.Ratings.AsNoTracking().Where(r => r.SteamId == steamId).ToListAsync(ct);
         var persona = await db.Players.AsNoTracking().Where(p => p.SteamId == steamId).Select(p => p.Persona).FirstOrDefaultAsync(ct) ?? "";
-        var skill = row is null ? OpenSkill.Fresh : Ladder.Idle(row.Skill, row.LastPlayed, clock.GetUtcNow());
+        var now = clock.GetUtcNow();
+        var row = rows.FirstOrDefault(r => r.Ladder == Rating.Ranked1v1);
+        var skill = row is null ? OpenSkill.Fresh : Ladder.Idle(row.Skill, row.LastPlayed, now);
         var standing = Ladder.Place(skill, row?.Games ?? 0);
-        return new QueueProfile(persona, skill, row?.Games ?? 0, standing, Ladder.FillTier(standing), ban);
+        // The 2v2 ladder (M28), its own rating and placements.
+        var row2 = rows.FirstOrDefault(r => r.Ladder == Rating.Ranked2v2);
+        var skill2 = row2 is null ? OpenSkill.Fresh : Ladder.Idle(row2.Skill, row2.LastPlayed, now);
+        return new QueueProfile(persona, skill, row?.Games ?? 0, standing, Ladder.FillTier(standing), ban)
+        {
+            Skill2 = skill2,
+            Games2 = row2?.Games ?? 0,
+            Standing2 = Ladder.Place(skill2, row2?.Games ?? 0),
+        };
     }
 
     public async Task<IReadOnlyDictionary<string, QueueSwitch>> SwitchesAsync(CancellationToken ct)
@@ -42,8 +52,10 @@ public sealed class FleetMatchHost(IServiceScopeFactory scopes, IOptions<QueueOp
         using var scope = scopes.CreateScope();
         var fleet = scope.ServiceProvider.GetRequiredService<Fleet>();
         var o = options.Value;
-        var match = await fleet.StartAsync(new StartRequest(spec.Accounts, spec.Mode, 1, spec.Mode,
-            spec.Mode == "ranked" ? o.RankedWins : o.CasualWins, FillTiers: spec.FillTiers), "matchmaker", ct);
+        // Settled at Start M28: a 2v2 is as long as a 1v1.
+        var match = await fleet.StartAsync(new StartRequest(spec.Accounts, spec.Mode, spec.Team, spec.Mode,
+            spec.Mode == "ranked" ? o.RankedWins : o.CasualWins, FillTiers: spec.FillTiers, Seats: spec.Seats, Knights: spec.Knights),
+            "matchmaker", ct);
         return match.Id;
     }
 

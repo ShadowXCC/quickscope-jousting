@@ -42,10 +42,12 @@ public static class Endpoints
         me.MapGet("/me", Me);
         me.MapGet("/matches/{id}", MyMatch);
         me.MapGet("/ranked/me", (ClaimsPrincipal user, RankedBoard board, CancellationToken ct) => Mine(user, board, ct));
-        me.MapGet("/ranked/top", async (ClaimsPrincipal user, RankedBoard board, CancellationToken ct) =>
-            Results.Ok(await board.TopAsync(user.FindFirstValue("sub")!, ct)));
-        me.MapGet("/history", async (string? mode, ClaimsPrincipal user, RankedBoard board, CancellationToken ct) =>
-            Results.Ok(await board.HistoryAsync(user.FindFirstValue("sub")!, mode is "casual" or "ranked" ? mode : null, 20, ct)));
+        // ?ladder=2v2 for the 2v2 ladder's (M28).
+        me.MapGet("/ranked/top", async (string? ladder, ClaimsPrincipal user, RankedBoard board, CancellationToken ct) =>
+            Results.Ok(await board.TopAsync(user.FindFirstValue("sub")!, ct, ladder == "2v2" ? Rating.Ranked2v2 : Rating.Ranked1v1)));
+        me.MapGet("/history", async (string? mode, int? team, ClaimsPrincipal user, RankedBoard board, CancellationToken ct) =>
+            Results.Ok(await board.HistoryAsync(user.FindFirstValue("sub")!, mode is "casual" or "ranked" ? mode : null, 20, ct,
+                team is 1 or 2 ? team : null)));
         // The queue (M26): a WebSocket for as long as a player is in the online menus or queued.
         app.Map("/v1/queue", QueueSocket.Handle).RequireAuthorization(PlayerPolicy).RequireRateLimiting("player");
 
@@ -158,20 +160,26 @@ public static class Endpoints
             return Err(403, "banned", "Banned.");
         }
         var ready = match.State == MatchState.Ready;
+        var mine = match.Players.First(p => p.SteamId == me);
         // How a ranked match moved my rating (M26), once its result is in: "Knight II ▲", "Promoted: Knight I".
-        var change = RankedBoard.ChangeOf(match.Players.First(p => p.SteamId == me));
+        var change = RankedBoard.ChangeOf(mine);
         int? place = null;
         if (change is { After.Tier: "champion" })
         {
-            place = (await board.BoardAsync(ct)).FirstOrDefault(b => b.SteamId == me)?.Place;
+            place = (await board.BoardAsync(ct, Rating.LadderOf(match.TeamSize))).FirstOrDefault(b => b.SteamId == me)?.Place;
         }
+        // A ranked 2v2's stayer whose partner left (settled at Start M28): no rating line, but this one.
+        var spared = match.Origin == "ranked" && match.State == MatchState.Concluded && change is null
+            && RankedBoard.Spared(mine, match.Players.Where(p => p.Side == mine.Side).ToList());
         return Results.Ok(new
         {
             match = match.Id, state = match.State.ToString().ToLower(), mode = match.Mode, build = match.Build,
             address = ready ? match.Address : null,
             ticket = ready && match.TicketKey is not null ? fleet.TicketFor(match, me, user.FindFirstValue("name") ?? Personas.Fallback(me)) : null,
             reason = match.Reason, cause = match.Cause,
-            outcome = match.Players.First(p => p.SteamId == me).Outcome,
+            outcome = mine.Outcome,
+            team = match.TeamSize,
+            spared,
             rating = change is null ? null : RankedBoard.ChangeJson(change, place),
         });
     }

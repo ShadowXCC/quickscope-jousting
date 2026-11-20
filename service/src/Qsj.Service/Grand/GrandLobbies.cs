@@ -6,9 +6,19 @@ using Qsj.Service.Servers;
 
 namespace Qsj.Service.Grand;
 
-/// <summary>A Grand Tourney the lobby started (M27): who rides, as entrants in join order, and the draw's seed and rules.</summary>
+/// <summary>
+/// A Grand Tourney the lobby started (M27): who rides, as entrants in join order, and the draw's seed
+/// and rules. A 2v2's (M28) people carry their <see cref="Places"/>: their team and seat.
+/// </summary>
 public sealed record GrandSpec(string Origin, IReadOnlyList<string> Accounts, IReadOnlyList<string> Names,
-    IReadOnlyDictionary<string, string> Tiers, Dictionary<string, object> Config, int Seed);
+    IReadOnlyDictionary<string, string> Tiers, Dictionary<string, object> Config, int Seed)
+{
+    public int Team { get; init; } = 1;
+    public IReadOnlyDictionary<string, GrandPlace>? Places { get; init; }
+}
+
+/// <summary>Where a person rides in a 2v2 Grand Tourney (M28): their team, their seat, and a couch pair's second.</summary>
+public sealed record GrandPlace(int Team, string Seat, string? Guest);
 
 /// <summary>Everything the lobbies ask of the rest of the service: the fleet and the database behind it, a fake in the tests.</summary>
 public interface IGrandHost
@@ -26,7 +36,7 @@ public interface IGrandHost
 /// <summary>The lobbies' numbers. Section "Grand".</summary>
 public sealed class GrandOptions
 {
-    /// <summary>Decided at planning: "8 entrants only".</summary>
+    /// <summary>Decided at planning: "8 entrants only". A 2v2's entrants are teams (M28), so up to sixteen people.</summary>
     public int MaxPeople { get; set; } = 8;
 
     /// <summary>Decided at planning: the draw starts with 2+ people, public or private.</summary>
@@ -84,7 +94,16 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
         public DateTimeOffset Joined { get; init; }
         public IQueueClient? Client { get; set; }
         public DateTimeOffset? LostAt { get; set; }
+
+        /// <summary>A 2v2 solo's pick of seat (M28).</summary>
+        public string Role { get; set; } = "either";
+
+        /// <summary>A couch pair's second player's name (M28): this account is a team of its own.</summary>
+        public string? Couch { get; set; }
     }
+
+    /// <summary>One entrant of a 2v2 lobby as it would be drawn now: its primary and second, a person or null for a knight.</summary>
+    private sealed record Pairing(Member? Primary, Member? Second, bool Couch);
 
     private sealed class Lobby
     {
@@ -95,6 +114,11 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
         public string Leader { get; set; } = "";
         public List<Member> Members { get; } = [];
         public GrandRules Rules { get; set; } = new();
+
+        /// <summary>A public lobby's 1v1 or 2v2 (M28); a private one's is its rules'.</summary>
+        public int PublicTeam { get; init; } = 1;
+
+        public int Team => Private ? Rules.Teams : PublicTeam;
         public State State { get; set; }
         public DateTimeOffset LastReadyAt { get; set; }
         public DateTimeOffset Created { get; init; }
@@ -158,14 +182,21 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
 
     // ── What a player asks ──
 
-    /// <summary>FIND A TOURNEY: the oldest open public lobby of this build with room, or a new one.</summary>
-    public async Task FindAsync(string steamId, string persona, string build, IQueueClient client, CancellationToken ct)
+    /// <summary>
+    /// FIND A TOURNEY: the oldest open public lobby of this build, of 1v1 or 2v2 (M28), with room, or a
+    /// new one. A party of two comes in together, as one team, whichever of them asked.
+    /// </summary>
+    public async Task FindAsync(string steamId, string persona, string build, IQueueClient client, CancellationToken ct, int team = 1)
     {
-        if (await RefusalAsync(steamId, build, client, ct) is not { } profile)
+        if (await ComingAsync(steamId, persona, build, client, ct) is not { } coming)
         {
             return;
         }
-        queues.Leave(steamId, []);
+        if (coming.Count > 1 && team != 2)
+        {
+            client.Send(Error("party", "A pair rides 2v2."));
+            return;
+        }
         lock (_gate)
         {
             if (Rejoin(steamId, client))
@@ -173,26 +204,25 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
                 return;
             }
             var now = clock.GetUtcNow();
-            var lobby = _lobbies.Where(l => !l.Private && l.State == State.Open && l.Build == build && l.Members.Count < _o.MaxPeople)
+            var lobby = _lobbies.Where(l => !l.Private && l.State == State.Open && l.Build == build && l.PublicTeam == team && Fits(l, coming))
                 .OrderBy(l => l.Created).FirstOrDefault();
             if (lobby is null)
             {
-                lobby = new Lobby { Id = NewId(), Private = false, Build = build, Created = now };
+                lobby = new Lobby { Id = NewId(), Private = false, Build = build, Created = now, PublicTeam = team };
                 _lobbies.Add(lobby);
-                log.LogInformation("Public lobby {Lobby} opened", lobby.Id);
+                log.LogInformation("Public {Team}v{Team} lobby {Lobby} opened", team, team, lobby.Id);
             }
-            Add(lobby, steamId, persona, profile, client, now);
+            Add(lobby, coming, now);
         }
     }
 
     /// <summary>OPEN A LOBBY: a private lobby, with a code, led by whoever opened it.</summary>
     public async Task OpenAsync(string steamId, string persona, string build, IQueueClient client, CancellationToken ct)
     {
-        if (await RefusalAsync(steamId, build, client, ct) is not { } profile)
+        if (await ComingAsync(steamId, persona, build, client, ct) is not { } coming)
         {
             return;
         }
-        queues.Leave(steamId, []);
         lock (_gate)
         {
             if (Rejoin(steamId, client))
@@ -206,9 +236,14 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
                 code = GrandCodes.New();
             } while (_lobbies.Any(l => l.Code == code));
             var lobby = new Lobby { Id = NewId(), Private = true, Code = code, Build = build, Created = now, Leader = steamId };
+            // A pair opening one rides 2v2 (M28).
+            if (coming.Count > 1)
+            {
+                lobby.Rules = lobby.Rules with { Teams = 2 };
+            }
             _lobbies.Add(lobby);
             log.LogInformation("Private lobby {Lobby} opened by {SteamId}", lobby.Id, steamId);
-            Add(lobby, steamId, persona, profile, client, now);
+            Add(lobby, coming, now);
         }
     }
 
@@ -221,11 +256,10 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
             client.Send(Error("code", "That code has a typo."));
             return;
         }
-        if (await RefusalAsync(steamId, build, client, ct) is not { } profile)
+        if (await ComingAsync(steamId, persona, build, client, ct) is not { } coming)
         {
             return;
         }
-        queues.Leave(steamId, []);
         lock (_gate)
         {
             if (Rejoin(steamId, client))
@@ -243,7 +277,12 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
                 client.Send(Error("started", "That lobby has started."));
                 return;
             }
-            if (lobby.Members.Count >= _o.MaxPeople)
+            if (coming.Count > 1 && lobby.Team != 2)
+            {
+                client.Send(Error("party", "That lobby is 1v1. A pair rides 2v2."));
+                return;
+            }
+            if (!Fits(lobby, coming))
             {
                 client.Send(Error("full", "That lobby is full."));
                 return;
@@ -253,7 +292,7 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
                 client.Send(Error("build", queues.BuildRefusal(build) ?? "Update the game."));
                 return;
             }
-            Add(lobby, steamId, persona, profile, client, clock.GetUtcNow());
+            Add(lobby, coming, clock.GetUtcNow());
         }
     }
 
@@ -287,11 +326,19 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
                 return;
             }
             var was = l.Rules;
-            l.Rules = l.Rules.With(rules);
-            if (l.Rules == was)
+            var next = l.Rules.With(rules);
+            if (next == was)
             {
                 return;
             }
+            // Back to 1v1 (M28): only with nobody here who came as a pair, and room for everyone alone.
+            if (next.Teams == 1 && was.Teams == 2 && (Pairings(l).Any(p => p.Couch || (p.Primary is not null && p.Second is not null
+                && !ReferenceEquals(p.Primary, p.Second) && InParty(p.Primary, p.Second))) || l.Members.Count > _o.MaxPeople))
+            {
+                m.Client?.Send(Error("teams", "Pairs are here: 2v2 only."));
+                return;
+            }
+            l.Rules = next;
             foreach (var x in l.Members)
             {
                 x.Ready = false;
@@ -315,7 +362,7 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
             {
                 return;
             }
-            Remove(l, them, "kicked", "Removed from the lobby.");
+            RemoveTeam(l, them, "kicked", "Removed from the lobby.");
         }
     }
 
@@ -326,7 +373,7 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
             var (l, m) = Find(steamId);
             if (m is not null)
             {
-                Remove(l!, m, "left", "");
+                RemoveTeam(l!, m, "left", "");
             }
         }
     }
@@ -404,14 +451,20 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
         foreach (var m in l.Members.Where(m => m.Client is null && m.LostAt is { } at && (now - at).TotalSeconds >= _o.GraceSec).ToList())
         {
             log.LogInformation("{SteamId} left lobby {Lobby}: connection lost", m.SteamId, l.Id);
-            Remove(l, m, "lost", "");
+            if (l.Members.Contains(m))
+            {
+                RemoveTeam(l, m, "lost", "");
+            }
         }
         if (!l.Private)
         {
             foreach (var m in l.Members.Where(m => Deadline(l, m) is { } d && now >= d).ToList())
             {
                 log.LogInformation("{SteamId} was not ready in time in {Lobby}", m.SteamId, l.Id);
-                Remove(l, m, "unready", "Removed: not ready in time.");
+                if (l.Members.Contains(m))
+                {
+                    RemoveTeam(l, m, "unready", "Removed: not ready in time.");
+                }
             }
         }
         if (l.Members.Count >= _o.MinPeople && l.Members.All(m => m.Ready))
@@ -453,17 +506,49 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
         var seed = RandomNumberGenerator.GetInt32(1 << 24);
         l.State = State.Starting;
         l.StartedAt = now;
-        l.Spec = new GrandSpec(l.Private ? "private" : "public", l.Members.Select(m => m.SteamId).ToList(),
-            l.Members.Select(m => m.Name).ToList(), l.Members.ToDictionary(m => m.SteamId, m => m.Profile.FillTier),
-            rules.ToConfig(l.Members.Count), seed);
-        log.LogInformation("Lobby {Lobby} starts: {People} people, {Grade}, seed {Seed}", l.Id, l.Members.Count, rules.Grade, seed);
+        // The people in the draw's order: each entrant's, primary before second (M28: a 2v2's teams as
+        // they are paired now - duos, couch pairs, then solos by the queue's role rule).
+        var pairings = Pairings(l);
+        var people = new List<Member>();
+        var places = new Dictionary<string, GrandPlace>();
+        for (var t = 0; t < pairings.Count; t++)
+        {
+            var p = pairings[t];
+            if (p.Primary is { } a)
+            {
+                people.Add(a);
+                places[a.SteamId] = new GrandPlace(t, "primary", p.Couch ? a.Couch : null);
+            }
+            if (p.Second is { } b && !p.Couch)
+            {
+                people.Add(b);
+                places[b.SteamId] = new GrandPlace(t, "second", null);
+            }
+        }
+        var two = l.Team == 2;
+        l.Spec = new GrandSpec(l.Private ? "private" : "public", people.Select(m => m.SteamId).ToList(),
+            people.Select(m => m.Name).ToList(), people.ToDictionary(m => m.SteamId, m => two ? m.Profile.FillTier2 : m.Profile.FillTier),
+            rules.ToConfig(pairings.Count), seed)
+        {
+            Team = l.Team,
+            Places = two ? places : null,
+        };
+        log.LogInformation("Lobby {Lobby} starts: {Entrants} entrants of {People} people, {Team}v{Team}, {Grade}, seed {Seed}", l.Id,
+            pairings.Count, people.Count, l.Team, l.Team, rules.Grade, seed);
         var draw = new
         {
             op = "grand_draw",
             lobby = l.Id,
             seed,
             config = l.Spec.Config,
-            entrants = l.Members.Select(m => new { account = m.SteamId, name = m.Name }).ToArray(),
+            entrants = people.Select(m => new
+            {
+                account = m.SteamId,
+                name = m.Name,
+                team = two ? places[m.SteamId].Team : (int?)null,
+                seat = two ? places[m.SteamId].Seat : null,
+                guest = two ? places[m.SteamId].Guest : null,
+            }).ToArray(),
         };
         foreach (var m in l.Members)
         {
@@ -617,19 +702,53 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
         return true;
     }
 
-    private void Add(Lobby l, string steamId, string persona, QueueProfile profile, IQueueClient client, DateTimeOffset now)
+    private void Add(Lobby l, List<Coming> coming, DateTimeOffset now)
     {
-        var name = persona != "" ? persona : profile.Persona != "" ? profile.Persona : Auth.Personas.Fallback(steamId);
-        l.Members.Add(new Member { SteamId = steamId, Name = name.Length > 30 ? name[..30] : name, Profile = profile, Joined = now, Client = client });
-        log.LogInformation("{SteamId} joins {Kind} lobby {Lobby} ({Count}/{Max})", steamId, l.Private ? "private" : "public", l.Id,
-            l.Members.Count, _o.MaxPeople);
+        foreach (var c in coming)
+        {
+            // A partner already in another lobby comes away from it with the asker.
+            var (was, them) = Find(c.SteamId);
+            if (them is not null && !ReferenceEquals(was, l))
+            {
+                Remove(was!, them, "moved", "");
+            }
+            else if (them is not null)
+            {
+                continue;
+            }
+            var persona = c.Name;
+            var name = persona != "" ? persona : c.Profile.Persona != "" ? c.Profile.Persona : Auth.Personas.Fallback(c.SteamId);
+            l.Members.Add(new Member
+            {
+                SteamId = c.SteamId,
+                Name = name.Length > 30 ? name[..30] : name,
+                Profile = c.Profile,
+                Joined = now,
+                Client = c.Client,
+                Role = c.Role,
+            });
+            log.LogInformation("{SteamId} joins {Kind} {Team}v{Team} lobby {Lobby} ({Count})", c.SteamId, l.Private ? "private" : "public",
+                l.Team, l.Team, l.Id, l.Members.Count);
+        }
         TellAll(l);
+    }
+
+    /// <summary>Somebody goes, and with them their party's partner (M28: a pair is one team).</summary>
+    private void RemoveTeam(Lobby l, Member m, string why, string line)
+    {
+        var partner = PartnerIn(l, m);
+        Remove(l, m, why, line);
+        if (partner is not null && l.Members.Contains(partner))
+        {
+            Remove(l, partner, why == "left" || why == "lost" ? "partner" : why,
+                why == "left" || why == "lost" ? "Your partner left the lobby." : line);
+        }
     }
 
     private void Remove(Lobby l, Member m, string why, string line)
     {
         l.Members.Remove(m);
-        if (why != "left")
+        if (why is not ("left" or "moved"))
         {
             m.Client?.Send(new { op = "grand_left", why, message = line });
         }
@@ -640,6 +759,193 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
         }
         log.LogInformation("{SteamId} out of lobby {Lobby}: {Why}", m.SteamId, l.Id, why);
         TellAll(l);
+    }
+
+    /// <summary>Somebody coming into a lobby: the one who asked, or their party's partner with them (M28).</summary>
+    private sealed record Coming(string SteamId, string Name, QueueProfile Profile, IQueueClient? Client, string Role = "either");
+
+    /// <summary>
+    /// Who comes in when <paramref name="steamId"/> asks: them, and in a party of two their partner too,
+    /// primary first. Null, with the reason said, when they may not. Everyone coming leaves the joust queues.
+    /// </summary>
+    private async Task<List<Coming>?> ComingAsync(string steamId, string persona, string build, IQueueClient client, CancellationToken ct)
+    {
+        if (await RefusalAsync(steamId, build, client, ct) is not { } profile)
+        {
+            return null;
+        }
+        var coming = new List<Coming> { new(steamId, persona, profile, client) };
+        var party = queues.PartyOf(steamId);
+        if (party.Count == 2)
+        {
+            var other = party.First(x => x != steamId);
+            if (queues.Who(other) is not { Client: not null } w)
+            {
+                client.Send(Error("party", "Your partner isn't free."));
+                return null;
+            }
+            var theirs = await host.ProfileAsync(other, ct);
+            if (theirs.BanReason is not null)
+            {
+                client.Send(Error("party", "Your partner can't ride."));
+                return null;
+            }
+            coming.Add(new Coming(other, w.Persona, theirs, w.Client));
+            coming = party.Select(id => coming.First(c => c.SteamId == id)).ToList();
+        }
+        queues.Leave(steamId, []);
+        return coming;
+    }
+
+    /// <summary>Whether <paramref name="coming"/> fit in <paramref name="l"/>: eight people, or eight teams in a 2v2.</summary>
+    private bool Fits(Lobby l, List<Coming> coming)
+    {
+        var fresh = coming.Where(c => l.Members.All(m => m.SteamId != c.SteamId)).ToList();
+        if (l.Team != 2)
+        {
+            return l.Members.Count + fresh.Count <= _o.MaxPeople;
+        }
+        var teams = Pairings(l).Count;
+        var solos = Pairings(l).Count(p => p.Second is null || p.Primary is null);
+        if (fresh.Count == 2)
+        {
+            return teams + 1 <= _o.MaxPeople;
+        }
+        // A solo fills a knight's place beside a lone solo, or starts a team.
+        return fresh.Count == 0 || solos > 0 || teams + 1 <= _o.MaxPeople;
+    }
+
+    private bool InParty(Member a, Member b)
+    {
+        var party = queues.PartyOf(a.SteamId);
+        return party.Count == 2 && party.Contains(b.SteamId);
+    }
+
+    /// <summary><paramref name="m"/>'s party partner, when both are in <paramref name="l"/>.</summary>
+    private Member? PartnerIn(Lobby l, Member m)
+    {
+        var party = queues.PartyOf(m.SteamId);
+        return party.Count == 2 ? l.Members.FirstOrDefault(x => x.SteamId != m.SteamId && party.Contains(x.SteamId)) : null;
+    }
+
+    private static bool Compatible(string a, string b) => a == "either" || b == "either" || a != b;
+
+    /// <summary>Two solos as a team: <paramref name="a"/> came in first, so where their picks clash, theirs stands.</summary>
+    private static Pairing SoloPair(Member a, Member b) =>
+        a.Role == "primary" || (a.Role == "either" && b.Role != "primary") ? new Pairing(a, b, false) : new Pairing(b, a, false);
+
+    /// <summary>
+    /// A 2v2 lobby's entrants as they would be drawn now (settled at Start M28): each duo, each couch
+    /// pair, then solos paired by the queue's role rule in the order they came in, compatible first; an
+    /// odd solo gets a knight second, who takes the seat they did not pick. A 1v1's are its people.
+    /// </summary>
+    private List<Pairing> Pairings(Lobby l)
+    {
+        if (l.Team != 2)
+        {
+            return l.Members.Select(m => new Pairing(m, null, false)).ToList();
+        }
+        var used = new HashSet<Member>();
+        var teams = new List<Pairing>();
+        foreach (var m in l.Members)
+        {
+            if (used.Contains(m))
+            {
+                continue;
+            }
+            if (PartnerIn(l, m) is { } partner)
+            {
+                var order = queues.PartyOf(m.SteamId);
+                var first = order[0] == m.SteamId ? m : partner;
+                teams.Add(new Pairing(first, ReferenceEquals(first, m) ? partner : m, false));
+                used.Add(m);
+                used.Add(partner);
+            }
+            else if (m.Couch is not null)
+            {
+                teams.Add(new Pairing(m, m, true));
+                used.Add(m);
+            }
+        }
+        var solos = l.Members.Where(m => !used.Contains(m)).ToList();
+        foreach (var a in solos)
+        {
+            if (used.Contains(a))
+            {
+                continue;
+            }
+            var b = solos.FirstOrDefault(x => !ReferenceEquals(x, a) && !used.Contains(x) && Compatible(a.Role, x.Role));
+            if (b is not null)
+            {
+                teams.Add(SoloPair(a, b));
+                used.Add(a);
+                used.Add(b);
+            }
+        }
+        var rest = solos.Where(m => !used.Contains(m)).ToList();
+        for (var i = 0; i < rest.Count; i += 2)
+        {
+            if (i + 1 < rest.Count)
+            {
+                teams.Add(SoloPair(rest[i], rest[i + 1]));
+            }
+            else
+            {
+                teams.Add(rest[i].Role == "second" ? new Pairing(null, rest[i], false) : new Pairing(rest[i], null, false));
+            }
+        }
+        return teams;
+    }
+
+    /// <summary>A 2v2 solo's pick of seat in a lobby (M28): PRIMARY, SECOND or EITHER.</summary>
+    public void Role(string steamId, string? role)
+    {
+        lock (_gate)
+        {
+            var (l, m) = Find(steamId);
+            if (m is null || role is null || !Matchmaker.Roles.Contains(role) || m.Role == role || l!.State != State.Open)
+            {
+                return;
+            }
+            m.Role = role;
+            TellAll(l);
+        }
+    }
+
+    /// <summary>
+    /// A couch pair in a 2v2 lobby (M28, settled at Start M28): a second pad's player joins this
+    /// account as its second, one team; null takes them away again. Not in a party of two.
+    /// </summary>
+    public void Couch(string steamId, string? name)
+    {
+        lock (_gate)
+        {
+            var (l, m) = Find(steamId);
+            if (m is null || l!.State != State.Open)
+            {
+                return;
+            }
+            if (name is not null && (l.Team != 2 || PartnerIn(l, m) is not null))
+            {
+                m.Client?.Send(Error("couch", l.Team != 2 ? "A couch pair rides 2v2." : "Already a pair."));
+                return;
+            }
+            if (m.Couch == name)
+            {
+                return;
+            }
+            var was = m.Couch;
+            m.Couch = name;
+            // Their old partner may be left alone, one entrant more: refused if that is a ninth.
+            if (Pairings(l).Count > _o.MaxPeople)
+            {
+                m.Couch = was;
+                m.Client?.Send(Error("full", "That lobby is full."));
+                return;
+            }
+            m.Ready = false;
+            TellAll(l);
+        }
     }
 
     private async Task<QueueProfile?> RefusalAsync(string steamId, string build, IQueueClient client, CancellationToken ct)
@@ -675,7 +981,8 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
         return from.AddSeconds(_o.UnreadySec);
     }
 
-    private GrandRules RulesOf(Lobby l) => l.Private ? l.Rules : GrandRules.Public(GrandRules.GradeFor(l.Members.Select(m => m.Profile.Standing)));
+    private GrandRules RulesOf(Lobby l) => l.Private ? l.Rules
+        : GrandRules.Public(GrandRules.GradeFor(l.Members.Select(m => l.Team == 2 ? m.Profile.Standing2 : m.Profile.Standing)), l.PublicTeam);
 
     private void TellAll(Lobby l)
     {
@@ -694,17 +1001,30 @@ public sealed class GrandLobbies(IGrandHost host, Matchmaker queues, IOptions<Gr
         lead = l.Private && l.Leader == me.SteamId,
         state = l.State == State.Open ? "open" : "starting",
         max = _o.MaxPeople,
+        // 2v2 (M28): eight teams, as they would be paired now.
+        team = l.Team,
         now = clock.GetUtcNow().ToUnixTimeMilliseconds(),
         members = l.Members.Select(m => new
         {
             steam_id = m.SteamId,
             name = m.Name,
             ready = m.Ready,
-            standing = m.Profile.Standing.Label,
+            standing = (l.Team == 2 ? m.Profile.Standing2 : m.Profile.Standing).Label,
             leader = l.Private && l.Leader == m.SteamId,
             you = ReferenceEquals(m, me),
             deadline = Deadline(l, m)?.ToUnixTimeMilliseconds() ?? 0,
+            role = m.Role,
+            couch = m.Couch ?? "",
         }).ToArray(),
+        teams = l.Team == 2
+            ? Pairings(l).Select(p => new
+            {
+                primary = p.Primary?.SteamId ?? "",
+                second = p.Couch ? "" : p.Second?.SteamId ?? "",
+                guest = p.Couch ? p.Primary!.Couch : "",
+                pair = p.Couch || (p.Primary is not null && p.Second is not null && InParty(p.Primary, p.Second)),
+            }).ToArray()
+            : null,
         rules = RulesOf(l).ToJson(),
     });
 

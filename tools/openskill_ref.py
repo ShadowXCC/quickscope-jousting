@@ -7,9 +7,11 @@ checked against it two ways:
 
   --vectors            print test vectors as JSON: the unit tests hold a copy
                        (service/tests/Qsj.Service.Tests/openskill_vectors.json)
-  --replay FILE        FILE is JSON: {"matches": [{"winner": [ids], "loser": [ids]}, ...]} in the
-                       order they were rated, from fresh ratings. Prints {id: {mu, sigma}} for
-                       tools/queue_check.sh to compare with what the service stored.
+  --replay FILE        FILE is JSON: {"matches": [{"winner": [ids], "loser": [ids], "spared": [ids]}, ...]}
+                       in the order they were rated, from fresh ratings; each match's ladder is its
+                       own, so a 1v1 and a 2v2 replay go in separate files. "spared" (M28) are a
+                       ranked 2v2's stayers beside a leaver: rated as a team, their own rating kept.
+                       Prints {id: {mu, sigma}} for tools/queue_check.sh and team_queue_check.sh.
   --pool               the simulated pool the ladder's steps were chosen from (Ratings/Ladder.cs)
 
   .tools/openskill-ref/bin/python -I tools/openskill_ref.py --vectors
@@ -44,6 +46,12 @@ def vectors():
         a = (rng.uniform(5, 45), rng.uniform(0.8, 8.3))
         b = (rng.uniform(5, 45), rng.uniform(0.8, 8.3))
         cases.append({"teams": [[a], [b]], "ranks": rng.choice([[0, 1], [1, 0]])})
+    # 2v2 (M28): teams of two, fresh and settled, close and far apart.
+    cases.append({"teams": [[fresh, fresh], [fresh, fresh]], "ranks": [0, 1]})
+    rng2 = random.Random(28)
+    for _ in range(6):
+        team = lambda: [(rng2.uniform(5, 45), rng2.uniform(0.8, 8.3)) for _ in range(2)]
+        cases.append({"teams": [team(), team()], "ranks": rng2.choice([[0, 1], [1, 0]])})
     for c in cases:
         c["teams"] = [[list(p) for p in t] for t in c["teams"]]
         c["expected"] = rate(c["teams"], c["ranks"])
@@ -68,9 +76,11 @@ def replay(path):
             for pid in side:
                 ratings.setdefault(pid, MODEL.rating())
         out = MODEL.rate([[ratings[p] for p in t] for t in teams], ranks=[0, 1])
+        spared = set(m.get("spared", []))
         for t, team in zip(teams, out):
             for pid, r in zip(t, team):
-                ratings[pid] = r
+                if pid not in spared:
+                    ratings[pid] = r
     return {pid: {"mu": r.mu, "sigma": r.sigma} for pid, r in ratings.items()}
 
 

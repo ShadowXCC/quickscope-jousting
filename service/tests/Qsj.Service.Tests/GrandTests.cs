@@ -367,3 +367,186 @@ public sealed class GrandTests
         Assert.True(GrandCodes.IsValid("7Q9W2MA" + GrandCodes.Check("7Q9W2MA")));
     }
 }
+
+/// <summary>The Grand Tourney's 2v2 brackets (M28, settled at Start M28): teams of duos, couch pairs and paired solos.</summary>
+public sealed class GrandTeamTests
+{
+    private const string Build = "0.28.0";
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private static readonly JsonSerializerOptions Snake = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+
+    private sealed class Client : IQueueClient
+    {
+        public List<JsonElement> Said { get; } = [];
+        public void Send(object message) => Said.Add(JsonSerializer.SerializeToElement(message, Snake));
+        public void Close(string why, string line) => Send(new { op = "closed", why, message = line });
+        public JsonElement Last(string op) => Said.Last(m => m.GetProperty("op").GetString() == op);
+        public bool Heard(string op) => Said.Any(m => m.GetProperty("op").GetString() == op);
+    }
+
+    private sealed class Host : IGrandHost, IMatchHost
+    {
+        public List<GrandSpec> Started { get; } = [];
+
+        public Task<QueueProfile> ProfileAsync(string steamId, CancellationToken ct) =>
+            Task.FromResult(new QueueProfile("P", OpenSkill.Fresh, 0, Ladder.Place(OpenSkill.Fresh, 0), "knight", null));
+
+        public Task<IReadOnlyDictionary<string, QueueSwitch>> SwitchesAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, QueueSwitch>>(new Dictionary<string, QueueSwitch>
+            {
+                ["casual"] = new(true, ""), ["ranked"] = new(true, ""), ["grand"] = new(true, ""),
+            });
+
+        public Task<string> StartGrandAsync(GrandSpec spec, CancellationToken ct)
+        {
+            Started.Add(spec);
+            return Task.FromResult($"m-{Started.Count:D10}");
+        }
+
+        public Task<string> StartAsync(FoundSpec spec, CancellationToken ct) => throw new NotSupportedException();
+        public Task CancelAsync(string matchId, string cause, CancellationToken ct) => Task.CompletedTask;
+        public Task<ServerReady?> ReadyAsync(string matchId, CancellationToken ct) => Task.FromResult<ServerReady?>(null);
+    }
+
+    private readonly FakeTimeProvider _clock = new(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000));
+    private readonly Host _host = new();
+    private readonly Matchmaker _mm;
+    private readonly GrandLobbies _lobbies;
+    private readonly Dictionary<string, Client> _clients = [];
+
+    public GrandTeamTests()
+    {
+        _mm = new Matchmaker(_host, Options.Create(new QueueOptions()), Options.Create(new GameOptions { Build = Build }), _clock,
+            NullLogger<Matchmaker>.Instance);
+        _lobbies = new GrandLobbies(_host, _mm, Options.Create(new GrandOptions()), _clock, NullLogger<GrandLobbies>.Instance);
+        _mm.InLobby = _lobbies.Has;
+    }
+
+    private async Task<Client> Connect(string id)
+    {
+        var c = new Client();
+        await _mm.AttachAsync(id, "P" + id, Build, c, Ct);
+        _lobbies.Attach(id, c);
+        _clients[id] = c;
+        return c;
+    }
+
+    private async Task<Client> Find(string id, int team = 2, string role = "either")
+    {
+        var c = _clients.GetValueOrDefault(id) ?? await Connect(id);
+        await _lobbies.FindAsync(id, "P" + id, Build, c, Ct, team);
+        _lobbies.Role(id, role);
+        return c;
+    }
+
+    private async Task Party(string a, string b)
+    {
+        var ca = await Connect(a);
+        await Connect(b);
+        _mm.PartyOpen(a);
+        _mm.PartyJoin(b, ca.Last("party").GetProperty("code").GetString());
+    }
+
+    private static JsonElement[] Teams(Client c) => c.Last("grand_lobby").GetProperty("teams").EnumerateArray().ToArray();
+
+    private async Task ReadyAll()
+    {
+        foreach (var id in _clients.Keys)
+        {
+            _lobbies.Ready(id, true);
+        }
+        // The draw on one tick, the server asked for on the next.
+        for (var i = 0; i < 2; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(0.5));
+            await _lobbies.TickAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public async Task A_party_comes_in_as_one_team_and_never_into_a_1v1()
+    {
+        await Party("1", "2");
+        var c = await Find("1", team: 1);
+        Assert.Equal("A pair rides 2v2.", c.Last("error").GetProperty("message").GetString());
+        await Find("2");
+        var team = Assert.Single(Teams(c));
+        Assert.Equal("1", team.GetProperty("primary").GetString());
+        Assert.Equal("2", team.GetProperty("second").GetString());
+        Assert.True(team.GetProperty("pair").GetBoolean());
+        Assert.Equal(2, c.Last("grand_lobby").GetProperty("team").GetInt32());
+        // One goes, both go.
+        _lobbies.Leave("2");
+        Assert.Equal("Your partner left the lobby.", c.Last("grand_left").GetProperty("message").GetString());
+        Assert.False(_lobbies.Has("1"));
+    }
+
+    [Fact]
+    public async Task Solos_pair_by_role_then_in_order_and_an_odd_solo_gets_a_knight_second()
+    {
+        var a = await Find("1", role: "primary");
+        await Find("2", role: "primary");
+        await Find("3", role: "second");
+        await Find("4", role: "second");
+        await Find("5", role: "second");
+        var teams = Teams(a);
+        Assert.Equal(3, teams.Length);
+        Assert.Equal(("1", "3"), (teams[0].GetProperty("primary").GetString(), teams[0].GetProperty("second").GetString()));
+        Assert.Equal(("2", "4"), (teams[1].GetProperty("primary").GetString(), teams[1].GetProperty("second").GetString()));
+        // The odd one picked SECOND: the knight rides primary.
+        Assert.Equal(("", "5"), (teams[2].GetProperty("primary").GetString(), teams[2].GetProperty("second").GetString()));
+
+        await ReadyAll();
+        var spec = Assert.Single(_host.Started);
+        Assert.Equal(2, spec.Team);
+        Assert.Equal(3, Convert.ToInt32(spec.Config["online"]));
+        Assert.Equal(2, Convert.ToInt32(spec.Config["teams"]));
+        Assert.Equal(new GrandPlace(2, "second", null), spec.Places!["5"]);
+        Assert.Equal(new GrandPlace(0, "primary", null), spec.Places!["1"]);
+        var draw = a.Last("grand_draw");
+        Assert.Equal(5, draw.GetProperty("entrants").GetArrayLength());
+        Assert.Equal(2, draw.GetProperty("entrants")[4].GetProperty("team").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_couch_pair_is_a_team_of_its_own()
+    {
+        var a = await Find("1");
+        _lobbies.Couch("1", "Bo");
+        await Find("2");
+        await Find("3");
+        var teams = Teams(a);
+        Assert.Equal(2, teams.Length);
+        Assert.Equal("Bo", teams[0].GetProperty("guest").GetString());
+        await ReadyAll();
+        var spec = Assert.Single(_host.Started);
+        Assert.Equal(new GrandPlace(0, "primary", "Bo"), spec.Places!["1"]);
+        Assert.Equal(["1", "2", "3"], spec.Accounts);
+    }
+
+    [Fact]
+    public async Task Eight_teams_fill_a_2v2_lobby()
+    {
+        var first = await Find("1");
+        for (var i = 2; i <= 16; i++)
+        {
+            await Find(i.ToString());
+        }
+        Assert.Equal(16, first.Last("grand_lobby").GetProperty("members").GetArrayLength());
+        Assert.Equal(8, Teams(first).Length);
+        var late = await Find("17");
+        Assert.NotEqual(first.Last("grand_lobby").GetProperty("id").GetString(), late.Last("grand_lobby").GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task A_private_lobby_goes_back_to_1v1_only_with_no_pairs_in_it()
+    {
+        await Party("1", "2");
+        var c = _clients["1"];
+        await _lobbies.OpenAsync("1", "P1", Build, c, Ct);
+        Assert.Equal(2, c.Last("grand_lobby").GetProperty("team").GetInt32());
+        _lobbies.Rules("1", JsonDocument.Parse("""{"teams":1}""").RootElement);
+        Assert.Equal("Pairs are here: 2v2 only.", c.Last("error").GetProperty("message").GetString());
+        Assert.Equal(2, c.Last("grand_lobby").GetProperty("team").GetInt32());
+    }
+}

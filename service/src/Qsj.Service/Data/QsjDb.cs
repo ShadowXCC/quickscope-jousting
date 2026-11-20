@@ -251,6 +251,11 @@ public sealed class Rating
 {
     public const string Ranked1v1 = "ranked";
 
+    /// <summary>The 2v2 ladder (M28): its own rating, placements, tier and top 100.</summary>
+    public const string Ranked2v2 = "ranked_2v2";
+
+    public static string LadderOf(int teamSize) => teamSize == 2 ? Ranked2v2 : Ranked1v1;
+
     public required string SteamId { get; set; }
     public string Ladder { get; set; } = Ranked1v1;
     public double Mu { get; set; } = Ratings.OpenSkill.Mu0;

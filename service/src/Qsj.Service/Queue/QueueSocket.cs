@@ -11,11 +11,13 @@ namespace Qsj.Service.Queue;
 /// The queue's WebSocket, /v1/queue?build=0.26.0 (M26), with the player's token as a bearer. JSON
 /// text frames, snake_case, one object each, keyed by "op".
 ///
-/// <para>The client says: join {queues}, leave {queues} (none: all), accept, decline, ping {t}; and for the
-/// Grand Tourney (M27) grand_find, grand_open, grand_join {code}, grand_ready {ready}, grand_rules {rules},
-/// grand_kick {steam_id}, grand_leave.</para>
+/// <para>The client says: join {queues, role?, couch?}, leave {queues} (none: all), accept, decline, ping {t};
+/// for 2v2's parties (M28) party_open, party_join {code}, party_leave, party_swap; and for the Grand
+/// Tourney (M27) grand_find {team?}, grand_open, grand_join {code}, grand_ready {ready}, grand_rules {rules},
+/// grand_kick {steam_id}, grand_leave, and grand_couch {name} (M28).</para>
 /// <para>The service says: hello, status (every 2 s), found, accepted, busy, ready, requeued, removed,
-/// error, pong, closed; and grand_lobby, grand_draw, grand_ride, grand_said, grand_left.</para>
+/// error, pong, closed; party, party_said (M28); and grand_lobby, grand_draw, grand_ride, grand_said,
+/// grand_left.</para>
 ///
 /// While it is open the service stays up: Container Apps counts an open connection as work, so a
 /// replica is never scaled away from under someone waiting in the queue.
@@ -102,7 +104,20 @@ public static class QueueSocket
         switch (op)
         {
             case "join":
-                await mm.JoinAsync(steamId, Names(m), ct);
+                await mm.JoinAsync(steamId, Names(m), ct, Text(m, "role"), Text(m, "couch") is { } couch ? Clean(couch) : null);
+                break;
+            // 2v2's parties (M28).
+            case "party_open":
+                mm.PartyOpen(steamId);
+                break;
+            case "party_join":
+                mm.PartyJoin(steamId, Text(m, "code"));
+                break;
+            case "party_leave":
+                mm.PartyLeave(steamId);
+                break;
+            case "party_swap":
+                mm.PartySwap(steamId);
                 break;
             case "leave":
                 mm.Leave(steamId, Names(m));
@@ -115,7 +130,14 @@ public static class QueueSocket
                 break;
             // The Grand Tourney's lobbies (M27).
             case "grand_find":
-                await lobbies.FindAsync(steamId, who.Persona, who.Build, client, ct);
+                await lobbies.FindAsync(steamId, who.Persona, who.Build, client, ct,
+                    m.TryGetProperty("team", out var team) && team.TryGetInt32(out var tv) && tv == 2 ? 2 : 1);
+                break;
+            case "grand_role":
+                lobbies.Role(steamId, Text(m, "role"));
+                break;
+            case "grand_couch":
+                lobbies.Couch(steamId, Text(m, "name") is { } guest ? Clean(guest) : null);
                 break;
             case "grand_open":
                 await lobbies.OpenAsync(steamId, who.Persona, who.Build, client, ct);
@@ -143,6 +165,16 @@ public static class QueueSocket
                 client.Send(new { op = "error", code = "op", message = "Unknown op." });
                 break;
         }
+    }
+
+    private static string? Text(JsonElement m, string name) =>
+        m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    /// <summary>A couch partner's name as the client sent it: printable, and no longer than a persona.</summary>
+    private static string Clean(string name)
+    {
+        var kept = new string(name.Where(c => !char.IsControl(c) && c is not ('\u202a' or '\u202b' or '\u202c' or '\u202d' or '\u202e' or '\u2066' or '\u2067' or '\u2068' or '\u2069')).ToArray()).Trim();
+        return kept.Length > 30 ? kept[..30] : kept;
     }
 
     private static List<string> Names(JsonElement m) =>

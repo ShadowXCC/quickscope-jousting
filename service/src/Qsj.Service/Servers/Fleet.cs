@@ -17,9 +17,12 @@ public sealed class FleetException(string code, string line) : Exception(line)
 /// What starting a match asks for. The queues (M26) and the admin's test server both come here.
 /// <paramref name="FillTiers"/> (M26): each account's stand-in knight's tier, else <paramref name="FillTier"/>.
 /// </summary>
+/// <paramref name="Seats"/> and <paramref name="Knights"/> (M28): a matchmade 2v2's chairs as the
+/// matchmaker made them - roles, a couch pair's two, knight seconds - in place of the accounts' order.
 public sealed record StartRequest(IReadOnlyList<string> Accounts, string Mode = "casual", int Team = 1,
     string Origin = "test", int Wins = 0, long WorldSeed = 0, string FillTier = "knight",
-    IReadOnlyDictionary<string, string>? FillTiers = null, Grand.GrandSpec? Grand = null);
+    IReadOnlyDictionary<string, string>? FillTiers = null, Grand.GrandSpec? Grand = null,
+    IReadOnlyList<Orders.Seat>? Seats = null, IReadOnlyList<Orders.KnightSeat>? Knights = null);
 
 /// <summary>How a server's note was taken: an HTTP status and why.</summary>
 public sealed record NoteResult(int Status, string Why);
@@ -52,10 +55,11 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
         if (grand)
         {
             // A Grand Tourney (M27): one to eight people, each an entrant; nobody has a chair until the
-            // bracket gives them one.
-            if (req.Grand is null || req.Accounts.Count is < 1 or > 8 || req.Accounts.Distinct().Count() != req.Accounts.Count)
+            // bracket gives them one. A 2v2's (M28) eight entrants are teams, so up to sixteen people.
+            var most = req.Team == 2 ? 16 : 8;
+            if (req.Grand is null || req.Accounts.Count < 1 || req.Accounts.Count > most || req.Accounts.Distinct().Count() != req.Accounts.Count)
             {
-                throw new FleetException("seats", "A Grand Tourney is one to eight people, each once.");
+                throw new FleetException("seats", "A Grand Tourney is one to eight entrants, each person once.");
             }
             seats = [];
         }
@@ -63,8 +67,21 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
         {
             try
             {
-                seats = Orders.SeatsFor(req.Accounts, req.Team)
-                    .Select(s => req.FillTiers is not null && req.FillTiers.TryGetValue(s.Account, out var t) ? s with { Tier = t } : s).ToList();
+                if (req.Seats is not null)
+                {
+                    // A matchmade 2v2 (M28): the matchmaker's own table.
+                    Orders.CheckTeams(req.Seats, req.Knights ?? []);
+                    if (req.Team != 2 || !req.Seats.All(s => Tickets.IsSteamId(s.Account)))
+                    {
+                        throw new ArgumentException("a seat table is a 2v2's, of SteamIDs");
+                    }
+                    seats = req.Seats;
+                }
+                else
+                {
+                    seats = Orders.SeatsFor(req.Accounts, req.Team);
+                }
+                seats = seats.Select(s => req.FillTiers is not null && req.FillTiers.TryGetValue(s.Account, out var t) ? s with { Tier = t } : s).ToList();
             }
             catch (ArgumentException e)
             {
@@ -108,13 +125,14 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
                 Players = grand
                     // An entrant, in the draw's order: player i.
                     ? req.Accounts.Select((a, i) => new MatchPlayer { MatchId = id, SteamId = a, Side = 0, Target = i, Seat = "entrant" }).ToList()
-                    : seats.Select(s => new MatchPlayer
+                    // One row an account: a couch pair (M28) is its slot-0 chair, its seat "pair".
+                    : seats.Where(s => s.Slot == 0).Select(s => new MatchPlayer
                     {
                         MatchId = id,
                         SteamId = s.Account,
                         Side = Orders.SideOf(s.Target),
                         Target = s.Target,
-                        Seat = Orders.SeatName(s.Target),
+                        Seat = seats.Count(x => x.Account == s.Account) > 1 ? "pair" : Orders.SeatName(s.Target),
                     }).ToList(),
             };
             var orders = new Orders
@@ -123,6 +141,7 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
                 Mode = req.Mode,
                 Team = req.Team,
                 Seats = seats,
+                Knights = req.Knights is { Count: > 0 } ? req.Knights : null,
                 FillTier = req.FillTier,
                 ReportUrl = $"{qsj.Value.PublicUrl.TrimEnd('/')}/v1/matches/{id}/result",
                 ReadyUrl = $"{qsj.Value.PublicUrl.TrimEnd('/')}/v1/servers/{id}/ready",
@@ -137,7 +156,9 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
                 Wins = req.Wins,
                 WorldSeed = req.WorldSeed,
                 Entrants = grand ? req.Accounts.Select((a, i) => new Orders.Entrant(a, i < req.Grand!.Names.Count ? req.Grand.Names[i] : "",
-                    req.Grand.Tiers.GetValueOrDefault(a, "knight"))).ToList() : null,
+                    req.Grand.Tiers.GetValueOrDefault(a, "knight"),
+                    req.Grand.Places?.GetValueOrDefault(a)?.Team, req.Grand.Places?.GetValueOrDefault(a)?.Seat,
+                    req.Grand.Places?.GetValueOrDefault(a)?.Guest)).ToList() : null,
                 Tourney = grand ? new Orders.GrandDraw(req.Grand!.Config, req.Grand.Seed) : null,
             };
             // The row first: a server never runs without its match on record, so a sweep can never

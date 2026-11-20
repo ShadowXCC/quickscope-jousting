@@ -215,6 +215,95 @@ public sealed class QueueTests(ApiFixture api) : IClassFixture<ApiFixture>
     }
 
     [Fact]
+    public async Task A_ranked_2v2_rates_on_its_own_ladder_and_spares_a_leavers_partner()
+    {
+        await Open("ranked");
+        var (ann, annHttp, annId) = await Connect("Ann");
+        var (bo, _, boId) = await Connect("Bo");
+        var (cy, cyHttp, cyId) = await Connect("Cy");
+        var (di, _, diId) = await Connect("Di");
+        await using var _a = ann;
+        await using var _b = bo;
+        await using var _c = cy;
+        await using var _d = di;
+        // Two duos, by code (M28): Ann leads Bo, Cy leads Di.
+        await ann.Say(new { op = "party_open" });
+        var code = (await ann.Wait("party")).GetProperty("code").GetString();
+        await bo.Say(new { op = "party_join", code });
+        Assert.Equal(2, (await bo.Wait("party")).GetProperty("members").GetArrayLength());
+        await cy.Say(new { op = "party_open" });
+        var code2 = (await cy.Wait("party")).GetProperty("code").GetString();
+        await di.Say(new { op = "party_join", code = code2 });
+        await di.Wait("party");
+        await bo.Say(new { op = "join", queues = new[] { "ranked_2v2" } });
+        await di.Say(new { op = "join", queues = new[] { "ranked_2v2" } });
+        foreach (var l in new[] { ann, bo, cy, di })
+        {
+            var found = await l.Wait("found");
+            Assert.Equal(2, found.GetProperty("team").GetInt32());
+            await l.Say(new { op = "accept" });
+        }
+        var server = (await Soon(() => ServerFor(annId) is { } x ? (object)x : null) as (Servers.ServerSpec Spec, Servers.ServerInfo Info)?)!.Value;
+        var orders = JsonDocument.Parse(server.Spec.OrdersJson).RootElement;
+        var matchId = orders.GetProperty("match").GetString()!;
+        Assert.Equal(2, orders.GetProperty("team").GetInt32());
+        Assert.Equal(5, orders.GetProperty("wins").GetInt32());
+        var seats = orders.GetProperty("seats").EnumerateArray().ToDictionary(x => x.GetProperty("account").GetString()!, x => x.GetProperty("target").GetInt32());
+        Assert.Equal((seats[annId] / 2) * 2, seats[annId]);
+        Assert.Equal(seats[annId] + 1, seats[boId]);
+        Assert.Equal(seats[cyId] + 1, seats[diId]);
+        var key = await ReadyServer(matchId);
+        foreach (var l in new[] { ann, bo, cy, di })
+        {
+            Assert.Equal(2, (await l.Wait("ready")).GetProperty("team").GetInt32());
+        }
+
+        // Di leaves and Cy rides on short; Ann and Bo win.
+        var annLane = seats[annId] < 2 ? "A" : "B";
+        var cyLane = annLane == "A" ? "B" : "A";
+        var body = Encoding.UTF8.GetBytes($$"""
+            {"match":"{{matchId}}","build":"0.25.0","mode":"ranked","reason":"complete","cause":"","winner":"{{annLane}}","score":[5,3],
+             "digest":"d","players":[
+              {"account":"{{annId}}","lane":"{{annLane}}","seat":"primary","outcome":"win"},
+              {"account":"{{boId}}","lane":"{{annLane}}","seat":"second","outcome":"win"},
+              {"account":"{{cyId}}","lane":"{{cyLane}}","seat":"primary","outcome":"loss"},
+              {"account":"{{diId}}","lane":"{{cyLane}}","seat":"second","outcome":"left"}],
+             "seconds":300,"world":"w","tickets_refused":0,"sent_at":1}
+            """);
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/v1/matches/{matchId}/result", body, ServerSignature.For(B64Url.Decode(key), body))).StatusCode);
+
+        // The 2v2 ladder as openskill.py has it, fresh pairs; Cy spared (no games), the 1v1 ladder untouched.
+        var after = new OpenSkill().Rate([[OpenSkill.Fresh, OpenSkill.Fresh], [OpenSkill.Fresh, OpenSkill.Fresh]], [0, 1]);
+        await using var sql = new SqlConnection(api.AdminConnection);
+        await sql.OpenAsync(Ct);
+        async Task<(double Mu, double Sigma, int Games)?> Row(string id, string ladder)
+        {
+            await using var cmd = new SqlCommand("SELECT Mu, Sigma, Games FROM Ratings WHERE SteamId = @id AND Ladder = @l", sql);
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.Parameters.AddWithValue("@l", ladder);
+            await using var r = await cmd.ExecuteReaderAsync(Ct);
+            return await r.ReadAsync(Ct) ? (r.GetDouble(0), r.GetDouble(1), r.GetInt32(2)) : null;
+        }
+        Assert.Equal(after[0][0].Mu, (await Row(annId, "ranked_2v2"))!.Value.Mu, 1e-6);
+        Assert.Equal(after[0][1].Sigma, (await Row(boId, "ranked_2v2"))!.Value.Sigma, 1e-6);
+        Assert.Equal(after[1][1].Mu, (await Row(diId, "ranked_2v2"))!.Value.Mu, 1e-6);
+        var cyRow = await Row(cyId, "ranked_2v2");
+        Assert.True(cyRow is null || (cyRow.Value.Games == 0 && Math.Abs(cyRow.Value.Mu - OpenSkill.Mu0) < 1e-9));
+        Assert.Null(await Row(annId, "ranked"));
+
+        var cyMatch = await Json(await cyHttp.GetAsync($"/v1/matches/{matchId}", Ct));
+        Assert.True(cyMatch.GetProperty("spared").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, cyMatch.GetProperty("rating").ValueKind);
+        var me = await Json(await annHttp.GetAsync("/v1/ranked/me", Ct));
+        Assert.Equal("Unranked · 1/5", me.GetProperty("label_2v2").GetString());
+        Assert.Equal("Unranked · 0/5", me.GetProperty("label").GetString());
+        var history = await Json(await cyHttp.GetAsync("/v1/history?mode=ranked&team=2", Ct));
+        var h = history.GetProperty("matches")[0];
+        Assert.True(h.GetProperty("spared").GetBoolean());
+        Assert.Equal(["Di"], h.GetProperty("partners").EnumerateArray().Select(x => x.GetString()));
+    }
+
+    [Fact]
     public async Task A_casual_decline_puts_the_other_back_and_a_rematch_rides_the_same_server()
     {
         await Open("casual");

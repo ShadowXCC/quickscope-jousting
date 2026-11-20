@@ -39,8 +39,11 @@ public sealed record GrandRules
     public int Ammo { get; init; }
     public int Rounds { get; init; } = StandardRounds;
 
+    /// <summary>1v1 or 2v2 (M28): eight entrants, each a person or a team of two.</summary>
+    public int Teams { get; init; } = 1;
+
     /// <summary>A public lobby's rules (decided at planning): best of 3, the final best of 5, no third-place match, everything rolled.</summary>
-    public static GrandRules Public(string grade) => new() { Grade = Grades.Contains(grade) ? grade : "county" };
+    public static GrandRules Public(string grade, int teams = 1) => new() { Grade = Grades.Contains(grade) ? grade : "county", Teams = teams == 2 ? 2 : 1 };
 
     /// <summary>The rows off the wire, each checked against its own list; anything unknown keeps what it was.</summary>
     public GrandRules With(JsonElement j)
@@ -61,13 +64,14 @@ public sealed record GrandRules
             Terrain = One(j, "terrain", Terrains, Terrain),
             Ammo = j.TryGetProperty("ammo", out var a) && a.TryGetInt32(out var av) && av is >= 0 and < AmmoModes ? av : Ammo,
             Rounds = j.TryGetProperty("rounds", out var r) && r.TryGetInt32(out var rv) ? Math.Clamp(rv, RoundsMin, RoundsMax) : Rounds,
+            Teams = j.TryGetProperty("teams", out var t) && t.TryGetInt32(out var tv) && tv is 1 or 2 ? tv : Teams,
         };
     }
 
     /// <summary>As TourneyConfig.to_dict writes it, with the people counted (its "online").</summary>
     public Dictionary<string, object> ToConfig(int people) => new()
     {
-        ["teams"] = 1,
+        ["teams"] = Teams,
         ["size"] = 8,
         ["grade"] = Grade,
         ["partner"] = "knight",
@@ -84,7 +88,7 @@ public sealed record GrandRules
         ["online"] = people,
     };
 
-    public object ToJson() => ToConfig(0).Where(kv => kv.Key is not ("online" or "teams" or "size" or "partner" or "couch"))
+    public object ToJson() => ToConfig(0).Where(kv => kv.Key is not ("online" or "size" or "partner" or "couch"))
         .ToDictionary(kv => kv.Key, kv => kv.Value);
 
     private static string One(JsonElement j, string name, string[] list, string fallback) =>
@@ -97,6 +101,9 @@ public sealed record GrandRules
     /// A public lobby's grade (settled at Start M27): the middle person's tier, the lower of the two
     /// middles, an unranked person counting as Knight. Page and Squire are a Village Fair, Hedge Knight
     /// and Knight a County Tourney, Banneret a Royal Tourney, Champion a King's Joust.
+    /// </summary>
+    /// <summary>
+    /// A 2v2 lobby's (M28) grade is the middle person's 2v2 tier, by the same rule.
     /// </summary>
     public static string GradeFor(IEnumerable<Standing> people)
     {
