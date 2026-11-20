@@ -769,7 +769,13 @@ func queue_line() -> String:
 		if queued.has("ranked_2v2") and String(standing_2v2.get("label", "")) != "":
 			line += " · %s" % standing_2v2.label
 		return line
-	line = "In the casual and ranked queues" if queued.size() > 1 else "In the %s queue" % queued[0].trim_suffix("_2v2")
+	# By mode, not by queue: ranked and ranked 2v2 at once (a solo at Either) is the ranked queue.
+	var modes := PackedStringArray()
+	for q in queued:
+		var m := q.trim_suffix("_2v2")
+		if not modes.has(m):
+			modes.append(m)
+	line = "In the casual and ranked queues" if modes.size() > 1 else "In the %s queue" % modes[0]
 	if queued.has("ranked") and String(standing.get("label", "")) != "":
 		line += " · %s" % standing.label
 	return line

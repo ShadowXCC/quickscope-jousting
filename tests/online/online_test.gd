@@ -154,3 +154,33 @@ func test_orders_carry_each_seats_stand_in_tier_and_the_rematch_url() -> void:
 	var bad := ServerOrders.from_dict({"match": "m-1", "mode": "ranked", "team": 2,
 		"seats": [{"account": "c", "target": 1, "tier": "nonsense"}]})
 	assert_str(bad.tier_of("c")).is_equal("knight")
+
+
+# --- 2v2 (M28) ---
+
+func test_discord_says_2v2_with_the_2v2_tier_in_ranked() -> void:
+	var o := _online()
+	o.standing = {"label": "Knight II"}
+	o.standing_2v2 = {"label": "Squire I"}
+	o.queued = PackedStringArray(["casual_2v2"])
+	assert_str(o.queue_line()).is_equal("In the 2v2 queue")
+	o.queued = PackedStringArray(["ranked_2v2"])
+	assert_str(o.queue_line()).is_equal("In the 2v2 queue · Squire I")
+	o.queued = PackedStringArray(["ranked", "ranked_2v2"])
+	assert_str(o.queue_line()).is_equal("In the ranked queue · Knight II")
+	o.riding = "ranked"
+	o.riding_team = 2
+	assert_str(o.match_line("Rain, dusk")).is_equal("Ranked 2v2 · Squire I · Rain, dusk")
+	o.riding = "casual"
+	assert_str(o.match_line("Rain, dusk")).is_equal("Casual 2v2 · Rain, dusk")
+
+
+func test_the_banner_and_the_pages_name_the_2v2_queues() -> void:
+	assert_str(ONLINE.queues_label(PackedStringArray(["casual_2v2"]))).is_equal("Casual 2v2")
+	assert_str(ONLINE.queues_label(PackedStringArray(["ranked_2v2", "ranked"]))).is_equal("Ranked + Ranked 2v2")
+	assert_str(ONLINE.queue_of("casual", 2)).is_equal("casual_2v2")
+	assert_str(ONLINE.queue_of("ranked", 1)).is_equal("ranked")
+
+
+func test_a_stayer_whose_partner_left_reads_no_loss() -> void:
+	assert_str(ONLINE.rating_line({"spared": true})).is_equal("Partner left. No loss.")
