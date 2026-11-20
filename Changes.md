@@ -1,5 +1,32 @@
 # Changes
 
+## 0.28.1 - M29 planned: first person (2026-11-20)
+
+A design session, not a build. No code changed. What changed is the plan:
+- In `docs/DESIGN.md`:
+  - a new section, First person;
+  - five amended locked decisions (Camera, Quickscope, 2v2 seating, Splitscreen, Settings), and notes on the rifle, the primary's sight and the second's plate;
+  - an M29 milestone row, and five new risks.
+- In `docs/UI_FLOW.md`: the Tinkerer's new rows and its Crosshair page, the spectator's eyes and chase toggle, the new killcam, and M29's checks.
+
+Asked as 27 questions over 7 rounds.
+
+**Why**
+- TODO.md asks for first person while unscoped, with standard CS/CoD crosshair aiming.
+- Today the riding view is a chase camera 7.8 m behind the rider, so the hip cross floats about 26° off centre and the view steps at 60 Hz, two ticks behind the mouse.
+
+**The shape**
+- **First person, scoped or not.** A dynamic CoD-style cross at the centre, dimmed while the rifle can't fire.
+- **Every shot leaves from the eye.** The sight moves up from the chest, so the crosshair is the shot line and scoping in is a zoom.
+- **The view turns every frame,** and a shot fires along the aim drawn.
+- **Magnetism for pads only.** The 6° hip cone and the scope's timings are unchanged.
+- **The rifle in gauntleted hands,** shouldered as the scope comes up. Other riders shoulder theirs too, and their arm hitboxes follow.
+- **The second steers its plate on its riding keys.** The plate gains a vision slit and a tinted window, clearer at night.
+- **The killer's eyes, then a bullet cam.** Your view falls with you first. Spectators ride along in a rider's eyes, with a chase toggle.
+- **The wheel is eased;** pitch widens to ±85°.
+- **The couch splits top and bottom by default.**
+- **New settings:** a crosshair editor, Counter-Strike's sensitivity scale, scoped sensitivity, and viewmodel options.
+
 ## 0.28.0 - M28: 2v2 online (2026-11-20)
 
 2v2 comes to Casual Joust, Ranked Joust and the Grand Tourney: duos by a party code, solos paired

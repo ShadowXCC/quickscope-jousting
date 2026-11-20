@@ -423,9 +423,9 @@ four-slider panel. Changes apply and save at once. CLI flags (`--volume`, `--mut
 
 | Tab | Rows |
 |---|---|
-| **Controls** | Mouse aim, stick aim (today's), invert Y, scope: hold / toggle. **M16:** *Bindings*, a sub-page (**The Reins**) that remaps the riding and match actions for keyboard+mouse and for pad, with reset |
+| **Controls** | Mouse aim, stick aim (today's), invert Y, scope: hold / toggle. **M16:** *Bindings*, a sub-page (**The Reins**) that remaps the riding and match actions for keyboard+mouse and for pad, with reset. **M29 (planned at v0.28.1):** mouse aim on Counter-Strike's scale (0.05-10, a CS player's own number), DPI (only for the cm/360 shown beside it), scoped sensitivity (0.2-2.0), and *Crosshair*, a sub-page (below) |
 | **Audio** | Master, Music, Effects (`Sfx`), Herald, Ambience, Menu sounds |
-| **Display** | Window mode, render scale (today it is the `--render-scale` flag only), vsync, FPS cap, quality preset, hip field of view (today's), menu background: live joust / still. **M18 (built, v0.18.0):** weather effects: full / reduced / off (particles, scope drops, sway; choosing Low sets reduced, and it can be turned back up), torch shadows on / off (choosing Low turns it off) |
+| **Display** | Window mode, render scale (today it is the `--render-scale` flag only), vsync, FPS cap, quality preset, hip field of view (today's), menu background: live joust / still. **M18 (built, v0.18.0):** weather effects: full / reduced / off (particles, scope drops, sway; choosing Low sets reduced, and it can be turned back up), torch shadows on / off (choosing Low turns it off). **M29 (planned at v0.28.1):** viewmodel bob on / off, viewmodel field of view, couch split: top and bottom / side by side |
 | **Gameplay & accessibility** | Menu text size, plain font, colour-blind lane colours, reduced flashing and shake (tames the MLG effects and the intro; **from M18 the lightning too**, as a soft glow rather than a flash), intro sting on/off |
 
 - **Storage:**
@@ -433,6 +433,8 @@ four-slider panel. Changes apply and save at once. CLI flags (`--volume`, `--mut
   - `LocalSettingsStore` keeps its atomic writes.
   - Bindings live in the same file (M16): `settings.json` version 3, with only what differs from
     `project.godot` saved.
+  - **M29:** version 4. The migration divides mouse aim by 22 onto Counter-Strike's scale, so a
+    player's turn per inch of mouse is what it was.
 - **The Reins (M16, built at v0.16.0)**, settled at Start M16:
   - **Riding and match actions only:** speed up, slow down, steer, lean, aim (the pad's stick; the
     mouse aims and is not an action), fire, scope, ready, skip the killcam, ride again, pause, next
@@ -449,6 +451,13 @@ four-slider panel. Changes apply and save at once. CLI flags (`--volume`, `--mut
     `InputDevice` re-reads it. Both splitscreen players share the bindings, as they share every
     setting; a pad binding is every pad's.
   - The in-match prompts name what is bound: "K — READY", "B — SKIP" for a pad player.
+- **The Crosshair (M29, planned at v0.28.1)**, a sub-page of Controls:
+  - **Rows:** colour, length, thickness, gap, centre dot, outline, dynamic / static.
+  - **Presets** at the top; the default is the dynamic cross M29 ships. Their names are drafted in
+    `lines.json` at Start M29.
+  - **A live preview** over the arena, dimmed as it is while the bolt cycles, so the dim reads too.
+  - **Dynamic** opens and closes the gap with the cone and the sway; static never moves.
+  - The scope's reticle is not edited here: the glass is the rifle's, not the player's.
 - **Still shared:** both splitscreen players share one set of settings. There is no
   per-player split yet (DESIGN.md).
 - **Colour-blind lane colours** must still clear `ground_check`'s 0.60 saturation floor.
@@ -480,6 +489,9 @@ callouts ("Most no-scopes", "Horse's least favourite", from `lines.json`). It re
   once. A Duel, a practice and a command-line session read their own.
 - **The final killcam plays first.** Results that arrive while it runs wait for it, and so does the
   room page, which would cover it just the same.
+- **The killcam from M29 (planned at v0.28.1):** the killer's eyes up to the trigger, then a bullet
+  cam behind the round to the hit, slowing into slow motion at the end. Before it, the dead player's
+  view falls with its body. Skipping works as before.
 - **The conditions** (built at M18, v0.18.0): one small line under the score, for example
   "Valley · Hills · Storm · Night". The host sends it in the results.
 - **Knights (M19, built at v0.19.0):** a bot's row carries its knight's name, with its tier and
@@ -557,7 +569,10 @@ Pavilion**.
 - **Late joiners** spectate the match in progress (a match riding shuts the seating), then join
   the room with everyone when it ends, seated from the bench. **The camera** (settled at Start
   M15): the attract joust's cinematic one, with killcam cuts; LB/RB (Q/E) rides along over each
-  occupied chair's shoulder in turn and back.
+  occupied chair's shoulder in turn and back. **From M29 (planned at v0.28.1)** riding along is that
+  rider's eyes, with its crosshair and its hands, and one prompt-bar button toggles a chase camera
+  over the shoulder; the button is settled at Start M29. A dead 2v2 rider and the Grand Tourney's
+  watchers ride along the same way.
 - **The host leaving the room closes it** (settled at Start M15), with "The host fled". Migration
   stays an in-match feature: the room holds it off while its doors are open and lets go while a
   match rides, on every peer. A host lost mid-match hands over as before, and the new host keeps
@@ -1081,3 +1096,4 @@ As built at M14, and changed at M15 where it says:
 | **New at M26:** `tools/queue_check.sh`, `tools/queue_shots.sh` | Five sections on Docker Compose, the real game from Boot with the stand-in Steam, servers started through the Docker socket, 80 ms / 5%: a decline (the other back at the front, the prompt's server voided), a casual ride and a REMATCH on the same server, ranked in both queues at once to first-to-5 with ratings equal to openskill.py's (`tools/openskill_ref.py --replay`), a prompt over a practice match's pause menu and the match left for the server, the admin's waiting list and a ban's kick. `menu_check` walks CASUAL and RANKED by pad and finds each saying "Steam is not running."; `menu_kit_test` finds them unlocked and the page opening on CASUAL. `tools/queue_shots.sh` shoots 21 pages and states, staged, **to be looked at** |
 | **New at M27:** `tools/grand_check.sh`, `tools/grand_shots.sh` | Four sections on Docker Compose with the real game from Boot: the migration and the switch; people seeded apart over 1,000 draws for each count from 2 to 8; a public lobby where the unready is removed 60 s after the rest, a dropout's place is taken by a knight, every client prints the server's bracket digests and the placings land in the service; a private lobby joined by its code and ridden under its leader's rules. `tools/azure_check.sh` section 8 rides a Grand Tourney on Container Instances from here. `tools/grand_shots.sh` shoots the tile, the page's tabs, four lobbies, the draw, the mirrored bracket for a rider, a spectator and the knocked out, the Reckoning, the end pages with the Grand Crown, the Shelf and the Laurel pair (20 pictures), **to be looked at**. `menu_kit_test` finds the tile third and unlocked |
 | **Planned for M28:** `tools/team_queue_check.sh` | A duo and two solos ride a ranked 2v2 with roles honoured, OpenSkill's team update against a reference, a couch duo in casual, a knight second after 60 s, a 2v2 Grand Tourney |
+| **Planned for M29:** `tools/fp_check.sh`, `tools/fp_shots.sh` | The crosshair is the shot line at every scope blend; the view turns the frame the mouse moves and a click fires along the aim drawn; magnetism follows the device; the drawn arms sit on their hitboxes; the second's plate on its keys; the eased wheel; the settings migration and the crosshair editor. `fp_shots` shoots the views, the plate's slit and window by day and night, both couch splits, the killcam's eyes and bullet cam, the spectator's eyes and chase, and the new Tinkerer pages, to be looked at. `world_check` moves its rider poses to the eye; `menu_check` walks the new rows |

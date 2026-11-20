@@ -23,20 +23,20 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Horse control | On-rails forward path; player controls **throttle/brake + lateral weave + aim** |
 | Lane geometry | **Tilt barrier** down the middle; riders pass left-shoulder to left-shoulder; barrier is real low cover |
 | Pass structure | Multi-pass round; **each pass starts closer** (500 → 380 → 280 → 200 → 140m) |
-| Camera | **Third-person riding, true first-person when scoped** |
+| Camera | **Third-person riding, true first-person when scoped**. **Amended at v0.28.1:** first person scoped or not from M29, with a centred CoD-style crosshair and the shot leaving from the eye; third person survives only in cinematics and the spectator's chase toggle. See [First person](#first-person-m29) |
 | Damage | **Headshot = kill. Torso = wound** (2nd hit kills). Limb = graze |
 | Horse | Body **blocks** shots and degrades speed/handling when hit; **never dies** |
-| Quickscope | **Classic CoD snap window + reticle magnetism** (keeps controller/Deck competitive) |
+| Quickscope | **Classic CoD snap window + reticle magnetism** (keeps controller/Deck competitive). **Amended at v0.28.1:** from M29 magnetism is a pad's only, at the hip and scoped; it had applied to the mouse too since M2 |
 | Scope render | **FOV zoom + overlay shader**, single render pass |
 | Ammo | **Distance-gated chambering + hard cap** (rounds chamber at closing thresholds) |
 | Round/match | Round ends on a kill; match is **first to 3 round wins** (best of 5) |
 | 2v2 "second" | **Rides the same horse, seated in front**; spotter with a spyglass and a **movable one-shot shield**; inherits the rifle on the primary's death (decided in M5) |
-| 2v2 seating | **One horse per team, two seats.** The primary drives and shoots over a raised sight; the second screens its chest (decided in M5) |
+| 2v2 seating | **One horse per team, two seats.** The primary drives and shoots over a raised sight; the second screens its chest (decided in M5). **Amended at v0.28.1:** from M29 every sight is the rider's eye, which clears the second whatever the formation |
 | Shield lifecycle | **One per round**; destroyed = gone until next round |
 | Hit registration | **Server-authoritative with lag compensation** (favor-the-shooter hitbox rewind) |
 | Transport | One interface, **ENet first** (LAN + direct IP), **Steam Networking slotted in later**. **Amended at v0.22.2:** Steam arrives at M23 for Open Field only (friend invites and lobby codes over Steam's relay, on App ID 480 until an own App ID); ENet stays for LAN, direct IP and the matchmade dedicated servers. See [Online play](#online-play-m23-m28) |
 | Hosting | **Player-hosted listen server, with host migration**. **Amended at v0.22.2:** the matchmade modes ride on **dedicated servers** (M24) - a headless server nobody sits in, one per match or tourney on Azure Container Instances, with no migration. Open Field stays player-hosted |
-| Splitscreen | **2 players local, side by side**, devices claimed rather than assigned; a local pair can join an online match and may take any two free chairs (decided in M6) |
+| Splitscreen | **2 players local, side by side**, devices claimed rather than assigned; a local pair can join an online match and may take any two free chairs (decided in M6). **Amended at v0.28.1:** from M29 the split is a setting, **top and bottom by default**, keeping the full screen's horizontal field of view so a rider keeps its pixels |
 | Practice | Static dummies + mobile non-firing bot + **firing duel bot** with difficulty tiers; a tier is a set of human limits and never a hit roll, and the dummies are both a chair holding its line and a row of standing targets at every pass range (decided in M7). **Six tiers and four riding styles from M19** (planned at v0.18.5): Page, Squire, Hedge Knight, Knight, Banneret and Champion, with Squire, Knight and Champion unchanged; Rusher, Marksman, Ambusher and Weaver over them, deciding how a bot rides and when it shoots, never how well it aims |
 | Build order | **Authoritative sim from the first commit**; every mode runs through it |
 | Language | **GDScript**; C++ GDExtension only if profiling on Deck demands it - **or to reach a native library nothing else can**, which is what the one extension so far, `qsj_native`, is for (decided at v0.13.6: Discord presence) |
@@ -45,7 +45,7 @@ This phase is **planning only**. Subsequent sessions build it. The plan below lo
 | Camos | **Shader + pattern mask + palette** — a new camo is a data entry, not new art |
 | Assets | **Generated from numbers in this repo, not downloaded** (decided at M12) — `tools/gen_art.gd` bakes every model, committed as `.tres` and verified to regenerate byte for byte (text, not the binary this originally said - see the M12 decisions). The rifle and the plate were always built this way; M12 extended it to the horse and the rider, M13 to the ground. The rifle is a **CheyTac M200 Intervention** as of v0.13.4 - the reference this document names in its first paragraph, which the model had never actually been - built by `KitArt` from the same constants rather than baked, because its geometry is what the shot path reads. The greybox stays in the scenes as what the fit is measured against |
 | Pause | **Freeze offline, overlay online** (decided at v0.13.1). Escape or the pad's Start opens a menu over the pass; a session with no peers in it stops dead by pausing the tree, and one with real peers keeps riding behind the menu and says so. Either player of a splitscreen pair opens the one shared menu, and both players' hands come off the controls either way |
-| Settings | **Four numbers in `user://settings.json`**: mouse aim, stick aim, volume, hip field of view. All client-side; the field of view is an argument to `RifleTuning`, never a write to it, and `fov_scoped` stays locked because the zoom is the mechanic. No key rebinding and no per-player split yet. **Built at M14** (v0.14.0): one Settings page, the Tinkerer, shared by the main menu and the pause menu, in four tabs - Controls, Audio, Display, Gameplay & accessibility - and `settings.json` at version 2 with a migration from 1. **Rebinding built at M16** (v0.16.0): the riding and match actions, one key or mouse button and one pad input each, a clash swaps, edited in the one action map M6 kept rather than a second set of actions, saved as overrides in `settings.json` version 3 ([UI_FLOW.md](UI_FLOW.md) §4.6); still no per-player split |
+| Settings | **Four numbers in `user://settings.json`**: mouse aim, stick aim, volume, hip field of view. All client-side; the field of view is an argument to `RifleTuning`, never a write to it, and `fov_scoped` stays locked because the zoom is the mechanic. No key rebinding and no per-player split yet. **Built at M14** (v0.14.0): one Settings page, the Tinkerer, shared by the main menu and the pause menu, in four tabs - Controls, Audio, Display, Gameplay & accessibility - and `settings.json` at version 2 with a migration from 1. **Rebinding built at M16** (v0.16.0): the riding and match actions, one key or mouse button and one pad input each, a clash swaps, edited in the one action map M6 kept rather than a second set of actions, saved as overrides in `settings.json` version 3 ([UI_FLOW.md](UI_FLOW.md) §4.6); still no per-player split. **Amended at v0.28.1 (M29):** mouse aim on Counter-Strike's scale with a DPI readout, scoped sensitivity, a crosshair editor, viewmodel bob and field of view, and the couch split; `settings.json` version 4 |
 | Discord | **Rich Presence, always on, presence only** (decided at v0.13.6). Ported from nOSS's D186: the Discord Social SDK is loaded at runtime by `qsj_native` and `Connect()` is never called, so there is no login and no token - the Discord app already running on the machine publishes what it is handed. A missing extension or a missing library means presence is off and nothing else changes. Shows the screen, or in a match the mode, team size, round, score (this player's side first), party size and match time; **never** an address, a peer's name or a camo. No in-game switch, by choice; off when headless, in harness scenes, and with `--no-discord`. **Linux floor (v0.18.4):** the extension is built with Godot's own Linux SDK and asks for glibc 2.28, as Godot does; status itself needs 2.29, because Discord's library does. **A knight may be named from M19** (planned at v0.18.5): "Duel 1v1 vs Ser N0sc0pe". The 128 knights are characters shipped with the game, not people; a person's name is still never shown |
 | Arena | **One arena, data-driven** lane length / tilt height / gaps / obstacles |
 | World | **A world rolled per match around the one arena** (decided at v0.16.3, built M17-M18, v0.17.0-v0.18.0). The lists are unchanged; what surrounds them comes from a seed: one of four landscapes, one of three terrains, landmarks that suit the landscape, faceted mountains several km out, and a shader sky. Weather (Clear / Rain / Storm / Snow) and time (Dawn / Noon / Dusk / Night) are rolled with it and **fixed for the match**. Random by default; the host may pin any of the four. **Look and sound only**: the one simulation change is a larger flat field, the same size in every world. See [The wider world, weather and time](#the-wider-world-weather-and-time-m17-m18) |
@@ -142,7 +142,7 @@ Throttle is the mind-game layer: brake to stabilise your sway and line up a long
 | Scope-in animation | 260 ms |
 | **Snap window** (perfect accuracy) | 180 – 280 ms after scope-in starts (280 after the first playtest; see below) |
 | Post-window accuracy | perfect, but full gallop sway applies |
-| Reticle magnetism radius | 3.5°, strength ramps inside the snap window |
+| Reticle magnetism radius | 3.5°, strength ramps inside the snap window; **pads only from M29** |
 | Bolt cycle | 900 ms, **worked with the rifle down** — see below |
 | Scoped FOV | 75° → 14° (**6.25×** magnification — corrected in M2: the plan said ~5.4×, which is 75/14, but what an eye reads is the ratio of the tangents of the half-angles) |
 | Ammo cap | 7 — the ceiling; a rider without gear holds a **full chamber of 5** (v0.20.2, was 3) |
@@ -150,6 +150,8 @@ Throttle is the mind-game layer: brake to stabilise your sway and line up a long
 | Chamber thresholds | 450 / 350 / 250 / 180 / 120 m — one round each, per pass (v0.20.2, was 400 / 250 / 120) |
 
 **The bolt is worked unscoped (v0.12.1).** A shot leaves a spent chamber: the cycle does not begin until the player lets the scope down, and the scope cannot come back up until the bolt is home. Firing does not drop the scope for you, and no separate reload input exists — coming off the glass is the reload. So a missed shot costs a scope-out, 900 ms unscoped with no magnification, and a fresh scope-in, where before the bolt cycled under a scope that never had to come down and there was no reason ever to leave it. A held scope button brings the sight back up the tick the block lifts, on a fresh snap window; the unscoped cycle is paid in full either way, and the scope has never been a press anywhere in this codebase.
+
+**From M29 (planned at v0.28.1) the rifle is aimed in first person** with a centred crosshair, and every shot, hip or scoped, leaves from the eye in the helm rather than a sight at chest height; aim pitch widens to ±85°. None of the numbers above change. See [First person](#first-person-m29).
 
 The accuracy curve is the whole game: wide cone at the hip, a perfect-accuracy spike as the scope settles, then sway-governed precision if you hold it. Magnetism is applied **client-side** on the local player's own view (aim direction is player input and is sent to the host as such) — this is required for the mechanic to feel right on a controller and is how the reference games did it.
 
@@ -183,7 +185,7 @@ on each other. Everything M1 to M4 measured about the geometry is untouched.
 | "The gap" | Between **each team's foremost rider** — with one horse a team that is one body, so the ladder reads exactly as it did |
 | Who drives | **The primary.** Throttle, weave and lean stay the rifle carrier's, as in 1v1 |
 | The second's body | **Real cover.** Another volume in the ray order: the second crouches in front, so the primary's chest is screened and its **head, plus a hand's breadth of shoulder**, is what is left. The crouch is forced by the geometry — see below |
-| The primary's sight | **Raised to 2.70 m — the rifle comes up, not the rider**, so the view and the shot line clear the second without lifting the primary out of its own cover |
+| The primary's sight | **Raised to 2.70 m — the rifle comes up, not the rider**, so the view and the shot line clear the second without lifting the primary out of its own cover. **Retired at M29 (planned at v0.28.1):** every sight is the eye, about 2.84 m, which clears the second by 0.31 m whatever the formation |
 | The handoff | The corpse falls and **the survivor slides back into the saddle**, which is the already-tuned 1v1 silhouette. Built in full at v0.18.2: every dead rider leaves the horse before the reseat, and the survivor sits up as a primary |
 | The shield | **One plate, one job per shot.** Its pose follows the second's aim through ±60°, and it covers the primary's head *or* the second's chest, never both. A plate screening the head stands in front of the primary's sight, so a scoped camera leaves out its own team's plate (v0.18.3) |
 | Passing a round | **Dropped: one shared pool.** Sharing a horse means sharing the ammunition, so the pair have one chamber count and the hand-off is not a mechanic |
@@ -192,7 +194,7 @@ on each other. Everything M1 to M4 measured about the geometry is untouched.
 
 The second's kit, as built:
 - **Spyglass** — held up, it ranges whatever it is pointed at and puts a range and lead readout on its primary's HUD. Also the answer to unscoped spotting at 400 m+. Raising it is the second's own `scope` input, so it rolls back exactly as the rifle's scope-in does.
-- **Shield** — a movable plate, ~1.2 × 1.0 m, carried through a ±60° arc by the second's aim and held flat to what is coming. Blocks exactly one shot, then is ripped away. One per round, restored at round start. It freezes where it was while the glass is up, which is the trade the role turns on. At the stated size it never leaves the centre line, so what the second chooses is whether it is up and which round it spends — see below.
+- **Shield** — a movable plate, ~1.2 × 1.0 m, carried through a ±60° arc by the second's aim and held flat to what is coming. **From M29 (planned at v0.28.1) it is steered on the second's riding keys instead**, so a second in first person can watch the enemy while it covers, and it gains a vision slit and a tinted window. Blocks exactly one shot, then is ripped away. One per round, restored at round start. It freezes where it was while the glass is up, which is the trade the role turns on. At the stated size it never leaves the centre line, so what the second chooses is whether it is up and which round it spends — see below.
 - **Its body** — the screen, and the reason the role has a geometry rather than a loadout. See below.
 - **Inherit the rifle** — on the primary's death the survivor reseats into the saddle and takes the rifle, and the team collapses into the already-tuned 1v1 ruleset. No new systems for the endgame state.
 
@@ -2679,6 +2681,150 @@ So this is two projects in one: online play for the game, and an Azure build-out
   - `Tourney._draw`, `person_entrants`, `lineup_for` and `targets_for` assume at most two local people. They generalise to entrant → token.
 - **The checks.** Each milestone has its harness in its row. Automated checks use a stand-in Steam identity over ENet; real Steam-to-Steam play, PC against the Deck on its second account, is tested by hand. Docker counts as load for the timing-sensitive net checks.
 
+### First person (M29)
+
+**Why.** The brief (TODO.md): "Instead of being in third person while unscoped, I want the riders to be in first person. This should also change the aiming from the current way, to a standard first person crosshair aiming style like in Counterstrike or Call of Duty."
+
+What the code did at v0.28.0, read before any question was asked:
+- **The riding view is an orbit.** `CameraRig` sits 7.8 m behind and outboard of the rider, damped, and blends onto the sight as the scope comes up.
+- **So the hip cue is off-centre.** The cue is a small cross with the cone ring round it (`scope_overlay.gdshader`). It hangs where the shot line crosses the screen (`CameraRig.aim_uv`), about 26° away from where the camera points.
+- **The view lags and steps.** It reads the simulated aim, which `LocalPlayer` wrote two ticks earlier (`rollback/input_delay = 2`), so it moves in 60 Hz steps about 33 ms behind the mouse. The orbit's damping hid both.
+- **Magnetism is everyone's.** It applies at the hip and to mouse players, not only pads (`AimAssist`, from `LocalPlayer._advance_aim`).
+- **Shots leave from the sight**, at chest height: 2.12 m, or 2.70 m for a 2v2 primary over its second. The head is 0.74 m higher.
+
+**Decided at planning (v0.28.1, 2026-11-20), before any of it was built.** Asked as 27 questions over 7 rounds. Where an answer was typed rather than picked, it is quoted:
+1. **The plate's window:** "Slit for the second. A translucent panel in the plate that very slightly obscures vision so that the primary can still see through it, but it is still protecting the primary and has a very small impact on visibility. At night the translucent panel should be more see through to compesate for the darkness."
+
+| Area | Decision |
+|---|---|
+| Third person | **Gone from riding.** Every rider's own view is first person, scoped or not. Third person survives only in cinematics: the attract joust, the tourney ceremony, the Long Road's ride and capital, the lobby's cinematic spectator, the spectator's chase toggle and the bullet cam |
+| What you hold | **The rifle in gauntleted hands**, at the hip and wearing the camo, raised to the eye over the scope-in; then the overlay takes over |
+| Crosshair | **A dynamic CoD-style cross at screen centre.** Its gap shows max(cone, sway), the quantity the ring shows today. It **dims** while the rifle cannot fire (the bolt cycling, the chamber empty). The hit marker sits on it. A second, with no rifle, gets a centre dot |
+| Hip cone | **Unchanged at 6°**, and so are the scope's 260 ms, the 180-280 ms window, 75°/14° and the bolt worked unscoped |
+| Where the eye is | **In the helm, and it is the shot's origin.** Hip and scoped shots both leave from the eye. Asked first as "hip shots from the eye, scoped shots from the sight"; asked again when that meant a 0.74 m drop on every scope-in, and settled as "raise the sight to the eye" |
+| The turnaround | **The view turns with the horse.** Aim stays relative to the heading. The wheel is **eased in and out** over the same ticks |
+| How far you look | **Pitch ±85°** (was −30° to +25°). Yaw stays ±170° |
+| Motion | **A steady eye; the rifle and hands bob** with the gait. Leaning adds **a cosmetic roll of about 8°**. **No visor or shades frame** |
+| Aim assist | **Magnetism for pads only, hip and scoped.** The mouse gets none. The numbers are unchanged |
+| The killcam | **The killer's eyes up to the trigger, then a bullet cam** behind the round to the hit, slowing into slow motion at the end |
+| Dying | **The view falls with your body**, then the killcam |
+| Spectating | **The ridden-along rider's eyes, with a button for a chase camera** |
+| Your own body | **Torso and legs drawn; the helm and the body's own arms left out**, because the hands in the view replace them |
+| Other riders | **The rifle at the hip, shouldered as they scope**, with arms that follow it and a torso that twists with the aim. **Arm hitboxes follow the drawn arms** |
+| The second's plate | **Steered on the second's riding keys**, so its eyes are free. **New art, seen by everyone:** a vision slit for the second and a lightly tinted window for the primary, clearer at night (the quote above) |
+| Splitscreen | **A setting, top and bottom by default**, with side by side still offered |
+| Settings | **A crosshair editor, CS-matched mouse sensitivity, scoped sensitivity, and viewmodel bob and field of view**, plus the couch split |
+| Bots | **Unchanged: they never fire from the hip** |
+
+**One thing was not asked, because the brief decides it: the view leads the tick.** CS and CoD turn the view the frame the mouse moves and fire where the crosshair is drawn. So M29 does both (below). Asking would have been asking whether the brief meant it.
+
+**The view (`CameraRig`).**
+- **An eye, not an orbit.** The camera stands at the mount's transform times `Rider.sight_offset_at(tick)`, which is now the eye. It looks along the aim with sway, at `RifleTuning.fov_for(blend, hip_fov)`. Scoping in is a zoom and nothing else moves the camera.
+- **Retired:** `position_lead`, `basis_lead`, `_third_position` and the orbit damping, and with them `aim_uv` and `_track_shot_line`. The shot line is the screen's centre at every blend. The reticle was moved onto the shot line at M11, because the orbit's centre never agreed with it; the orbit was the only reason it was not the centre.
+- **Kept as a chase mode.** `orbit_at`, damped as today, is the spectator's toggle and the place `tools/world_check.sh` stands its chase poses.
+- **The lean's roll is the view's alone.** About 8°, a share of the mount's. The aim has no roll and a roll turns the frame about the very ray the crosshair marks, so the crosshair stays the shot line.
+- **The eye does not bob.** The gait's nod and bob are `MountArt`'s and never the mount's transform, which the camera rides. The viewmodel takes the bob.
+- **No visor frame.**
+
+**The eye is the sight (sim).**
+- **`RifleTuning.sight_offset` moves to the eye:** from (0.22, 2.12, −0.42) to about (0.04, 2.84, −0.02) seat-local, inside the head sphere. It is fitted by render at Start M29, the way M11 fitted the banner.
+- **What that moves:** 1v1 shots leave 0.72 m higher, 0.18 m further in and 0.40 m further back. A 2v2 primary's leave 0.14 m higher.
+- **`sight_offset_raised` and `Mount.sight_is_raised_at` retire.** The eye clears the crouched second's 2.53 m top by 0.31 m, so the formation no longer moves the origin. The M5 note that the raised sight is a function of the formation becomes history.
+- **A second looks from its own eye**, about 2.34 m: the same point through its seat offset. Its glass looks from there; `Spyglass` already ranges from the head.
+- **The neck rule holds, by arithmetic.** M3 found a level shot at the chest centre is the horse's (`CHEST_POINT`). From 2.84 m at a chest 140 m off, the round descends about 0.8 m over the range, so it crosses the target's neck, a metre short of the chest, only about 6 mm higher than it reaches the chest. The horse still takes it. The build A/Bs every net check against v0.28.0 before believing this.
+- **Shooting through your own team is unchanged.** `LagCompensation` skips the shooter's lane entirely, so a round from the eye passes through its own plate and second. Bots aim from their sight, which is now the eye, through the same `sight_offset_at`.
+
+**The view leads the tick.**
+- **The rig reads `LocalPlayer`'s live aim for a rider this view drives**, every frame:
+  - the aim last sampled into a tick;
+  - plus the mouse motion `InputDevice` has accumulated since, read without taking it;
+  - plus the stick integrated over the frame;
+  - clamped as the sim clamps.
+  Magnetism stays a tick-time adjustment.
+- **A click fires along the aim drawn on its frame.** `LocalPlayer` latches the view aim with the pull, and `MatchSim.fire` builds the line, the local prediction and `_rpc_fire` from it rather than from `rider.aim_yaw`. The host already takes a shooter's aim and only clamps it (`_resolve_authoritatively`). The fire tick's scope time, origin and speed are unchanged, so the bounds on them are unchanged.
+- **What lags is what other people see:** the sim's aim, two ticks behind as ever. That drives the drawn arms and rifle, the Buckler and the arm hitboxes.
+- **Remote and replayed aim is interpolated** between ticks for the spectator's eyes and the killcam, which would otherwise step at 60 Hz on a faster screen.
+- **Aim is reset to forward when a rider is placed.** `LocalPlayer` kept its own copy across `Rider.place`, so a new round began looking wherever the last one ended.
+- **Magnetism is a pad's.** It is gated on `device.is_keyboard()` in `_advance_aim`, at the hip and scoped, with today's numbers. It has applied to the mouse since M2. [Notable Risks](#notable-risks) has carried "Magnetism tuning makes mouse or controller strictly better" since M2, and this removes the mouse's half of it.
+
+**The crosshair (`ScopeController`, `scope_overlay.gdshader`).**
+- **Four lines at the centre** replace the hip mark and the hip ring. The gap is `_ring_radius(max(cone, sway))`, today's ring arithmetic, so it closes over the first 180 ms of a scope-in. It fades as the overlay fades in, as the hip mark does today. The scoped ring is unchanged.
+- **It dims while the rifle cannot fire:** the bolt cycling or the chamber empty. The HUD's UNSCOPE / BOLT / EMPTY stays.
+- **The hit marker** stays on the host's answer, centred.
+- **A second gets a centre dot**: no cone, because there is no next shot.
+- **The editor** feeds the shader's uniforms (colour, length, thickness, gap, dot, outline, dynamic or static).
+
+**The viewmodel (new: `scripts/client/viewmodel.gd`).**
+- **Gauntleted hands and the M200**, generated like every model (`KitArt`, `tools/gen_art.gd`) and dressed with the profile's camo by the `CamoDresser` rule.
+- **One per view.** It is drawn on that view's own render bit (14 or 15, by slot) at its own field of view (the setting), and never clipped by the world. The build picks how (a vertex trick or a second camera) by what it costs a Deck.
+- **The hip pose rises to the shoulder over the scope-in**, with the scope tube co-axial with the eye by a blend of about 0.625 (160 ms), before the window opens. That is what `position_lead` did for the camera. Inside the open-ended tube, back-face culling makes it vanish, the trick M11 settled.
+- **It bobs** with the gait (`MountArt`'s phase), unless the setting turns it off. **The bolt is worked** on the cycle. **A second holds a spyglass** (new, generated), raised to its eye on `scope`.
+- **Tracers start from the drawn muzzle**: the viewmodel's for your own shot, the world rifle's for anyone else's. The round itself leaves the eye. A tracer is drawing, as it always was.
+
+**Your own body, and the cull layers.**
+- **The layers in use at v0.28.0:** 0-1 shared; 2-5 each seat's body (all of `KnightArt` and `RifleArt`); 6-7 each lane's banner; 8-9 each lane's plate; 10-13 each view's weather. A camera cleared its own rider's body, banner and plate bits past `hide_own_parts_blend` (0.25).
+- **`KnightArt` splits into helm, arms, and torso with legs** (the Long Road's great helm with the helm, its breastplate with the torso).
+- **The body bit keeps what the eye is inside or the viewmodel replaces:** the helm, the arms and the world rifle. An eye clears it at every blend.
+- **The torso, legs and the Buckler move to the shared layer**, so looking down you see your chest, your legs in the stirrups and your horse.
+- **Your banner** is drawn unscoped and cleared scoped, as today.
+- **Your own team's plate** is drawn at the hip, where its slit and window make it see-through. It is cleared under any glass (v0.18.3 kept): a plate in front of a 14° view is a wall whatever is cut in it.
+- **Viewmodels take bits 14-15.** Each camera clears the other view's, and every camera that is not a view's eye clears both. That makes 16 of Godot's 20 layers.
+
+**Other riders.**
+- **At v0.28.0** the torso is one rigid mesh, with arms laid along the fixed `Hitboxes.ARMS`. Only the helm turns, and the rifle is drawn at the sight turning through ±170° while the arms stay put.
+- **From M29 the world rifle sits at the hip and is shouldered with the scope blend**, its scope at the eye. The arms (upper arm and forearm each) follow its grips, and the torso twists with the aim yaw, by a share settled at Start M29.
+- **Arm hitboxes follow.** A function of aim yaw, aim pitch and scope blend replaces the constant `ARMS`; the radius stays 0.12 and the ray order is unchanged. `HitboxHistory.SeatSample` already keeps `aim_yaw`, `aim_pitch` and `scope_time`, so the rewind needs no new field. The drawn arms are built from the same function, as the plate's extent is `SHIELD_HALF`. An arm is a graze, so a graze is what is at stake.
+
+**The turnaround.**
+- **At v0.28.0** `Mount._advance_wheel` turns the heading at a constant π per `spin_ticks` (1.2 s, 150° a second), starting and stopping dead. In first person that is the whole view.
+- **Eased from M29.** The rate becomes a function of the angle still to turn, floored so it starts, and scaled so the wheel still takes `spin_ticks`. That keeps it a pure function of state, which rollback replays. By symmetry the crossing still falls at the half-turn.
+- **Aim stays relative to the heading**, so the view turns with the horse and leaves the wheel facing down the new pass. `BotRider._inside_the_arc` is unaffected.
+
+**How far you look.** `RiderTuning.aim_pitch_min_deg` and `aim_pitch_max_deg` go to −85 and +85, from −30 and +25. Yaw stays ±170°. `second_test`'s pin of the 25° rifle clamp moves with it.
+
+**The second in first person.**
+- **The plate leaves the aim.** `throttle` raises and lowers it and `strafe` swings it across: rates at `shield_swing_rate_deg` (slowed by wounds as today), through the same ±60°, held where they are let go.
+  - **It still freezes while the glass is up**: the trade the role turns on.
+  - The mount already ignores a second's riding inputs (`driver_seat_at`), so nothing new goes on the wire. `RiderInput.PROPERTIES` is unchanged; two fields mean something new for a second.
+  - `BotRider._plate_aim` writes them instead of the aim.
+- **Its aim is its eyes and its glass**: ±85° pitch, ±170° yaw. `Rider.clamped_aim_at`'s widening to the plate's arc retires.
+- **The plate's art (new):** a steel frame, a vision slit and a lightly tinted window.
+  - **Held level**, the plate spans 1.45 to 2.45 m about 0.9 m in front of the second, whose eye (2.34 m) is 0.11 m below its top edge.
+  - **Raised fully**, it spans 1.93 to 2.93 m about 1.3 m in front of the primary, whose eye (2.84 m) is 0.09 m below its top edge.
+  - **So both look through the same top band.** Whether the slit is cut through the window or beside it is fitted by render at Start M29.
+  - **The window's opacity follows the light**, clearer at dusk and dawn and clearest at night.
+  - **Seen by everyone, and drawing only.** The plate's volume is still `SHIELD_HALF`, so a round through the slit or the window spends the plate.
+
+**The killcam, the fall and spectating.**
+- **The killcam.** The lead-in is the killer's eyes: the eye at the replay's tick, with the killer's viewmodel and crosshair and the aim interpolated. At the fire tick a **bullet cam** (new: `scripts/client/bullet_cam.gd`) rides the host's line from the origin to the impact, just behind the round. It slows into slow motion on the replay's own clock (never `Engine.time_scale`, which would reach the netcode) over the last few metres and the hit, inside the 0.8 s trail, and ends on the victim falling. 2v2 keeps M28's rule: the dead only.
+- **The attract joust's trick shot** keeps its orbit round the shooter, and clears the eye's cull mask first.
+- **The fall.** A dead player's view rides its helm through `RiderFall` until the killcam starts. The Reduced flashing and shake setting tames it to a short fade.
+- **Spectating.** Ride-along (the room's late joiners, a dead 2v2 rider, the Grand Tourney's watchers and the knocked out) is that rider's eyes, crosshair and viewmodel, with the aim interpolated. A button toggles the chase mode.
+- **No chair, no head.** A view with no chair takes the cinematic rig (`AttractRig`), not lane A's rider, whose head an eye would otherwise stand in. The audio listener (`ArenaAudio.ears`) follows whichever: the eye, or the chase camera.
+
+**Splitscreen.**
+- **A setting, Couch split: top and bottom (default) or side by side**, which amends M6's decision.
+- **M6 refused to stack the halves for arithmetic**: `keep_height` at the same vertical field of view halves a 500 m silhouette's pixels in a 1280x400 half. Stacked with `keep_width` at the full screen's horizontal field of view (about 102° on 1280x800 at the default hip 75°), degrees per pixel are the full screen's. So a rider's height in pixels is too, at the hip and through the 6.25x glass.
+- **What stacking costs is height:** about 42° tall at the hip, and a glass circle half the full screen's, because the overlay's ring is a fraction of the view's height. The pictures decide whether the glass grows in a stacked half, and the HUD is refitted to it.
+
+**Settings (`settings.json` version 4, with a migration from 3).**
+- **Controls:**
+  - Mouse aim on Counter-Strike's scale: 0.022° a count times the number, so a CS player types in theirs. Version 3's value is divided by 22, so the default 12 becomes 0.55, and the range is 0.05 to 10.
+  - DPI, default 800, used only for a cm/360 readout.
+  - Scoped sensitivity: a multiplier on the zoom-scaled aim, 0.2 to 2.0, default 1.0. It is `scoped_aim_multiplier`, hidden until now.
+  - The crosshair: a sub-page ([UI_FLOW.md](UI_FLOW.md) §4.6).
+- **Display:** viewmodel bob on/off (on) and viewmodel field of view, its range settled at Start M29; and the couch split.
+- **`fov_scoped` stays locked**, because the zoom is the mechanic.
+
+**What stays:** the 6° hip cone and the accuracy curve; the scope's timings and the bolt worked unscoped; ammunition; aim relative to the heading; ±170° of yaw; magnetism's numbers; the bots, who never fire from the hip; the cinematics; the herald's NO-SCOPE.
+
+**What the checks meet** (they lean on the orbit today):
+- `tests/world/world_check.gd`'s 48 `rider_*` poses come from `orbit_at`. They become eye poses with ±85° of pitch, and the chase poses stay.
+- `tools/world_shots.gd` and `weather_shots.gd` hand-copy the orbit eye, and `weather_check`'s hip view stands at 2.6 m. All move to the eye.
+- `tools/screenshot.gd`'s frames, and `tests/client/own_plate_test.gd`, which is rewritten for the new layers.
+- `rifle_test`'s sight and lean cases, `second_test`'s plate by aim, and `aim_assist_test`, which gains the device gate.
+- Every `tests/net` harness aims through `AimAssist.aim_from` from the sight, which is now the eye.
+
 ---
 
 ## Project Structure
@@ -2876,7 +3022,12 @@ scripts/
                                 #   the above because the tracer hangs off the
                                 #   shooter's own prediction and the impact off the
                                 #   host's answer
-    camera_rig.gd               # 3rd person ↔ 1st person scope transition
+    camera_rig.gd               # 3rd person ↔ 1st person scope transition;
+                                #   from M29 the eye, scoped or not, with the
+                                #   old orbit kept as the spectator's chase mode
+    viewmodel.gd                # M29: the hands and rifle (a second's spyglass)
+                                #   in a view, on that view's own render bit
+    bullet_cam.gd               # M29: the killcam's ride behind the round
     splitscreen_manager.gd
     camo_paint.gd               # builds the ShaderMaterial for a camo, cached
                                 #   per camo and base colour (M8)
@@ -3130,6 +3281,7 @@ The `sim/` boundary is strict: nothing in it touches input, cameras, or renderin
 | **M26** | Casual and Ranked Joust ([Online play](#online-play-m23-m28)) - the `Online` autoload, queues, the accept prompt, a server started on match found, OpenSkill, tiers and placements, the top 100 and match history, the banner and the interrupt, ping, quick-chat, bans; CASUAL JOUST and RANKED JOUST go live. **Docs:** `OPERATIONS.md`. Planned at v0.22.2; **built at v0.26.0** | **A ranked match is matchmade and ridden on Azure**, measured by `tools/queue_check.sh` on Compose with a local stand-in for Container Instances: queue, accept and decline, ride, the result posted, ratings matching a reference implementation, a rematch, a local match interrupted; the pages shot **and looked at**. By hand: PC against the Deck on Azure dev |
 | **M27** | The GRAND TOURNEY ([Online play](#online-play-m23-m28)) - public and private lobbies, ready-up, people seeded apart, the director run on the server with a mirror on every client, spectating, dropouts replaced by knights, the online record and rewards. **Docs:** `STUDY_GUIDE.md`. Planned at v0.22.2; **built at v0.27.0** | **An 8-entrant tourney rides to its ceremony on Azure**, measured by `tools/grand_check.sh`: the unready kicked, a private code joined, people seeded apart over 1,000 draws, a dropout's place taken by a knight, every spectator printing the same bracket digest, the placings posted; the lobby and brackets shot **and looked at** |
 | **M28** | 2v2 ([Online play](#online-play-m23-m28)) - duo parties and paired solos, roles by choice and by preference, a separate 2v2 ladder, couch pairs in casual, a knight second for a partnerless solo, and 2v2 brackets in the Grand Tourney; the 2v2 killcam fixed for the dead only. Planned at v0.22.2; **built at v0.28.0** | **A duo and two solos ride a ranked 2v2**, measured by `tools/team_queue_check.sh` (Compose, 80 ms / 5%): the duo (by a party code) waits its 30 s for a duo and rides the solos, each in the seat they asked for; first to 5; all four read one Reckoning; the 2v2 ladder holds what openskill.py gets replaying the match with teams, to three decimals, and the 1v1 ladder is untouched. A couch pair (one account, two chairs, slots 0 and 1) rides casual against a solo who read "No partner yet. A knight rides second in 1:00." and was found with a knight second 60 s after queueing; the service holds the pair once, its seat "pair". A 2v2 Grand Tourney - a duo and a solo with a knight second - rides to its ceremony, every client printing the server's draw and the same final bracket, and the service holding every placing. `tools/team_shots.sh` takes 21 pictures **and they were looked at** |
+| **M29** | First person ([First person](#first-person-m29)) - first person scoped or not, with a centred dynamic CoD-style crosshair that dims while the rifle cannot fire; the sight moved to the eye, so every shot leaves from it; the view turned every frame and a shot fired along the aim drawn; magnetism for pads only; the rifle in gauntleted hands, shouldered over the scope-in; your own body without helm or arms; other riders shouldering the rifle, with arm hitboxes that follow; the wheel eased; ±85° of pitch; the second's plate on its riding keys, with a slit and a window clearer at night; the killer's eyes then a bullet cam; the view falling with you; spectators in a rider's eyes with a chase toggle; a couch split setting, top and bottom by default; a crosshair editor, CS-matched and scoped sensitivity, viewmodel bob and field of view. Planned at v0.28.1 | **The crosshair is the shot line, measured** by `tools/fp_check.sh`, in sections: (1) at every scope blend from 0 to 1 the camera's centre ray is `Rifle.line_for` with no cone, in 1v1, in both 2v2 seats, leaning, and through the eased wheel; (2) mouse motion injected between ticks turns the camera that frame, and a click between ticks fires along the aim drawn on its frame, which the host resolves with zero divergence; (3) a pad rider is pulled at the hip and scoped and a keyboard rider is not; (4) the drawn arms sit on their capsules at the hip and shouldered, and a rewound shot at a raised arm grazes; (5) the second's plate rides its keys through ±60°, freezes under the glass, and a bot second still covers; (6) the eased wheel takes the same ticks and crosses at the half-turn, host and client agreeing (`round_check`); (7) a version 3 `settings.json` migrates (mouse aim ÷ 22) and the crosshair editor's choices survive a restart. **Every `tests/net` check passes A/B against v0.28.0** - the `shot_check` sweep and clamp, `team_check`, the `bot_check` ladder, `migration_check`, `split_check` - with the eye as the origin and the aim drawn as the aim fired. `world_check` shows no sky below the horizon from the eye (±85° of pitch) or the chase camera. `tools/fp_shots.sh` shoots the hip view at each pass range by day and night, a scope-in at 180 ms, looking down at your own body, the 2v2 primary's and second's views through the slit and the window at noon and at night, a shouldered opponent through the scope, the wheel, the lean, both couch splits, the killer's eyes and the bullet cam, the fall, a spectator's eyes and chase, and the new Tinkerer pages, **and they are looked at**. `menu_check` walks the new rows; `perf_check` measures the viewmodel at one view and two; the mix, with the listener now at the eye, is judged by ear |
 
 M12 and M13 replace M11's CC0 packs rather than revising them, and deliberately inherit its instruments: the fit discipline, the four thresholds in `tools/pageant_report.gd` and the `--greybox` A/B all carry over unchanged, which is what makes the swap measurable rather than a matter of taste.
 
@@ -3161,6 +3313,8 @@ M21 and M22 split the road from the purse (settled at v0.20.1).
 - **First, v0.20.2:** a patch of its own takes the base supply from three rounds a pass to five and the cap to seven, as TODO.md asks, so the purse's chamber upgrades have room.
 
 M10's Steam transport was skipped rather than dropped: nothing in M11 depends on it, and the `NetTransport` seam it slots into is unchanged. Matchmaking and ranked sit beyond M11 and are explicitly enabled by the `ServerProgressionStore`, headless-capable `sim/`, and serializable `MatchState` seams built in from the start.
+
+**M29 was planned at v0.28.1** ([First person](#first-person-m29)), as one milestone. Most of it is drawing and pages; what it carries for the netcode is three changes the net checks have to show cost nothing: the shot's origin moves to the eye, a shot fires along the aim drawn rather than the aim simulated two ticks later, and the arm hitboxes move with the aim in the rewind. Start M29 begins by fitting the eye, the hip pose and the plate's slit and window by render.
 
 **M23-M28 were planned at v0.22.2** ([Online play](#online-play-m23-m28)). M10 folds into M23. They split by risk, each standing on the one before:
 - **M23 carries Steam:** a native library, a second transport under host migration, and a 480 ticket that may not verify.
@@ -3722,3 +3876,8 @@ M10's Steam transport was skipped rather than dropped: nothing in M11 depends on
 | Open access to paid servers (planned at v0.22.2) | Hard caps on servers at once and on a server's lifetime, rate limits, an admin ban list, and budget alerts |
 | ENet carries no encryption (planned at v0.22.2) | Join tickets are single-use, short-lived and bound to one match and one account; no secret travels in game traffic |
 | Docker beside the timing-sensitive net checks (planned at v0.22.2) | Containers are load like any other; run the multi-process checks with nothing else busy, as they already need |
+| Mouse input that is not raw (planned at v0.28.1) | CS-matched sensitivity means one count is 0.022° times the number and nothing else. Godot's `relative` motion is scaled by the content scale, so M29 reads `screen_relative`; whether the OS adds acceleration in captured mode on X11, Wayland and Windows is checked at Start M29, not assumed |
+| A view that leads a 60 Hz rollback (planned at v0.28.1) | The view and the shot use the aim drawn; everything other people see uses the sim's, two ticks later. The fire RPC already carries aim and the host only clamps it, so the shot is unchanged in kind; `fp_check` section 2 and the `shot_check` A/B are what show it |
+| The HUD and the glass in a 1280x400 half (planned at v0.28.1) | Top and bottom keeps a rider's pixels but halves the glass circle and the HUD's height. The pictures decide whether the glass grows when stacked; side by side stays a setting |
+| Motion in first person (planned at v0.28.1) | The wheel turns the whole view through 180° in 1.2 s. It is eased; the eye never bobs; the lean's roll is a few degrees; the fall is a fade with reduced shake |
+| The viewmodel on a Deck (planned at v0.28.1) | Another pass and more draw calls in every view. `perf_check` measures it at one view and two at M29; the Deck number waits for `deck_check`, run when asked |
