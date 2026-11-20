@@ -68,7 +68,7 @@ uniform float xhair_open = 0.0;
 uniform float xhair_dim = 0.0;
 
 // The view fading out (M29): a dead player's under Reduced flashing and shake.
-uniform float fade : hint_range(0.0, 1.0) = 0.0;
+uniform float view_fade : hint_range(0.0, 1.0) = 0.0;
 
 // Hit marker: four ticks around the centre, faded out by whoever sets it.
 uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
@@ -214,8 +214,8 @@ void fragment() {
     }
 
     // A fall faded out: everything goes to black over it.
-    rgb = mix(rgb, vec3(0.0), fade);
-    alpha = max(alpha, fade);
+    rgb = mix(rgb, vec3(0.0), view_fade);
+    alpha = max(alpha, view_fade);
 
     COLOR = vec4(rgb, alpha);
 }

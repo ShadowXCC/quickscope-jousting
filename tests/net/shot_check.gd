@@ -131,6 +131,15 @@ var _trace := false
 ## This run is past the rewind window, so the clamp is expected to fire and to
 ## change outcomes. See the class note.
 var _clamping := false
+## M29: the shot fired along the aim drawn rather than the aim simulated. The
+## simulated aim is held [constant DRAWN_OFF] off the chest and the trigger fires
+## along the on-target aim, as [method LocalPlayer.view_aim] would draw it - so a
+## host that resolved the rider's own aim instead would miss every one, and
+## every one would diverge.
+var _drawn := false
+var _drawn_aim := Vector2.INF
+## A degree off, which is several metres at the ranges this rides.
+const DRAWN_OFF := Vector2(0.0175, -0.0105)
 
 var _sim: MatchSim
 var _transport: NetTransport
@@ -227,6 +236,8 @@ func _parse_args() -> void:
 			_timeout_sec = int(value)
 		elif arg.begins_with("--fps="):
 			_fps = int(value)
+		elif arg == "--drawn-aim":
+			_drawn = true
 		elif arg == "--clamping":
 			_clamping = true
 		elif arg == "--trace":
@@ -348,7 +359,9 @@ func _on_after_tick_loop() -> void:
 	# has stopped testing what it claims to.
 	if not rider.rifle.in_snap_window(rider.scope_time):
 		_outside_window += 1
-	if not _sim.fire(rider):
+	var fired := _sim.fire(rider, _drawn_aim) if _drawn and _drawn_aim.is_finite() \
+		else _sim.fire(rider)
+	if not fired:
 		_bolt_blocked += 1
 
 
@@ -377,6 +390,9 @@ func _drive(rider: Rider, tick: int) -> void:
 	if target != null:
 		var aim := _assist.aim_from(rider.heading,
 			_led(rider) * RIFLE.sight_offset, _led(target) * AIM_POINT)
+		_drawn_aim = aim
+		if _drawn:
+			aim -= DRAWN_OFF
 		rider.input.aim_yaw = aim.x
 		rider.input.aim_pitch = aim.y
 

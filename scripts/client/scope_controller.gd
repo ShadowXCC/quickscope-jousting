@@ -83,7 +83,7 @@ func _process(delta: float) -> void:
 	_material.set_shader_parameter(&"drops", clampf(fall, 0.0, 1.0))
 	_material.set_shader_parameter(&"flakes", 1.0 if atm != null and atm.snowing else 0.0)
 
-	_material.set_shader_parameter(&"fade", rig.fade() if rig != null else 0.0)
+	_material.set_shader_parameter(&"view_fade", rig.fade() if rig != null else 0.0)
 	_apply_crosshair()
 	if rider == null or not is_instance_valid(rider) or rig == null or not rig.is_eye():
 		_material.set_shader_parameter(&"blend", 0.0)

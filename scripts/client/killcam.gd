@@ -401,6 +401,11 @@ func _spawn_ghosts() -> void:
 			var seated := ghost.seat_at(seat)
 			if seated != null:
 				seated.peer_id = live.peer_id if live != null else 0
+				# The chair's camo on the ghost's rifle (M29): the killer's eyes hold the killer's.
+				var live_view := live.get_node_or_null("Visual") as RiderView if live != null else null
+				var ghost_view := seated.get_node_or_null("Visual") as RiderView
+				if live_view != null and ghost_view != null and live_view.dress_choice() != null:
+					ghost_view.paint(live_view.dress_choice())
 
 
 ## Tell the ghosts who dies, and when (v0.18.2).

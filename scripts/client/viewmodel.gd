@@ -38,11 +38,16 @@ const SHRINK := 0.15
 
 ## Where the scope's centre is held at the hip, in the eye's frame (+X right, +Y
 ## up, -Z ahead), and how far the rifle is turned in toward the crosshair.
-const HIP := Vector3(0.15, -0.16, -0.38)
-const HIP_TOE := 0.05
-const HIP_CANT := -0.06
-## The shoulders in the eye's frame, which the arms reach from.
-const SHOULDERS := [Vector3(0.22, -0.43, 0.08), Vector3(-0.30, -0.43, 0.08)]
+const HIP := Vector3(0.21, -0.22, -0.30)
+const HIP_TOE := -0.03
+const HIP_CANT := -0.10
+## The shoulders in the eye's frame, which the arms reach from: drawn closer in
+## than the body's, as every shooter's viewmodel is, so the arms come up from
+## the bottom of the frame rather than across it.
+const SHOULDERS := [Vector3(0.24, -0.46, 0.06), Vector3(-0.16, -0.48, 0.10)]
+## The arms are drawn thinner than the volumes they are generated to fill: a hit
+## capsule is 12 cm, and a sleeve that thick a foot from the eye is a wall.
+const ARM_GIRTH := 0.55
 ## The spyglass: down at the hip, and where the hand holds it.
 const GLASS_REST := Vector3(0.12, -0.24, -0.30)
 const GLASS_HAND := Vector3(0.0, -0.03, -0.13)
@@ -69,7 +74,9 @@ var _glass: MeshInstance3D
 ## Upper arm then forearm, right then left.
 var _arms: Array[MeshInstance3D] = []
 var _built := false
-var _painted_for: Loadout = null
+## The loadout the rifle was last painted for; the sentinel means never, so a
+## rider with no loadout - a killcam's ghost, a bot - still gets the gunmetal.
+var _painted_for: Variant = &"never"
 var _arm_paint_lane := -1
 
 
@@ -141,10 +148,15 @@ func _process(_delta: float) -> void:
 		* Transform3D(Basis.from_scale(Vector3(squash, squash, 1.0) * SHRINK), Vector3.ZERO)
 
 	var sway := _bob(rider) * (1.0 - up)
-	_rifle.visible = armed
-	_glass.visible = not armed
+	# [b]Gone once it is at the eye[/b]: the scope tube is open and co-axial, so
+	# from inside it nothing of it is drawn, but the receiver and the rail below
+	# it would still cross the glass - and the scope's overlay is what is looked
+	# through from here.
+	var raised := blend >= Hitboxes.SHOULDERED_AT
+	_rifle.visible = armed and not raised
+	_glass.visible = not armed and not raised
 	for i in _arms.size():
-		_arms[i].visible = armed or i < 2
+		_arms[i].visible = not raised and (armed or i < 2)
 
 	if armed:
 		var cycle := _cycle(rider, tick)
@@ -181,8 +193,8 @@ func muzzle() -> Vector3:
 func _pose_arm(index: int, hand: Vector3) -> void:
 	var shoulder: Vector3 = SHOULDERS[index]
 	var elbow := Hitboxes.elbow_for(shoulder, hand, Hitboxes.ELBOW_POLES[index] as Vector3)
-	_place(_arms[index * 2], shoulder, elbow, Hitboxes.UPPER_ARM)
-	_place(_arms[index * 2 + 1], elbow, hand, Hitboxes.FOREARM)
+	_place_slim(_arms[index * 2], shoulder, elbow, Hitboxes.UPPER_ARM)
+	_place_slim(_arms[index * 2 + 1], elbow, hand, Hitboxes.FOREARM)
 
 
 ## Lay a part authored along -Z from its joint between [param from] and
@@ -197,6 +209,13 @@ static func _place(node: MeshInstance3D, from: Vector3, to: Vector3, length: flo
 	var x := up.cross(back).normalized()
 	var y := back.cross(x)
 	node.transform = Transform3D(Basis(x, y, back * (d / length)), from)
+
+
+## The same, for an arm in the viewmodel: thinner than the world's.
+static func _place_slim(node: MeshInstance3D, from: Vector3, to: Vector3, length: float) -> void:
+	_place(node, from, to, length)
+	node.transform.basis = Basis(node.transform.basis.x * ARM_GIRTH,
+		node.transform.basis.y * ARM_GIRTH, node.transform.basis.z)
 
 
 ## How far through the bolt's cycle the rifle is, 0 to 1, or 0 with it home.
@@ -223,7 +242,7 @@ func _bob(rider: Rider) -> Vector3:
 func _dress(rider: Rider) -> void:
 	var visual := rider.get_node_or_null("Visual") as RiderView
 	var choice := visual.dress_choice() if visual != null else null
-	if choice != _painted_for:
+	if typeof(_painted_for) == TYPE_STRING_NAME or choice != _painted_for:
 		_painted_for = choice
 		var camo: ShaderMaterial = null
 		if choice != null:

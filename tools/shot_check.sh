@@ -40,6 +40,10 @@ TIMEOUT="${TIMEOUT:-120}"
 FPS="${FPS:-60}"
 PROXY="${PROXY:-0}"
 CLAMP="${CLAMP:-0}"
+# M29: DRAWN=1 fires along the aim drawn, a degree off the aim simulated (see
+# --drawn-aim in tests/net/shot_check.gd). The same assertions hold: every shot
+# lands where the shooter predicted.
+DRAWN="${DRAWN:-0}"
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
 
@@ -62,6 +66,11 @@ if [[ "$CLAMP" == "1" ]]; then
 	# no unexplained divergence - is not.
 	server_args+=(--clamping)
 	client_args+=(--clamping)
+fi
+
+if [[ "$DRAWN" == "1" ]]; then
+	server_args+=(--drawn-aim)
+	client_args+=(--drawn-aim)
 fi
 
 if [[ "$PROXY" == "1" ]]; then
