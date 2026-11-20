@@ -2637,7 +2637,15 @@ So this is two projects in one: online play for the game, and an Azure build-out
 - **Measured on Compose** (`tools/team_queue_check.sh`, 80 ms / 5%): the duo queued at 14:49:35 and
   was found at 14:50:05, the 30 s it waits for a duo; Gil queued alone at 14:52:29 and was found with
   a knight second at 14:53:29, 60 s. A ranked 2v2 between champion bots ran 107 s, 5 - 0. All four
-  ratings matched openskill.py replaying the match with teams, to three decimals.
+  ratings matched openskill.py replaying the match with teams, to three decimals. The final run passed
+  all four sections in one go, and M24's, M26's and M27's checks, the menu walk and 943 gdUnit cases
+  passed beside it: nothing older moved.
+- **Deployed to prod on 2026-11-20** by the Deploy workflow (4 min 36 s; no migration), and
+  `tools/azure_check.sh prod` passed with its new section 9: **a 2v2 on Container Instances**, four
+  headless riders from this machine over the internet, each in the chair its ticket named (0 to 3),
+  one digest in Azure SQL (`b5a64fc185b3`), the server ready 37 s after asking. The Grand Tourney's
+  and ranked's switches were left closed. Casual's was already open: an admin opened it on prod at
+  02:18 UTC that day, before M27's deploy, and it was left as found.
 
 **How it is meant to be built.** This comes from a read of v0.22.1; the build sessions settle the rest.
 
