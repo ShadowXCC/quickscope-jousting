@@ -1,5 +1,66 @@
 # Changes
 
+## 0.26.0 - M26: Casual and Ranked Joust (2026-11-20)
+
+CASUAL JOUST and RANKED JOUST are open. Queue from The Lists, accept within 15 s, and ride a stranger
+on a server in Azure. Ranked rates you, Page to Champion. Settled in nine questions over three
+rounds.
+
+**New**
+- **CASUAL JOUST:** first come, first served, first to 3. After the match, REMATCH (both must press
+  it) rides again on the same server.
+- **RANKED JOUST:** rated with OpenSkill, shown as the knights' tiers with divisions, "Knight II".
+  Five placement matches first ("Unranked · 3/5"); you land a little low and climb. Champion shows
+  its place: "Champion · 7th". First to 5. Win or loss only; the score doesn't count. No rematch.
+- **The queue runs in the background**: browse the menus, or ride a Duel or practice. A strip says
+  "Casual · 1:24 · CANCEL" (top right in the menus, bottom left over a match). The pause menu has
+  LEAVE QUEUE.
+- **Both queues at once**: the first match found takes you out of the other.
+- **Match found**: ACCEPT within 15 s, over whatever you are doing. During a local match the pause
+  menu opens first, and accepting leaves the match by its own way out (a tourney or Long Road run is
+  kept). Declining takes you out of the queue, with no cooldown.
+- **The Reckoning after a matchmade match**: REQUEUE, REMATCH (casual) and THE LISTS. Ranked adds how
+  your rating moved: "Knight II ↑", "Promoted: Knight I", "Placement 4/5".
+- **TOP 100** (with your place) and **HISTORY** (opponent, score, how the rating moved) on the queue
+  pages.
+- **Ping** to the servers on the queue page, with "High ping. Shots may land late." over 150 ms.
+- **Discord** shows the queue and your own tier: "In the ranked queue · Knight II", "Ranked Joust ·
+  Knight II · Rain, dusk". An opponent who is a person is never named.
+- **Waking up**: the first visit of the day can take a minute or two ("Waking the lists…"); opening
+  Multiplayer starts the service early.
+
+**Changed**
+- The Lists opens on CASUAL JOUST.
+- Hosting or joining an Open Field room while queued asks "Leave the queue?" first.
+- A banned account is told why when it signs in.
+
+**Fixed along the way**
+- A results page with a wide row of buttons could loop its layout until the game crashed (found by
+  the new queue check).
+
+**For admins** (`tools/qsj_admin.sh`, the admin page)
+- `waiting`: who is in the queues, and every open accept prompt. A player's page shows their hidden
+  rating.
+- A ban takes a queued player out at once, with its reason, and off the top 100.
+- **The queues start closed** on a new database: `queue casual open`, `queue ranked open`.
+
+**For developers**
+- The service: `Queue/` (the in-memory matchmaker, the WebSocket at `/v1/queue`), `Ratings/`
+  (OpenSkill's Plackett-Luce, the ladder, the top 100 and history), `/v1/ranked/me`, `/v1/ranked/top`,
+  `/v1/history`, `/v1/servers/{id}/rematch`. A migration, `Ranked`, adds the `Ratings` table and a
+  rating before and after on each match player. 99 unit cases (openskill.py's vectors among them) and 14 integration tests.
+- The game server: per-seat stand-in tiers in the orders (the leaver's ranked tier, Knight for the
+  unranked), and casual's REMATCH as a signed note for the next match.
+- `tools/queue_check.sh` is the done-when (five sections on Compose); `tools/queue_shots.sh` the
+  pictures (21). `tools/openskill_ref.py` runs openskill.py 6.2.0 (`.tools/openskill-ref/`, from
+  `tools/setup_cloud.sh`) as the ratings' reference. `tools/ws_probe.py` opens the queue's
+  WebSocket for `tools/azure_check.sh` (`STEAM=1`).
+- New flags: `--service=URL` (or `QSJ_SERVICE`; `off` for none). A harness or headless run has no
+  service unless named, so no check wakes Azure.
+- `docs/azure/OPERATIONS.md`: logs, alerts, scaling, secrets, backup and restore, cost, the queues
+  and bans, deploying and rolling back, teardown.
+- `MenuPage._fit` sizes a page's side margins from its own width.
+
 ## 0.25.0 - M25: the service and Azure (2026-11-19)
 
 The game now has a service in the cloud: it checks a player's Steam sign-in, starts a game server on

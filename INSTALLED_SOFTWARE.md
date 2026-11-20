@@ -222,6 +222,16 @@ stop and ask for `tools/setup_native.sh`. That is deliberate: falling back to
 the machine's `g++` is how the 2.38 build shipped. The game itself runs
 without the extension.
 
+## v0.26.0: Casual and Ranked Joust (M26)
+
+| What | Where | Size | Why | Remove with |
+|---|---|---|---|---|
+| openskill 6.2.0, from PyPI into its own venv (pure Python, MIT) | `.tools/openskill-ref/` | 14 MB | The ratings' reference: `tools/openskill_ref.py` runs it to make the service's test vectors and to check `tools/queue_check.sh`'s ratings. Fetched by `ONLY=os tools/setup_cloud.sh` | `rm -rf .tools/openskill-ref` |
+
+**Docker images** (in Docker's own storage, so also in `SYSTEM_CHANGES.md`): `qsj-service:0.26.0` and
+`qsj-server:0.26.0`, built here for Compose and pushed to the registry by the deploy. Remove with
+`docker rmi qsj-service:0.26.0 qsj-server:0.26.0`; older versions' tags go the same way.
+
 ## v0.25.0: the service and Azure (M25)
 
 **Four tools, all pinned into `.tools/` (gitignored) by `tools/setup_cloud.sh`, each checked against

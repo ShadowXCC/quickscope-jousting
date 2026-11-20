@@ -83,7 +83,22 @@ with a certificate, revisions, logs and scale to zero.
 - **A cold start.** The first request after scale-to-zero waits for a replica to start. Measured at
   M25: 22.5 s the first time, and over 60 s after a long idle. With the database paused as well, the
   first call that reads it took about 2 min 13 s in all (73 s of it the database resuming). Awake,
-  0.14 s. M26's queue has to allow for it.
+  0.14 s. M26's queue allows for it: opening Multiplayer pings `/healthz` (a replica starts, the
+  database stays paused), opening a queue page signs in (the database wakes), and the page reads
+  "Waking the lists…" meanwhile.
+
+**The queue, from M26.** Casual and Ranked Joust's matchmaker runs inside the service, ticking twice
+a second over the players waiting, in memory. Each player holds a **WebSocket** to `/v1/queue` while a
+queue page is open or a queue runs: the service pushes "found", "accepted", "ready" (with the
+server's address and the player's own ticket) the moment they happen, and the client never polls.
+Container Apps' ingress carries WebSockets on the same HTTPS endpoint, and an open connection counts
+as a request in flight, so **a replica is never scaled away from under someone in a queue**, and costs
+nothing when nobody is. A restart empties the queues; clients reconnect in 3 s and queue again.
+
+**Ratings, from M26.** OpenSkill's Weng-Lin Plackett-Luce model, in C# (`Ratings/OpenSkill.cs`),
+checked against openskill.py itself. A ranked result is rated in the same database save that records
+it, so a rating and its match cannot disagree. The top 100 is read whole and cached for a minute: one
+query a minute at most, whatever the traffic, which matters on a database billed by the vCore-second.
 
 **No environment fee.** Container Apps charges $0.10 an hour to manage an environment only when it
 has a *dedicated* workload profile. This one has none: consumption only.
