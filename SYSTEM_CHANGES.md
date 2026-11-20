@@ -480,3 +480,8 @@ additive, so 0.25.0 runs on it. The queues are still closed on prod.
   `tools/compose.sh down` drops the database with everything in it.
 - Nothing else: no package installed, and your own save was not touched (every check and picture
   run writes to its own temporary stats file).
+- **The v0.28.0 build was copied to the Deck** (2026-11-20, asked for), over v0.26.0's in
+  `~/QuickscopeJousting/` as `tools/deck_check.sh` copies it; only the `.pck` changed. Booted there
+  headless once (Steam and Discord off), which wrote a log to the Deck's
+  `~/.local/share/QuickscopeJousting/logs/`, already listed above; settings and record went to a
+  temp folder it removed. The library entry (appid 4190131133) is unchanged.
