@@ -146,10 +146,14 @@ public sealed class MatchmakerTests
         Assert.Equal("ticket-for-1", a.Last("ready").GetProperty("ticket").GetString());
         Assert.Equal("ticket-for-2", b.Last("ready").GetProperty("ticket").GetString());
         Assert.Equal("ranked", b.Last("ready").GetProperty("mode").GetString());
-        // A reconnect in the next two minutes hears it again.
+        // A reconnect in the handover hears it again; one after a match does not.
         var again = new Client();
         await _mm.AttachAsync("2", "P2", Build, again, Ct);
         Assert.Equal("ticket-for-2", again.Last("ready").GetProperty("ticket").GetString());
+        await Tick(60);
+        var later = new Client();
+        await _mm.AttachAsync("2", "P2", Build, later, Ct);
+        Assert.False(later.Heard("ready"));
     }
 
     [Fact]

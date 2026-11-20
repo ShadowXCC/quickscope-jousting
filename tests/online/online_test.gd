@@ -72,6 +72,18 @@ func test_ready_hands_over_a_ride_with_the_address_and_ticket() -> void:
 	assert_bool(o.prompt.is_empty()).is_true()
 
 
+func test_a_match_once_ridden_is_never_ridden_again() -> void:
+	# The service repeats "ready" to a client that reconnects in the handover; back on the queue page
+	# after the match, that must not send the player to the same server.
+	var o := _online()
+	var rides: Array = []
+	o.ride.connect(func(intent: Dictionary) -> void: rides.append(intent))
+	var ready := {"op": "ready", "mode": "casual", "match": "m-9", "address": "10.1.2.3:47910", "ticket": "t.t.t"}
+	o._on_message(ready)
+	o._on_message(ready)
+	assert_int(rides.size()).is_equal(1)
+
+
 func test_a_ban_closes_the_line_with_its_reason() -> void:
 	var o := _online()
 	o._on_message({"op": "status", "queued": ["ranked"], "since": 1, "now": 2})

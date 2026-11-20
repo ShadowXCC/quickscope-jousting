@@ -102,7 +102,7 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
     /// <summary>Servers to cancel at the next tick: a prompt that failed after its server was asked for.</summary>
     private readonly List<(string Match, string Cause)> _cancels = [];
 
-    /// <summary>Pairs whose server is ready, kept a while for a client that reconnects to hear it again.</summary>
+    /// <summary>Pairs whose server is ready, kept 45 s for a client that reconnects mid-handover to hear it again.</summary>
     private readonly Dictionary<string, (object Message, DateTimeOffset Until)> _recent = [];
 
     private int _next;
@@ -503,7 +503,9 @@ public sealed class Matchmaker(IMatchHost host, IOptions<QueueOptions> options, 
                 address = p.Ready.Address,
                 ticket = p.Ready.Tickets.GetValueOrDefault(s.SteamId, ""),
             };
-            _recent[s.SteamId] = (message, now.AddSeconds(120));
+            // Long enough for a reconnect in the handover, and short of a match: a client back on the
+            // queue page after riding must not be sent to the same server again.
+            _recent[s.SteamId] = (message, now.AddSeconds(45));
             s.Client?.Send(message);
             if (s.Client is null)
             {

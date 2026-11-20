@@ -83,6 +83,9 @@ var riding := ""
 ## Online pages open now; the socket stays up while any is.
 var pages := 0
 var banner: QueueBanner
+## Matches already ridden this session: the service says "ready" again to a client that reconnects
+## soon after, and a player back on the queue page must never be sent to a server they have left.
+var _ridden := {}
 
 var _ws: WebSocketPeer
 var _ws_state := WebSocketPeer.STATE_CLOSED
@@ -379,12 +382,17 @@ func _on_message(m: Dictionary) -> void:
 			var mode := String(m.get("mode", "casual"))
 			var address := String(m.get("address", ""))
 			var ticket := String(m.get("ticket", ""))
+			var match_id := String(m.get("match", ""))
+			if _ridden.has(match_id):
+				print("[online] %s was ridden already; not again" % match_id)
+				return
 			prompt = {}
 			queued = PackedStringArray()
 			if address == "" or ticket == "":
 				said.emit(Lines.line("online", "server_failed", "Server failed. Back in queue."))
 			else:
 				riding = mode
+				_ridden[match_id] = true
 				print("[online] riding %s at %s" % [mode, address])
 				ride.emit(intent_for(mode, address, ticket))
 		"requeued":
