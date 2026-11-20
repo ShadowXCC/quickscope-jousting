@@ -395,6 +395,11 @@ Microsoft Entra ID tenant and a GitHub account. Everything below is listed with 
 | **Game servers**: container groups `qsj-m-<id>` in `rg-qsj-<env>-servers`, made by the service for each match and removed by the janitor | the service | `tools/az.sh container list -g rg-qsj-prod-servers -o table`; `tools/azure_destroy.sh` deletes any left |
 | Three throwaway container groups `qsj-region-probe*` in `rg-qsj-prod-servers` (Microsoft's hello-world image, a few seconds each), to learn whether Container Instances works in East US 2 and whether the policy lets 1 vCPU through and stops 3 | by hand, during the build | Already deleted |
 
+**M26 (2026-11-20):** prod runs `qsj-service:0.26.0` and `qsj-server:0.26.0` (both pushed to the
+registry by the Deploy workflow), and its database has the `Ranked` migration (the `Ratings` table and
+rating columns on match players). Roll back by running Deploy prod for `v0.25.0`; the schema change is
+additive, so 0.25.0 runs on it. The queues are still closed on prod.
+
 ### In Microsoft Entra ID (tenant "Default Directory")
 
 | Change | Created by | Reverse with |
