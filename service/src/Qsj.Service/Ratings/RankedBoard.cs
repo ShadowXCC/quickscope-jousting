@@ -40,7 +40,8 @@ public sealed class RankedBoard(QsjDb db, IMemoryCache cache, TimeProvider clock
     /// </summary>
     public async Task ApplyAsync(Match match, CancellationToken ct)
     {
-        if (match.Mode != "ranked" || match.Winner is not ("A" or "B") || match.State != MatchState.Concluded)
+        // Only the ranked queue's matches: an admin's test server never moves a rating, whatever its mode.
+        if (match.Origin != "ranked" || match.Mode != "ranked" || match.Winner is not ("A" or "B") || match.State != MatchState.Concluded)
         {
             return;
         }
