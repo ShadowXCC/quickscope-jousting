@@ -11,7 +11,7 @@ extends Node
 ## What the driver adds is hands - READY on each bracket it rides next, and a champion [BotRider]
 ## off its own rider so a match ends inside a check - and eyes: it prints what it saw.
 ##
-##   --plan=public          FIND A TOURNEY; READY; ride it to the spoils; leave
+##   --plan=public          FIND A TOURNEY; READY (once --people are in); ride it to the spoils; leave
 ##   --plan=idle            FIND A TOURNEY and never ready: removed after 60 s
 ##   --plan=open            OPEN A LOBBY; write its code to --code-file; set the rules (--rules=JSON);
 ##                          READY once --people are in; ride it to the spoils
@@ -47,6 +47,8 @@ class Driver extends Node:
 	var delay := 0.0
 	var jitter := 0.0
 	var loss := 0.0
+	var stats_path := ""
+	var settings_path := ""
 	var checks := 0
 	var failures := 0
 	var _deadline := 0
@@ -91,6 +93,10 @@ class Driver extends Node:
 					jitter = float(value)
 				"--link-loss":
 					loss = float(value)
+				"--stats-path":
+					stats_path = value
+				"--settings-path":
+					settings_path = value
 		Engine.max_fps = 60
 		_deadline = Time.get_ticks_msec() + timeout_sec * 1000
 		Online.said.connect(func(line: String) -> void: print("GRAND %s heard: %s" % [me, line]))
@@ -254,6 +260,10 @@ class Driver extends Node:
 		if not await until(func() -> bool: return lobby_page() != null, "the lobby page", 20.0):
 			return
 		check(String(Online.lobby.get("kind", "")) == "public", "a public lobby")
+		# Ready only once everyone the check means to be here is: two ready people start a lobby at once.
+		if not await until(func() -> bool: return (Online.lobby.get("members", []) as Array).size() >= people,
+				"%d people in the lobby" % people, 240.0):
+			return
 		await wait(1.0)
 		lobby_page().toggle_ready()
 		await _through()
@@ -326,6 +336,10 @@ class Driver extends Node:
 
 	func _join_ticket() -> void:
 		var claims := JoinTicket.peek(ticket)
+		# Never the player's own save: Boot reads these for the other plans, and this one skips Boot.
+		# Without them a run wrote its matches into the real progression.json (found at M27).
+		NetClock.requested_stats_path = stats_path if stats_path != "" else "user://tests/grand_%s.stats.json" % me
+		NetClock.requested_settings_path = settings_path if settings_path != "" else "user://tests/grand_%s.settings.json" % me
 		NetClock.requested_names = [me]
 		NetClock.requested_devices = [{"kind": InputDevice.Kind.KEYBOARD, "pad": -1}]
 		NetClock.requested_volume = 0.0

@@ -453,3 +453,21 @@ additive, so 0.25.0 runs on it. The queues are still closed on prod.
   headless once (Steam and Discord off), which wrote a log to the Deck's
   `~/.local/share/QuickscopeJousting/logs/`, already listed above; settings and record went to a
   temp folder it removed. The library entry (appid 4190131133) is unchanged.
+
+## v0.27.0: the Grand Tourney (M27)
+
+- **`qsj-service:0.27.0` and `qsj-server:0.27.0`** in Docker's storage; Compose's database gained
+  the `Grand` migration (`MatchPlayers.Placing`) and the grand checks' throwaway accounts and
+  tourneys. Undo: `docker rmi qsj-service:0.27.0 qsj-server:0.27.0`; `tools/compose.sh down` drops the
+  database with everything in it.
+- **Your own save was written to, and repaired** (2026-11-20, 00:30-00:47). Five early smoke runs of
+  a Grand Tourney rode on the command line through a test driver that ignored `--stats-path`, so its
+  headless players (both as profile 1, "Player 1") wrote into
+  `~/.local/share/QuickscopeJousting/progression.json`. Reading the server logs gave exactly what
+  survived (each process rewrote the whole file, so the last writer of each run won): 8 matches
+  against knights in the practice column (7 won, 14 rounds, 14 kills, 2 deaths, no headshots or
+  no-scopes), the record against knights k009, k033, k085 and k096, and a Grand Tourney record. All of
+  it was taken back out by hand; nothing else in the file was touched. The file as it was before the
+  repair is kept beside it as **`progression.json.m27-smoke`** - delete it once you are happy, or
+  copy it back over `progression.json` to undo the repair. The driver now never falls back to your
+  save (`tests/online/grand_check.gd`).

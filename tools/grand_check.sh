@@ -120,13 +120,14 @@ ANN=$((BASE + 1)); BO=$((BASE + 2)); CY=$((BASE + 3)); DI=$((BASE + 4)); EVE=$((
 
 # --- 3 and 4 ride at once: two tourneys on two servers ---
 if want 3; then
-	client Ann $ANN public --timeout=2400
+	# Ann, Bo and Di ready once all four are in, so Cy is in the lobby when they do.
+	client Ann $ANN public --people=4 --timeout=2400
 	sleep 2
-	client Bo $BO public --vanish-at=1 --timeout=2400
-	sleep 2
-	client Di $DI public --timeout=2400
+	client Bo $BO public --people=4 --vanish-at=1 --timeout=2400
 	sleep 2
 	client Cy $CY idle --timeout=400
+	sleep 2
+	client Di $DI public --people=4 --timeout=2400
 	follow Ann "$OUT/public.server.log" &
 fi
 if want 4; then
@@ -185,7 +186,7 @@ if want 4; then
 	expect 'grep -q "^GRAND Fay ok   a private lobby, joined by its code" "$OUT/Fay.log"' "Fay joined Eve's private lobby by its code"
 	sleep 3
 	expect 'grep -q "Village Fair" "$OUT/private.server.log"' "the server rode it as a Village Fair, the leader's grade"
-	expect 'grep -q "third" "$OUT/private.server.log"' "with its third-place match"
+	expect 'grep -q "^\[grand\] rules .*\"third\":true" "$OUT/private.server.log"' "with its third-place match"
 	sd=$(sed -n 's/^\[grand\] over · .*digest \([0-9a-f]*\)$/\1/p' "$OUT/private.server.log" | tail -1)
 	e=$(final_of Eve); f=$(final_of Fay)
 	expect '[[ -n $sd && $e == "$sd" && $f == "$sd" ]]' "Eve and Fay print the server's final digest ($e / $f / $sd)"

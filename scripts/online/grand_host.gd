@@ -73,6 +73,7 @@ func setup(p_sim: MatchSim, p_room: Room, p_orders: ServerOrders) -> void:
 	director.tourney = tourney
 	print("[dedicated] up: %s, build %s" % [orders.describe(), build])
 	print("[grand] %s · digest %s" % [tourney.describe(), tourney.digest()])
+	print("[grand] rules %s" % JSON.stringify(tourney.config.to_dict()))
 	_publish()
 	_say_ready()
 
