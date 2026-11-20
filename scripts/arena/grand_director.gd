@@ -121,7 +121,11 @@ func _apply(s: Dictionary) -> void:
 		active = true
 		print("[grand] in %s as %s" % [tourney.describe(), my_account])
 	me = tourney.player_of(my_account)
-	lineup = [me] if me >= 0 else []
+	# Built typed: a conditional array literal is untyped, and Array[int] refuses it at run time.
+	var mine: Array[int] = []
+	if me >= 0:
+		mine.append(me)
+	lineup = mine
 	var digest := tourney.digest()
 	if digests.is_empty() or digests[digests.size() - 1] != digest:
 		digests.append(digest)

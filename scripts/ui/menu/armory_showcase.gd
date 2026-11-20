@@ -87,13 +87,15 @@ var knight: Knight
 var shelf: Node3D
 var _cups := {}
 var _focus_cup := ""
-const SHELF_CENTRE := Vector3(0.0, 1.25, 0.0)
+const SHELF_CENTRE := Vector3(0.0, 1.55, 0.0)
 ## Wide enough for the fifth column, the road's keys (M22).
-const SHELF_RADIUS := 1.85
+const SHELF_RADIUS := 2.15
 const SHELF_FROM := Vector3(0.0, 0.18, 1.0)
 const SHELF_ROW := 0.62
 const SHELF_STEP := 0.62
 const SHELF_WOOD := Color(0.30, 0.21, 0.14)
+## The Grand Crown's key on the shelf (M27): shown won when [method show_shelf] is handed it.
+const GRAND_KEY := "grand/crown"
 
 
 func _init() -> void:
@@ -383,6 +385,10 @@ func show_shelf(won: PackedStringArray) -> void:
 			# The Long Road's (M22): the key to the capital, in the grade's metal.
 			KeyArt.dress(cup, grade, won.has(String(key)))
 			continue
+		if String(key) == GRAND_KEY:
+			# The Grand Tourney's (M27): the Grand Crown, on its own row.
+			CrownArt.dress(cup, won.has(GRAND_KEY))
+			continue
 		CupArt.dress(cup, String(key).get_slice("/", 0).to_int(), grade, won.has(String(key)))
 	_apply_camera()
 
@@ -431,9 +437,22 @@ func _build_shelf() -> void:
 		key_mesh.scale = Vector3.ONE * 1.25
 		shelf.add_child(key_mesh)
 		_cups[road_key] = key_mesh
+	# The Grand Crown's row (M27, settled at Start M27: a shelf row of its own), over the cups.
+	var top_y := float(grades.size()) * SHELF_ROW
+	var top_plank := _mesh(BoxMesh.new())
+	(top_plank.mesh as BoxMesh).size = Vector3(SHELF_STEP * 5.3, 0.05, 0.42)
+	top_plank.position = Vector3(0.0, top_y - 0.025, 0.0)
+	top_plank.material_override = wood
+	shelf.add_child(top_plank)
+	var crown := MeshInstance3D.new()
+	crown.name = "GrandCrown"
+	crown.position = Vector3(0.0, top_y, 0.0)
+	crown.scale = Vector3.ONE * 1.6
+	shelf.add_child(crown)
+	_cups[GRAND_KEY] = crown
 	var back := _mesh(BoxMesh.new())
-	(back.mesh as BoxMesh).size = Vector3(SHELF_STEP * 5.4, SHELF_ROW * 4.0 + 0.1, 0.05)
-	back.position = Vector3(0.0, SHELF_ROW * 1.5, -0.24)
+	(back.mesh as BoxMesh).size = Vector3(SHELF_STEP * 5.4, SHELF_ROW * 5.0 + 0.1, 0.05)
+	back.position = Vector3(0.0, SHELF_ROW * 2.0, -0.24)
 	back.material_override = MountView.flat(SHELF_WOOD.darkened(0.35))
 	shelf.add_child(back)
 	shelf.visible = false

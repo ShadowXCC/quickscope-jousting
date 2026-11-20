@@ -172,6 +172,55 @@ public sealed class ServiceTests(ApiFixture api) : IClassFixture<ApiFixture>
     }
 
     [Fact]
+    public async Task A_grand_tourney_test_server_carries_its_draw_and_takes_its_placings()
+    {
+        var ann = ApiFixture.NewSteamId();
+        var bo = ApiFixture.NewSteamId();
+        var (annClient, _) = await api.SignInAsync(ann, "Ann");
+        var admin = await api.AdminAsync();
+        var started = await Json(await admin.PostAsJsonAsync("/v1/admin/servers",
+            new { accounts = new[] { ann, bo }, mode = "grand", grade = "royal", seed = 4242, names = new[] { "Ann", "Bo" } }, Ct));
+        var id = started.GetProperty("match").GetString()!;
+
+        // The orders: the people as entrants in order, the draw's rules and seed, no seats, three hours.
+        var (spec, _) = api.Servers.Servers[MatchIds.ServerName(id)];
+        var orders = JsonDocument.Parse(spec.OrdersJson).RootElement;
+        Assert.Equal("grand", orders.GetProperty("mode").GetString());
+        Assert.Equal(0, orders.GetProperty("seats").GetArrayLength());
+        Assert.Equal([ann, bo], orders.GetProperty("entrants").EnumerateArray().Select(e => e.GetProperty("account").GetString()));
+        Assert.Equal(["Ann", "Bo"], orders.GetProperty("entrants").EnumerateArray().Select(e => e.GetProperty("name").GetString()));
+        var draw = orders.GetProperty("tourney");
+        Assert.Equal(4242, draw.GetProperty("seed").GetInt32());
+        Assert.Equal("royal", draw.GetProperty("config").GetProperty("grade").GetString());
+        Assert.Equal(2, draw.GetProperty("config").GetProperty("online").GetInt32());
+        Assert.True(draw.GetProperty("config").GetProperty("final_bo5").GetBoolean());
+        Assert.Equal(3 * 3600, orders.GetProperty("lifetime_sec").GetInt32());
+        Assert.Equal(2, started.GetProperty("tickets").EnumerateObject().Count());
+
+        var reportKey = B64Url.Decode(spec.ReportKey);
+        var readyBody = Encoding.UTF8.GetBytes($$"""{"match":"{{id}}","build":"0.25.0","port":47910}""");
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/v1/servers/{id}/ready", readyBody, ServerSignature.For(reportKey, readyBody))).StatusCode);
+        // The report, as grand_host.gd writes it: every person's placing.
+        var result = Encoding.UTF8.GetBytes($$"""
+            {"match":"{{id}}","leg":1,"build":"0.25.0","mode":"grand","reason":"complete","cause":"","winner":"","score":[],
+             "digest":"b4c0ffee0001","champion":"Ann","players":[{"account":"{{ann}}","lane":"","seat":"entrant","outcome":"placed","placing":1},
+             {"account":"{{bo}}","lane":"","seat":"entrant","outcome":"left","placing":4,"knight":"k012"}],
+             "rides":4,"seconds":1800,"world":"The Royal Tourney at Lagspike","tickets_refused":0,"sent_at":1}
+            """);
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/v1/matches/{id}/result", result, ServerSignature.For(reportKey, result))).StatusCode);
+        var record = await Json(await admin.GetAsync($"/v1/admin/matches/{id}", Ct));
+        Assert.Equal("concluded", record.GetProperty("summary").GetProperty("state").GetString());
+        Assert.Equal("grand", record.GetProperty("summary").GetProperty("mode").GetString());
+        var players = record.GetProperty("players").EnumerateArray().ToList();
+        Assert.Equal([1, 4], players.Select(p => p.GetProperty("placing").GetInt32()));
+        Assert.Equal(["placed", "left"], players.Select(p => p.GetProperty("outcome").GetString()));
+        Assert.Equal("k012", players[1].GetProperty("knight").GetString());
+        // A test server's tourney is not the online record: only the lobbies' are.
+        var me = await Json(await annClient.GetAsync("/v1/ranked/me", Ct));
+        Assert.Equal(0, me.GetProperty("grand").GetProperty("entered").GetInt32());
+    }
+
+    [Fact]
     public async Task The_cap_says_servers_busy_and_a_stop_voids_the_match()
     {
         var admin = await api.AdminAsync();

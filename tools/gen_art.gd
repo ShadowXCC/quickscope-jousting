@@ -1569,6 +1569,49 @@ func _tourney() -> void:
 		_cup(size)
 	_stand()
 	_spectator()
+	_crown()
+
+
+## The Grand Crown (M27, settled at Start M27: the Grand Tourney's trophy is a crown, not a cup, on a
+## shelf row of its own): a gold drum of a band, eight points round its rim, four stones set in it,
+## on a cushion so it stands. Body is the gold; accent the stones and the cushion.
+func _crown() -> void:
+	var art := Forge.new()
+	# The cushion.
+	art.box(Vector3(0.0, 0.025, 0.0), Vector3(0.115, 0.025, 0.115), FIXED)
+	# The band: a drum, a little wider at its rim.
+	var band := [ring(Vector3(0.0, 0.05, 0.0), Vector3.RIGHT, Vector3.FORWARD, 0.088, 0.088, 12),
+		ring(Vector3(0.0, 0.125, 0.0), Vector3.RIGHT, Vector3.FORWARD, 0.096, 0.096, 12)]
+	art.tube(band, PAINT, true, true)
+	# Eight points round the rim, the four at the compass taller, each a pyramid of four faces.
+	var rim := 0.125
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		var mid := Vector3(cos(a), 0.0, sin(a)) * 0.094
+		var side := Vector3(-sin(a), 0.0, cos(a)) * 0.026
+		var out := Vector3(cos(a), 0.0, sin(a)) * 0.012
+		var base := mid + Vector3(0.0, rim, 0.0)
+		var tip := base + Vector3(0.0, 0.085 if i % 2 == 0 else 0.055, 0.0)
+		var p0 := base - side - out
+		var p1 := base + side - out
+		var p2 := base + side + out
+		var p3 := base - side + out
+		art.tri(p3, tip, p2, PAINT)
+		art.tri(p2, tip, p1, PAINT)
+		art.tri(p1, tip, p0, PAINT)
+		art.tri(p0, tip, p3, PAINT)
+		# A ball at the top of each tall point.
+		if i % 2 == 0:
+			art.box(tip + Vector3(0.0, 0.008, 0.0), Vector3(0.009, 0.009, 0.009), PAINT)
+	# Four stones set in the band, at the compass.
+	for i in 4:
+		var a := TAU * float(i) / 4.0
+		var at := Vector3(cos(a), 0.0, sin(a)) * 0.095 + Vector3(0.0, 0.088, 0.0)
+		art.box(at, Vector3(0.012, 0.014, 0.012), FIXED)
+	var tris := art.triangles()
+	_tris += tris
+	print("GEN crown tris=%4d size=%s" % [tris, str(art.bounds().size)])
+	_write(art, &"crown", TOURNEY, ["body", "accent"])
 
 
 ## A cup for a size (decided at Start M20: grade is the metal, size the shape): a cup for a 4, two

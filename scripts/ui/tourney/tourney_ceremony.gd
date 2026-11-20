@@ -73,7 +73,12 @@ func _raise_cup(rider: Rider) -> void:
 		return
 	_cup = MeshInstance3D.new()
 	_cup.name = "Cup"
-	CupArt.dress(_cup, t.config.size, t.config.grade, true, true)
+	if t.config.is_grand():
+		# The Grand Tourney's is the Grand Crown (M27).
+		_cup.name = "GrandCrown"
+		CrownArt.dress(_cup, true, true)
+	else:
+		CupArt.dress(_cup, t.config.size, t.config.grade, true, true)
 	_cup.scale = Vector3.ONE * 2.6
 	var light := OmniLight3D.new()
 	light.name = "Glint"

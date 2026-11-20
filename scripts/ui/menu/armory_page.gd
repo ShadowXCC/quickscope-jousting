@@ -85,6 +85,7 @@ func _build_tab(name: String) -> void:
 		showcase.frame_on(ArmoryShowcase.Frame.WHOLE)
 		if name == "The Shelf":
 			showcase.show_shelf(TourneyRecord.cups(shown().stats) + RoadRecord.keys(shown().stats) \
+				+ (PackedStringArray([ArmoryShowcase.GRAND_KEY]) if GrandRecord.crowned(shown().stats) else PackedStringArray()) \
 				if shown() != null else PackedStringArray())
 		else:
 			showcase.hide_shelf()
@@ -362,6 +363,15 @@ func _shelf_rows() -> void:
 	var count := add_text(Lines.line("tourney", "shelf_count", "%d of %d cups · %d tourneys entered") % [
 		cups.size(), TourneyRecord.shelf_keys().size(), TourneyRecord.entered(sheet)], &"Strong")
 	count.name = "Cups"
+	# The Grand Tourney's crown (M27), on its own row at the top of the shelf, so first here too.
+	add_heading(Lines.line("grand", "shelf", "The Grand Crown"))
+	var g_line := Lines.line("grand", "record", "%d entered · %d won · best %s") % [GrandRecord.entered(sheet),
+		GrandRecord.won(sheet), GrandRecord.placing_text(GrandRecord.best(sheet))] if GrandRecord.entered(sheet) > 0 \
+		else Lines.line("grand", "shelf_none", "Win a Grand Tourney for the Grand Crown.")
+	var crown := UiKit.button(g_line, func() -> void: pass, Lines.title("grand"))
+	crown.name = "GrandCrown"
+	crown.set_meta(&"cup", ArmoryShowcase.GRAND_KEY)
+	add_row(crown)
 	for grade: StringName in TourneyConfig.GRADES:
 		add_heading(TourneyConfig.grade_name(grade))
 		for size: int in TourneyConfig.SIZES:
