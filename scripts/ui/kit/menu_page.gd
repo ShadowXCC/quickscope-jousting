@@ -424,8 +424,12 @@ func _fit() -> void:
 		_margin.add_theme_constant_override("margin_" + side, m)
 	_pane.visible = _pane.get_child_count() > 0 and size.x >= UiKit.px(PANE_MIN_WIDTH)
 	var side := UiKit.frame_scale() * 3
+	# From the page's own width, which nothing inside it can move (M26). The scroll's width is the
+	# same while the content fits, but an action bar wider than the column widens the scroll, which
+	# widened these margins, which widened the column: a headless Reckoning with three ways out looped
+	# until "Message queue out of memory" and a segfault. TourneyPage found the same at M20.
 	if not _pane.visible:
-		side = maxi(side, floori((_scroll.size.x - UiKit.px(BODY_MAX_WIDTH)) / 2.0))
+		side = maxi(side, floori((size.x - 2.0 * m - UiKit.px(BODY_MAX_WIDTH)) / 2.0))
 	for frame: MarginContainer in [_frame, _footer]:
 		frame.add_theme_constant_override(&"margin_left", side)
 		frame.add_theme_constant_override(&"margin_right", side)

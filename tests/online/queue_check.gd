@@ -42,7 +42,9 @@ class Driver extends Node:
 	var _step := "starting"
 	var _prompts := 0
 	var _said: Array[String] = []
-	var _results_seen := 0
+	## The last Reckoning read, by digest: a client's room counts no matches (only the server
+	## concludes them), so a rematch's results are told apart by what they say.
+	var _last_digest := ""
 
 	func _ready() -> void:
 		process_mode = Node.PROCESS_MODE_ALWAYS
@@ -231,10 +233,11 @@ class Driver extends Node:
 			return null
 		check(room().mode == mode, "a %s room (%s)" % [mode, room().mode])
 		check(Online.riding == mode, "Discord's mode is %s" % mode)
-		var seen := _results_seen
-		if not await until(func() -> bool: return results() != null and room().matches > seen, "the Reckoning", 600.0):
+		var seen := _last_digest
+		if not await until(func() -> bool: return results() != null and not room().results.is_empty() \
+				and Room.results_digest(room().results) != seen, "the Reckoning", 600.0):
 			return null
-		_results_seen = room().matches
+		_last_digest = Room.results_digest(room().results)
 		var data := room().results
 		print("QUEUE %s results=%s score=%s match=%s" % [me, Room.results_digest(data), JSON.stringify(data.get("score")),
 			data.get("service_match", "")])

@@ -48,6 +48,8 @@ enum Link { OFF, SIGNING_IN, CONNECTING, ONLINE, FAILED }
 ## The service's base URL, or empty for none (a harness, a headless run).
 var url := ""
 var disabled := false
+## tools/queue_shots.gd only: hold whatever state it was given, and talk to nobody.
+var staged := false
 var link := Link.OFF
 ## Why the link is down, as a page says it.
 var link_error := ""
@@ -170,6 +172,9 @@ func unavailable_reason() -> String:
 
 
 func _ensure() -> void:
+	if staged:
+		changed.emit()
+		return
 	if unavailable_reason() != "":
 		link = Link.FAILED
 		link_error = unavailable_reason()
@@ -264,7 +269,7 @@ func _close_socket() -> void:
 
 
 func _process(delta: float) -> void:
-	if disabled:
+	if disabled or staged:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if _ws != null:
@@ -372,7 +377,13 @@ func _on_message(m: Dictionary) -> void:
 				print("[online] riding %s at %s" % [mode, address])
 				ride.emit(intent_for(mode, address, ticket))
 		"requeued":
+			# Back at the front of the queues it came from, said at once rather than at the next status.
 			prompt = {}
+			var back := PackedStringArray()
+			for q: Variant in m.get("queues", []):
+				back.append(String(q))
+			if not back.is_empty():
+				queued = back
 			said.emit(String(m.get("message", "")))
 		"removed":
 			prompt = {}
@@ -405,6 +416,8 @@ func intent_for(mode: String, address: String, ticket: String) -> Dictionary:
 
 ## Join [param modes], on top of any queue already running (settled at Start M26: both at once).
 func queue(modes: PackedStringArray) -> void:
+	if staged:
+		return
 	_want = true
 	_send({"op": "join", "queues": Array(modes)})
 
@@ -509,6 +522,8 @@ func request(method: String, path: String, body: Variant = null, timeout := REST
 
 ## The player's ranked standing and records, into [member me] and [member standing].
 func fetch_me() -> Dictionary:
+	if staged:
+		return me
 	var got := await request("GET", "/v1/ranked/me")
 	if int(got.code) == 200:
 		me = got.body
@@ -520,11 +535,15 @@ func fetch_me() -> Dictionary:
 
 
 func fetch_top() -> Dictionary:
+	if staged:
+		return get_meta(&"staged_top", {})
 	var got := await request("GET", "/v1/ranked/top")
 	return got.body if int(got.code) == 200 else {}
 
 
 func fetch_history(mode: String) -> Dictionary:
+	if staged:
+		return get_meta(&"staged_history", {})
 	var got := await request("GET", "/v1/history?mode=%s" % mode)
 	return got.body if int(got.code) == 200 else {}
 
