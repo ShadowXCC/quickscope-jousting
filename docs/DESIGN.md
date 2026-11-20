@@ -2604,6 +2604,10 @@ So this is two projects in one: online play for the game, and an Azure build-out
   arrived by account (two) against the orders' seats (three: the pair holds two), so it waited for an
   arrival that had already happened. It counts accounts now. Found by `tools/team_queue_check.sh`
   section 3, mid-round, the riders still riding.
+- **The lobbies and the queue could have locked each other.** The queue asks the lobbies whether a
+  player is in one while holding its own lock (M27); 2v2's lobbies asked the queue for a player's
+  party while holding theirs. Found reading the code, before it ever hung: the lobbies now read the
+  parties from a snapshot the queue replaces whole after each change, taking no lock.
 - **A party has to outlive a match.** The client closes its queue socket 20 s after the online pages
   close, and the service drops a member whose connection is gone past the queue's grace. A party now
   keeps the socket open while it exists; a member who quits the game is let go after the grace, and

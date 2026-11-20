@@ -285,6 +285,7 @@ public sealed partial class Matchmaker
             s.Party = party;
             _parties[code] = party;
             log.LogInformation("{SteamId} opened party {Code}", steamId, code);
+            Reindex();
             TellParty(party);
         }
     }
@@ -339,6 +340,7 @@ public sealed partial class Matchmaker
             party.Members.Add(s);
             s.Party = party;
             log.LogInformation("{SteamId} joined party {Code}", steamId, party.Code);
+            Reindex();
             TellParty(party);
         }
     }
@@ -379,17 +381,35 @@ public sealed partial class Matchmaker
                 return;
             }
             party.Members.Reverse();
+            Reindex();
             TellParty(party);
         }
     }
 
-    /// <summary>The party <paramref name="steamId"/> is in, primary first, for the Grand Tourney's lobbies (M28): empty for none.</summary>
-    public IReadOnlyList<string> PartyOf(string steamId)
+    /// <summary>
+    /// The party <paramref name="steamId"/> is in, primary first, for the Grand Tourney's lobbies (M28):
+    /// empty for none. Read from a snapshot without the queue's lock: the lobbies ask while holding
+    /// their own, and the queue asks them (<see cref="InLobby"/>) while holding this one, so taking it
+    /// here could deadlock the two.
+    /// </summary>
+    public IReadOnlyList<string> PartyOf(string steamId) =>
+        _partyIndex.TryGetValue(steamId, out var members) ? members : [];
+
+    /// <summary>Every party member's party, primary first: replaced whole after any change, read lock-free.</summary>
+    private volatile IReadOnlyDictionary<string, string[]> _partyIndex = new Dictionary<string, string[]>();
+
+    private void Reindex()
     {
-        lock (_gate)
+        var index = new Dictionary<string, string[]>();
+        foreach (var p in _parties.Values)
         {
-            return _seekers.TryGetValue(steamId, out var s) && s.Party is { } p ? p.Members.Select(m => m.SteamId).ToList() : [];
+            var ids = p.Members.Select(m => m.SteamId).ToArray();
+            foreach (var id in ids)
+            {
+                index[id] = ids;
+            }
         }
+        _partyIndex = index;
     }
 
     /// <summary>A connected player's connection and name, for the Grand Tourney's lobbies to bring a partner in (M28).</summary>
@@ -430,12 +450,13 @@ public sealed partial class Matchmaker
         }
         party.Members.Remove(s);
         s.Party = null;
-        s.Client?.Send(new { op = "party", code = "", members = Array.Empty<object>() });
         if (party.Members.Count == 0)
         {
             _parties.Remove(party.Code);
         }
-        else
+        Reindex();
+        s.Client?.Send(new { op = "party", code = "", members = Array.Empty<object>() });
+        if (party.Members.Count > 0)
         {
             foreach (var m in party.Members)
             {
