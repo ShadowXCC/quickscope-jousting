@@ -2515,6 +2515,20 @@ So this is two projects in one: online play for the game, and an Azure build-out
   pair is kept off knights, as the Long Road's is.
 - **A game server's log goes with its container**, which the sweep removes, so `tools/grand_check.sh`
   follows each server's log while it lives.
+- **A press could fall into the gap before the service's hello.** The online pages counted the link as
+  up the moment the socket opened, before the hello had said whether this build may queue, so for that
+  moment they read "Update the game." and ignored FIND. The check's fastest player pressed in it and
+  its press was lost. The pages read "Waking the lists…" until the hello (`Online.greeted`), the joust
+  queue pages included.
+- **Measured on Compose** (`tools/grand_check.sh`, stand-in Steam, servers through the Docker socket):
+  1,000 draws for each count of people from 2 to 8 never put two people closer than the bracket allows
+  (in 0.1 s); four people find one public lobby, the one who never readies is removed 60 s after the
+  rest with "Removed: not ready in time.", and the other three ride; one vanishes in his first match
+  and a knight takes his place 60 s later, his match rolled once it was two knights; every bracket each
+  client printed is one the server published, the draw shown over the menus is the server's, and the
+  service holds every placing ("left", 8, for the dropout). A private lobby joined by its code rides
+  under its leader's Village Fair with a third-place match. The M20 tourney check still passes.
+
 - **Seven things only the pictures showed** (`tools/grand_shots.sh`, 20): the lobby's "Ready in 0:42
   or be removed" and its rules sat under the fold behind eight full-size rows (the countdown is in the
   header now, and empty places are lines); a tourney code on every page, which means nothing online
