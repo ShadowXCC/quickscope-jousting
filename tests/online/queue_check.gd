@@ -158,6 +158,8 @@ class Driver extends Node:
 
 	func _keep_ready() -> void:
 		var s := sim()
+		if plan == "pavilion-leave":
+			return
 		if s == null or not matchmade() or room().phase != Room.Phase.OPEN or room().concluded:
 			return
 		for slot in s.local_riders.size():
@@ -188,6 +190,12 @@ class Driver extends Node:
 				await _plain()
 			"wait":
 				await _wait_banned()
+			"pavilion-leave":
+				await _pavilion_leave()
+			"stay":
+				await _stay()
+			"decline-late":
+				await _decline_late()
 			"ranked":
 				await _ranked()
 			_:
@@ -368,6 +376,80 @@ class Driver extends Node:
 		print("QUEUE %s heard-closed: %s" % [me, Online.link_error])
 		check(not Online.is_queued(), "out of the queue")
 		check(queue_page() != null and queue_page().row_named("Find") == null, "the page offers no FIND A JOUST")
+
+	## Both accept; once seated in the Pavilion, leave by its own LEAVE and say what happens next.
+	func _pavilion_leave() -> void:
+		if not await _find(queue_mode):
+			return
+		if not await _answer(true):
+			return
+		if not await until(func() -> bool: return matchmade() and room().phase == Room.Phase.OPEN \
+				and sim() != null and not sim().local_riders.is_empty(), "seated in the Pavilion", 240.0):
+			return
+		await wait(2.0)
+		print("QUEUE %s leaves the Pavilion" % me)
+		# As a player does: the Pavilion's own Leave button, then LEAVE on its question. The button
+		# once closed only the page and left the player on the server (v0.26.1).
+		var page := screen().page
+		page.back_button.pressed.emit()
+		await wait(0.5)
+		var confirm := screen().stack.top() as ConfirmPage
+		if not check(confirm != null, "the Leave button asks first"):
+			return
+		print("QUEUE %s asked: %s / %s" % [me, confirm.title, confirm.detail])
+		confirm.confirmed.emit()
+		for i in 40:
+			await wait(1.5)
+			var where := "boot" if boot() != null else ("arena" if arena() != null else str(get_tree().current_scene))
+			var detail := ""
+			if boot() != null and top() != null:
+				detail = "top=%s" % top().key
+			elif arena() != null:
+				detail = "room=%s matchmade=%s riders=%d net_up=%s riding=%s" % [
+					room().phase if room() != null else -1, room().matchmade if room() != null else false,
+					sim().local_riders.size() if sim() != null else -1, NetClock.is_up, Online.riding]
+			print("QUEUE %s after leaving, t=%.1f: %s %s" % [me, (i + 1) * 1.5, where, detail])
+		check(boot() != null, "back on the menus after leaving")
+
+	## Accept, wait until both have, then DECLINE while the server is being prepared.
+	func _decline_late() -> void:
+		if not await _find(queue_mode):
+			return
+		if not await _answer(true):
+			return
+		await until(func() -> bool: return not Online.prompt.is_empty() and int(Online.prompt.get("count", 0)) >= 2,
+			"both accepted", 30.0)
+		print("QUEUE %s declines after both accepted: %s" % [me, Online.prompt])
+		var page := found_page()
+		if page != null:
+			page.decline()
+		for i in 40:
+			await wait(1.5)
+			var where := "boot" if boot() != null else ("arena" if arena() != null else "?")
+			var detail := ""
+			if boot() != null and top() != null:
+				detail = "top=%s queued=%s prompt=%s" % [top().key, Online.queued, Online.prompt]
+			elif arena() != null:
+				detail = "room=%s matchmade=%s riders=%d net_up=%s rules=%s" % [room().phase if room() != null else -1,
+					room().matchmade if room() != null else false, sim().local_riders.size() if sim() != null else -1,
+					NetClock.is_up, sim().rules.describe() if sim() != null else "?"]
+			print("QUEUE %s t=%.1f: %s %s" % [me, (i + 1) * 1.5, where, detail])
+
+	## Queue, accept, and stay put, printing what the room does, for a minute and a half.
+	func _stay() -> void:
+		if not await _find(queue_mode):
+			return
+		if not await _answer(true):
+			return
+		if not await until(matchmade, "on the server", 240.0):
+			return
+		for i in 60:
+			await wait(1.5)
+			var s := sim()
+			print("QUEUE %s t=%.1f room=%s riders=%d ammo=%s chat=%s" % [me, (i + 1) * 1.5,
+				room().phase if room() != null else -1, s.local_riders.size() if s != null else -1,
+				s.local_riders[0].ammo if s != null and not s.local_riders.is_empty() and "ammo" in s.local_riders[0] else "?",
+				room().chat.back().text if room() != null and not room().chat.is_empty() else ""])
 
 	func _action(page: ResultsPage, id: String) -> Button:
 		return page.find_child(id, true, false) as Button

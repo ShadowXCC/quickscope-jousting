@@ -14,6 +14,8 @@
 #   4  a local match interrupted: Ann queues casual, starts a practice match, and the prompt opens
 #      over the pause menu; she accepts, leaves the match, and rides Eve on a server
 #   5  the admin's view of the queue; a ban kicks a queued player
+#   6  (v0.26.1) the Pavilion's Leave button asks first and leaves the server - it once closed only
+#      the page - and the other player is told; with the menus' attract joust running, as in a game
 #
 #   tools/queue_check.sh                     # brings Compose up (rebuilding images at a new build)
 #   SECTIONS="1 3" tools/queue_check.sh
@@ -25,7 +27,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GODOT="$ROOT/tools/godot.sh"
 SCENE="res://tests/online/queue_check.tscn"
-SECTIONS="${SECTIONS:-1 2 3 4 5}"
+SECTIONS="${SECTIONS:-1 2 3 4 5 6}"
 OUT="${OUT:-$(mktemp -d)}"
 DELAY="${DELAY:-40}"
 JITTER="${JITTER:-8}"
@@ -96,6 +98,7 @@ fi
 
 # --- 2: casual ---
 ANN=$((BASE + 1)); BO=$((BASE + 2)); CY=$((BASE + 3)); DI=$((BASE + 4)); EVE=$((BASE + 5)); FAY=$((BASE + 6))
+GIL=$((BASE + 7)); HAL=$((BASE + 8))
 if want 2; then
 	echo; echo "== 2. casual: a decline, a ride, a rematch, $((DELAY * 2)) ms / $LOSS%"
 	client Ann $ANN casual
@@ -187,6 +190,19 @@ if want 5; then
 	r=$(api GET /v1/admin/waiting "" "$ADMIN")
 	expect '[[ "$(field "${r#* }" "len(d[\"waiting\"])")" == 0 ]]' "nobody is left waiting"
 	api DELETE "/v1/admin/bans/$(steam_of $FAY)" "" "$ADMIN" >/dev/null
+fi
+
+# --- 6: leaving the Pavilion ---
+if want 6; then
+	echo; echo "== 6. LEAVE in the Pavilion asks, then leaves the server"
+	client Gil $GIL pavilion-leave --queue=casual --attract --timeout=200
+	sleep 2
+	client Hal $HAL stay --queue=casual --attract --timeout=200
+	wait
+	if done_ok Gil pavilion-leave; then good "Gil's run: $(grep -c "^QUEUE Gil ok" "$OUT/Gil.pavilion-leave.log") checks"; else bad "Gil's run (log $OUT/Gil.pavilion-leave.log)"; fails_of Gil pavilion-leave; fi
+	expect 'grep -q "^QUEUE Gil asked: Leave the Pavilion? / Your rider rides on without you." "$OUT/Gil.pavilion-leave.log"' "the Leave button asks \"Leave the Pavilion?\""
+	expect '[[ $(grep -c "after leaving, t=.*: boot top=casual" "$OUT/Gil.pavilion-leave.log") -ge 30 ]]' "Gil is on the casual page from then on, not back in the arena"
+	expect 'grep -q "chat=Gil dropped. 60 s to return." "$OUT/Hal.stay.log"' "Hal is told Gil dropped"
 fi
 
 echo

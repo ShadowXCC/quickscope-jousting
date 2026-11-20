@@ -415,3 +415,42 @@ func test_the_intro_art_leaves_before_the_backdrop() -> void:
 	assert_float(intro._emblem.modulate.a).is_equal(0.0)
 	assert_float(intro._word.modulate.a).is_equal(0.0)
 	assert_float(intro.modulate.a).is_greater(0.9)
+
+
+## A page whose way out asks first (v0.26.1): its on-screen Back button goes through back(), as B
+## does, instead of only closing the page. The Pavilion's Leave closed the page and left the player
+## on the server, unready, until the ready cap started the match.
+class AskingPage extends MenuPage:
+	var asked := 0
+
+	func _init() -> void:
+		back_text = "Leave"
+		back_button_asks = true
+
+	func back() -> void:
+		asked += 1
+
+
+func test_a_back_button_that_asks_goes_through_back() -> void:
+	_wide_root()
+	var page := AskingPage.new()
+	_stack.push(page)
+	await _frames(2)
+	var closed := [false]
+	page.closed.connect(func() -> void: closed[0] = true)
+	page.back_button.pressed.emit()
+	assert_int(page.asked).is_equal(1)
+	assert_bool(closed[0]).is_false()
+	# The plain page's button still just closes it.
+	var plain := MenuPage.new()
+	_stack.push(plain)
+	await _frames(2)
+	var plain_closed := [false]
+	plain.closed.connect(func() -> void: plain_closed[0] = true)
+	plain.back_button.pressed.emit()
+	assert_bool(plain_closed[0]).is_true()
+
+
+func test_the_pavilions_leave_button_asks() -> void:
+	assert_bool((auto_free(RoomPage.new()) as RoomPage).back_button_asks).is_true()
+

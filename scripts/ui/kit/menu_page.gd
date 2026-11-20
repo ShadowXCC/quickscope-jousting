@@ -33,6 +33,10 @@ var discord := ""
 var dim := 0.68
 var back_text := "Back"
 var back_hint := ""
+## Whether the on-screen Back button does what B does - [method back] - rather than only closing the
+## page. A page whose way out has to ask first (the Pavilion, v0.26.1) sets it: its Leave button
+## closed the page and left the player on the server, unready and with nothing over the arena.
+var back_button_asks := false
 ## Prompt entries besides Select and Back: [what, label] (PromptBar).
 var prompts: Array = []
 var autofocus := true
@@ -136,8 +140,11 @@ func _ready() -> void:
 	refresh_header()
 	_build()
 	if back_text:
-		back_button = UiKit.button(back_text, func() -> void: closed.emit(),
-			back_hint if back_hint else "Back one page")
+		back_button = UiKit.button(back_text, func() -> void:
+			if back_button_asks:
+				back()
+			else:
+				closed.emit(), back_hint if back_hint else "Back one page")
 		back_button.name = "Back"
 		_wire(back_button)
 		if _action_list.is_empty():

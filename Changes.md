@@ -1,5 +1,23 @@
 # Changes
 
+## 0.26.1 - the Pavilion's Leave leaves (2026-11-20)
+
+Found in the hand test of M26.
+
+**Fixed**
+- **Leave in the Pavilion only closed the page.** On a matchmade server you stayed seated and unready
+  with nothing over the arena, riding a room where no pass forms: endless ammo, shots that never
+  landed. The Pavilion came back when the room next changed, the 30 s ready cap readied everyone,
+  and the match ran. Leave now asks "Leave the Pavilion?" and leaves, as B always did. Open Field
+  rooms had the same button: a host's Leave now asks to close the room.
+
+**For developers**
+- `MenuPage.back_button_asks`: a page whose on-screen Back must go through `back()`, as B does. The
+  Pavilion sets it.
+- `tools/queue_check.sh` section 6 presses the real button, with the menus' attract joust running;
+  `menu_kit_test` covers the button.
+- Players on 0.26.0 must update: the service and its servers move to 0.26.1 with it.
+
 ## 0.26.0 - M26: Casual and Ranked Joust (2026-11-20)
 
 CASUAL JOUST and RANKED JOUST are open. Queue from The Lists, accept within 15 s, and ride a stranger

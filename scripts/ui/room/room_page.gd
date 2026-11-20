@@ -30,6 +30,10 @@ var _shown_count := -2
 func _init() -> void:
 	back_text = "Leave"
 	back_hint = "Leave the room"
+	# Leave asks first and then really leaves, as B does (v0.26.1). The button used to close only the
+	# page: on a dedicated server the player stayed seated and unready, riding an open room where no
+	# pass forms - endless ammo, shots that never land - until the ready cap started the match.
+	back_button_asks = true
 	dim = 0.55
 
 
