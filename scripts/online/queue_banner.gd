@@ -116,6 +116,9 @@ func _process(delta: float) -> void:
 			text = Lines.line("online", "servers_busy", "Servers busy. Waiting…")
 		elif int(p.get("count", 0)) >= int(p.get("of", 2)):
 			text = Lines.line("online", "preparing", "Preparing the lists…")
+		elif int(p.get("of", 2)) > 2:
+			# A 2v2's (M28): three or four people to accept, as the prompt says.
+			text = Lines.line("online", "waiting_others", "Waiting for the others…")
 		else:
 			text = Lines.line("online", "waiting_other", "Waiting for your opponent…")
 	elif not online.queued.is_empty():

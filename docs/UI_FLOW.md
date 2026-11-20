@@ -991,8 +991,9 @@ hides banned accounts.
 - **The queue page** (CASUAL JOUST and RANKED JOUST) gains a **Size** row before FIND A JOUST - 1v1,
   2v2, or Either (both queues at once, for a solo) - and for a solo at 2v2 a **Seat** row: Either,
   Primary or Second. The ranked tier and the record shown are the size picked; at Either, "2v2:
-  Squire I" under the 1v1 tier. TOP 100 is the picked size's ladder; HISTORY marks a 2v2 "2v2 · vs
-  Cy & Di · 5 — 3 · Win", and a stayer's spared loss "Partner left. No loss."
+  Squire I" under the 1v1 tier. TOP 100 is the picked size's ladder; HISTORY reads a 2v2 "vs Cy & Di
+  · 5 — 3 · Win · Squire I ↑", a stayer's spared loss "vs Maud & Wolfram · 2 — 5 · Spared", and the
+  help line "With Ser Bo · 2026-11-20 20:14".
 - **"Your partner"**, under it at 2v2: **INVITE A PARTNER** opens a party under a code and then
   Steam's friends, the invite carrying the code ("+qsj_party CODE"); "Party K7QM-2XA9 · waiting for a
   partner" until one joins; a **Party code** field with **JOIN BY CODE** for a friend's. Paired:
@@ -1000,11 +1001,13 @@ hides banned accounts.
   Either member's FIND A JOUST or CANCEL is both's.
 - **A couch pair** (casual only): "Or a second pad: press A to ride as your second." over the
   machine's roster, as on Squire Up; once a second device has a seat, FIND A JOUST queues the couch
-  pair, "Fen rides second, on this couch." Ranked refuses it: "Ranked needs a Steam account each."
-- **Queued**: "Casual 2v2 · In queue 0:42 · 3 searching". A casual solo with nobody: "No partner
-  yet. A knight rides second in 0:18."
+  pair, "Fen rides second, on this couch.", over the roster (no party options for a pair). Ranked
+  refuses it: "Ranked needs a Steam account each."
+- **Queued**: "2v2 · In queue 0:42 · 3 searching", or "1v1 + 2v2 · …" at Either (the page names the
+  mode). A casual solo with nobody: "No partner yet. A knight rides second in 0:18."
 - **Match found**: "CASUAL JOUST · 2v2", "With Ser Bo · you ride second" (or "With Fen · on this
-  couch", or "With a knight · you ride primary"), and "Waiting for the others…" once accepted.
+  couch", or "With a knight · you ride primary"), and "Waiting for the others…" once accepted, the
+  banner saying the same.
 - **Results**: a stayer whose partner left reads "Partner left. No loss." where the rating goes.
 - **A party invite in a match** waits for the menus: "Party invite · join from the menus".
 - **The Grand Tourney**: the TOURNEY tab gains Size (1v1, 2v2) before FIND A TOURNEY, and "Eight

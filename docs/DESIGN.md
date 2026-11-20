@@ -2625,6 +2625,15 @@ So this is two projects in one: online play for the game, and an Azure build-out
   rides: a couch pair whose partner rides on sees no killcam until the round ends.
 - **A 2v2 Grand draw gave each knight entrant one knight**, the 1v1 draw's habit, until the unit test
   that every knight entrant is a pair caught it. Single player's draw always took two.
+- **What only the pictures showed** (`tools/team_shots.sh`, 21): a "Your partner" heading with nothing
+  under it while a solo waited; a blank line where the knight's countdown sits when it has nothing to
+  say; "Ranked + Ranked 2v2 · In queue 0:33 · 7 searching" wrapping (the page names the mode, so the
+  line says "1v1 + 2v2"); 2v2 history lines cut short ("Squi…", "2v2 · " in front and "Partner left. No
+  loss." behind), now "vs Ysolde & Odo · 5 — 3 · Win · Squire I ↑" and "· Spared", the partner in the
+  help line; the banner's "Waiting for your opponent…" over a 2v2; and a seated couch pair still
+  offered INVITE A PARTNER and a party code. Also a staging fault, not the game's: the roster frees a
+  seated pad that is not plugged in, so the check only kept its couch partner by pressing FIND in the
+  same frame. `DeviceRoster.keep_unplugged`, set only by the checks and the pictures, keeps it.
 - **Measured on Compose** (`tools/team_queue_check.sh`, 80 ms / 5%): the duo queued at 14:49:35 and
   was found at 14:50:05, the 30 s it waits for a duo; Gil queued alone at 14:52:29 and was found with
   a knight second at 14:53:29, 60 s. A ranked 2v2 between champion bots ran 107 s, 5 - 0. All four

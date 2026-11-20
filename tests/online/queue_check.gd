@@ -637,6 +637,8 @@ class Driver extends Node:
 			return
 		queue_page().pick_size(2)
 		await wait(0.5)
+		# No pad here to press A on: the roster keeps the stand-in seated rather than freeing it.
+		DeviceRoster.keep_unplugged = true
 		queue_page().seat_couch([MenuMemory.menu_device, {"kind": InputDevice.Kind.PAD, "pad": 7}])
 		check(queue_page().team() == 2, "a couch pair rides 2v2")
 		await until(func() -> bool: return queue_page() != null and queue_page().row_named("Find") != null, "FIND A JOUST", 10.0)

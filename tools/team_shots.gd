@@ -128,6 +128,7 @@ class Driver extends Node:
 
 		# A couch pair seated: one machine, two people, casual 2v2.
 		_stage()
+		DeviceRoster.keep_unplugged = true
 		var couch := _page("casual", 2)
 		await _wait(0.4)
 		couch.seat_couch([MenuMemory.menu_device, {"kind": InputDevice.Kind.PAD, "pad": 7}])

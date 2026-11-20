@@ -20,6 +20,10 @@ class_name DeviceRoster
 
 signal changed()
 
+## Keep a seated pad that is not plugged in (M28): for the checks and the pictures, which seat a couch
+## partner's pad on a machine with none. Never set by the game.
+static var keep_unplugged := false
+
 var _devices: Array[InputDevice] = []
 var _offered: Array[InputDevice] = []
 var _lines: Array[Label] = []
@@ -87,7 +91,7 @@ func _process(_delta: float) -> void:
 		return
 	var moved := false
 	for device: InputDevice in _offered:
-		if device.kind == InputDevice.Kind.PAD and not device.is_connected_device():
+		if device.kind == InputDevice.Kind.PAD and not device.is_connected_device() and not keep_unplugged:
 			moved = _release(device) or moved
 			continue
 		var seated := _seat_of(device) >= 0

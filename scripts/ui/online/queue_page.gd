@@ -249,7 +249,11 @@ func pick_size(v: int) -> void:
 
 ## Your partner: the party (INVITE A PARTNER, a code, SWAP, LEAVE PARTY), or a couch partner in casual.
 func _partner_rows(mine: bool) -> void:
-	if not Online.in_party() and String(Online.party.get("code", "")) == "" and size() == 1:
+	var partyless := not Online.in_party() and String(Online.party.get("code", "")) == ""
+	if partyless and size() == 1:
+		return
+	# Queued alone: nothing to say under the heading, so no heading (a picture found it bare).
+	if partyless and mine and Online.couch.is_empty():
 		return
 	add_heading(Lines.line("online", "partner", "Your partner"))
 	if Online.in_party():
@@ -270,8 +274,15 @@ func _partner_rows(mine: bool) -> void:
 	if String(Online.party.get("code", "")) != "":
 		add_text(Lines.line("online", "party_waiting", "Party %s · waiting for a partner") % String(Online.party.code), &"Strong").name = "Party"
 	if mine:
-		if _couch_count() >= 2:
-			add_text(Lines.line("online", "couch_with", "%s rides second, on this couch.") % _guest_name(), &"Strong").name = "Couch"
+		if not Online.couch.is_empty():
+			add_text(Lines.line("online", "couch_with", "%s rides second, on this couch.") % String(Online.couch.get("name", "")),
+				&"Strong").name = "Couch"
+		return
+	# A couch pair seated (a picture offered it a party besides): who rides second, and the roster to
+	# free the seat again. A pair has no party to make.
+	if _couch_count() >= 2 and String(Online.party.get("code", "")) == "":
+		add_text(Lines.line("online", "couch_with", "%s rides second, on this couch.") % _guest_name(), &"Strong").name = "Couch"
+		_couch_roster()
 		return
 	var inv := Lines.label("invite_partner")
 	var invite := UiKit.button(inv[0], _invite, inv[1])
@@ -301,15 +312,20 @@ func _partner_rows(mine: bool) -> void:
 	# A couch partner (settled at Start M28): casual 2v2, a second pad's A, as the in-match join.
 	if mode == "casual" and size() == 2:
 		add_text(Lines.line("online", "party_couch", "Or a second pad: press A to ride as your second."), &"Crumb").name = "CouchHelp"
-		_roster = DeviceRoster.new()
-		add_row(_roster)
-		if not _couch_devices.is_empty():
-			_roster.seat(_couch_devices)
-		else:
-			_couch_devices = _roster.devices()
-		_roster.changed.connect(func() -> void:
-			_couch_devices = _roster.devices()
-			_refresh_shape(false))
+		_couch_roster()
+
+
+## The machine's roster, for a couch partner's seat: kept across the tab's rebuilds.
+func _couch_roster() -> void:
+	_roster = DeviceRoster.new()
+	add_row(_roster)
+	if not _couch_devices.is_empty():
+		_roster.seat(_couch_devices)
+	else:
+		_couch_devices = _roster.devices()
+	_roster.changed.connect(func() -> void:
+		_couch_devices = _roster.devices()
+		_refresh_shape(false))
 
 
 ## Seat a couch pair's two devices as the roster would claim them (M28). Public for the checks: a
@@ -395,8 +411,9 @@ func _tick_labels() -> void:
 			if Online.is_queued(q):
 				here += int(Online.searching.get(q, 0))
 		_wait.text = Lines.line("online", "in_queue", "In queue %s · %d searching") % [Online.clock_text(Online.waited()), here]
-		if Online.queued.size() > 1 or Online.queued.has(Online.queue_of(mode, 2)):
-			_wait.text = Online.queues_label(Online.queued) + " · " + _wait.text
+		# The size, not the mode, which the page names already: "Ranked + Ranked 2v2 · …" wrapped (a picture).
+		if Online.is_queued(Online.queue_of(mode, 2)):
+			_wait.text = ("1v1 + 2v2" if Online.is_queued(mode) else "2v2") + " · " + _wait.text
 		if Online.servers_busy:
 			_wait.text += " · " + Lines.line("online", "servers_busy", "Servers busy. Waiting…")
 	# A casual 2v2 solo with nobody yet (decided at planning): a knight rides second in a minute.
@@ -406,6 +423,8 @@ func _tick_labels() -> void:
 			var left := Online.knight_sec - Online.waited()
 			_knight.text = Lines.line("online", "no_partner", "No partner yet. A knight rides second in %s.") % Online.clock_text(left) \
 				if left > 0 else Lines.line("online", "knight_soon", "No partner yet. A knight rides second.")
+		# A line with nothing to say takes no room (a picture found the gap).
+		_knight.visible = _knight.text != ""
 	if _ping != null and is_instance_valid(_ping):
 		_ping.text = (Lines.line("online", "ping", "Ping %d ms") % Online.ping_ms) if Online.ping_ms >= 0 else ""
 		if Online.high_ping():
@@ -468,16 +487,23 @@ func _history_tab() -> void:
 		var said := Lines.line("online_outcomes", outcome, outcome.capitalize())
 		var line := "vs %s · %s — %s · %s" % [", ".join(opponents) if not opponents.is_empty() else "?",
 			_n(score[0]), _n(score[1]), said]
-		# A 2v2's (M28): marked, its opponents a pair.
+		# A 2v2's (M28): its opponents a pair, its partner in the help line, a spared loss said as such.
+		# "2v2 · " in front, and "Partner left. No loss." behind, cut the line short (a picture).
+		var help := String(m.get("at", "")).left(16).replace("T", " ")
 		if int(m.get("team", 1)) == 2:
-			line = Lines.line("online", "history_2v2", "2v2 · vs %s · %s — %s · %s") % [
+			if bool(m.get("spared", false)):
+				said = Lines.line("online_outcomes", "spared", "Spared")
+			line = Lines.line("online", "history_2v2", "vs %s · %s — %s · %s") % [
 				" & ".join(opponents) if not opponents.is_empty() else "?", _n(score[0]), _n(score[1]), said]
+			var partners: Array = m.get("partners", [])
+			var with := ", ".join(partners) if not partners.is_empty() else (Lines.line("online", "this_couch", "this couch")
+				if bool(m.get("couch", false)) else "")
+			if with != "":
+				help = Lines.line("online", "history_with", "With %s · %s") % [with, help]
 		var rating: Variant = m.get("rating")
 		if rating is Dictionary:
 			line += " · %s %s" % [String(rating.get("after", "")), "↑" if bool(rating.get("up", true)) else "↓"]
-		elif bool(m.get("spared", false)):
-			line += " · " + Lines.line("online", "spared", "Partner left. No loss.")
-		var b := UiKit.button(line, func() -> void: pass, String(m.get("at", "")).left(16).replace("T", " "))
+		var b := UiKit.button(line, func() -> void: pass, help)
 		b.name = "Match%d" % i
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

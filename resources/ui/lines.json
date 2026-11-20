@@ -489,14 +489,17 @@
 		"waiting_others": "Waiting for the others…",
 		"spared": "Partner left. No loss.",
 		"party_later": "Party invite · join from the menus",
-		"history_2v2": "2v2 · vs %s · %s — %s · %s"
+		"history_2v2": "vs %s · %s — %s · %s",
+		"history_with": "With %s · %s",
+		"this_couch": "this couch"
 	},
 	"online_outcomes": {
 		"win": "Win",
 		"loss": "Loss",
 		"left": "Left",
 		"no_show": "No-show",
-		"void": "Void"
+		"void": "Void",
+		"spared": "Spared"
 	},
 
 	"room": {
