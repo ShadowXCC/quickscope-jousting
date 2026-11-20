@@ -442,3 +442,11 @@ additive, so 0.25.0 runs on it. The queues are still closed on prod.
   profile under `.tools/`, deleted after each run; your own profile was never opened.
 - **Steam** ran as app 480 for the half minute of the live sign-in check (STEAM=1
   `tools/azure_check.sh`), as M23's proof did, showing "playing Spacewar".
+
+## v0.26.0: casual and ranked (M26)
+
+- **The v0.26.0 build was copied to the Deck** (2026-11-19, asked for), over the old one in
+  `~/QuickscopeJousting/` as `tools/deck_check.sh` copies it; only the `.pck` changed. Booted there
+  headless once (Steam and Discord off), which wrote a log to the Deck's
+  `~/.local/share/QuickscopeJousting/logs/`, already listed above; settings and record went to a
+  temp folder it removed. The library entry (appid 4190131133) is unchanged.
