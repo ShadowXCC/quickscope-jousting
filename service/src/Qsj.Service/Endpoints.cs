@@ -6,6 +6,8 @@ using Microsoft.Extensions.Options;
 using Qsj.Service.Auth;
 using Qsj.Service.Data;
 using Qsj.Service.Game;
+using Qsj.Service.Queue;
+using Qsj.Service.Ratings;
 using Qsj.Service.Servers;
 
 namespace Qsj.Service;
@@ -14,7 +16,8 @@ namespace Qsj.Service;
 /// The service's HTTP surface (M25). Four audiences, each behind its own door:
 /// <list type="bullet">
 /// <item>anyone: health, status, Steam sign-in (rate-limited by address);</item>
-/// <item>players, with the service's token: themselves and their matches;</item>
+/// <item>players, with the service's token: themselves and their matches, the queue's WebSocket, the
+/// ranked ladder and their history (M26);</item>
 /// <item>game servers, signing each body with their match's report key: ready, result;</item>
 /// <item>admins, with an Entra token holding the Admin role: everything under /v1/admin.</item>
 /// </list>
@@ -38,9 +41,28 @@ public static class Endpoints
         var me = app.MapGroup("/v1").RequireAuthorization(PlayerPolicy).RequireRateLimiting("player");
         me.MapGet("/me", Me);
         me.MapGet("/matches/{id}", MyMatch);
+        me.MapGet("/ranked/me", (ClaimsPrincipal user, RankedBoard board, CancellationToken ct) => Mine(user, board, ct));
+        me.MapGet("/ranked/top", async (ClaimsPrincipal user, RankedBoard board, CancellationToken ct) =>
+            Results.Ok(await board.TopAsync(user.FindFirstValue("sub")!, ct)));
+        me.MapGet("/history", async (string? mode, ClaimsPrincipal user, RankedBoard board, CancellationToken ct) =>
+            Results.Ok(await board.HistoryAsync(user.FindFirstValue("sub")!, mode is "casual" or "ranked" ? mode : null, 20, ct)));
+        // The queue (M26): a WebSocket for as long as a player is in the online menus or queued.
+        app.Map("/v1/queue", QueueSocket.Handle).RequireAuthorization(PlayerPolicy).RequireRateLimiting("player");
 
-        app.MapPost("/v1/servers/{id}/ready", async (string id, HttpRequest req, Fleet fleet, CancellationToken ct) =>
-            Note(await fleet.ReadyAsync(id, await ReadBody(req, ct), req.Headers[ServerSignature.Header], ct)));
+        app.MapPost("/v1/servers/{id}/ready", async (string id, HttpRequest req, Fleet fleet, Matchmaker queue, CancellationToken ct) =>
+        {
+            var r = await fleet.ReadyAsync(id, await ReadBody(req, ct), req.Headers[ServerSignature.Header], ct);
+            if (r.Status == 200)
+            {
+                queue.Nudge(id);
+            }
+            return Note(r);
+        });
+        app.MapPost("/v1/servers/{id}/rematch", async (string id, HttpRequest req, Fleet fleet, CancellationToken ct) =>
+        {
+            var (note, match, url) = await fleet.RematchAsync(id, await ReadBody(req, ct), req.Headers[ServerSignature.Header], ct);
+            return Results.Json(new { ok = note.Status == 200, why = note.Why, match, report_url = url }, statusCode: note.Status);
+        });
         app.MapPost("/v1/matches/{id}/result", async (string id, HttpRequest req, Fleet fleet, CancellationToken ct) =>
             Note(await fleet.ResultAsync(id, await ReadBody(req, ct), req.Headers[ServerSignature.Header], ct)));
 
@@ -121,7 +143,7 @@ public static class Endpoints
     }
 
     /// <summary>A player's own match: its state, and once it is ready, where to go and a fresh ticket to get in.</summary>
-    private static async Task<IResult> MyMatch(string id, ClaimsPrincipal user, QsjDb db, Fleet fleet, CancellationToken ct)
+    private static async Task<IResult> MyMatch(string id, ClaimsPrincipal user, QsjDb db, Fleet fleet, RankedBoard board, CancellationToken ct)
     {
         var me = user.FindFirstValue("sub")!;
         var match = await db.Matches.AsNoTracking().Include(m => m.Players).FirstOrDefaultAsync(m => m.Id == id, ct);
@@ -134,14 +156,26 @@ public static class Endpoints
             return Err(403, "banned", "Banned.");
         }
         var ready = match.State == MatchState.Ready;
+        // How a ranked match moved my rating (M26), once its result is in: "Knight II ▲", "Promoted: Knight I".
+        var change = RankedBoard.ChangeOf(match.Players.First(p => p.SteamId == me));
+        int? place = null;
+        if (change is { After.Tier: "champion" })
+        {
+            place = (await board.BoardAsync(ct)).FirstOrDefault(b => b.SteamId == me)?.Place;
+        }
         return Results.Ok(new
         {
             match = match.Id, state = match.State.ToString().ToLower(), mode = match.Mode, build = match.Build,
             address = ready ? match.Address : null,
-            ticket = ready ? fleet.TicketFor(match, me, user.FindFirstValue("name") ?? Personas.Fallback(me)) : null,
+            ticket = ready && match.TicketKey is not null ? fleet.TicketFor(match, me, user.FindFirstValue("name") ?? Personas.Fallback(me)) : null,
             reason = match.Reason, cause = match.Cause,
+            outcome = match.Players.First(p => p.SteamId == me).Outcome,
+            rating = change is null ? null : RankedBoard.ChangeJson(change, place),
         });
     }
+
+    private static async Task<IResult> Mine(ClaimsPrincipal user, RankedBoard board, CancellationToken ct) =>
+        Results.Ok(await board.MeAsync(user.FindFirstValue("sub")!, ct));
 
     private static IResult DevToken(DevTokenRequest req, IOptions<AdminOptions> admin, IOptions<QsjOptions> qsj, TimeProvider clock)
     {

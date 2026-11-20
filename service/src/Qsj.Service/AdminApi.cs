@@ -2,6 +2,8 @@ using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Qsj.Service.Auth;
 using Qsj.Service.Data;
+using Qsj.Service.Queue;
+using Qsj.Service.Ratings;
 using Qsj.Service.Servers;
 
 namespace Qsj.Service;
@@ -67,6 +69,8 @@ public static class AdminApi
 
         // ── Queues ──
         g.MapGet("/queues", async (SettingsStore s, CancellationToken ct) => Results.Ok(await s.QueuesAsync(ct)));
+        // Who is waiting and who is mid-prompt, now (M26).
+        g.MapGet("/waiting", (Matchmaker queue) => Results.Ok(queue.Snapshot()));
         g.MapPut("/queues/{name}", async (string name, QueueSwitch q, ClaimsPrincipal user, SettingsStore s, QsjDb db, TimeProvider clock,
             CancellationToken ct) =>
         {
@@ -88,7 +92,7 @@ public static class AdminApi
             .OrderByDescending(b => b.At).Take(200)
             .Select(b => new { b.Id, steam_id = b.SteamId, b.Reason, by = b.By, at = b.At, lifted_at = b.LiftedAt, lifted_by = b.LiftedBy })
             .ToListAsync(ct)));
-        g.MapPost("/bans", async (BanRequest req, ClaimsPrincipal user, QsjDb db, TimeProvider clock, CancellationToken ct) =>
+        g.MapPost("/bans", async (BanRequest req, ClaimsPrincipal user, QsjDb db, TimeProvider clock, Matchmaker queue, CancellationToken ct) =>
         {
             if (!Tickets.IsSteamId(req.SteamId))
             {
@@ -106,6 +110,8 @@ public static class AdminApi
             var who = Endpoints.AdminName(user);
             db.Bans.Add(new Ban { SteamId = req.SteamId!, Reason = reason, By = who, At = clock.GetUtcNow() });
             await db.SaveChangesAsync(ct);
+            // Out of the queue at once (M26), and off the top 100 within its minute's cache.
+            queue.Kick(req.SteamId!, reason);
             await Audit(db, clock, who, "ban", req.SteamId!, reason, ct);
             return Results.Ok(new { banned = req.SteamId });
         });
@@ -143,8 +149,9 @@ public static class AdminApi
                     banned = db.Bans.Any(b => b.SteamId == p.SteamId && b.LiftedAt == null),
                 }).ToListAsync(ct));
         });
-        g.MapGet("/players/{steamId}", async (string steamId, QsjDb db, CancellationToken ct) =>
+        g.MapGet("/players/{steamId}", async (string steamId, QsjDb db, TimeProvider clock, CancellationToken ct) =>
         {
+            var rating = await db.Ratings.AsNoTracking().FirstOrDefaultAsync(r => r.SteamId == steamId && r.Ladder == Rating.Ranked1v1, ct);
             var p = await db.Players.AsNoTracking().FirstOrDefaultAsync(x => x.SteamId == steamId, ct);
             var bans = await db.Bans.AsNoTracking().Where(b => b.SteamId == steamId).OrderByDescending(b => b.At)
                 .Select(b => new { b.Reason, by = b.By, at = b.At, lifted_at = b.LiftedAt, lifted_by = b.LiftedBy }).ToListAsync(ct);
@@ -155,6 +162,7 @@ public static class AdminApi
                 {
                     match = j.m.Id, mode = j.m.Mode, origin = j.m.Origin, state = j.m.State.ToString().ToLower(),
                     side = j.x.Side == 0 ? "A" : "B", seat = j.x.Seat, outcome = j.x.Outcome, knight = j.x.Knight,
+                    mu_before = j.x.MuBefore, mu_after = j.x.MuAfter,
                     score_a = j.m.ScoreA, score_b = j.m.ScoreB, created_at = j.m.CreatedAt, ended_at = j.m.EndedAt,
                 }).ToListAsync(ct);
             if (p is null && matches.Count == 0)
@@ -165,6 +173,13 @@ public static class AdminApi
             {
                 steam_id = steamId, persona = p?.Persona ?? "", first_seen = p?.FirstSeen, last_seen = p?.LastSeen,
                 last_build = p?.LastBuild, bans, matches,
+                // The number the game never shows (M26), for an admin looking into a complaint.
+                ranked = rating is null ? null : new
+                {
+                    standing = Ladder.Place(Ladder.Idle(rating.Skill, rating.LastPlayed, clock.GetUtcNow()), rating.Games).Label,
+                    mu = Math.Round(rating.Mu, 3), sigma = Math.Round(rating.Sigma, 3), games = rating.Games, wins = rating.Wins,
+                    losses = rating.Losses, last_played = rating.LastPlayed,
+                },
             });
         });
         g.MapGet("/matches", async (int? limit, QsjDb db, CancellationToken ct) => Results.Ok(await db.Matches.AsNoTracking()
@@ -188,6 +203,7 @@ public static class AdminApi
                 {
                     steam_id = p.SteamId, persona = names.GetValueOrDefault(p.SteamId, ""), side = p.Side == 0 ? "A" : "B",
                     seat = p.Seat, outcome = p.Outcome, knight = p.Knight,
+                    mu_before = p.MuBefore, sigma_before = p.SigmaBefore, mu_after = p.MuAfter, sigma_after = p.SigmaAfter,
                 }),
                 notes,
             });
@@ -249,7 +265,7 @@ public static class AdminApi
     {
         match = m.Id, mode = m.Mode, origin = m.Origin, team = m.TeamSize, build = m.Build, state = m.State.ToString().ToLower(),
         created_by = m.CreatedBy, created_at = m.CreatedAt, ready_at = m.ReadyAt, ended_at = m.EndedAt, expires_at = m.ExpiresAt,
-        server = m.ServerName, address = m.Address, reason = m.Reason, cause = m.Cause, winner = m.Winner,
+        server = m.ServerName, address = m.Address, reason = m.Reason, cause = m.Cause, winner = m.Winner, leg = m.Leg, wins = m.Wins,
         score_a = m.ScoreA, score_b = m.ScoreB, seconds = m.Seconds, world = m.World, digest = m.Digest,
     };
 

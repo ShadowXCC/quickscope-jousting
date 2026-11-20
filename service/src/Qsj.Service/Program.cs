@@ -8,6 +8,8 @@ using Microsoft.Extensions.Options;
 using Qsj.Service;
 using Qsj.Service.Auth;
 using Qsj.Service.Data;
+using Qsj.Service.Queue;
+using Qsj.Service.Ratings;
 using Qsj.Service.Servers;
 
 // The Quickscope Jousting service (M25, docs/DESIGN.md "Online play"). One image, three modes
@@ -87,6 +89,9 @@ web.UseStaticFiles();
 web.UseAuthentication();
 web.UseAuthorization();
 web.UseRateLimiter();
+// The queue's WebSocket (M26). The ping keeps the connection, and with it the replica, alive through
+// Container Apps' ingress, which drops a connection idle for long.
+web.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 Endpoints.Map(web);
 await web.RunAsync();
 return 0;
@@ -155,8 +160,14 @@ namespace Qsj.Service
             s.AddMemoryCache();
             s.AddScoped<SettingsStore>();
             s.AddScoped<Fleet>();
+            s.AddScoped<RankedBoard>();
             s.AddSingleton<PlayerTokens>();
             s.AddHostedService<FleetSweeper>();
+            // The queues (M26): in memory, ticked twice a second while anybody is in them.
+            s.Configure<QueueOptions>(c.GetSection("Queue"));
+            s.AddSingleton<IMatchHost, FleetMatchHost>();
+            s.AddSingleton<Matchmaker>();
+            s.AddHostedService<MatchmakerLoop>();
             s.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
             if (c.GetValue<bool>("Steam:Fake"))
             {

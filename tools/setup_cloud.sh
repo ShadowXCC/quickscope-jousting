@@ -7,6 +7,7 @@
 #   Terraform 1.17.2                          .tools/terraform/     the Azure infrastructure
 #   GitHub CLI 2.105.0                        .tools/gh/            the repo, Actions, Releases
 #   Azure CLI 2.93.0 (pip, own venv)          .tools/azure-cli/     sign-in, bootstrap, checks
+#   openskill 6.2.0 (pip, own venv)           .tools/openskill-ref/ M26: the ratings' reference
 #
 # Re-running is safe; it skips what is already in place. ONLY="dotnet tf" fetches a subset.
 set -euo pipefail
@@ -15,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS="$ROOT/.tools"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-ONLY="${ONLY:-dotnet tf gh az}"
+ONLY="${ONLY:-dotnet tf gh az os}"
 
 DOTNET_SDK=10.0.404
 DOTNET_URL="https://builds.dotnet.microsoft.com/dotnet/Sdk/$DOTNET_SDK/dotnet-sdk-$DOTNET_SDK-linux-x64.tar.gz"
@@ -33,6 +34,7 @@ GH_URL="https://github.com/cli/cli/releases/download/v$GH/gh_${GH}_linux_amd64.t
 GH_SHA256=79e7ab5db738c48777b696e374f8b428f0647debfb424f44d2f426370407fe2f
 
 AZ=2.93.0
+OPENSKILL=6.2.0
 
 want() { [[ " $ONLY " == *" $1 "* ]]; }
 
@@ -95,6 +97,18 @@ if want az; then
 	fi
 fi
 
+if want os; then
+	if [[ -x "$TOOLS/openskill-ref/bin/python" ]] && "$TOOLS/openskill-ref/bin/python" -m pip show openskill 2>/dev/null | grep -q "^Version: $OPENSKILL\$"; then
+		echo "openskill $OPENSKILL is already in .tools/openskill-ref"
+	else
+		# The ratings' reference (M26): openskill.py, which tools/openskill_ref.py runs to check the
+		# service's own Plackett-Luce. Pure Python, a few MB.
+		echo "== installing openskill $OPENSKILL into its own venv"
+		python3 -m venv "$TOOLS/openskill-ref"
+		PIP_CACHE_DIR="$WORK/pip-cache" "$TOOLS/openskill-ref/bin/python" -m pip install -q --disable-pip-version-check "openskill==$OPENSKILL"
+	fi
+fi
+
 # shellcheck source=tools/cloud_env.sh
 source "$ROOT/tools/cloud_env.sh"
 mkdir -p "$DOTNET_CLI_HOME" "$NUGET_PACKAGES" "$AZURE_CONFIG_DIR" "$GH_CONFIG_DIR" "$XDG_STATE_HOME" "$TF_PLUGIN_CACHE_DIR"
@@ -103,4 +117,5 @@ want dotnet && echo "   dotnet $("$TOOLS/dotnet/dotnet" --version)"
 want tf && echo "   $("$TOOLS/terraform/terraform" version | head -1)"
 want gh && echo "   $("$TOOLS/gh/bin/gh" --version | head -1)"
 want az && echo "   azure-cli $("$TOOLS/azure-cli/bin/python" -m pip show azure-cli | sed -n 's/^Version: //p')"
+want os && echo "   openskill $("$TOOLS/openskill-ref/bin/python" -m pip show openskill | sed -n 's/^Version: //p')"
 exit 0

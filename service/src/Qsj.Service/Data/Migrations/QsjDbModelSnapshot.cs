@@ -143,6 +143,14 @@ namespace Qsj.Service.Data.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("FirstLeg")
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)");
+
+                    b.Property<int>("Leg")
+                        .HasColumnType("int");
+
                     b.Property<string>("Mode")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -205,6 +213,9 @@ namespace Qsj.Service.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(4)");
 
+                    b.Property<int>("Wins")
+                        .HasColumnType("int");
+
                     b.Property<string>("World")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -230,10 +241,19 @@ namespace Qsj.Service.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<int?>("GamesBefore")
+                        .HasColumnType("int");
+
                     b.Property<string>("Knight")
                         .HasMaxLength(16)
                         .IsUnicode(false)
                         .HasColumnType("varchar(16)");
+
+                    b.Property<double?>("MuAfter")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("MuBefore")
+                        .HasColumnType("float");
 
                     b.Property<string>("Outcome")
                         .IsRequired()
@@ -249,6 +269,12 @@ namespace Qsj.Service.Data.Migrations
 
                     b.Property<int>("Side")
                         .HasColumnType("int");
+
+                    b.Property<double?>("SigmaAfter")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("SigmaBefore")
+                        .HasColumnType("float");
 
                     b.Property<int>("Target")
                         .HasColumnType("int");
@@ -289,6 +315,49 @@ namespace Qsj.Service.Data.Migrations
                     b.HasIndex("Persona");
 
                     b.ToTable("Players");
+                });
+
+            modelBuilder.Entity("Qsj.Service.Data.Rating", b =>
+                {
+                    b.Property<string>("SteamId")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("Ladder")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<int>("Games")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("LastPlayed")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Losses")
+                        .HasColumnType("int");
+
+                    b.Property<double>("Mu")
+                        .HasColumnType("float");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<double>("Sigma")
+                        .HasColumnType("float");
+
+                    b.Property<int>("Wins")
+                        .HasColumnType("int");
+
+                    b.HasKey("SteamId", "Ladder");
+
+                    b.HasIndex("Ladder", "Games");
+
+                    b.ToTable("Ratings");
                 });
 
             modelBuilder.Entity("Qsj.Service.Data.ServerNote", b =>

@@ -25,7 +25,11 @@ public sealed class Orders
     [JsonPropertyName("lifetime_sec")] public int LifetimeSec { get; init; }
     [JsonPropertyName("linger_sec")] public int LingerSec { get; init; }
 
-    /// <summary>Harness only: round wins that take the match, 0 for the standard.</summary>
+    /// <summary>Where a casual server asks for a rematch's match id (M26): a signed POST, like the ready note.</summary>
+    [JsonPropertyName("rematch_url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RematchUrl { get; init; }
+
+    /// <summary>Round wins that take the match, 0 for the standard: 3 casual, 5 ranked from M26 (settled at Start M26).</summary>
     [JsonPropertyName("wins"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Wins { get; init; }
 
@@ -35,7 +39,14 @@ public sealed class Orders
 
     public string ToJson() => JsonSerializer.Serialize(this);
 
-    public sealed record Seat([property: JsonPropertyName("account")] string Account, [property: JsonPropertyName("target")] int Target);
+    /// <summary>
+    /// Who sits where. <paramref name="Tier"/> (M26) is the bot tier of the knight who rides this chair
+    /// in casual if its player never comes back: their ranked tier, Knight for the unranked.
+    /// </summary>
+    public sealed record Seat(
+        [property: JsonPropertyName("account")] string Account,
+        [property: JsonPropertyName("target")] int Target,
+        [property: JsonPropertyName("tier"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Tier = null);
 
     public static readonly string[] Modes = ["casual", "ranked"];
 
@@ -91,6 +102,9 @@ public static class MatchIds
 
     public static bool IsValid(string? id) =>
         id is { Length: 12 } && id.StartsWith("m-", StringComparison.Ordinal) && id[2..].All(c => Alphabet.Contains(c));
+
+    /// <summary>A casual rematch on the same server (M26): "m-xxxxxxxxxx-2". Leg 1 is the plain id.</summary>
+    public static string Leg(string firstLeg, int leg) => leg <= 1 ? firstLeg : $"{firstLeg}-{leg}";
 
     /// <summary>The container (group) a match's server runs in. Azure allows lower case, digits and dashes.</summary>
     public static string ServerName(string matchId) => "qsj-" + matchId;

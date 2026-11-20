@@ -13,9 +13,13 @@ public sealed class FleetException(string code, string line) : Exception(line)
     public string Code { get; } = code;
 }
 
-/// <summary>What starting a match asks for. The queues (M26) and the admin's test server both come here.</summary>
+/// <summary>
+/// What starting a match asks for. The queues (M26) and the admin's test server both come here.
+/// <paramref name="FillTiers"/> (M26): each account's stand-in knight's tier, else <paramref name="FillTier"/>.
+/// </summary>
 public sealed record StartRequest(IReadOnlyList<string> Accounts, string Mode = "casual", int Team = 1,
-    string Origin = "test", int Wins = 0, long WorldSeed = 0, string FillTier = "knight");
+    string Origin = "test", int Wins = 0, long WorldSeed = 0, string FillTier = "knight",
+    IReadOnlyDictionary<string, string>? FillTiers = null);
 
 /// <summary>How a server's note was taken: an HTTP status and why.</summary>
 public sealed record NoteResult(int Status, string Why);
@@ -26,7 +30,7 @@ public sealed record NoteResult(int Status, string Why);
 /// provisioner is the truth about what is running; a sweep reconciles the two.
 /// </summary>
 public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore settings, IOptions<ServerOptions> serverOptions,
-    IOptions<GameOptions> game, IOptions<QsjOptions> qsj, TimeProvider clock, ILogger<Fleet> log)
+    IOptions<GameOptions> game, IOptions<QsjOptions> qsj, TimeProvider clock, ILogger<Fleet> log, Ratings.RankedBoard? ranked = null)
 {
     /// <summary>The service runs one replica, so one lock keeps two starts from both passing the cap.</summary>
     private static readonly SemaphoreSlim StartLock = new(1, 1);
@@ -46,7 +50,8 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
         IReadOnlyList<Orders.Seat> seats;
         try
         {
-            seats = Orders.SeatsFor(req.Accounts, req.Team);
+            seats = Orders.SeatsFor(req.Accounts, req.Team)
+                .Select(s => req.FillTiers is not null && req.FillTiers.TryGetValue(s.Account, out var t) ? s with { Tier = t } : s).ToList();
         }
         catch (ArgumentException e)
         {
@@ -78,6 +83,7 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
                 // Its lifetime runs from when it starts; give it the join window to get there.
                 ExpiresAt = now.AddSeconds(caps.JoustLifetimeSec + _o.JoinSec),
                 ServerName = MatchIds.ServerName(id),
+                Wins = req.Wins,
                 TicketKey = JoinTickets.NewKey(),
                 ReportKey = JoinTickets.NewKey(),
                 Players = seats.Select(s => new MatchPlayer
@@ -104,6 +110,7 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
                 ReturnSec = _o.ReturnSec,
                 LifetimeSec = caps.JoustLifetimeSec,
                 LingerSec = _o.LingerSec,
+                RematchUrl = req.Origin == "casual" ? $"{qsj.Value.PublicUrl.TrimEnd('/')}/v1/servers/{id}/rematch" : null,
                 Wins = req.Wins,
                 WorldSeed = req.WorldSeed,
             };
@@ -239,6 +246,11 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
         }
         End(match, reason == "void" ? MatchState.Void : MatchState.Concluded, reason is "complete" or "forfeit" or "void" ? reason : "void", match.Cause);
         db.ServerNotes.Add(Note(matchId, "result", body));
+        // Ranked moves ratings in the same save as the result (M26): both or neither.
+        if (ranked is not null)
+        {
+            await ranked.ApplyAsync(match, ct);
+        }
         await db.SaveChangesAsync(ct);
         log.LogInformation("Match {Match} {Reason}: {A}-{B}, {Cause}", matchId, match.Reason, match.ScoreA, match.ScoreB, match.Cause);
         // The server is left to linger and quit by itself: a casual rematch (M26) lives in that window.
@@ -246,8 +258,80 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
         return new NoteResult(200, "taken");
     }
 
-    /// <summary>An admin stops a server: its match is void, whatever was happening.</summary>
-    public async Task<bool> StopAsync(string matchId, string by, CancellationToken ct)
+    /// <summary>
+    /// A casual server's two players both pressed REMATCH (M26): a new match on the same server, its
+    /// next leg. Signed with the server's report key, which a casual match keeps until its server is
+    /// gone. Asked twice for the same leg, it answers the same.
+    /// </summary>
+    public async Task<(NoteResult Note, string? Match, string? ReportUrl)> RematchAsync(string firstLeg, byte[] body, string? signature,
+        CancellationToken ct)
+    {
+        var first = await db.Matches.Include(m => m.Players).FirstOrDefaultAsync(m => m.Id == firstLeg && m.Leg == 1, ct);
+        if (first?.ReportKey is null || !ServerSignature.Check(first.ReportKey, body, signature))
+        {
+            log.LogWarning("A rematch for {Match} was refused: {Why}", firstLeg, first is null ? "no such match" : "bad signature or key gone");
+            return (new NoteResult(401, "refused"), null, null);
+        }
+        if (first.Origin != "casual")
+        {
+            // Ranked never rematches (decided at planning), so ratings cannot be farmed; nor does a test server.
+            return (new NoteResult(409, "no rematch for this match"), null, null);
+        }
+        int leg;
+        try
+        {
+            leg = System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("leg").GetInt32();
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return (new NoteResult(400, "no leg"), null, null);
+        }
+        var id = MatchIds.Leg(firstLeg, leg);
+        var url = $"{qsj.Value.PublicUrl.TrimEnd('/')}/v1/matches/{id}/result";
+        if (await db.Matches.AnyAsync(m => m.Id == id, ct))
+        {
+            return (new NoteResult(200, "already"), id, url);
+        }
+        var previous = await db.Matches.AsNoTracking().FirstOrDefaultAsync(m => m.Id == MatchIds.Leg(firstLeg, leg - 1), ct);
+        if (leg < 2 || leg > 99 || previous is null || previous.IsLive || clock.GetUtcNow() > first.ExpiresAt)
+        {
+            return (new NoteResult(409, "no rematch now"), null, null);
+        }
+        var now = clock.GetUtcNow();
+        db.Matches.Add(new Match
+        {
+            Id = id,
+            Mode = first.Mode,
+            Origin = first.Origin,
+            TeamSize = first.TeamSize,
+            Build = first.Build,
+            State = MatchState.Ready,
+            CreatedBy = first.CreatedBy,
+            CreatedAt = now,
+            ReadyAt = now,
+            ExpiresAt = first.ExpiresAt,
+            ServerName = first.ServerName,
+            Address = first.Address,
+            Wins = first.Wins,
+            Leg = leg,
+            FirstLeg = firstLeg,
+            ReportKey = first.ReportKey,
+            Players = first.Players.Select(p => new MatchPlayer
+            {
+                MatchId = id, SteamId = p.SteamId, Side = p.Side, Target = p.Target, Seat = p.Seat,
+            }).ToList(),
+        });
+        db.ServerNotes.Add(Note(firstLeg, "rematch", body));
+        await db.SaveChangesAsync(ct);
+        log.LogInformation("Match {Match} rides again as {Leg}", firstLeg, id);
+        return (new NoteResult(200, "rematch"), id, url);
+    }
+
+    /// <summary>
+    /// An admin stops a server, or the matchmaker drops one nobody accepted: its match is void, whatever
+    /// was happening.
+    /// </summary>
+    public async Task<bool> StopAsync(string matchId, string by, CancellationToken ct, string? cause = null)
     {
         var match = await db.Matches.Include(m => m.Players).FirstOrDefaultAsync(m => m.Id == matchId, ct);
         if (match is null)
@@ -260,9 +344,14 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
         }
         if (match.IsLive)
         {
-            End(match, MatchState.Void, "void", $"stopped by {by}");
-            await db.SaveChangesAsync(ct);
+            End(match, MatchState.Void, "void", cause ?? $"stopped by {by}");
         }
+        // Its server is gone, and every leg's key with it.
+        foreach (var leg in await db.Matches.Where(m => m.ServerName == match.ServerName && m.ReportKey != null).ToListAsync(ct))
+        {
+            leg.ReportKey = null;
+        }
+        await db.SaveChangesAsync(ct);
         return true;
     }
 
@@ -313,7 +402,8 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
         var liveNames = live.Where(m => m.IsLive).Select(m => m.ServerName).ToHashSet();
         foreach (var info in running.Values.Where(s => !liveNames.Contains(s.Name)))
         {
-            var ended = await db.Matches.AsNoTracking().Where(m => m.Id == info.MatchId).Select(m => m.EndedAt).FirstOrDefaultAsync(ct);
+            // The last leg to end on it (M26: a casual server may ride rematches).
+            var ended = await db.Matches.AsNoTracking().Where(m => m.ServerName == info.Name).MaxAsync(m => m.EndedAt, ct);
             var lingering = ended is { } at && now - at < TimeSpan.FromSeconds(_o.LingerSec + 60) && !info.IsOver;
             if (lingering)
             {
@@ -322,6 +412,18 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
             await servers.DeleteAsync(info.Name, ct);
             result.Removed.Add(info.Name);
         }
+        // A casual match keeps its report key while its server may ask for a rematch; once the server
+        // is gone, the key opens nothing and goes.
+        var stillRunning = (await servers.ListAsync(ct)).Select(s => s.Name).ToHashSet();
+        foreach (var m in await db.Matches.Where(m => m.ReportKey != null && m.State != MatchState.Provisioning && m.State != MatchState.Ready)
+            .ToListAsync(ct))
+        {
+            if (m.ServerName is null || !stillRunning.Contains(m.ServerName))
+            {
+                m.ReportKey = null;
+            }
+        }
+        await db.SaveChangesAsync(ct);
         if (result.Voided.Count + result.Removed.Count > 0)
         {
             log.LogInformation("Sweep: voided {Voided}, removed {Removed}", string.Join(",", result.Voided), string.Join(",", result.Removed));
@@ -335,9 +437,14 @@ public sealed class Fleet(QsjDb db, IServerProvisioner servers, SettingsStore se
         m.Reason = reason;
         m.Cause = cause;
         m.EndedAt = clock.GetUtcNow();
-        // The keys open nothing once the match is over; they are not kept.
+        // The keys open nothing once the match is over; they are not kept. The one exception (M26): a
+        // concluded match from the casual queue keeps its report key while its server lingers, since
+        // that server may ask for a rematch with it. The sweep drops it once the server is gone.
         m.TicketKey = null;
-        m.ReportKey = null;
+        if (!(state == MatchState.Concluded && m.Origin == "casual"))
+        {
+            m.ReportKey = null;
+        }
         if (state is MatchState.Void or MatchState.Failed)
         {
             foreach (var p in m.Players.Where(p => p.Outcome == "pending"))

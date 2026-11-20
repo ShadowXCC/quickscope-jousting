@@ -5,7 +5,8 @@ namespace Qsj.Service.Data;
 /// <summary>
 /// The service's database (M25): Azure SQL's free offer in the cloud, SQL Server in a container on
 /// Compose. Teams are stored from the start (a match player has a side and a seat), so 2v2 (M28)
-/// changes neither the schema nor the protocol. Ratings arrive with Ranked Joust (M26).
+/// changes neither the schema nor the protocol. Ratings arrived with Ranked Joust (M26): one row per
+/// player per ladder, and each ranked match player keeps their rating before and after.
 /// </summary>
 public sealed class QsjDb(DbContextOptions<QsjDb> options) : DbContext(options)
 {
@@ -16,6 +17,7 @@ public sealed class QsjDb(DbContextOptions<QsjDb> options) : DbContext(options)
     public DbSet<ServerNote> ServerNotes => Set<ServerNote>();
     public DbSet<AdminAction> AdminActions => Set<AdminAction>();
     public DbSet<Setting> Settings => Set<Setting>();
+    public DbSet<Rating> Ratings => Set<Rating>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -53,6 +55,7 @@ public sealed class QsjDb(DbContextOptions<QsjDb> options) : DbContext(options)
             e.Property(m => m.TicketKey).HasMaxLength(64);
             e.Property(m => m.ReportKey).HasMaxLength(64);
             e.Property(m => m.RowVersion).IsRowVersion();
+            e.Property(m => m.FirstLeg).HasMaxLength(24).IsUnicode(false);
             e.HasIndex(m => new { m.State, m.ExpiresAt });
             e.HasIndex(m => m.CreatedAt);
             e.HasMany(m => m.Players).WithOne().HasForeignKey(p => p.MatchId);
@@ -66,6 +69,14 @@ public sealed class QsjDb(DbContextOptions<QsjDb> options) : DbContext(options)
             e.Property(p => p.Outcome).HasMaxLength(16).IsUnicode(false);
             e.Property(p => p.Knight).HasMaxLength(16).IsUnicode(false);
             e.HasIndex(p => p.SteamId);
+        });
+        b.Entity<Rating>(e =>
+        {
+            e.HasKey(r => new { r.SteamId, r.Ladder });
+            e.Property(r => r.SteamId).HasMaxLength(20).IsUnicode(false);
+            e.Property(r => r.Ladder).HasMaxLength(16).IsUnicode(false);
+            e.Property(r => r.RowVersion).IsRowVersion();
+            e.HasIndex(r => new { r.Ladder, r.Games });
         });
         b.Entity<ServerNote>(e =>
         {
@@ -185,6 +196,15 @@ public sealed class Match
     public List<MatchPlayer> Players { get; set; } = [];
     public byte[] RowVersion { get; set; } = [];
 
+    /// <summary>1 for a server's first match; 2 and on for a casual rematch on the same server (M26).</summary>
+    public int Leg { get; set; } = 1;
+
+    /// <summary>A rematch's first match, whose server it rides on; null for a first leg.</summary>
+    public string? FirstLeg { get; set; }
+
+    /// <summary>Round wins that take the match: 3 casual, 5 ranked (settled at Start M26). 0 for the server's standard.</summary>
+    public int Wins { get; set; }
+
     public bool IsLive => State is MatchState.Provisioning or MatchState.Ready;
 }
 
@@ -208,6 +228,40 @@ public sealed class MatchPlayer
 
     /// <summary>The knight who rode their chair, if one did.</summary>
     public string? Knight { get; set; }
+
+    /// <summary>A ranked match's rating either side of it (M26). Null in casual, and in a void.</summary>
+    public double? MuBefore { get; set; }
+
+    public double? SigmaBefore { get; set; }
+    public double? MuAfter { get; set; }
+    public double? SigmaAfter { get; set; }
+
+    /// <summary>Ranked matches ridden before this one: how far through placements it was.</summary>
+    public int? GamesBefore { get; set; }
+}
+
+/// <summary>
+/// A player's rating on one ladder (M26): OpenSkill's mu and sigma, and the count that decides
+/// placements. "ranked" is the 1v1 ladder; M28's 2v2 ladder is another row, never a schema change.
+/// </summary>
+public sealed class Rating
+{
+    public const string Ranked1v1 = "ranked";
+
+    public required string SteamId { get; set; }
+    public string Ladder { get; set; } = Ranked1v1;
+    public double Mu { get; set; } = Ratings.OpenSkill.Mu0;
+    public double Sigma { get; set; } = Ratings.OpenSkill.Sigma0;
+    public int Games { get; set; }
+    public int Wins { get; set; }
+    public int Losses { get; set; }
+
+    /// <summary>When the last rated match ended: sigma grows back from here (Ladder.Idle).</summary>
+    public DateTimeOffset? LastPlayed { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
+
+    public Ratings.Skill Skill => new(Mu, Sigma);
 }
 
 /// <summary>What a game server sent: its ready note or its result, verbatim.</summary>
