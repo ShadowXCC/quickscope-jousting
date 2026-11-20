@@ -274,14 +274,14 @@ class Driver extends Node:
 		(top() as GrandPage).find()
 		if not await until(func() -> bool: return lobby_page() != null, "the lobby page", 20.0):
 			return
-		var said := ""
-		var heard := func(line: String) -> void: said = line
-		Online.said.connect(heard)
+		# A holder, not a String: a lambda captures a local by value, so assigning one inside it is lost.
+		var said := {"line": ""}
+		Online.said.connect(func(line: String) -> void: said["line"] = line)
 		if not await until(func() -> bool: return Online.lobby.is_empty(), "removed from the lobby", 200.0):
 			return
 		await wait(0.5)
-		print("GRAND %s removed: %s" % [me, said])
-		check(said == "Removed: not ready in time.", "told \"Removed: not ready in time.\" (%s)" % said)
+		print("GRAND %s removed: %s" % [me, said.line])
+		check(said.line == "Removed: not ready in time.", "told \"Removed: not ready in time.\" (%s)" % said.line)
 		check(top() is GrandPage, "back on the Grand Tourney page")
 
 	func _open() -> void:

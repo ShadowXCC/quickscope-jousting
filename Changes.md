@@ -35,6 +35,8 @@ everyone watches. Settled in eight questions over two rounds.
 
 **Fixed along the way**
 - Stepping from a locked camo onto an owned one in the Armory left "Not earned yet" on screen.
+- The online pages briefly read "Update the game." and ignored a press in the moment between the
+  connection opening and the service's hello. They read "Waking the lists…" until it comes.
 
 **For admins** (`tools/qsj_admin.sh`, the admin page)
 - `queue grand open|close`: the Grand Tourney's switch. It starts closed.
