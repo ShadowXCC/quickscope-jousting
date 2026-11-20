@@ -471,3 +471,12 @@ additive, so 0.25.0 runs on it. The queues are still closed on prod.
   repair is kept beside it as **`progression.json.m27-smoke`** - delete it once you are happy, or
   copy it back over `progression.json` to undo the repair. The driver now never falls back to your
   save (`tests/online/grand_check.gd`).
+
+## v0.28.0: 2v2 online (M28)
+
+- **`qsj-service:0.28.0` and `qsj-server:0.28.0`** in Docker's storage; Compose's database gained the
+  team checks' throwaway accounts, their matches and their 2v2 ratings (rows in `Ratings` with the
+  ladder `ranked_2v2`). No migration. Undo: `docker rmi qsj-service:0.28.0 qsj-server:0.28.0`;
+  `tools/compose.sh down` drops the database with everything in it.
+- Nothing else: no package installed, and your own save was not touched (every check and picture
+  run writes to its own temporary stats file).
