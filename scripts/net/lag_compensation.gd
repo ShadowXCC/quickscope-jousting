@@ -164,7 +164,8 @@ func resolve_live(shooter_lane: int, p_mounts: Dictionary, origin: Vector3, dir:
 				Hitboxes.consider_buckler(best, origin, dir,
 					pose * Transform3D(Basis(), rider.seat_offset_at(tick)), lane, seat, rider.aim_yaw)
 			Hitboxes.consider_seat(best, origin, dir, pose, lane, seat,
-				rider.seat_offset_at(tick))
+				rider.seat_offset_at(tick), -1, _arms(rider.aim_yaw, rider.aim_pitch,
+					rider.scope_time, rider.holds_rifle_at(tick)))
 
 	_consider_static(best, origin, dir, tilt_length)
 	return Hitboxes.settle(best, origin, dir)
@@ -207,10 +208,23 @@ func _resolve_samples(origin: Vector3, dir: Vector3, samples: Dictionary,
 				Hitboxes.consider_buckler(best, origin, dir,
 					pose * Transform3D(Basis(), seat_sample.seat_offset), lane, seat, seat_sample.aim_yaw)
 			Hitboxes.consider_seat(best, origin, dir, pose, lane, seat,
-				seat_sample.seat_offset)
+				seat_sample.seat_offset, -1, _arms(seat_sample.aim_yaw, seat_sample.aim_pitch,
+					seat_sample.scope_time, seat_sample.has_rifle))
 
 	_consider_static(best, origin, dir, tilt_length)
 	return Hitboxes.settle(best, origin, dir)
+
+
+## The arm volumes for a seat (M29): the rifle carrier's follow its rifle, which
+## the aim and the scope time place; anyone else's are at rest. The same inputs
+## on both paths - the live rider, or the sample the history kept of it - so the
+## shooter's answer and the host's are one derivation.
+func _arms(aim_yaw: float, aim_pitch: float, scope_time: float, holds_rifle: bool) -> Array:
+	var blend := 0.0
+	if tuning != null and tuning.scope_in_seconds() > 0.0:
+		blend = clampf(scope_time / tuning.scope_in_seconds(), 0.0, 1.0)
+	var eye := tuning.sight_offset if tuning != null else Vector3.ZERO
+	return Hitboxes.arms_for(aim_yaw, aim_pitch, blend, eye, holds_rifle)
 
 
 ## Everything that does not move, tested last: the arena, and the practice

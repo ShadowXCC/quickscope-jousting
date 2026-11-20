@@ -96,30 +96,19 @@ class_name RifleTuning
 ## [b]One point, not two.[/b] docs/DESIGN.md makes the scope true first person,
 ## so putting the camera and the muzzle in the same place means what the scope
 ## sees is exactly where the bullet starts, with no parallax to explain away at
-## the 140 m crossing. Local +X is away from the tilt on both lanes (see
-## [RailsPath]), so this sits on the rifle shoulder, reaching across the horse's
-## neck the way a lance would.
-@export var sight_offset := Vector3(0.22, 2.12, -0.42)
-
-## Where the sight sits when the primary is standing in the stirrups, shooting
-## over a second seated in front of it (M5).
+## the 140 m crossing.
 ##
-## [b]Above that rider's silhouette, which is what fixes the height.[/b] A
-## crouched second tops out at 2.53 m (see [constant Hitboxes.SEAT_OFFSETS]), so
-## the sight clears it at 2.70 m with room for the scope body. Without this the
-## primary would spend every quickscope looking at the back of its own teammate -
-## and worse, would be resolving a shot line that starts inside them.
-##
-## [b]It is the rifle that comes up, not the rider.[/b] 2.70 m is still below the
-## primary's own head at 2.86 m, so this is a rider holding over its teammate
-## rather than standing clear of the saddle - which is the only way the primary
-## can both see past the screen and stay behind it. Raising the body instead
-## would lift its chest above the screen, and a rider cannot both look over
-## somebody and hide behind them.
-##
-## The lateral and fore-aft offsets are unchanged: holding the rifle higher does
-## not move it along the horse.
-@export var sight_offset_raised := Vector3(0.22, 2.70, -0.42)
+## [b]The eye, from M29.[/b] Until v0.28.0 this was a sight at chest height,
+## (0.22, 2.12, -0.42), and a 2v2 primary raised it to 2.70 m to clear its second.
+## M29 put every view in first person with the crosshair at the centre, so the
+## camera has to stand where the round starts at every blend, and the camera is
+## the rider's eye: inside [constant Hitboxes.HEAD_CENTRE]'s sphere, 1.3 cm off
+## it, behind the helm's band of shades, 4 cm to the rifle side. Shots leave
+## 0.73 m higher than they did in 1v1 and 0.15 m higher for a 2v2 primary, which
+## clears a crouched second's 2.53 m top by 0.32 m whatever the formation - so
+## the raised sight retired with the orbit. A second looks from the same point
+## through its own seat offset, 2.35 m.
+@export var sight_offset := Vector3(0.04, 2.85, -0.02)
 ## How far a shot is traced, in metres. Longer than the 700 m lane so a shot
 ## down the full length of it still resolves against the far end.
 @export var max_range_m := 900.0

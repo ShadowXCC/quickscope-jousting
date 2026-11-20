@@ -131,9 +131,9 @@ func test_a_setting_moved_in_the_tinkerer_reaches_the_settings_and_says_so() -> 
 	var heard := monitor_signals(_menu)
 	var row := page.row_named("Mouse aim") as HSlider
 	assert_object(row).is_not_null()
-	row.value = 20.0
+	row.value = 2.0
 	await assert_signal(heard).is_emitted("settings_changed")
-	assert_float(_store.settings.mouse_sensitivity).is_equal(20.0)
+	assert_float(_store.settings.mouse_sensitivity).is_equal(2.0)
 	# Refused by the settings rather than by the slider: the clamp is the settings' own.
 	_store.settings.mouse_sensitivity = 9000.0
 	assert_float(_store.settings.mouse_sensitivity).is_equal(GameSettings.MOUSE_MAX)

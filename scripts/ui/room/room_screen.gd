@@ -323,6 +323,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		step = 1
 	elif event.is_action_pressed(&"ui_tab_prev"):
 		step = -1
+	elif event.is_action_pressed(&"view_toggle"):
+		# A rider's eyes, or the chase camera over its shoulder (M29).
+		var view := split.views()[0] if split != null and not split.views().is_empty() else null
+		if view != null and view.rig() != null and not (view.rig() is AttractRig):
+			get_viewport().set_input_as_handled()
+			view.rig().chase = not view.rig().chase
+			print("[room] %s" % ("chase camera" if view.rig().chase else "rider's eyes"))
+		return
 	if step == 0:
 		return
 	get_viewport().set_input_as_handled()
@@ -345,10 +353,13 @@ func ride_along(step: int) -> void:
 	if riding_along < 0:
 		_cinematic(view)
 		return
+	# That rider's eyes, its crosshair and its hands (M29); the chase camera is a
+	# toggle away.
 	var rig := CameraRig.new()
 	rig.name = "RideAlong"
 	view.use_rig(rig)
 	rig.setup(sim.rider_for_target(riding_along))
+	view.scope().setup(rig.rider, rig)
 	print("[room] riding along with lane %s %s" % [
 		RailsPath.lane_name(Hitboxes.lane_of_target(riding_along)),
 		Hitboxes.seat_name(Hitboxes.seat_of_target(riding_along))])

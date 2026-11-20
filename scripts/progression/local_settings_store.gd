@@ -31,7 +31,15 @@ const FILE := "user://settings.json"
 ## 3 from M16: the key and pad bindings joined them (docs/UI_FLOW.md §4.6: "Bindings live in the
 ## same file"), as a block of overrides ([Bindings]). A version 1 or 2 file has none, which is
 ## every control as it shipped - that is the whole of that migration.
-const VERSION := 3
+##
+## 4 from M29: mouse aim moved onto Counter-Strike's scale, 0.022 degrees a count times the number,
+## where it had been degrees per 1000 counts. A version 3 file's value is divided by 22 before it is
+## read - before the new, narrower range clamps it - so a player's turn per inch of mouse is what
+## it was: 12 becomes 0.55. The other new rows (DPI, scoped sensitivity, the crosshair, the
+## viewmodel, the couch split) take their defaults.
+const VERSION := 4
+## The old mouse scale over the new: 1000 x 0.022.
+const MOUSE_SCALE_V3 := 22.0
 
 var path := FILE
 ## The live settings. Handed to the views and to the menu, and the same object
@@ -72,7 +80,11 @@ func open() -> Error:
 	loaded_version = version
 	var block: Variant = data.get("settings", {})
 	if block is Dictionary:
-		settings = GameSettings.from_dict(block as Dictionary)
+		var fields := (block as Dictionary).duplicate()
+		if version < 4 and (fields.get("mouse_sensitivity") is float \
+				or fields.get("mouse_sensitivity") is int):
+			fields["mouse_sensitivity"] = float(fields["mouse_sensitivity"]) / MOUSE_SCALE_V3
+		settings = GameSettings.from_dict(fields)
 	var prefs: Variant = data.get("menu", {})
 	if prefs is Dictionary:
 		menu = MenuPrefs.from_dict(prefs as Dictionary)

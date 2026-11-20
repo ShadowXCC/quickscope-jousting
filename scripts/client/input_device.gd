@@ -184,7 +184,10 @@ func _input(event: InputEvent) -> void:
 	if suspended or kind != Kind.KEYBOARD or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 	if event is InputEventMouseMotion:
-		_mouse_motion += (event as InputEventMouseMotion).relative
+		# [b]The screen's counts, not the viewport's (M29).[/b] [code]relative[/code] is scaled by the
+		# content scale, so the same hand would turn the view by a different amount in a window and
+		# full screen; a sensitivity on Counter-Strike's scale is degrees per count and nothing else.
+		_mouse_motion += (event as InputEventMouseMotion).screen_relative
 
 
 func is_keyboard() -> bool:
@@ -196,7 +199,13 @@ func same_as(other: InputDevice) -> bool:
 	return other != null and other.kind == kind and (kind != Kind.PAD or other.pad == pad)
 
 
-## Mouse motion since this was last asked, in pixels. Zero for a pad.
+## Mouse motion since it was last taken, without taking it (M29): what the view adds to the aim the
+## last tick sampled, so it turns the frame the mouse moves.
+func peek_mouse_motion() -> Vector2:
+	return _mouse_motion
+
+
+## Mouse motion since this was last asked, in counts. Zero for a pad.
 func take_mouse_motion() -> Vector2:
 	var motion := _mouse_motion
 	_mouse_motion = Vector2.ZERO

@@ -187,8 +187,7 @@ func configure_seat(p_mount: Mount) -> void:
 ## Whether anybody is in this chair.
 ##
 ## The lane-and-seat mapping is the host's and is broadcast reliably, so every
-## peer agrees about this without latency - which is what lets
-## [method Mount.sight_is_raised_at] key the raised sight to it.
+## peer agrees about this without latency.
 func is_occupied() -> bool:
 	return peer_id != 0
 
@@ -243,9 +242,16 @@ var resim_ticks: int:
 	get: return mount.resim_ticks if mount != null else 0
 
 
+## How many times [method place] has run on this peer. Not state and never sent: [LocalPlayer] keeps
+## its own copy of the aim to add input to, and watches this to put it back to forward when the rider
+## is put on the line (M29) - before, a new round began looking wherever the last one ended.
+var placements := 0
+
+
 ## Put the rider back to how it sits on the line. The mount calls this; the
 ## condition is cleared separately, because a pass start is not a round start.
 func place() -> void:
+	placements += 1
 	aim_yaw = 0.0
 	aim_pitch = 0.0
 	scope_time = 0.0
@@ -470,18 +476,15 @@ func seat_offset_at(tick: int) -> Vector3:
 	return Hitboxes.SEAT_OFFSETS[seat]
 
 
-## Where a shot of this rider's starts, in mount-local metres.
+## Where a shot of this rider's starts, in mount-local metres: its eye (M29).
 ##
-## [b]The raised sight.[/b] A primary with a second in front of it stands in the
-## stirrups so that the view and the shot line clear that rider's head - M5's
-## decision, and the reason the screen costs the primary nothing but a
-## silhouette. See [method Mount.sight_is_raised_at] for why it keys off the
-## formation rather than off who is alive.
+## [b]The same point for every formation.[/b] Until M29 a primary with a second
+## in front of it raised its sight to 2.70 m to clear that rider's head. The eye,
+## at 2.85 m, clears the crouched second's 2.53 m top by 0.32 m on its own, so
+## the origin depends only on where the seat is. A second looks from its own eye
+## through its seat offset, and after a reseat from the primary's.
 func sight_offset_at(tick: int) -> Vector3:
-	var raised := mount != null and mount.sight_is_raised_at(tick) \
-		and seat == Hitboxes.SEAT_PRIMARY
-	var offset := rifle_tuning.sight_offset_raised if raised else rifle_tuning.sight_offset
-	return seat_offset_at(tick) + offset
+	return seat_offset_at(tick) + rifle_tuning.sight_offset
 
 
 # --- The simulation ---
@@ -559,37 +562,16 @@ func clamped_aim(yaw: float, pitch: float) -> Vector2:
 	)
 
 
-## The same, with the limits of whatever this rider is actually holding at
-## [param tick]: a rifle, or a plate.
+## The same, for a rider at [param tick]. Every seat is clamped alike (M29).
 ##
-## [b]M7 found that the plate could not reach what M5 says it covers.[/b]
-## docs/DESIGN.md's M5 decision is that the plate covers the primary's head
-## [i]or[/i] the second's chest, and tests/sim/second_test.gd pins both - but it
-## pins them by writing [member shield_pitch] directly. Through input the plate
-## could only ever reach the first of them: [method _advance_shield] swings
-## toward the [i]clamped[/i] aim, and a rifle's pitch stops at
-## [member RiderTuning.aim_pitch_max_deg], 25 degrees. The plate's own arc is 60.
-## From a pivot at 1.95 m and a 0.55 m arm that is a plate topping out at 2.68 m
-## against a head at 2.86 - 0.18 m short, every time, for the whole of M5 and M6.
-## It took a bot second asking for the cover to show it, because a person would
-## read it as the plate simply not working and swing it somewhere else.
-##
-## [b]So the limit follows the instrument.[/b] What a rifle can be brought to is
-## a fact about a rifle, and an arm holding a plate overhead is not holding a
-## rifle. The cost is paid honestly: aim is also where a rider is looking, so a
-## second screening high is looking high, and cannot read the field or the glass
-## while it does. That is a trade the role should have.
-##
-## Yaw is left alone. The plate's arc is narrower than the rifle's travel, and
-## [method _advance_shield] already clamps the swing to it.
-func clamped_aim_at(yaw: float, pitch: float, tick: int) -> Vector2:
-	if not holds_shield_at(tick):
-		return clamped_aim(yaw, pitch)
-	var yaw_limit := deg_to_rad(tuning.aim_yaw_limit_deg)
-	return Vector2(
-		clampf(yaw, -yaw_limit, yaw_limit),
-		clampf(pitch, -Hitboxes.SHIELD_ARC, Hitboxes.SHIELD_ARC),
-	)
+## [b]M7 widened a second's pitch to the plate's arc[/b], because the plate
+## followed the aim and a rifle's 25 degrees could not lift it to its primary's
+## head. From M29 the plate rides the second's riding keys instead
+## ([method _advance_shield]) and the aim is only where the second looks and
+## points its glass, so the widening retired with the coupling - and ±85 degrees
+## of pitch is more than the arc anyway.
+func clamped_aim_at(yaw: float, pitch: float, _tick: int) -> Vector2:
+	return clamped_aim(yaw, pitch)
 
 
 ## Scope-in progress, which is the spyglass coming up for a second.
@@ -638,13 +620,20 @@ func _advance_scope(delta: float, tick: int) -> void:
 		scope_time = 0.0
 
 
-## Swing the plate toward where the second is looking (M5).
+## Swing the plate on the second's riding keys (M29).
 ##
-## [b]It lags the aim, and a wound makes it lag more.[/b] docs/DESIGN.md's M5
-## decision is that a wound costs the second what it actually does, and what it
-## does is swing this. [b]And it freezes while the glass is up[/b], because the
-## second cannot read a range and hold a plate across the arc at the same time -
-## which is the decision the role turns on every pass.
+## [b]Throttle raises and lowers it, and strafe carries it across[/b], at
+## [method RiderTuning.shield_swing_rate] - slowed by a wound, as M5 decided -
+## through the same ±60 degrees, and it stays where it is let go. Until M29 it
+## swung toward the second's aim, which was fine while the second watched from
+## behind; in first person that coupled where it looked to what it covered, and
+## the role needs its eyes on the enemy while the plate is on its primary. The
+## mount already ignores a second's riding input ([method Mount.driver_seat_at]),
+## so the two fields were free and nothing new goes on the wire.
+##
+## [b]Left is toward the tilt[/b] on both lanes ([LocalPlayer]), and a positive
+## yaw carries the plate that way: [method Hitboxes.shield_plate] turns -Z toward
+## -X. [b]And it freezes while the glass is up[/b], the trade the role turns on.
 ##
 ## A rider holding the rifle has no plate, so this leaves its numbers alone: a
 ## survivor who has inherited the rifle keeps the plate where it last stood,
@@ -655,11 +644,11 @@ func _advance_shield(delta: float, tick: int) -> void:
 		return
 	if glass_up_at(tick):
 		return
-	var rate := tuning.shield_swing_rate(wounds_at(tick))
-	shield_yaw = move_toward(shield_yaw, clampf(aim_yaw, -Hitboxes.SHIELD_ARC, Hitboxes.SHIELD_ARC),
-		rate * delta)
-	shield_pitch = move_toward(shield_pitch,
-		clampf(aim_pitch, -Hitboxes.SHIELD_ARC, Hitboxes.SHIELD_ARC), rate * delta)
+	var step := tuning.shield_swing_rate(wounds_at(tick)) * delta
+	shield_yaw = clampf(shield_yaw - clampf(input.strafe, -1.0, 1.0) * step,
+		-Hitboxes.SHIELD_ARC, Hitboxes.SHIELD_ARC)
+	shield_pitch = clampf(shield_pitch + clampf(input.throttle, -1.0, 1.0) * step,
+		-Hitboxes.SHIELD_ARC, Hitboxes.SHIELD_ARC)
 
 
 ## Place the seat's node under the mount, so the visuals ride where the hitboxes

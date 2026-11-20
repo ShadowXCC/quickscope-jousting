@@ -22,6 +22,17 @@ const OVERLAY_SHADER := preload("res://shaders/scope_overlay.gdshader")
 
 var rig: CameraRig
 var rider: Rider
+## Whether this is a stacked couch half (M29): the glass grows, because it is a
+## fraction of the view's height and a stacked half is half as tall.
+var stacked := false
+## The glass's radius as a fraction of the view's height, alone and stacked.
+const GLASS := 0.42
+const GLASS_STACKED := 0.62
+
+## For asking whether the rifle can fire, which dims the crosshair (M29).
+var sim: MatchSim
+## The player's crosshair (M29): the Crosshair page's choices. Null draws the default.
+var settings: GameSettings
 
 var _rect: ColorRect
 var _material: ShaderMaterial
@@ -72,35 +83,56 @@ func _process(delta: float) -> void:
 	_material.set_shader_parameter(&"drops", clampf(fall, 0.0, 1.0))
 	_material.set_shader_parameter(&"flakes", 1.0 if atm != null and atm.snowing else 0.0)
 
-	if rider == null or not is_instance_valid(rider) or rig == null:
+	_material.set_shader_parameter(&"fade", rig.fade() if rig != null else 0.0)
+	_apply_crosshair()
+	if rider == null or not is_instance_valid(rider) or rig == null or not rig.is_eye():
 		_material.set_shader_parameter(&"blend", 0.0)
 		_material.set_shader_parameter(&"cone_radius", 0.0)
-		_material.set_shader_parameter(&"centre", Vector2(0.5, 0.5))
+		_material.set_shader_parameter(&"xhair_lines", 0.0)
+		_material.set_shader_parameter(&"xhair_dot", 0.0)
 		return
 
-	# [b]The reticle and the ring hang off the shot line, not off the screen.[/b]
-	# Riding, the camera is an orbit well behind and outboard of the sight, so
-	# the middle of the frame is some 26 degrees away from where the rifle is
-	# pointed - and the ring was drawn there, which made it an aiming mark for a
-	# direction nobody was shooting in. Scoping in then looked like the aim had
-	# jumped, when all that had happened was the view arriving where the aim
-	# always was. See CameraRig.aim_uv.
-	#
-	# Centre-screen is the fallback for a frame where the shot line cannot be
-	# projected at all, which is the orbit swinging round in front of the rider.
-	_material.set_shader_parameter(&"centre",
-		rig.aim_uv() if rig.aim_ahead() else Vector2(0.5, 0.5))
-
+	# [b]The crosshair is the middle of the screen (M29).[/b] The view is the
+	# rider's eye at every blend, so the shot line is the centre whether the
+	# rifle is at the hip or shouldered. Until M29 the riding view was an orbit
+	# and the hip mark hung where the line crossed the screen, some 26 degrees
+	# off the middle.
+	_material.set_shader_parameter(&"centre", Vector2(0.5, 0.5))
 	_material.set_shader_parameter(&"blend", rig.scope_blend())
-	# [b]No ring for a rider that is not holding the rifle.[/b] The ring is how
-	# wrong the next shot might be, and a second has no next shot - what it is
-	# looking through is a spyglass. Drawn anyway it would be showing its
-	# primary's cone, because the rifle belongs to the mount: a number about
-	# somebody else's shot, on your own glass. Found when M6 first rendered a
-	# second's view; see RiderView._apply_layers for the other half of it.
-	var armed := rider.holds_rifle_at(NetworkTime.tick)
-	_material.set_shader_parameter(&"cone_radius",
-		_error_radius(rider, rig.camera().fov) if armed else 0.0)
+	# [b]No ring and no gap for a rider that is not holding the rifle.[/b] The
+	# ring is how wrong the next shot might be, and a second has no next shot -
+	# what it is looking through is a spyglass, and what it aims with is a dot.
+	# Drawn anyway it would be showing its primary's cone, because the rifle
+	# belongs to the mount. Found when M6 first rendered a second's view; see
+	# RiderView._apply_layers for the other half of it.
+	var tick := NetworkTime.tick if rig.clock_tick < 0 else rig.clock_tick
+	var armed := rider.holds_rifle_at(tick)
+	_material.set_shader_parameter(&"scope_radius", GLASS_STACKED if stacked else GLASS)
+	var radius := _error_radius(rider, rig.vertical_fov()) if armed else 0.0
+	_material.set_shader_parameter(&"cone_radius", radius)
+	var dynamic := settings == null or settings.crosshair_dynamic
+	_material.set_shader_parameter(&"xhair_open", radius if armed and dynamic else 0.0)
+	_material.set_shader_parameter(&"xhair_lines", 1.0 if armed else 0.0)
+	_material.set_shader_parameter(&"xhair_dot",
+		1.0 if not armed or (settings != null and settings.crosshair_dot) else 0.0)
+	# Dimmed while the rifle cannot fire: the bolt cycling, the chamber empty, or
+	# the round not armed. The HUD's UNSCOPE / BOLT / EMPTY still says which.
+	var live := armed and (sim == null or rig.clock_tick >= 0 or sim.can_fire(rider, tick))
+	_material.set_shader_parameter(&"xhair_dim", 0.0 if live or not armed else 1.0)
+
+
+## The player's crosshair, onto the shader (M29). Sizes are thousandths of the
+## view's height.
+func _apply_crosshair() -> void:
+	var s := settings if settings != null else _DEFAULTS
+	_material.set_shader_parameter(&"xhair_colour", s.crosshair_rgb())
+	_material.set_shader_parameter(&"xhair_length", float(s.crosshair_length) * 0.001)
+	_material.set_shader_parameter(&"xhair_thickness", float(s.crosshair_thickness) * 0.001)
+	_material.set_shader_parameter(&"xhair_gap", float(s.crosshair_gap) * 0.001)
+	_material.set_shader_parameter(&"xhair_outline", 1.0 if s.crosshair_outline else 0.0)
+
+
+static var _DEFAULTS := GameSettings.new()
 
 
 ## How far off the next shot may be, as a ring radius.

@@ -42,6 +42,12 @@ const IMPACT_WORLD := Color(0.75, 0.72, 0.66)
 ## would tell somebody they had hit something when they had not fired.
 var scopes := {}
 
+## The view each local chair is seen from, by target id (M29): its own
+## tracer starts from their drawn muzzle. Anyone else's starts from their world
+## rifle's. The round leaves the eye either way; a tracer is drawing.
+var muzzles := {}
+var _sim: MatchSim = null
+
 ## The lanes this machine is riding for, so its own shots can be told from the
 ## other team's. Empty until a chair is assigned, one lane for an ordinary peer,
 ## and two for a couch duel - which is why it is a list.
@@ -69,6 +75,7 @@ func _ready() -> void:
 
 
 func attach(sim: MatchSim) -> void:
+	_sim = sim
 	sim.shot_fired.connect(_on_shot_fired)
 	sim.shot_resolved.connect(_on_shot_resolved)
 
@@ -121,7 +128,7 @@ func _glow(colour: Color) -> StandardMaterial3D:
 ## the impact point the host resolved. A replay that drew its own line would be
 ## showing a shot nobody fired.
 func replay(shot: Dictionary) -> void:
-	_tracer(shot)
+	_tracer(shot, false)
 	_impact(shot)
 
 
@@ -151,9 +158,13 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 		scope.flash_hit()
 
 
-func _tracer(shot: Dictionary) -> void:
+func _tracer(shot: Dictionary, drawn: bool = true) -> void:
 	var origin: Vector3 = shot.get("origin", Vector3.ZERO)
 	var point: Vector3 = shot.get("point", origin)
+	if drawn:
+		var muzzle := _muzzle_of(int(shot.get("shooter", -1)))
+		if muzzle.is_finite():
+			origin = muzzle
 	var span := point - origin
 	var length := span.length()
 	if length <= 0.01:
@@ -170,6 +181,23 @@ func _tracer(shot: Dictionary) -> void:
 		origin + span * 0.5)
 	node.visible = true
 	_alive[node] = Vector2(tracer_time, tracer_time)
+
+
+## Where [param shooter]'s rifle is drawn ending, or INF to use the round's own
+## origin: this machine's hands for a chair here, the world rifle for any other.
+func _muzzle_of(shooter: int) -> Vector3:
+	var view := muzzles.get(shooter) as PlayerView
+	var hands := view.rig().viewmodel if view != null and is_instance_valid(view) \
+		and view.rig() != null else null
+	if hands != null:
+		var at := hands.muzzle()
+		if at.is_finite():
+			return at
+	if _sim == null or shooter < 0:
+		return Vector3.INF
+	var rider := _sim.rider_for_target(shooter)
+	var visual := rider.get_node_or_null("Visual") as RiderView if rider != null else null
+	return visual.muzzle() if visual != null else Vector3.INF
 
 
 func _impact(shot: Dictionary) -> void:

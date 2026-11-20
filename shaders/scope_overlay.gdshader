@@ -23,15 +23,15 @@ uniform float ring_width : hint_range(0.0, 0.2) = 0.012;
 // Width over height, so the glass stays round on any window and on a Deck.
 uniform float aspect = 1.6;
 
-// Where the shot line crosses the screen, in UV. Everything the player aims
-// with hangs off this; the glass itself does not.
-//
-// Riding, the camera is an orbit behind and outboard of the sight and looks
-// about 26 degrees away from the shot line, so the middle of the screen is not
-// the aim point and the reticle may not be drawn there. The glass is a tube in
-// front of the eye and stays on the middle of the screen, which is where this
-// lands anyway once the view has arrived on the shot line. See CameraRig.aim_uv.
+// The middle of the screen, which from M29 is where the round goes at every
+// blend: the view is the rider's eye, scoped or not. Until then the riding view
+// was an orbit 26 degrees off the shot line and this was moved to wherever the
+// line crossed the screen. Kept as a uniform so a check can draw the reticle
+// elsewhere and see it.
 uniform vec2 centre = vec2(0.5);
+// Draw in the rect's own UV rather than the screen's: the Crosshair page's
+// preview, a small panel in a menu (M29).
+uniform bool rect_uv = false;
 uniform vec4 reticle_colour : source_color = vec4(0.03, 0.04, 0.03, 1.0);
 uniform vec4 surround_colour : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 
@@ -50,6 +50,25 @@ uniform vec4 cone_colour : source_color = vec4(0.95, 0.93, 0.85, 0.5);
 // rim over a faint shade - so the overlay still never reads the screen.
 uniform float drops : hint_range(0.0, 1.0) = 0.0;
 uniform float flakes = 0.0;
+
+// The crosshair at the hip (M29): a CoD-style cross at the centre, its gap
+// opening with max(cone, sway) - the quantity the ring shows scoped - and
+// dimmed while the rifle cannot fire. Sizes in fractions of screen height, from
+// the player's Crosshair page. A second, with no rifle, gets a dot: lines = 0.
+uniform vec4 xhair_colour : source_color = vec4(0.25, 0.98, 0.30, 1.0);
+uniform float xhair_length = 0.012;
+uniform float xhair_thickness = 0.002;
+uniform float xhair_gap = 0.006;
+uniform float xhair_lines = 1.0;
+uniform float xhair_dot = 0.0;
+uniform float xhair_outline = 1.0;
+// The gap the cone and sway ask for, 0 for a static crosshair.
+uniform float xhair_open = 0.0;
+// 1 while the bolt cycles or the chamber is empty.
+uniform float xhair_dim = 0.0;
+
+// The view fading out (M29): a dead player's under Reduced flashing and shake.
+uniform float fade : hint_range(0.0, 1.0) = 0.0;
 
 // Hit marker: four ticks around the centre, faded out by whoever sets it.
 uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
@@ -88,12 +107,13 @@ void fragment() {
     // Centred coordinates, corrected so a circle is a circle. The glass is a
     // tube in front of the eye, so it is measured from the middle of the screen
     // whatever the rifle is pointing at.
-    vec2 p = SCREEN_UV - vec2(0.5);
+    vec2 suv = rect_uv ? UV : SCREEN_UV;
+    vec2 p = suv - vec2(0.5);
     p.x *= aspect;
     float r = length(p);
 
     // The same, about the aim point: where the round goes.
-    vec2 a = SCREEN_UV - centre;
+    vec2 a = suv - centre;
     a.x *= aspect;
     float ra = length(a);
 
@@ -131,21 +151,31 @@ void fragment() {
     // the rifle is pointed.
     float clip = mix(1.0, 1.0 - outside, blend);
 
-    // The cone ring, drawn as a band one line wide at its radius.
+    // The cone ring, drawn as a band one line wide at its radius: on the glass
+    // only from M29, fading in with it. At the hip the crosshair's gap shows it.
     float cone = 0.0;
     if (cone_radius > 0.0) {
-        cone = (1.0 - smoothstep(0.0015, 0.0015 + edge, abs(ra - cone_radius))) * clip;
+        cone = (1.0 - smoothstep(0.0015, 0.0015 + edge, abs(ra - cone_radius))) * clip * blend;
     }
 
-    // The hip mark: a short cross and the pip, on the shot line, for when there
-    // is no glass to carry a reticle. Short rather than the full arms above,
-    // because unscoped there is no darkened surround to stop them and no rim to
-    // bound them - full-width crosshairs over the lists read as scenery. Faded
-    // out as the glass reticle fades in, so only ever one of the two is drawn.
-    float hip_arm = 0.055;
-    float hip_h = step(abs(a.y), thickness) * step(gap, abs(a.x)) * step(abs(a.x), hip_arm);
-    float hip_v = step(abs(a.x), thickness) * step(gap, abs(a.y)) * step(abs(a.y), hip_arm);
-    float hip = clamp(hip_h + hip_v + pip, 0.0, 1.0) * clip * (1.0 - blend);
+    // The crosshair (M29): four lines round the centre with a gap that opens
+    // with the cone and the sway, and a dot if asked for. Faded out as the glass
+    // reticle fades in, so only ever one of the two is drawn; the outline goes
+    // under it, so it reads on the sky and on the sand.
+    float xgap = max(xhair_gap, xhair_open);
+    float xt = xhair_thickness * 0.5;
+    float o = xhair_outline > 0.5 ? 0.0012 : 0.0;
+    vec2 d2 = abs(a);
+    float lines_in = (step(d2.y, xt) * step(xgap, d2.x) * step(d2.x, xgap + xhair_length)
+        + step(d2.x, xt) * step(xgap, d2.y) * step(d2.y, xgap + xhair_length)) * xhair_lines;
+    float lines_out = (step(d2.y, xt + o) * step(xgap - o, d2.x) * step(d2.x, xgap + xhair_length + o)
+        + step(d2.x, xt + o) * step(xgap - o, d2.y) * step(d2.y, xgap + xhair_length + o)) * xhair_lines;
+    float dot_r = max(xt, 0.0012);
+    float dot_in = step(max(d2.x, d2.y), dot_r) * xhair_dot;
+    float dot_out = step(max(d2.x, d2.y), dot_r + o) * xhair_dot;
+    float show = (1.0 - blend) * mix(1.0, 0.35, xhair_dim);
+    float x_in = clamp(lines_in + dot_in, 0.0, 1.0) * show;
+    float x_out = clamp(lines_out + dot_out, 0.0, 1.0) * show * step(0.0001, o);
 
     // Hit marker: four diagonal ticks, sitting just outside the centre pip so
     // they confirm a hit without covering the next shot.
@@ -160,13 +190,15 @@ void fragment() {
     vec3 rgb = mix(reticle_colour.rgb, surround_colour.rgb, dark);
     float alpha = max(dark, marks * reticle_colour.a) * blend;
 
-    // The hip mark shares the cone ring's colour because it is the same aid:
-    // one light mark reads against the lists and against the sky, where the
-    // near-black reticle colour only works on glass that has already darkened
-    // the frame behind it.
-    float aid = max(cone, hip);
-    rgb = mix(rgb, cone_colour.rgb, aid * cone_colour.a);
-    alpha = max(alpha, aid * cone_colour.a);
+    // The ring in its own light colour: on glass that has already darkened the
+    // frame, the near-black reticle colour would lose it.
+    rgb = mix(rgb, cone_colour.rgb, cone * cone_colour.a);
+    alpha = max(alpha, cone * cone_colour.a);
+    // The crosshair over everything but the hit marker: the outline, then the cross.
+    rgb = mix(rgb, vec3(0.0), x_out * 0.85 * (1.0 - x_in));
+    alpha = max(alpha, x_out * 0.85);
+    rgb = mix(rgb, xhair_colour.rgb, x_in);
+    alpha = max(alpha, x_in * xhair_colour.a);
     rgb = mix(rgb, hit_colour.rgb, hit * hit_flash);
     alpha = max(alpha, hit * hit_flash);
 
@@ -180,6 +212,10 @@ void fragment() {
         rgb = mix(rgb, bead_rgb, bead_alpha / max(alpha + bead_alpha, 0.0001));
         alpha = max(alpha, bead_alpha);
     }
+
+    // A fall faded out: everything goes to black over it.
+    rgb = mix(rgb, vec3(0.0), fade);
+    alpha = max(alpha, fade);
 
     COLOR = vec4(rgb, alpha);
 }

@@ -89,9 +89,9 @@ func _ready() -> void:
 				greybox.visible = false
 		_plate_art = KitArt.plate(_shield_mount)
 		_plate.visible = false
-		var face := _plate_art.get_node_or_null("Face") as MeshInstance3D
-		if face != null:
-			face.material_override = MountView.flat(colour.lightened(0.15))
+		var face := MountView.flat(colour.lightened(0.15))
+		for piece: MeshInstance3D in KitArt.plate_faces(_plate_art):
+			piece.material_override = face
 	# As with the horse: plain gunmetal now, the published camo when it arrives,
 	# and nothing loaded on the match-startup path. See MountView._ready.
 	_dressed = true
@@ -197,13 +197,20 @@ func _process(_delta: float) -> void:
 	if not occupied:
 		return
 
-	var heading: float = _rider.mount.heading
+	# [b]Carried at the hip and shouldered as the scope comes up (M29)[/b], from
+	# the function the arm volumes come from, so the hands drawn on its grips are
+	# the arms a round resolves against. In the seat's own frame, which carries
+	# the lean the volumes carry.
+	var blend := _rider.rifle.scope_blend(_rider.scope_time) if _rider.rifle != null else 0.0
+	var eye := _rider.rifle_tuning.sight_offset if _rider.rifle_tuning != null else Vector3.ZERO
 	if has_rifle:
-		_rifle_mount.global_position = _rider.mount.global_transform \
-			* _rider.sight_offset_at(tick)
-		_rifle_mount.global_basis = Basis.from_euler(
-			Vector3(_rider.aim_pitch, heading + _rider.aim_yaw, 0.0))
+		_rifle_mount.transform = Hitboxes.carry(_rider.aim_yaw, _rider.aim_pitch, blend, eye)
 	if has_plate:
+		# The window clears as the light goes (M29).
+		var glass := _plate_art.get_meta(&"glass") as StandardMaterial3D \
+			if _plate_art != null and _plate_art.has_meta(&"glass") else null
+		if glass != null:
+			glass.albedo_color.a = KitArt.window_alpha(Weather.current)
 		# Through the same function the rewind resolves the plate with, so what
 		# a shot stops on is what the other rider can see.
 		var plate := Hitboxes.shield_plate(_rider.pose_at(tick),
@@ -213,10 +220,13 @@ func _process(_delta: float) -> void:
 			- (plate[0] as Basis) * Vector3(0.0, 0.0, -Hitboxes.SHIELD_REACH)
 	if _art != null:
 		_dress_gear(tick, alive, drawn)
-		# The head follows the aim and nothing else turns: see [RiderArt] for
-		# why the shoulders stay square. A dead one stops looking.
+		# The head follows the aim, the torso turns half of it, and the arms
+		# follow the rifle (M29). A dead one stops looking, and its arms stay
+		# where they were.
 		if alive:
 			_art.look(_rider.aim_yaw, _rider.aim_pitch)
+			_art.pose(Hitboxes.arms_for(_rider.aim_yaw, _rider.aim_pitch, blend, eye, has_rifle),
+				Hitboxes.twist_for(_rider.aim_yaw) if has_rifle else 0.0)
 		# A second that has reseated sits up in the main saddle (v0.18.2).
 		_art.posture(_rider.seat == Hitboxes.SEAT_SECOND
 			and _rider.mount.reseated_at(tick))
@@ -235,11 +245,12 @@ func _dress_gear(tick: int, alive: bool, drawn: bool) -> void:
 	if _rider.mods != _worn:
 		_worn = _rider.mods
 		_art.wear(_worn)
-		# On the body's layer, as the rest of the figure is, so a scoped rider does not see the inside
-		# of their own Great helm.
+		# The Great helm on the chair's own layer with the helm, so a rider does not see the inside of
+		# its own; the Breastplate and the Buckler shared, with the torso (M29).
 		var layer := MountView.body_layer(_rider.target_id())
+		var own := _art.own_parts()
 		for mesh: MeshInstance3D in ArtLibrary.meshes_under(_art):
-			mesh.layers = layer
+			mesh.layers = layer if own.has(mesh) else SHARED_LAYER
 		# The Buckler's face is the plate's colour, not the body's: lighter, so it is findable at range
 		# and does not vanish into the chest it covers (found in a figure sheet).
 		if _art.buckler != null:
@@ -263,6 +274,27 @@ func _dress_gear(tick: int, alive: bool, drawn: bool) -> void:
 		var pose := _rider.pose_at(tick)
 		b.global_transform = Transform3D(pose.basis * Basis(Vector3.UP, PI * 0.5),
 			pose * Vector3(-0.34, 1.95, 0.05))
+
+
+## The loadout this chair's rifle is painted with, for the viewmodel (M29).
+func dress_choice() -> Loadout:
+	return _dress
+
+
+## The helm's pivot in the world, which a falling rider's eye rides (M29); the
+## identity when there is no figure to ride.
+func head_transform() -> Transform3D:
+	if _art == null or _art.head() == null or not _art.visible:
+		return Transform3D.IDENTITY
+	return _art.head().global_transform
+
+
+## Where the world rifle is drawn ending, for the tracer of a shot someone else
+## fired (M29); INF when it is not drawn.
+func muzzle() -> Vector3:
+	if _rifle_mount == null or not _rifle_mount.visible:
+		return Vector3.INF
+	return _rifle_mount.global_transform * Vector3(0.0, -KitArt.SIGHT_OVER_BORE, KitArt.MUZZLE_Z)
 
 
 ## The tick being drawn, with the fraction of the next one: the replay's when
@@ -368,46 +400,28 @@ func _track_speed(tick: int) -> void:
 	_speed_from = at
 
 
-## Put this rider's torso on the layer its own camera can leave out.
+## Put this rider's parts on the layers a camera can leave out.
 ##
-## [b]Why the torso is hideable at all.[/b] The scope-in sweeps the camera from
-## the third-person orbit to the sight over
-## [member RifleTuning.scope_in_ms], and it arrives standing in the rider's own
-## chest: the sight sits a few centimetres outside a 0.32 m capsule, so from
-## anywhere near fully scoped the torso fills the view. This went unnoticed until
-## M4's killcam froze a frame in the middle of that sweep - a quickscope fires
-## inside the snap window, 180-280 ms, which is exactly there.
+## [b]Which parts, from M29.[/b] An eye stands inside its own helm, and its
+## viewmodel replaces its own arms and rifle, so those three go on the chair's
+## own layer ([method MountView.body_layer]) and that rider's own eye clears it at
+## every blend. The torso, the legs, the Breastplate and the Buckler are shared:
+## looking down from the saddle you see your chest and your legs in the
+## stirrups. Until M29 the whole figure was on the chair's layer and the camera
+## dropped it past a scope blend of 0.25, because riding it was an orbit outside
+## the body.
 ##
-## [b]Hidden from one camera, not from the world, and M6 is what forced the
-## difference.[/b] This used to set [code]visible = false[/code], which is the
-## same thing while there is one camera. With a splitscreen pair it is not: the
-## other player may be the second riding in front of this torso, and blanking it
-## for them would be hiding a team-mate. See [method MountView.body_layer].
-##
-## [b]The rider in front is never hidden, and that is the M5 decision.[/b] A
-## primary shoots over its second from a raised sight rather than through it, so
-## the screen is visible to the person it is protecting. Hiding it would mean
-## shooting past something you cannot see.
-## [b]The plate goes with the torso, and the first rendered second's-eye view is
-## what found that.[/b] A second holds a 1.2 x 1.0 m plate at arm's length in the
-## direction it is aiming, so a camera at its own sight is looking straight into
-## it: raising the glass filled the whole window with the back of its own shield.
-## Nothing had ever drawn that view - M5's second rode in a headless harness, and
-## the screenshot tool only ever rendered a primary - so the role shipped
-## unplayable from the one seat it is played from.
-##
-## [b]Hidden only while the glass is up, which is exactly when it costs
-## nothing.[/b] M5 froze the plate where it stands for as long as the glass is
-## raised (docs/DESIGN.md: "a glass up is a shield not swinging"), so the player
-## is not steering it at the moment it stops being drawn. Lowered, the second is
-## in third person and watches its own plate swing, which is the mechanic.
+## [b]Left out of one camera, not hidden from the world, and M6 is what forced
+## the difference.[/b] A splitscreen pair has two cameras looking at the same
+## meshes: the other player may be the second riding in front of this body, and
+## blanking it for them would be hiding a team-mate.
 ##
 ## [b]The plate is the horse's layer, not the chair's (v0.18.3).[/b] A plate
-## screening the primary's head stands right in front of the primary's sight, and
-## on the second's layer it filled the primary's glass with maroon. So it moves
-## to [method MountView.plate_layer], which both riders' scoped cameras leave
-## out. The second's body stays on its own layer and stays drawn: the screen is
-## still the M5 rule above.
+## screening the primary's head stands right in front of the primary's eye, so
+## it goes on [method MountView.plate_layer], which both riders' eyes leave out
+## under any glass: a plate in front of a 14 degree view is a wall whatever is cut
+## in it. At the hip it is drawn, and its slit and window make it see-through
+## (M29).
 func _apply_layers() -> void:
 	if _rider == null or _body == null:
 		return
@@ -418,21 +432,17 @@ func _apply_layers() -> void:
 	var plate_layer := MountView.plate_layer(_rider.lane)
 	if _plate != null:
 		_plate.layers = plate_layer
-	# The models take the same layer the primitives they replaced were on, or a
-	# scoped rider would be looking at the inside of its own helmet and a second
-	# at the back of its own plate.
-	#
-	# [b]The rifle joins them, which the greybox never needed.[/b] A box barrel
-	# 5 cm across read as a thin line down the middle of the scope; a modelled
-	# rifle has a fore-end, a scope mount and a breech, and at 14 degrees of
-	# field of view 40 cm from the camera they fill the bottom third of the
-	# glass. The camera is at the sight (docs/DESIGN.md: the scoped view is the
-	# shot line exactly), so the rifle is behind the eye rather than in front of
-	# it - and [member CameraRig.hide_own_parts_blend] already draws these parts
-	# in third person and drops them as the scope comes up, which is the rule
-	# this wants.
-	for drawn: Node3D in [_art, _plate_art, _rifle_art]:
-		if drawn == null:
-			continue
-		for mesh: MeshInstance3D in ArtLibrary.meshes_under(drawn):
-			mesh.layers = plate_layer if drawn == _plate_art else layer
+	if _plate_art != null:
+		for mesh: MeshInstance3D in ArtLibrary.meshes_under(_plate_art):
+			mesh.layers = plate_layer
+	if _rifle_art != null:
+		for mesh: MeshInstance3D in ArtLibrary.meshes_under(_rifle_art):
+			mesh.layers = layer
+	if _art != null:
+		var own := _art.own_parts()
+		for mesh: MeshInstance3D in ArtLibrary.meshes_under(_art):
+			mesh.layers = layer if own.has(mesh) else SHARED_LAYER
+
+
+## The layer everything shared is on: what every camera draws.
+const SHARED_LAYER := 1

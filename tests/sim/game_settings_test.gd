@@ -251,7 +251,8 @@ func test_a_version_1_file_migrates_to_the_current_version() -> void:
 	_write('{"version": 1, "settings": {"mouse_sensitivity": 7.5, "stick_sensitivity": 240.0, "master_volume": 0.4, "fov_hip": 103.0}}')
 	var store := _store()
 	assert_int(store.loaded_version).is_equal(1)
-	assert_float(store.settings.mouse_sensitivity).is_equal(7.5)
+	# Onto Counter-Strike's scale on the way up (version 4, M29): the same turn per inch.
+	assert_float(store.settings.mouse_sensitivity).is_equal_approx(7.5 / 22.0, 1e-6)
 	assert_float(store.settings.fov_hip).is_equal(103.0)
 	assert_float(store.settings.music_volume).is_equal(GameSettings.MUSIC_DEFAULT)
 	assert_bool(store.settings.intro_sting).is_true()
@@ -331,12 +332,12 @@ func test_the_new_fields_refuse_nonsense_too() -> void:
 ## asked to lose their aim.
 func test_reset_resets_only_its_tab() -> void:
 	var s := GameSettings.new()
-	s.mouse_sensitivity = 30.0
+	s.mouse_sensitivity = 3.0
 	s.music_volume = 0.1
 	s.colour_blind = true
 	s.reset("Audio")
 	assert_float(s.music_volume).is_equal(GameSettings.MUSIC_DEFAULT)
-	assert_float(s.mouse_sensitivity).is_equal(30.0)
+	assert_float(s.mouse_sensitivity).is_equal(3.0)
 	assert_bool(s.colour_blind).is_true()
 	s.reset()
 	assert_float(s.mouse_sensitivity).is_equal(GameSettings.MOUSE_DEFAULT)
@@ -425,3 +426,52 @@ func test_fresh_menus_ride_five_a_pass() -> void:
 		assert_int(rules.rounds_per_pass).is_equal(MatchRules.STANDARD_ROUNDS)
 	assert_int(prefs.tourney_config().rounds).is_equal(MatchRules.STANDARD_ROUNDS)
 	assert_int(int(prefs.to_dict().get("standard_rounds", 0))).is_equal(MatchRules.STANDARD_ROUNDS)
+
+
+# --- Version 4 (M29) ---
+
+## [b]A version 3 file keeps its player's turn per inch[/b]: mouse aim goes onto Counter-Strike's
+## scale by dividing by 22, before the new range can clamp it - 12, the old default, becomes the
+## new default - and the new rows take theirs.
+func test_a_version_3_file_moves_mouse_aim_onto_cs_scale() -> void:
+	_write('{"version": 3, "settings": {"mouse_sensitivity": 12.0, "fov_hip": 90.0}, "bindings": {}}')
+	var store := _store()
+	assert_int(store.loaded_version).is_equal(3)
+	assert_float(store.settings.mouse_sensitivity).is_equal_approx(12.0 / 22.0, 1e-6)
+	assert_float(store.settings.mouse_sensitivity).is_equal_approx(GameSettings.MOUSE_DEFAULT, 0.01)
+	assert_int(store.settings.mouse_dpi).is_equal(GameSettings.DPI_DEFAULT)
+	assert_int(store.settings.couch_split).is_equal(GameSettings.CouchSplit.TOP_AND_BOTTOM)
+	assert_str(store.settings.crosshair_preset()).is_equal("herald")
+	# The largest old value lands inside the new range rather than at its stop.
+	_write('{"version": 3, "settings": {"mouse_sensitivity": 40.0}}')
+	assert_float(_store().settings.mouse_sensitivity).is_equal_approx(40.0 / 22.0, 1e-6)
+	# And a version 4 file is read as it stands.
+	_write('{"version": 4, "settings": {"mouse_sensitivity": 1.25}}')
+	assert_float(_store().settings.mouse_sensitivity).is_equal(1.25)
+
+
+func test_the_crosshair_survives_a_save_and_resets_on_its_own() -> void:
+	var store := _store()
+	store.settings.crosshair_colour = 2
+	store.settings.apply_crosshair_preset("pinprick")
+	store.settings.mouse_sensitivity = 2.0
+	store.touch()
+	assert_int(store.flush()).is_equal(OK)
+	var again := _store()
+	assert_int(again.settings.crosshair_colour).is_equal(2)
+	assert_str(again.settings.crosshair_preset()).is_equal("pinprick")
+	assert_bool(again.settings.crosshair_dot).is_true()
+	again.settings.reset("Crosshair")
+	assert_str(again.settings.crosshair_preset()).is_equal("herald")
+	assert_int(again.settings.crosshair_colour).is_equal(0)
+	assert_float(again.settings.mouse_sensitivity).is_equal(2.0)
+
+
+func test_cm_per_360_is_cs_arithmetic() -> void:
+	var s := GameSettings.new()
+	s.mouse_sensitivity = 1.25
+	s.mouse_dpi = 800
+	# 360 / (0.022 x 1.25) = 13090.9 counts, / 800 = 16.36 in, = 41.6 cm.
+	assert_float(s.cm_per_360()).is_equal_approx(41.56, 0.05)
+	s.mouse_sensitivity = 0.55
+	assert_float(s.cm_per_360()).is_equal_approx(94.45, 0.05)

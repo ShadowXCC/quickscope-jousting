@@ -96,8 +96,8 @@ func test_the_saddle_is_empty_when_the_survivor_reseats() -> void:
 func test_the_survivor_sits_up_in_the_saddle() -> void:
 	await get_tree().process_frame
 	_ride(1000, DEATH - 1)
-	var upright := _second.get_node("Visual/KnightArt/Fold/BodyUpright") as MeshInstance3D
-	var hunched := _second.get_node("Visual/KnightArt/Fold/Body") as MeshInstance3D
+	var upright := _second.get_node("Visual/KnightArt/Fold/Twist/BodyUpright") as MeshInstance3D
+	var hunched := _second.get_node("Visual/KnightArt/Fold/Twist/Body") as MeshInstance3D
 	assert_bool(upright.visible).is_false()
 	assert_bool(hunched.visible).is_true()
 	_primary.death_tick = DEATH
@@ -142,7 +142,7 @@ func test_a_new_round_puts_the_body_back() -> void:
 	_ride(DEATH + 121, DEATH + 122)
 	assert_bool(_art(_primary).top_level).is_false()
 	assert_vector(_art(_primary).position).is_equal(Vector3.ZERO)
-	assert_bool((_second.get_node("Visual/KnightArt/Fold/Body") as MeshInstance3D).visible).is_true()
+	assert_bool((_second.get_node("Visual/KnightArt/Fold/Twist/Body") as MeshInstance3D).visible).is_true()
 
 
 func test_a_body_first_seen_already_fallen_is_not_drawn() -> void:

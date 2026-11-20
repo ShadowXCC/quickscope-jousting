@@ -60,11 +60,13 @@ class_name RiderTuning
 
 @export_group("Aim")
 ## How far the aim may travel off the rails, in degrees. Generous on yaw so the
-## TURN phase (M3) can be punished from the saddle; pitch is bounded by what a
-## rider can physically bring the rifle to.
+## TURN phase (M3) can be punished from the saddle. Pitch was -30 to +25 until
+## M29, what a rifle at the chest could be brought to; in first person the aim
+## is where the rider looks, so it goes to 85 each way, short of the poles where
+## a yaw stops meaning anything.
 @export var aim_yaw_limit_deg := 170.0
-@export var aim_pitch_min_deg := -30.0
-@export var aim_pitch_max_deg := 25.0
+@export var aim_pitch_min_deg := -85.0
+@export var aim_pitch_max_deg := 85.0
 
 
 func lean_max() -> float:

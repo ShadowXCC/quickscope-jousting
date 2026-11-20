@@ -146,7 +146,8 @@
 		"delete_profile": ["STRIKE OUT", "Delete this profile and its record"],
 		"ride_as": ["RIDE AS THIS", "Seat 1 rides as this profile"],
 		"bindings": ["BINDINGS", "Remap the riding and match controls"],
-		"reset_bindings": ["RESET ALL", "Every control back to how it shipped"]
+		"reset_bindings": ["RESET ALL", "Every control back to how it shipped"],
+		"crosshair": ["CROSSHAIR", "Shape and colour of the hip crosshair"]
 	},
 
 	"titles": {
@@ -201,6 +202,7 @@
 		"leave_room": "Leave the Pavilion?",
 		"close_room": "Close the Pavilion?",
 		"bindings": "The Reins",
+		"crosshair": "The Cross",
 		"delete_profile": "Strike From the Rolls?",
 		"reset_bindings": "Reset Every Control?",
 		"grand": "Grand Tourney",
@@ -244,6 +246,7 @@
 		"results": "Reading the results",
 		"chat": "Chatting in the lobby",
 		"bindings": "Rebinding the reins",
+		"crosshair": "Drawing a crosshair",
 		"reveal": "Meeting a knight",
 		"choose": "Choosing a knight",
 		"which_chair": "Seating a knight"
@@ -366,7 +369,7 @@
 		"none_on_lan": "No rooms heard on the LAN yet.",
 		"lan_room": "%s's room · %d/%d riders · %s",
 		"spectating": "SPECTATING — the pavilion opens when this match ends",
-		"ride_along": "LB / RB — ride along",
+		"ride_along": "LB / RB — ride along · Y — chase",
 		"profile_cap": "Eight knights is plenty.",
 		"last_profile": "Somebody has to ride.",
 		"not_earned": "Not earned yet: %s.",
@@ -1212,6 +1215,14 @@
 		"killcam_skip": "Skip the killcam",
 		"ride_reset": "Ride again",
 		"pause_menu": "Pause",
-		"seat_cycle": "Next chair"
+		"seat_cycle": "Next chair",
+		"view_toggle": "Chase camera"
+	},
+
+	"crosshair_presets": {
+		"herald": ["Herald", "Dynamic cross"],
+		"pinprick": ["Pinprick", "Dot only"],
+		"lancer": ["Lancer", "Static cross and dot"],
+		"banner": ["Banner", "Large, thick cross"]
 	}
 }

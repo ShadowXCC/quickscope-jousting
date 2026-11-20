@@ -25,10 +25,17 @@ class_name LocalPlayer
 ## trigger would fire both rifles. The device is a filter over the same bindings;
 ## see [InputDevice] for why that beats a second set of actions.
 
-## Degrees of aim per 1000 units of mouse motion.
-@export var mouse_sensitivity := 12.0
+## Mouse aim on Counter-Strike's scale (M29): one count turns the view
+## [constant DEGREES_PER_COUNT] times this, and nothing else - so a CS player
+## types in their own number. Until M29 it was degrees per 1000 counts, default
+## 12; version 4 of [code]settings.json[/code] divides by 22 onto this scale, so
+## a player's turn per inch is what it was.
+@export var mouse_sensitivity := 0.55
 ## Degrees per second of aim from a fully deflected stick.
 @export var stick_sensitivity := 180.0
+## Counter-Strike's [code]m_yaw[/code]: degrees a count at a sensitivity of 1.
+const DEGREES_PER_COUNT := 0.022
+
 ## Extra multiplier on aim speed while scoped, on top of the zoom-proportional
 ## scaling below. 1.0 keeps the view travelling the same distance across the
 ## screen for the same input whether scoped or not, which is what most players
@@ -66,6 +73,11 @@ var _aim_yaw := 0.0
 var _aim_pitch := 0.0
 ## Tick a trigger pull is still waiting on the bolt from, or -1.
 var _fire_wanted_tick := -1
+## The aim drawn on the frame the trigger was pulled (M29): what the crosshair was on. A shot fired
+## on the next tick goes along it; one held for the bolt goes along the aim when the bolt clears.
+var _fire_aim := Vector2.ZERO
+## [member Rider.placements] when the aim was last put back to forward.
+var _placed := -1
 
 
 func setup(p_rider: Rider, p_sim: MatchSim, p_device: InputDevice = null) -> void:
@@ -78,6 +90,7 @@ func setup(p_rider: Rider, p_sim: MatchSim, p_device: InputDevice = null) -> voi
 		add_child(device)
 	_aim_yaw = rider.aim_yaw
 	_aim_pitch = rider.aim_pitch
+	_placed = rider.placements
 	assist = AimAssist.with_tuning(rider.rails, rider.rifle_tuning)
 
 
@@ -118,6 +131,7 @@ func _process(_delta: float) -> void:
 		return
 	if device.just_pressed(&"fire"):
 		_fire_wanted_tick = NetworkTime.tick
+		_fire_aim = view_aim()
 
 
 func _sample() -> void:
@@ -165,7 +179,14 @@ func _shoot() -> void:
 		return
 	if not rider.input.is_multiplayer_authority():
 		return
-	if sim.fire(rider):
+	# [b]Along the aim drawn, not the aim simulated (M29).[/b] The view leads the tick
+	# ([method view_aim]) and the sim's aim is two ticks of input delay behind it, so firing along
+	# [member Rider.aim_yaw] put the round somewhere the crosshair had been. A pull that fires on
+	# the next tick goes where the crosshair was on its frame; one that waited out the bolt goes
+	# where the aim is now, because the player has kept aiming while holding it.
+	var aim := _fire_aim if NetworkTime.tick - _fire_wanted_tick <= 1 \
+		else Vector2(_aim_yaw, _aim_pitch)
+	if sim.fire(rider, aim):
 		_fire_wanted_tick = -1
 		return
 	# A chamber that is spent with the scope still up is not a bolt about to
@@ -178,7 +199,63 @@ func _shoot() -> void:
 
 func _advance_aim() -> void:
 	var tick_delta := NetworkTime.ticktime
+	# [b]Forward again when the rider is put on the line (M29).[/b] This keeps its own copy of the
+	# aim to add input to, and [method Rider.place] zeroing the rider's did not reach it - so a
+	# new round began looking wherever the last one ended, which in first person is the view.
+	if rider.placements != _placed:
+		_placed = rider.placements
+		_aim_yaw = 0.0
+		_aim_pitch = 0.0
 
+	var wanted := _wanted(device.take_mouse_motion(), tick_delta)
+
+	# Magnetism, on this machine only and before the aim becomes input. See
+	# AimAssist for why that is the only place it can go.
+	#
+	# [b]A pad's only, from M29, at the hip and scoped.[/b] Magnetism exists to
+	# make a rifle hittable on a thumbstick (docs/DESIGN.md, "Rifle &
+	# quickscoping"); it applied to the mouse too from M2, which is the half of
+	# "magnetism makes mouse or controller strictly better" this removes.
+	#
+	# [b]And a second gets none of it.[/b] A second is pointing a glass, and
+	# sticking its aim to the enemy's chest would fight it.
+	var aim := Vector2(_aim_yaw, _aim_pitch)
+	if assist != null and sim != null and not device.is_keyboard() \
+			and rider.holds_rifle_at(NetworkTime.tick):
+		aim = assist.adjust(rider, sim.mounts, aim, wanted, tick_delta)
+	else:
+		aim += wanted
+
+	# Clamped here as well as in the sim: the sim's clamp is what authority
+	# enforces, this one stops the local value drifting past it and then
+	# feeling dead until it winds back.
+	var clamped := rider.clamped_aim_at(aim.x, aim.y, NetworkTime.tick)
+	_aim_yaw = clamped.x
+	_aim_pitch = clamped.y
+
+
+## The aim this player is drawing right now, relative to the heading (M29): the
+## aim last sampled into a tick, plus the mouse motion the device has gathered
+## since, plus the stick over the part of a tick that has passed, clamped as the
+## sim clamps. [CameraRig] turns the view by it every frame, and a trigger pull
+## fires along it, which is how CS and CoD do both.
+##
+## Magnetism is left out: it is a tick-time adjustment, and the next sample
+## carries it.
+func view_aim() -> Vector2:
+	if rider == null:
+		return Vector2.ZERO
+	var since := NetworkTime.tick_factor * NetworkTime.ticktime
+	var aim := Vector2(_aim_yaw, _aim_pitch)
+	if rider.placements != _placed:
+		aim = Vector2.ZERO
+	aim += _wanted(device.peek_mouse_motion(), since)
+	return rider.clamped_aim(aim.x, aim.y)
+
+
+## The aim [param motion] counts of mouse and [param seconds] of the stick ask
+## for, in radians, scaled for the zoom.
+func _wanted(motion: Vector2, seconds: float) -> Vector2:
 	# Scale with the zoom, so the view travels the same distance across the
 	# screen for the same input and a flick learned at the hip still works
 	# scoped.
@@ -188,46 +265,16 @@ func _advance_aim() -> void:
 		scale = rider.rifle_tuning.aim_scale_for(blend, hip_fov) \
 			* lerpf(1.0, scoped_aim_multiplier, blend)
 
-	# Mouse: a fixed amount of aim per unit of motion, frame rate independent.
+	# Mouse: a fixed amount of aim per count, frame rate independent.
 	# Accumulated by the device between ticks, and nothing at all for a pad
 	# player - the mouse exists once and belongs to whoever claimed it.
-	var motion := device.take_mouse_motion()
-	var wanted := Vector2(
-		-deg_to_rad(motion.x * mouse_sensitivity * 0.001),
-		-deg_to_rad(motion.y * mouse_sensitivity * 0.001),
-	)
+	var per_count := deg_to_rad(mouse_sensitivity * DEGREES_PER_COUNT)
+	var wanted := -motion * per_count
 
-	# Stick: a rate, so it has to be scaled by the tick it feeds.
+	# Stick: a rate, so it has to be scaled by the time it feeds.
 	var stick := device.vector(&"aim_left", &"aim_right", &"aim_up", &"aim_down")
 	if stick != Vector2.ZERO:
-		var rate := deg_to_rad(stick_sensitivity) * tick_delta
-		wanted -= stick * rate
+		wanted -= stick * deg_to_rad(stick_sensitivity) * seconds
 	if invert_y:
 		wanted.y = -wanted.y
-
-	wanted *= scale
-
-	# Magnetism, on this machine only and before the aim becomes input. See
-	# AimAssist for why that is the only place it can go.
-	#
-	# [b]A second gets none of it.[/b] Magnetism exists to make a rifle hittable
-	# on a thumbstick; a second is pointing a plate and a glass, and sticking its
-	# aim to the enemy's chest would fight it every time it tried to cover its
-	# own primary's head.
-	var aim := Vector2(_aim_yaw, _aim_pitch)
-	if assist != null and sim != null and rider.holds_rifle_at(NetworkTime.tick):
-		aim = assist.adjust(rider, sim.mounts, aim, wanted, tick_delta)
-	else:
-		aim += wanted
-
-	# Clamped here as well as in the sim: the sim's clamp is what authority
-	# enforces, this one stops the local value drifting past it and then
-	# feeling dead until it winds back.
-	#
-	# By the instrument, not by the rifle (M7): a second holding the plate may
-	# bring it to the plate's own arc, and clamping to a rifle's pitch here would
-	# leave the simulation willing to swing a plate the player cannot ask for.
-	# See Rider.clamped_aim_at.
-	var clamped := rider.clamped_aim_at(aim.x, aim.y, NetworkTime.tick)
-	_aim_yaw = clamped.x
-	_aim_pitch = clamped.y
+	return wanted * scale

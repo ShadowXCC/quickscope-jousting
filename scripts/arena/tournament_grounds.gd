@@ -393,12 +393,15 @@ func _on_local_rider_assigned(_rider: Rider, slot: int) -> void:
 	# pair can be on two lanes at once, and either of them can change chairs.
 	_shots.local_lanes.clear()
 	_shots.scopes.clear()
+	_shots.muzzles.clear()
 	for i in _sim.local_riders.size():
 		var seated := _sim.local_riders[i]
 		if not _shots.local_lanes.has(seated.lane):
 			_shots.local_lanes.append(seated.lane)
 		if i < _split.count():
 			_shots.scopes[seated.target_id()] = _split.views()[i].scope()
+			# Its own tracer from its own hands (M29).
+			_shots.muzzles[seated.target_id()] = _split.views()[i]
 	# The audio tells its own tracers apart the same way, and for the same
 	# reason: your own rifle is heard at the muzzle and everybody else's is
 	# heard across the lists a second later.

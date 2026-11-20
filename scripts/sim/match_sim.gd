@@ -2170,7 +2170,15 @@ func start_held() -> bool:
 ##
 ## Returns false if the shot cannot be taken, so the caller can play the right
 ## sound without having to ask twice.
-func fire(rider: Rider) -> bool:
+##
+## [b][param aim] is the aim the player was drawing (M29)[/b]: [LocalPlayer]
+## latches it with the trigger, because the view leads the tick and the rider's
+## simulated aim is two ticks of input delay behind it. The host already takes a
+## shooter's aim and only clamps it ([method _resolve_authoritatively]), so this
+## changes nothing it checks: the fire tick's scope time, origin and speed are
+## the rider's as before. Left out, it is the rider's own aim, which is what a
+## bot and every harness fire along.
+func fire(rider: Rider, aim: Vector2 = Vector2.INF) -> bool:
 	if rider == null or lag == null or rider.mount == null or rider.mount.rails == null:
 		return false
 	var tick := NetworkTime.tick
@@ -2191,8 +2199,11 @@ func fire(rider: Rider) -> bool:
 	# which is the agreement the whole rig exists to keep. Latent until now only
 	# because a primary's seat offset is zero and a second does not carry the
 	# rifle; a reseated survivor would have made it a live origin mismatch.
+	if not aim.is_finite():
+		aim = Vector2(rider.aim_yaw, rider.aim_pitch)
+	aim = rider.clamped_aim(aim.x, aim.y)
 	var line := mount.rifle.line_for(mount.heading, mount.pose(), tick,
-		rider.aim_yaw, rider.aim_pitch, rider.scope_time, mount.speed, tuning,
+		aim.x, aim.y, rider.scope_time, mount.speed, tuning,
 		rider.wounds_at(tick), rider.graze_tick, rider.sight_offset_at(tick), rider.mods,
 		rider.separation_at(tick))
 	var origin: Vector3 = line[0]
@@ -2218,14 +2229,14 @@ func fire(rider: Rider) -> bool:
 		# The authoritative path charges the bolt itself, and would refuse the
 		# shot as "still cycling" if this peer had already charged it here.
 		_resolve_authoritatively(rider.target_id(), tick, view_tick,
-			rider.aim_yaw, rider.aim_pitch, rider.scope_time, mount.speed, origin)
+			aim.x, aim.y, rider.scope_time, mount.speed, origin)
 	else:
 		# Charged locally so the next trigger pull is gated without waiting a
 		# round trip. The host charges the same tick, so the two agree without
 		# the cooldown ever being sent.
 		mount.rifle.note_shot(tick)
 		_rpc_fire.rpc_id(_server_peer_id(), rider.target_id(), tick, view_tick,
-			rider.aim_yaw, rider.aim_pitch, rider.scope_time, mount.speed, origin)
+			aim.x, aim.y, rider.scope_time, mount.speed, origin)
 	return true
 
 

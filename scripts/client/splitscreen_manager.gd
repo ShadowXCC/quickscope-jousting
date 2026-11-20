@@ -3,18 +3,23 @@ class_name SplitscreenManager
 ## The screen, divided: one [PlayerView] per local player, and the devices that
 ## drive them.
 ##
-## [b]Side by side, which is a decision about the scope and is arithmetic.[/b]
-## [member Camera3D.fov] is vertical and [constant Viewport.KEEP_HEIGHT] is the
-## default, so a viewport's [i]height[/i] is what maps degrees to pixels. Two
-## halves of 640x800 leave the vertical field of view at 75 degrees over the full
-## 800 px, and a rider at 500 m is exactly as tall on screen as in single player.
-## Stacking them instead gives 1280x400 and halves that: the silhouette the whole
-## art direction exists to keep readable loses half its pixels, in the one mode
-## where somebody is sitting next to you making the shot harder. The cost is
-## horizontal view - about 62 degrees instead of 96 - which is the right thing to
-## spend, because the tilt barrier is judged by its distance rather than read at
-## range. See docs/DESIGN.md.
+## [b]Top and bottom by default from M29, side by side as a setting[/b]
+## ([member GameSettings.couch_split]), and either way it is arithmetic about the
+## scope. [member Camera3D.fov] is vertical under [constant Camera3D.KEEP_HEIGHT],
+## so a viewport's height is what maps degrees to pixels: two halves of 640x800
+## side by side keep the full screen's vertical 75 degrees over 800 px, and a
+## rider at 500 m is exactly as tall as in single player. M6 refused to stack the
+## halves for that reason - at the same vertical field of view a 1280x400 half
+## halves the silhouette's pixels.
 ##
+## [b]Stacked halves keep the full screen's horizontal field of view instead[/b]
+## ([constant Camera3D.KEEP_WIDTH], set through [method PlayerView.set_stacked]):
+## about 102 degrees across a 1280 px half at the default hip, which is the full
+## screen's degrees per pixel - so a rider's height in pixels is the full
+## screen's too, at the hip and through the glass. What stacking costs is
+## height: about 42 degrees tall at the hip. M29 made it the default because
+## first person wants the width.
+
 ## [b]It owns the views and the roster, and nothing else.[/b] Which chair a
 ## player sits in is the simulation's business ([SeatTable]); which half of the
 ## screen they see it through is this one's.
@@ -51,7 +56,7 @@ var _devices: Array[InputDevice] = []
 var _settings: GameSettings
 ## Full-rect Control the halves are laid out in.
 var _root: Control
-var _row: HBoxContainer
+var _row: BoxContainer
 ## Whether the HUDs have been fitted to the width they ended up at.
 var _fitted := false
 ## Which device drives each window (M20): a tourney's couch entrants ride in its order, and a
@@ -75,7 +80,7 @@ func setup(p_sim: MatchSim, specs: Array, render_scale: float = 1.0,
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
 
-	_row = HBoxContainer.new()
+	_row = BoxContainer.new()
 	_row.name = "Halves"
 	_row.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -105,12 +110,8 @@ func setup(p_sim: MatchSim, specs: Array, render_scale: float = 1.0,
 		seam.name = "Seam"
 		seam.color = DIVIDER_COLOUR
 		seam.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		seam.anchor_left = 0.5
-		seam.anchor_right = 0.5
-		seam.anchor_bottom = 1.0
-		seam.offset_left = -DIVIDER * 0.5
-		seam.offset_right = DIVIDER * 0.5
 		_root.add_child(seam)
+	_lay_out()
 
 	for slot in _views.size():
 		_order.append(slot)
@@ -132,6 +133,12 @@ func _process(_delta: float) -> void:
 		_fitted = true
 		for view: PlayerView in _views:
 			view.fit_hud()
+	# A stacked half keeps the whole screen's horizontal field of view (M29),
+	# which depends on the window's shape, so it is handed down every frame.
+	if _root != null and _root.size.y > 0.0:
+		var whole := _root.size.x / _root.size.y
+		for view: PlayerView in _views:
+			view.set_stacked(whole if stacked() else 0.0)
 
 	_read_keys()
 
@@ -153,6 +160,9 @@ func _read_keys() -> void:
 			ready_declared.emit(slot)
 		if device.just_pressed(&"killcam_skip"):
 			skip_requested.emit()
+		# The chase camera, for a player watching somebody else (M29).
+		if device.just_pressed(&"view_toggle"):
+			_views[slot].toggle_chase()
 		# The roster, by number on a keyboard and by cycling on a pad. A pad has
 		# no number row, and a player who cannot change chairs cannot take the
 		# one the milestone is about.
@@ -230,6 +240,7 @@ func set_lineup(order: Array[int]) -> void:
 		view.fit_hud.call_deferred()
 	if _seam != null:
 		_seam.visible = order.size() > 1
+	_lay_out()
 	print("[split] lineup %s" % str(order))
 
 
@@ -258,8 +269,41 @@ func input_suspended() -> bool:
 ## Put the settings a player dialled in onto every window (v0.13.1). See
 ## [method PlayerView.apply_settings].
 func apply_settings(settings: GameSettings) -> void:
+	if settings != null:
+		_settings = settings
 	for view: PlayerView in _views:
 		view.apply_settings(settings)
+	_lay_out()
+
+
+## Whether the halves are stacked: two players riding, and the couch split
+## setting says top and bottom (M29).
+func stacked() -> bool:
+	var riding := 0
+	for view: PlayerView in _views:
+		if view.visible:
+			riding += 1
+	return riding > 1 and _settings != null \
+		and _settings.couch_split == GameSettings.CouchSplit.TOP_AND_BOTTOM
+
+
+## Stack the halves or put them side by side, and run the seam between them.
+func _lay_out() -> void:
+	if _row == null:
+		return
+	var vertical := stacked()
+	_row.vertical = vertical
+	if _seam != null:
+		_seam.anchor_left = 0.0 if vertical else 0.5
+		_seam.anchor_right = 1.0 if vertical else 0.5
+		_seam.anchor_top = 0.5 if vertical else 0.0
+		_seam.anchor_bottom = 0.5 if vertical else 1.0
+		_seam.offset_left = 0.0 if vertical else -DIVIDER * 0.5
+		_seam.offset_right = 0.0 if vertical else DIVIDER * 0.5
+		_seam.offset_top = -DIVIDER * 0.5 if vertical else 0.0
+		_seam.offset_bottom = DIVIDER * 0.5 if vertical else 0.0
+	for view: PlayerView in _views:
+		view.fit_hud.call_deferred()
 
 
 ## Whether any local player is aiming with the mouse. What decides whether the

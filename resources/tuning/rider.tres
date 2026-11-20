@@ -18,5 +18,5 @@ wound_speed_penalty = 0.25
 horse_speed_penalty = 0.2
 horse_penalty_floor = 0.6
 aim_yaw_limit_deg = 170.0
-aim_pitch_min_deg = -30.0
-aim_pitch_max_deg = 25.0
+aim_pitch_min_deg = -85.0
+aim_pitch_max_deg = 85.0

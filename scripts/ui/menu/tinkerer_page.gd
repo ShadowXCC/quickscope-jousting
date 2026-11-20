@@ -14,6 +14,8 @@ signal changed()
 var store: LocalSettingsStore
 
 var _flush_timer: Timer
+## The cm/360 readout under the mouse rows (M29).
+var _turn: Label
 
 
 func _init() -> void:
@@ -45,8 +47,21 @@ func _build_tab(name: String) -> void:
 	var s := _settings()
 	match name:
 		"Controls":
-			_slider("Mouse aim", "mouse_sensitivity", GameSettings.MOUSE_MIN, GameSettings.MOUSE_MAX, 0.5, "%.1f",
-				"Degrees of aim per 1000 units of mouse travel")
+			# Counter-Strike's scale (M29), with the turn it makes beside it.
+			_slider("Mouse aim", "mouse_sensitivity", GameSettings.MOUSE_MIN, GameSettings.MOUSE_MAX, 0.01,
+				"%.2f", "Counter-Strike's scale: type in your CS number")
+			var common := [400, 800, 1000, 1200, 1600, 2400, 3200, 6400]
+			if not common.has(s.mouse_dpi):
+				common.append(s.mouse_dpi)
+				common.sort()
+			var dpis := []
+			for dpi: int in common:
+				dpis.append([dpi, str(dpi)])
+			_spin("Mouse DPI", "mouse_dpi", dpis, "Your mouse's DPI, for the turn shown below. Changes nothing else")
+			_turn = add_text(_turn_text())
+			_turn.name = "Turn"
+			_slider("Scoped sensitivity", "scoped_sensitivity", GameSettings.SCOPED_MIN,
+				GameSettings.SCOPED_MAX, 0.05, "%.2f×", "Aim speed through the glass, on top of the zoom's")
 			_slider("Stick aim", "stick_sensitivity", GameSettings.STICK_MIN, GameSettings.STICK_MAX, 5.0, "%.0f°/s",
 				"Degrees a second from a stick held all the way over")
 			_check("Invert Y", "invert_y", "Pitch the other way, mouse and stick")
@@ -57,6 +72,11 @@ func _build_tab(name: String) -> void:
 			var bind := UiKit.button(labels[0], _open_bindings, labels[1])
 			bind.name = "Bindings"
 			add_row(bind)
+			# The crosshair (M29): a page of its own too.
+			var cross_labels := Lines.label("crosshair")
+			var cross := UiKit.button(cross_labels[0], _open_crosshair, cross_labels[1])
+			cross.name = "Crosshair"
+			add_row(cross)
 		"Audio":
 			for row: Array in [["Master", "master_volume", "The whole mix"],
 					["Music", "music_volume", "The menus' loop"],
@@ -92,6 +112,12 @@ func _build_tab(name: String) -> void:
 				[GameSettings.WeatherEffects.REDUCED, "Reduced"], [GameSettings.WeatherEffects.OFF, "Off"]],
 				"Rain, snow, drops on the scope and sway. Low picks Reduced")
 			_check("Torch shadows", "torch_shadows", "The nearest torches throw shadows. Off on Low")
+			# First person (M29).
+			_check("Viewmodel bob", "viewmodel_bob", "Your hands and rifle bob with the gait")
+			_slider("Viewmodel field of view", "viewmodel_fov", GameSettings.VIEWMODEL_FOV_MIN,
+				GameSettings.VIEWMODEL_FOV_MAX, 1.0, "%.0f°", "How large your hands and rifle look")
+			_spin("Couch split", "couch_split", [[GameSettings.CouchSplit.TOP_AND_BOTTOM, "Top and bottom"],
+				[GameSettings.CouchSplit.SIDE_BY_SIDE, "Side by side"]], "How two players share the screen")
 		"Gameplay & accessibility":
 			_spin("Menu text", "text_size", [[0, "Small"], [1, "Medium"], [2, "Large"]],
 				"The menus' text, a whole step either way")
@@ -141,7 +167,29 @@ func _change(field: String, value: Variant) -> void:
 		store.touch()
 	if _flush_timer != null and _flush_timer.is_inside_tree():
 		_flush_timer.start()
+	if _turn != null and is_instance_valid(_turn) and field in ["mouse_sensitivity", "mouse_dpi"]:
+		_turn.text = _turn_text()
 	changed.emit()
+
+
+## The mouse's turn, as CS players compare it (M29).
+func _turn_text() -> String:
+	var s := _settings()
+	return "%.0f cm a full turn at %d DPI" % [s.cm_per_360(), s.mouse_dpi]
+
+
+func _open_crosshair() -> void:
+	var page := CrosshairPage.new()
+	page.store = store
+	page.key = &"crosshair"
+	page.title = Lines.title("crosshair")
+	page.discord = Lines.discord("crosshair")
+	page.crumbs = crumbs + PackedStringArray(["Controls", "Crosshair"])
+	page.changed.connect(func() -> void:
+		if _flush_timer != null and _flush_timer.is_inside_tree():
+			_flush_timer.start()
+		changed.emit())
+	open_over(page)
 
 
 func _reset(name: String) -> void:

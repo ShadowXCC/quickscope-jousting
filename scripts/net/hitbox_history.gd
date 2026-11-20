@@ -88,7 +88,7 @@ class Sample extends RefCounted:
 		var sample := seat(index)
 		return sample.seat_offset if sample != null else Vector3.ZERO
 
-	## Where that rider's sight was, which the raised stance moves.
+	## Where that rider's eye was, which a reseat moves.
 	func sight_offset(index: int) -> Vector3:
 		var sample := seat(index)
 		return sample.sight_offset if sample != null else Vector3.ZERO
@@ -119,13 +119,14 @@ class SeatSample extends RefCounted:
 	## with the sway and the bolt it was really fired with. See [Damage].
 	var wounds := 0
 	var graze_tick := -1
-	## Where the body was and where its sight was, both of which move: a
-	## survivor reseats after a handoff, and a primary with a second in front of
-	## it shoots from the stirrups. Stored rather than re-derived, for the reason
+	## Where the body was and where its eye was, both of which move when a
+	## survivor reseats after a handoff. Stored rather than re-derived, for the reason
 	## the side is: they are answers about a past tick, and deriving them later
 	## would ask a question about now.
 	var seat_offset := Vector3.ZERO
 	var sight_offset := Vector3.ZERO
+	## Whether this rider had the rifle (M29): its arms follow it, and anyone else's are at rest.
+	var has_rifle := false
 	## The plate, and where it was pointing. Only ever true for a second.
 	var has_shield := false
 	var shield_yaw := 0.0
@@ -139,6 +140,7 @@ class SeatSample extends RefCounted:
 			alive = false
 			has_shield = false
 			has_buckler = false
+			has_rifle = false
 			return
 		occupied = rider.is_occupied()
 		alive = rider.is_alive_at(at_tick)
@@ -149,6 +151,7 @@ class SeatSample extends RefCounted:
 		graze_tick = rider.graze_tick
 		seat_offset = rider.seat_offset_at(at_tick)
 		sight_offset = rider.sight_offset_at(at_tick)
+		has_rifle = rider.holds_rifle_at(at_tick)
 		has_shield = rider.holds_shield_at(at_tick)
 		has_buckler = rider.buckler_up_at(at_tick)
 		shield_yaw = rider.shield_yaw

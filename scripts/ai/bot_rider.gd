@@ -42,6 +42,10 @@ class_name BotRider
 ## arena, which wastes the snap window it is about to time.
 const AIM_READY_DEG := 1.5
 
+## How much of the plate's remaining swing a bot second asks for in one tick (M29). Below 0.6, the
+## gain at which a proportional steer starts to ring against two ticks of input delay.
+const PLATE_GAIN := 0.4
+
 ## How far past the plate's reach a second will still try to cover something, in
 ## metres. Beyond this the point is unreachable and the plate stays where it is
 ## rather than flailing at the edge of its arc.
@@ -324,8 +328,19 @@ func _drive_second(tick: int) -> void:
 	_choose_a_job(threat, tick)
 
 	var plate := _plate_aim(threat, tick)
+	# Looking where it covers, which is where the enemy is coming from.
 	input.aim_yaw = plate.x
 	input.aim_pitch = plate.y
+	# [b]And the plate steered there on the riding keys (M29)[/b], as a person
+	# steers it: strafe across, throttle up and down (Rider._advance_shield).
+	# Proportional to what is left, at a gain under the one that would ring
+	# against the two ticks of input delay, and saturating at the swing rate.
+	var step := rider.tuning.shield_swing_rate(rider.wounds_at(tick)) * NetworkTime.ticktime
+	var plate_strafe := 0.0
+	var plate_throttle := 0.0
+	if step > 0.0:
+		plate_strafe = clampf(-(plate.x - rider.shield_yaw) * PLATE_GAIN / step, -1.0, 1.0)
+		plate_throttle = clampf((plate.y - rider.shield_pitch) * PLATE_GAIN / step, -1.0, 1.0)
 
 	# [b]The glass is a question about the gap, not about the enemy's scope.[/b]
 	# It freezes the plate, so raising it is a choice to stop screening - and the
@@ -338,12 +353,12 @@ func _drive_second(tick: int) -> void:
 	# ever brings the glass down early.
 	input.scope = _gap_at(tick) > bot.screen_from_m() and not _under_the_gun(tick)
 
-	# The primary drives in a 2v2, so these are ignored while this bot is a
-	# second - and are written anyway, because the moment its primary dies it
-	# inherits the rifle and the reins together (M5's handoff) and this is the
-	# input that will be read.
-	input.throttle = 0.2
-	input.strafe = 0.0
+	# The primary drives in a 2v2, so the horse ignores these while this bot is
+	# a second; from M29 they steer its plate instead. The moment its primary
+	# dies it inherits the rifle and the reins together (M5's handoff), and
+	# _drive_duellist writes them for the horse from the next tick.
+	input.throttle = plate_throttle
+	input.strafe = plate_strafe
 	input.lean = 0.0
 
 

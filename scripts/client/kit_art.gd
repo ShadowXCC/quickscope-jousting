@@ -293,22 +293,87 @@ static func painted_parts(art: Node3D) -> Array[MeshInstance3D]:
 ## nothing - the one thing a one-shot plate must not have. So the rim and the
 ## boss are inside the depth, and the detail is in the silhouette's edge rather
 ## than in its profile.
+##
+## [b]A window and a slit across its top band (M29).[/b] In first person the
+## plate stands in front of an eye: held level it spans 1.45 to 2.45 m about
+## 0.9 m in front of the second, whose eye (2.35 m) is 0.10 m below its top edge;
+## raised fully it spans 1.93 to 2.93 m about 1.3 m in front of the primary,
+## whose eye (2.85 m) is 0.08 m below its top edge. So both look through the
+## same band, and that is where the cuts are: a lightly tinted window for the
+## primary ([constant WINDOW]), and the second's vision slit cut through the
+## middle of it ([constant SLIT]) - through it rather than beside it, fitted by
+## render at Start M29, so the second looks through the slit wherever the plate
+## stands along its arc and the primary through either. Decided at planning:
+## "a translucent panel in the plate that very slightly obscures vision so that
+## the primary can still see through it ... At night the translucent panel
+## should be more see through to compensate for the darkness." See
+## [method window_alpha].
+##
+## [b]Drawing only.[/b] The plate's volume is still [constant Hitboxes.SHIELD_HALF],
+## so a round through the slit or the window spends the plate.
+const WINDOW := Rect2(-0.48, 0.24, 0.96, 0.21)
+const SLIT := Rect2(-0.30, 0.36, 0.60, 0.07)
+## The window's tint, and how opaque it is by day and by night.
+const GLASS_TINT := Color(0.50, 0.58, 0.62)
+const GLASS_DAY := 0.32
+const GLASS_NIGHT := 0.10
+
+
 static func plate(parent: Node3D) -> Node3D:
 	var art := Node3D.new()
 	art.name = "PlateArt"
 	parent.add_child(art)
 	var half := Hitboxes.SHIELD_HALF
+	var depth := half.z
+	var inner := Vector2(half.x - 0.02, half.y - 0.02)
 	# The face, a touch inside the volume so the rim can stand proud of it
-	# without leaving the slab.
-	_box(art, "Face", Vector3(half.x * 2.0 - 0.04, half.y * 2.0 - 0.04, half.z * 1.0),
-		Vector3.ZERO, null)
+	# without leaving the slab: below the window, either side of it, and over it.
+	var faces: Array[MeshInstance3D] = []
+	faces.append(_slab(art, "Face", Rect2(-inner.x, -inner.y, inner.x * 2.0,
+		WINDOW.position.y + inner.y), depth, null))
+	faces.append(_slab(art, "FaceLeft", Rect2(-inner.x, WINDOW.position.y,
+		inner.x + WINDOW.position.x, WINDOW.size.y), depth, null))
+	faces.append(_slab(art, "FaceRight", Rect2(WINDOW.end.x, WINDOW.position.y,
+		inner.x - WINDOW.end.x, WINDOW.size.y), depth, null))
+	faces.append(_slab(art, "FaceTop", Rect2(-inner.x, WINDOW.end.y, inner.x * 2.0,
+		inner.y - WINDOW.end.y), depth, null))
+	art.set_meta(&"face", faces.map(func(m: MeshInstance3D) -> NodePath: return art.get_path_to(m)))
+
+	# The window, in four panes round the slit, which is left open.
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.albedo_color = Color(GLASS_TINT, GLASS_DAY)
+	glass.roughness = 0.1
+	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var panes: Array[Rect2] = [
+		Rect2(WINDOW.position.x, WINDOW.position.y, WINDOW.size.x, SLIT.position.y - WINDOW.position.y),
+		Rect2(WINDOW.position.x, SLIT.end.y, WINDOW.size.x, WINDOW.end.y - SLIT.end.y),
+		Rect2(WINDOW.position.x, SLIT.position.y, SLIT.position.x - WINDOW.position.x, SLIT.size.y),
+		Rect2(SLIT.end.x, SLIT.position.y, WINDOW.end.x - SLIT.end.x, SLIT.size.y),
+	]
+	for pane: Rect2 in panes:
+		var node := _slab(art, "Glass", pane, 0.012, null)
+		node.material_override = glass
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	art.set_meta(&"glass", glass)
+
 	# The rim, four bands at the full extent.
 	for pair in [[Vector3(half.x * 2.0, 0.045, half.z * 2.0), Vector3(0.0, half.y - 0.022, 0.0)],
 			[Vector3(half.x * 2.0, 0.045, half.z * 2.0), Vector3(0.0, -half.y + 0.022, 0.0)],
 			[Vector3(0.045, half.y * 2.0, half.z * 2.0), Vector3(half.x - 0.022, 0.0, 0.0)],
 			[Vector3(0.045, half.y * 2.0, half.z * 2.0), Vector3(-half.x + 0.022, 0.0, 0.0)]]:
 		_box(art, "Rim", pair[0] as Vector3, pair[1] as Vector3, FURNITURE)
-	# The boss: a flattened sphere, kept inside the depth.
+	# The window's steel frame, and a lip round the slit, inside the depth.
+	var bar := 0.022
+	for rect: Rect2 in [WINDOW, SLIT]:
+		var lip := bar if rect == WINDOW else 0.012
+		for edge: Rect2 in [
+				Rect2(rect.position.x - lip, rect.position.y - lip, rect.size.x + lip * 2.0, lip),
+				Rect2(rect.position.x - lip, rect.end.y, rect.size.x + lip * 2.0, lip),
+				Rect2(rect.position.x - lip, rect.position.y, lip, rect.size.y),
+				Rect2(rect.end.x, rect.position.y, lip, rect.size.y)]:
+			_slab(art, "Frame", edge, half.z * 2.0 - 0.004, FigureSpec.STEEL)
+	# The boss: a flattened sphere, kept inside the depth, under the window.
 	var boss := MeshInstance3D.new()
 	boss.name = "Boss"
 	var dome := SphereMesh.new()
@@ -317,10 +382,39 @@ static func plate(parent: Node3D) -> Node3D:
 	dome.radial_segments = 12
 	dome.rings = 6
 	boss.mesh = dome
+	boss.position = Vector3(0.0, -0.12, 0.0)
 	boss.scale = Vector3(1.0, 1.0, half.z * 2.0 / 0.24)
 	boss.material_override = MountView.flat(FURNITURE)
 	art.add_child(boss)
 	return art
+
+
+## The face pieces of a plate [method plate] built, for painting.
+static func plate_faces(art: Node3D) -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	if art == null:
+		return out
+	for path: NodePath in art.get_meta(&"face", [] as Array):
+		var node := art.get_node_or_null(path) as MeshInstance3D
+		if node != null:
+			out.append(node)
+	return out
+
+
+## How opaque the window is in [param atmosphere]'s light: clearer at dusk and
+## dawn, clearest at night, so the primary can still see through it in the dark.
+static func window_alpha(atmosphere: Atmosphere) -> float:
+	if atmosphere == null:
+		return GLASS_DAY
+	var day := clampf(atmosphere.energy / 1.1, 0.0, 1.0)
+	return lerpf(GLASS_NIGHT, GLASS_DAY, day)
+
+
+## A box over [param rect] in the plate's face plane, [param depth] thick.
+static func _slab(parent: Node3D, part: String, rect: Rect2, depth: float,
+		colour: Variant) -> MeshInstance3D:
+	return _box(parent, part, Vector3(rect.size.x, rect.size.y, depth),
+		Vector3(rect.get_center().x, rect.get_center().y, 0.0), colour)
 
 
 static func _box(parent: Node3D, part: String, size: Vector3, where: Vector3,

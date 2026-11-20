@@ -26,12 +26,17 @@ class_name Killcam
 ## too short to hold it, rejoins the next round exactly where everyone else is.
 ## That is also why the recording is local: see [ReplayBuffer].
 
-## Seconds of the ride before the shot. The lead-in is what makes a killcam
-## readable - it shows the killer settling, which is the part worth watching -
-## and 2 s leaves the rest of the hold for the shot and its aftermath.
+## Seconds of the ride before the shot, at most. The lead-in is what makes a
+## killcam readable - it shows the killer settling, which is the part worth
+## watching. From M29 it is cut to fit the hold ([method _lead_in_for]): the
+## bullet cam's flight and the slow motion after it take wall time of their own,
+## and a player who died here watches their own fall first.
 @export var lead_in := 2.0
-## Seconds after the shot, for the round to land.
-@export var trail := 0.8
+## The shortest lead-in worth showing.
+@export var lead_in_min := 0.6
+## Seconds of the replay after the shot, for the round to land: the victim's
+## slump, topple and landing, which take 0.4 s at a 0.5 s reseat ([RiderFall]).
+@export var trail := 0.6
 
 ## Fired when a replay begins, with the ghost whose eye it is seen from.
 signal started(killer: Rider)
@@ -75,12 +80,25 @@ var _at := 0.0
 var _playing := false
 ## Whether the tracer for this replay has been drawn yet.
 var _fired := false
+## The ride behind the round from the fire tick (M29).
+var _bullet: BulletCam
+## A kill waiting for its victim's fall to be seen first (M29), and the seconds
+## left on that wait, or -1.
+var _pending := {}
+var _waiting := -1.0
+## When the killing shot was heard of, for fitting the replay into the hold.
+var _heard_msec := 0
 
 
 func _ready() -> void:
-	# After the ghosts' own transform work, so the camera reads poses that are
-	# already placed for this frame. Same reason CameraRig does it.
-	process_priority = 120
+	# [b]Before the rigs and the views (M29)[/b], which run at 100: the ghosts
+	# are placed for this frame here, and the replay's eye reads them. At 120
+	# this ran after the rig, which showed the killer a frame late - hidden by
+	# the orbit's damping until the view became an eye.
+	process_priority = 90
+	_bullet = BulletCam.new()
+	_bullet.name = "BulletCam"
+	add_child(_bullet)
 
 
 func setup(p_sim: MatchSim, p_recorder: ReplayRecorder, p_shots: ShotView) -> void:
@@ -118,7 +136,26 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 	# riders from every window here. The kill that ends the round plays for everyone, as before.
 	if not ends_round(shot) and not only_the_dead_here(shot):
 		return
+	_heard_msec = Time.get_ticks_msec()
+	# [b]A player who died here sees their own fall first (M29)[/b]: the view
+	# rides the falling helm ([CameraRig]) for that long, then the replay opens.
+	if _victim_here(shot):
+		stop()
+		_pending = shot
+		_waiting = CameraRig.FALL_S
+		return
 	_play(shot)
+
+
+## Whether [param shot] killed a chair somebody at this machine is riding.
+func _victim_here(shot: Dictionary) -> bool:
+	if sim == null:
+		return false
+	var victim := Hitboxes.target_id(int(shot.get("target", -1)), int(shot.get("seat", -1)))
+	for seated: Rider in sim.local_riders:
+		if seated != null and seated.target_id() == victim:
+			return true
+	return false
 
 
 ## Whether [param shot] leaves its victim's side with nobody riding: the round's last kill. In 1v1,
@@ -160,8 +197,20 @@ static func only_the_dead(local: Array, victim_target: int) -> bool:
 
 
 func _on_round_started(_number: int) -> void:
+	_waiting = -1.0
 	if _playing:
 		stop()
+
+
+## How long a lead-in fits in what is left of the hold after the kill, with the
+## flight, the slow motion and the trail still to come (M29).
+func _lead_in_for() -> float:
+	var hold := sim.round_tuning.round_end_ms / 1000.0 if sim != null and sim.round_tuning != null \
+		else 3.0
+	var spent := float(Time.get_ticks_msec() - _heard_msec) / 1000.0
+	var after := BulletCam.FAST_S + BulletCam.SLOW_S + BulletCam.RECOVER_S \
+		+ maxf(0.0, trail - BulletCam.RECOVER_S * (1.0 + BulletCam.HIT_RATE) * 0.5)
+	return clampf(hold - spent - after - 0.15, lead_in_min, lead_in)
 
 
 func _play(shot: Dictionary) -> void:
@@ -183,7 +232,7 @@ func _play(shot: Dictionary) -> void:
 	# Shortened to what was actually recorded rather than opened on a frozen
 	# frame: a peer that joined moments ago has a buffer with only a second in
 	# it, and a short killcam is better than a still one.
-	var want_from := _shot_tick - roundi(lead_in * NetworkTime.tickrate)
+	var want_from := _shot_tick - roundi(_lead_in_for() * NetworkTime.tickrate)
 	_from_tick = maxi(want_from, recorder.earliest_tick())
 	_to_tick = _shot_tick + roundi(trail * NetworkTime.tickrate)
 	if _from_tick >= _shot_tick:
@@ -208,14 +257,18 @@ func _play(shot: Dictionary) -> void:
 	for view: PlayerView in views:
 		var rig := view.enter_replay(ghost_killer)
 		rig.clock_tick = _from_tick
+		rig.clock_fraction = 0.0
 		_rigs.append(rig)
 	started.emit(ghost_killer)
 
 
 func stop() -> void:
+	_waiting = -1.0
 	if not _playing:
 		return
 	_playing = false
+	if _bullet != null and _bullet.is_flying():
+		_bullet.land(views)
 	_hide_live_riders(false)
 	for lane: Variant in _ghosts:
 		(_ghosts[lane] as Mount).visible = false
@@ -230,14 +283,32 @@ func stop() -> void:
 ## Cut the replay short. The player asked for the next round rather than the
 ## rerun, which docs/DESIGN.md's cadence allows for at every round.
 func skip() -> void:
+	_waiting = -1.0
 	if _playing:
 		stop()
 
 
 func _process(delta: float) -> void:
+	if _waiting >= 0.0:
+		_waiting -= delta
+		if _waiting < 0.0:
+			var shot := _pending
+			_pending = {}
+			_play(shot)
+		return
 	if not _playing:
 		return
-	_at += delta * NetworkTime.tickrate
+	# The killer's eyes up to the trigger, then the bullet cam (M29): the
+	# replay's clock is held through the flight and runs slowly through the hit,
+	# on the replay's own clock - never Engine.time_scale, which would reach the
+	# netcode.
+	var rate := 1.0
+	if _bullet.is_flying():
+		_bullet.advance(delta)
+		rate = _bullet.replay_rate()
+	_at += delta * NetworkTime.tickrate * rate
+	if not _fired and _at >= float(_shot_tick):
+		_at = float(_shot_tick)
 	var tick := floori(_at)
 	if tick > _to_tick or not recorder.has_any():
 		stop()
@@ -245,13 +316,16 @@ func _process(delta: float) -> void:
 	_advance_ghosts()
 	for rig: CameraRig in _rigs:
 		rig.clock_tick = tick
+		rig.clock_fraction = _at - float(tick)
 	# The shot, once the replay reaches the tick it was fired on. Drawn from the
 	# host's answer: the origin and the impact point are the authoritative ones,
-	# so the tracer in the replay is the tracer that killed somebody.
+	# so the tracer in the replay is the tracer that killed somebody, and the
+	# bullet cam flies the same line.
 	if not _fired and tick >= _shot_tick:
 		_fired = true
 		if shots != null:
 			shots.replay(_shot)
+		_bullet.fly(_shot, views)
 
 
 ## Put both ghosts where the recording says they were.
@@ -271,6 +345,18 @@ func _advance_ghosts() -> void:
 		if sample == null:
 			continue
 		sample.apply_to(ghost, tick)
+		# [b]Drawn between ticks (M29)[/b]: the replay runs at the frame rate and
+		# the recording at 60 Hz, and from the killer's eye a stepping horse is a
+		# stepping view. The rig interpolates the heading and the aim the same way.
+		var next := recorder.sample(int(lane), tick + 1)
+		var fraction := _at - float(tick)
+		if next != null and fraction > 0.0 and ghost.rails != null:
+			var a := ghost.global_transform
+			var b := Transform3D(Basis.from_euler(Vector3(0.0, next.heading, next.lean)),
+				ghost.rails.position_at(next.side, next.distance, next.lateral))
+			if a.origin.distance_to(b.origin) < 2.0:
+				ghost.global_transform = Transform3D(
+					a.basis.slerp(b.basis, fraction), a.origin.lerp(b.origin, fraction))
 		# The views read the replay's clock too: who holds the rifle, the
 		# reseat and the fall are all functions of the tick (v0.18.2).
 		for seat: int in Hitboxes.SEATS:

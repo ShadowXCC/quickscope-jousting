@@ -397,24 +397,6 @@ func reseated_at(tick: int) -> bool:
 	return tick >= primary.death_tick + round_tuning.reseat_ticks()
 
 
-## Whether the rifle carrier is standing in the stirrups, shooting over the
-## rider in front of it (M5).
-##
-## [b]A function of the formation, not of who is alive.[/b] The sight clears the
-## second's head whenever a second is claimed for the round, and it does not drop
-## when that second dies. Keying it to aliveness instead would move a shot's
-## origin by most of a metre at a tick a client learns about late - and the host
-## bounds a shooter's account of its own origin, so that would arrive as a
-## refused claim rather than as a wrong answer. The seat mapping is broadcast
-## reliably and changes only between rounds, so both peers always agree.
-##
-## It drops once the survivor has reseated, because then there is nobody in
-## front: that is the already-tuned 1v1 silhouette, and the whole point of
-## putting the survivor back in the saddle.
-func sight_is_raised_at(tick: int) -> bool:
-	return has_second() and not reseated_at(tick)
-
-
 # --- Placement ---
 
 ## Put the mount on the line for a pass. Host and clients both call this with the
@@ -731,12 +713,25 @@ func _advance_run(delta: float, line: float, elapsed: int, tick: int) -> void:
 ## [method _cross_over]. The lateral is walked to zero on the way in, and the
 ## crossing forces it to exactly zero, so the position stays continuous by
 ## construction rather than by a rate being fast enough.
+##
+## [b]Eased in and out from M29.[/b] Until then the heading turned at a constant
+## pi per [method RoundTuning.spin_ticks], starting and stopping dead, and in
+## first person that is the whole view lurching into a 150-degree-a-second spin.
+## Now the angle follows half a cosine over the same time ([method wheel_turned]),
+## and the time into the wheel is recovered from the angle already turned
+## ([method wheel_time]) - so the step is still a pure function of state, which a
+## resimulation replays, and the wheel still takes exactly
+## [method RoundTuning.spin_ticks]. By symmetry the crossing still falls at the
+## half-turn.
 func _advance_wheel(delta: float, pass_index: int) -> void:
 	var target := rails.heading_yaw(side_for_pass(pass_index + 1))
-	var rate := PI / maxf(0.0001, float(round_tuning.spin_ticks()) / NetworkTime.tickrate)
+	var spin := maxf(0.0001, float(round_tuning.spin_ticks()) / NetworkTime.tickrate)
 	var before: float = absf(angle_difference(heading, target))
 	var toward: float = signf(angle_difference(heading, target))
-	heading = wrapf(heading + toward * rate * delta, -PI, PI)
+	var done := clampf(PI - before, 0.0, PI)
+	var at := wheel_time(done) * spin + delta
+	var step := maxf(0.0, wheel_turned(at / spin) - done)
+	heading = wrapf(heading + toward * step, -PI, PI)
 	var after: float = absf(angle_difference(heading, target))
 
 	if side != side_for_pass(pass_index + 1):
@@ -745,8 +740,20 @@ func _advance_wheel(delta: float, pass_index: int) -> void:
 		lateral_velocity = 0.0
 		if before >= PI * 0.5 and after < PI * 0.5:
 			_cross_over()
-	if after <= rate * delta:
+	if at >= spin - delta * 0.5 or after <= 1e-6:
 		heading = target
+
+
+## How far through the wheel the heading has turned at [param fraction] of its
+## time, radians: half a cosine, so it eases out of the pass and into the next.
+static func wheel_turned(fraction: float) -> float:
+	return PI * (1.0 - cos(PI * clampf(fraction, 0.0, 1.0))) * 0.5
+
+
+## The fraction of the wheel's time at which it has turned [param done] radians:
+## the inverse of [method wheel_turned].
+static func wheel_time(done: float) -> float:
+	return acos(clampf(1.0 - 2.0 * done / PI, -1.0, 1.0)) / PI
 
 
 func _advance_distance(delta: float) -> void:

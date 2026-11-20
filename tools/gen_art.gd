@@ -661,10 +661,22 @@ func _rider() -> void:
 		var seat := Hitboxes.SEAT_OFFSETS[1] as Vector3 if crouched else Vector3.ZERO
 		_save(_rider_body(crouched), _rider_part(crouched),
 			rider_volumes(seat))
+		_save(_rider_legs(crouched), FigureSpec.RIDER_LEGS_CROUCHED if crouched \
+			else FigureSpec.RIDER_LEGS, rider_volumes(seat))
 	# The helm is one mesh for both seats, because it belongs on
 	# Hitboxes.HEAD_CENTRE in either frame - which is the whole reason the crouch
 	# stops at the shoulders. See FigureSpec.CROUCH_PITCH.
 	_save(_helm(), FigureSpec.RIDER_HELM, rider_volumes(Vector3.ZERO))
+	# The arms (M29), each piece in its own joint's frame along -Z, measured
+	# against a capsule of the arm's own radius down that axis: posed, they lie
+	# along the segments Hitboxes.arms_for gives, which are the volumes a round
+	# resolves against.
+	_save(_upper_arm(), FigureSpec.RIDER_UPPER_ARM,
+		[[Vector3.ZERO, Vector3(0.0, 0.0, -Hitboxes.UPPER_ARM), Hitboxes.ARM_RADIUS]])
+	_save(_forearm(), FigureSpec.RIDER_FOREARM,
+		[[Vector3.ZERO, Vector3(0.0, 0.0, -Hitboxes.FOREARM), Hitboxes.ARM_RADIUS]])
+	# The second's glass (M29), which nothing resolves against.
+	_save(_spyglass(), FigureSpec.RIDER_SPYGLASS, [])
 	_gear()
 
 
@@ -672,13 +684,16 @@ static func _rider_part(crouched: bool) -> StringName:
 	return FigureSpec.RIDER_TORSO_CROUCHED if crouched else FigureSpec.RIDER_TORSO
 
 
-## The cuirass, the arms and the legs, as one rigid mesh.
+## The cuirass, the pauldrons and the neck, as one rigid mesh: what twists with
+## the aim (M29).
 ##
-## [b]Nothing on a seated rider moves except its head, so nothing else is its own
-## part.[/b] M11's note still holds: the head is a sphere in the hit volumes, so
-## turning it changes nothing a bullet can tell, while the torso and the arms are
-## not spheres and swinging them would walk the drawn arms off the capsules they
-## are built along. So the figure is one mesh and the helm is another.
+## [b]Until M29 this was the whole figure but the helm[/b] - legs and arms
+## included - because nothing on a seated rider moved but its head. M29 has the
+## rifle carried at the hip and shouldered, the arms following its grips and the
+## torso turning half the aim ([constant Hitboxes.TWIST_SHARE]). So the arms are
+## parts of their own, posed every frame, and the legs are, because a leg in the
+## stirrup must not turn with the chest. The torso is an upright capsule and
+## twists about its own axis, so a twist moves nothing a round can tell.
 func _rider_body(crouched: bool) -> Forge:
 	var art := Forge.new()
 	var hip := FigureSpec.RIDER_HIP
@@ -706,23 +721,22 @@ func _rider_body(crouched: bool) -> Forge:
 	art.tube(along(gorget, Vector3(0.0, 2.70, 0.1),
 		[[0.0, 0.085, 0.085], [1.0, 0.075, 0.075]], SIDES), PAINT, false, false)
 
-	# The arms, built along Hitboxes.ARMS - which is what puts the drawn arm
-	# inside its own hit volume by construction rather than by eye.
+	# A pauldron over each shoulder the arms turn at (Hitboxes.SHOULDERS), inside
+	# the torso capsule. The arms themselves are parts of their own from M29.
 	for index in 2:
-		var arm: Array = Hitboxes.ARMS[index]
-		var shoulder := arm[0] as Vector3
-		var hand := arm[1] as Vector3
+		var shoulder: Vector3 = Hitboxes.SHOULDERS[index]
 		var sign_x := signf(shoulder.x)
-		# A pauldron over the joint, inside the torso capsule.
-		art.tube(along(pitch.call(Vector3(0.20 * sign_x, 2.42, 0.06)) as Vector3, shoulder,
-			[[0.0, 0.10, 0.10], [1.0, 0.09, 0.09]], SIDES), PAINT, true, false)
-		art.tube(along(shoulder, hand,
-			[[0.0, 0.085, 0.085], [1.0, 0.07, 0.07]], SIDES), PAINT, false, true)
-		# The hand, on the end of the capsule, where the rifle is held.
-		art.box(hand, Vector3(0.055, 0.055, 0.06), FIXED)
+		art.tube(along(pitch.call(Vector3(0.14 * sign_x, 2.44, 0.07)) as Vector3,
+			pitch.call(shoulder + Vector3(0.04 * sign_x, -0.03, 0.0)) as Vector3,
+			[[0.0, 0.10, 0.10], [1.0, 0.105, 0.105]], SIDES), PAINT, true, true)
+	return art
 
-	# The legs. The targets are the ones the fit report settled, and for the
-	# second they are not the primary's - see FigureSpec.CROUCH_KNEE.
+
+## The legs in the stirrups, as one rigid mesh that does not twist (M29).
+func _rider_legs(crouched: bool) -> Forge:
+	var art := Forge.new()
+	# The targets are the ones the fit report settled, and for the second they
+	# are not the primary's - see FigureSpec.CROUCH_KNEE.
 	var knee := FigureSpec.CROUCH_KNEE if crouched else Vector3(0.36, 1.40, -0.28)
 	var boot := FigureSpec.CROUCH_BOOT if crouched else Vector3(0.40, 1.02, -0.18)
 	for sign_x in [1.0, -1.0]:
@@ -734,6 +748,48 @@ func _rider_body(crouched: bool) -> Forge:
 		art.tube(along(at_knee, at_boot, [[0.0, 0.08, 0.08], [1.0, 0.065, 0.065]], SIDES),
 			PAINT)
 		art.box(at_boot + Vector3(0.0, -0.02, -0.04), Vector3(0.062, 0.045, 0.105), FIXED)
+	return art
+
+
+## The upper arm (M29): a plate sleeve from the shoulder down -Z to the elbow,
+## with a couter over the joint at the far end.
+func _upper_arm() -> Forge:
+	var art := Forge.new()
+	var length := Hitboxes.UPPER_ARM
+	art.tube(along(Vector3.ZERO, Vector3(0.0, 0.0, -length),
+		[[0.0, 0.088, 0.088], [1.0, 0.076, 0.076]], SIDES), PAINT)
+	art.box(Vector3(0.0, 0.0, -length), Vector3(0.07, 0.07, 0.05), FIXED)
+	return art
+
+
+## The forearm and the gauntlet (M29): a vambrace from the elbow down -Z, and a
+## steel fist on the end of it where the rifle is held. The same part is the
+## viewmodel's, so the hands you see are the hands others see.
+func _forearm() -> Forge:
+	var art := Forge.new()
+	var length := Hitboxes.FOREARM
+	art.tube(along(Vector3.ZERO, Vector3(0.0, 0.0, -(length - 0.07)),
+		[[0.0, 0.074, 0.074], [1.0, 0.062, 0.062]], SIDES), PAINT)
+	# The cuff, flared over the wrist, then the fist: a block for the knuckles
+	# and a thumb along its inside.
+	art.tube(along(Vector3(0.0, 0.0, -(length - 0.10)), Vector3(0.0, 0.0, -(length - 0.04)),
+		[[0.0, 0.066, 0.066], [1.0, 0.080, 0.080]], SIDES), FIXED)
+	art.box(Vector3(0.0, -0.005, -length), Vector3(0.048, 0.052, 0.050), FIXED)
+	art.box(Vector3(-0.042, 0.012, -(length - 0.02)), Vector3(0.016, 0.018, 0.040), FIXED)
+	return art
+
+
+## The second's spyglass (M29): a leather barrel between brass bands, eyepiece at
+## the origin, objective down -Z. Raised to the eye on [code]scope[/code].
+func _spyglass() -> Forge:
+	var art := Forge.new()
+	art.tube(along(Vector3.ZERO, Vector3(0.0, 0.0, -0.36),
+		[[0.0, 0.020, 0.020], [0.25, 0.024, 0.024], [1.0, 0.028, 0.028]], SIDES_BARREL),
+		PAINT, true, false)
+	for band: Array in [[0.0, 0.03, 0.023], [0.16, 0.20, 0.027], [0.33, 0.37, 0.032]]:
+		art.tube(along(Vector3(0.0, 0.0, -(band[0] as float)), Vector3(0.0, 0.0, -(band[1] as float)),
+			[[0.0, band[2] as float, band[2] as float], [1.0, band[2] as float, band[2] as float]],
+			SIDES_BARREL), FIXED)
 	return art
 
 

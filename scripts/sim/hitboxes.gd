@@ -148,15 +148,136 @@ const TORSO_RADIUS := 0.32
 ## reticle onto the one part of the target that is cover.
 const CHEST_POINT := Vector3(0.0, 2.38, 0.1)
 
-## The arms. Local +X is away from the tilt on both lanes (see [RailsPath]), so
-## the +X arm is the one on the rifle, reaching across the horse's neck the way
-## a lance would. Set just outside the torso radius, or they would sit inside it
-## and never resolve.
+## The arms at rest. Local +X is away from the tilt on both lanes (see
+## [RailsPath]), so the +X arm is the one on the rifle side, reaching across the
+## horse's neck the way a lance would. Set just outside the torso radius, or they
+## would sit inside it and never resolve.
+##
+## [b]Only a rider without the rifle holds them like this from M29[/b]: a second
+## behind its plate, and a practice dummy. The rifle carrier's arms follow its
+## rifle - see [method arms_for].
 const ARM_RADIUS := 0.12
 const ARMS := [
 	[Vector3(0.36, 2.26, -0.05), Vector3(0.40, 1.98, -0.52)],
 	[Vector3(-0.36, 2.26, -0.05), Vector3(-0.40, 1.98, -0.52)],
 ]
+
+## --- The rifle in the hands (M29) ---
+##
+## [b]Other riders hold the rifle at the hip and shoulder it as they scope, and
+## the arms follow it.[/b] docs/DESIGN.md's First person: until M29 the drawn rifle
+## turned at a chest-height sight through ±170 degrees while the arms stayed laid
+## along [constant ARMS], so a rider aiming sideways held a rifle nobody's hands
+## were on - and the arm volumes a round resolved against were not where the
+## arms were drawn. From M29 [method carry] places the rifle, [method arms_for]
+## bends the arms to its grips, the drawn figure is built from the same two
+## functions, and the rewind already keeps all three inputs (aim yaw, aim pitch
+## and scope time; see [HitboxHistory]).
+##
+## Seat-local metres, the frame the rest of this file is written in.
+
+## The shoulders the arms turn at, before the twist: the +X one first, as in
+## [constant ARMS].
+const SHOULDERS := [Vector3(0.26, 2.42, 0.06), Vector3(-0.26, 2.42, 0.06)]
+## Shoulder to elbow and elbow to hand. A long reach, because a seated knight's
+## hand has to find a fore-end 0.4 m past its face.
+const UPPER_ARM := 0.36
+const FOREARM := 0.38
+## Where the elbows point, per arm: down, and out from the body.
+const ELBOW_POLES := [Vector3(0.7, -1.0, 0.25), Vector3(-0.7, -1.0, 0.0)]
+## The torso turns with the aim by half, up to 60 degrees (decided at Start M29),
+## about its own axis. A torso volume is an upright capsule on that axis and the
+## head a sphere on it, so the twist moves nothing a round can tell but the
+## shoulders - and through them the arms.
+const TWIST_SHARE := 0.5
+const TWIST_MAX := PI / 3.0
+const TORSO_AXIS_Z := 0.1
+## Where the scope's centre rides at the hip, before the aim's yaw carries it
+## round the body. Chest height and a little ahead, on the rifle side.
+const RIFLE_HIP := Vector3(0.12, 2.15, -0.15)
+## The two hands on the rifle, in its own frame (the scope's centre at the
+## origin, forward -Z): the pistol grip and the fore-end. See [KitArt].
+const GRIP_RIGHT := Vector3(0.0, -0.14, 0.02)
+const GRIP_LEFT := Vector3(0.0, -0.09, -0.40)
+## The scope blend by which the rifle is at the eye, co-axial with it: 0.625 is
+## 160 ms of a 260 ms scope-in, before the snap window opens at 180. The
+## camera's [code]position_lead[/code] did this until M29; the rifle does it now.
+const SHOULDERED_AT := 0.625
+
+
+## How far the torso has turned for an aim of [param aim_yaw], radians.
+static func twist_for(aim_yaw: float) -> float:
+	return clampf(aim_yaw * TWIST_SHARE, -TWIST_MAX, TWIST_MAX)
+
+
+## How far the rifle has come up to the eye, 0 at the hip to 1 at the eye, for a
+## scope blend of [param blend]. Eased, so it leaves the hip and settles on the
+## eye rather than starting and stopping dead.
+static func shoulder_for(blend: float) -> float:
+	var t := clampf(blend / SHOULDERED_AT, 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+
+## The rifle carrier's rifle, seat-local: the basis is the aim and the origin is
+## the scope's centre, which a shouldered rifle puts on [param eye].
+##
+## [b]The hip turns round the body with the aim[/b], so a rider aiming across or
+## behind holds the rifle there rather than through its own chest.
+static func carry(aim_yaw: float, aim_pitch: float, blend: float, eye: Vector3) -> Transform3D:
+	var aim := Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0))
+	var axis := Vector3(0.0, 0.0, TORSO_AXIS_Z)
+	var hip := axis + Basis(Vector3.UP, aim_yaw) * (RIFLE_HIP - axis)
+	return Transform3D(aim, hip.lerp(eye, shoulder_for(blend)))
+
+
+## The arm volumes for a rider, seat-local, as [code][from, to][/code] segments:
+## for each arm, the upper arm then the forearm, the +X arm first.
+##
+## [b]A rider not holding the rifle keeps the rest pose[/b], [constant ARMS],
+## each arm cut in two at its middle - the same volume, so a second's arms and a
+## dummy's resolve as they always did.
+static func arms_for(aim_yaw: float, aim_pitch: float, blend: float, eye: Vector3,
+		holds_rifle: bool) -> Array:
+	var out := []
+	if not holds_rifle:
+		for arm: Array in ARMS:
+			var a: Vector3 = arm[0]
+			var b: Vector3 = arm[1]
+			var mid := a.lerp(b, 0.5)
+			out.append([a, mid])
+			out.append([mid, b])
+		return out
+	var rifle := carry(aim_yaw, aim_pitch, blend, eye)
+	var twist := Basis(Vector3.UP, twist_for(aim_yaw))
+	var axis := Vector3(0.0, 0.0, TORSO_AXIS_Z)
+	var hands := [rifle * GRIP_RIGHT, rifle * GRIP_LEFT]
+	for i in 2:
+		var shoulder: Vector3 = axis + twist * ((SHOULDERS[i] as Vector3) - axis)
+		var hand: Vector3 = hands[i]
+		var elbow := elbow_for(shoulder, hand, twist * (ELBOW_POLES[i] as Vector3))
+		out.append([shoulder, elbow])
+		out.append([elbow, hand])
+	return out
+
+
+## Where an elbow goes between [param shoulder] and [param hand], bending toward
+## [param pole]. A hand out of reach straightens the arm and stretches it, which
+## the drawn arm does too, rather than leaving the hand off the grip.
+static func elbow_for(shoulder: Vector3, hand: Vector3, pole: Vector3) -> Vector3:
+	var span := hand - shoulder
+	var d := span.length()
+	if d < 0.0001:
+		return shoulder + pole.normalized() * UPPER_ARM
+	var dir := span / d
+	if d >= UPPER_ARM + FOREARM:
+		return shoulder + dir * (d * UPPER_ARM / (UPPER_ARM + FOREARM))
+	d = maxf(d, absf(UPPER_ARM - FOREARM) + 0.001)
+	var along := (UPPER_ARM * UPPER_ARM - FOREARM * FOREARM + d * d) / (2.0 * d)
+	var up := sqrt(maxf(0.0, UPPER_ARM * UPPER_ARM - along * along))
+	var side := pole - dir * pole.dot(dir)
+	if side.length() < 0.0001:
+		side = Vector3.DOWN - dir * Vector3.DOWN.dot(dir)
+	return shoulder + dir * along + side.normalized() * up
 
 ## The horse: the body capsule lying along the lane, and the neck. This is the
 ## volume that makes leaning worth its cost.
@@ -370,15 +491,21 @@ static func consider_mount(best: Hit, origin: Vector3, dir: Vector3, pose: Trans
 ## for both and names itself here instead. One description of a body, two things
 ## wearing it - which is the same reason a seat offset is an argument rather than
 ## a second copy of the volumes.
+##
+## [param arms] are the segments [method arms_for] gives, seat-local; empty for
+## the rest pose, which is what a dummy and a second hold.
 static func consider_seat(best: Hit, origin: Vector3, dir: Vector3, pose: Transform3D,
-		lane: int, seat: int, seat_offset: Vector3 = Vector3.ZERO, dummy: int = -1) -> void:
+		lane: int, seat: int, seat_offset: Vector3 = Vector3.ZERO, dummy: int = -1,
+		arms: Array = []) -> void:
 	consider(best, RayMath.ray_sphere(origin, dir, pose * (seat_offset + HEAD_CENTRE), HEAD_RADIUS),
 		ZONE_HEAD, lane, seat, dummy)
 
 	consider(best, RayMath.ray_capsule(origin, dir, pose * (seat_offset + TORSO_A),
 		pose * (seat_offset + TORSO_B), TORSO_RADIUS), ZONE_TORSO, lane, seat, dummy)
 
-	for arm: Array in ARMS:
+	if arms.is_empty():
+		arms = arms_for(0.0, 0.0, 0.0, Vector3.ZERO, false)
+	for arm: Array in arms:
 		consider(best, RayMath.ray_capsule(origin, dir,
 			pose * (seat_offset + (arm[0] as Vector3)),
 			pose * (seat_offset + (arm[1] as Vector3)), ARM_RADIUS), ZONE_LIMB, lane, seat, dummy)

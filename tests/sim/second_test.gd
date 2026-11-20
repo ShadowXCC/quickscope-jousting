@@ -256,39 +256,23 @@ func test_a_centred_plate_takes_the_shot_the_body_would_have() -> void:
 	assert_int(hit.seat).is_equal(Hitboxes.SEAT_SECOND)
 
 
-func test_the_plate_can_be_swung_that_high_by_a_player(
-) -> void:
-	# [b]M7 found that it could not.[/b] The test below places the plate by
-	# writing [member Rider.shield_pitch] directly, which is the right way to
-	# test the geometry and the wrong way to find out whether anybody can ask
-	# for it. Through input they could not: [method Rider._advance_shield] swings
-	# toward the [i]clamped[/i] aim, and a rifle's pitch stops at
-	# [member RiderTuning.aim_pitch_max_deg] - 25 degrees, against an arc of 60.
-	# From a pivot at 1.95 m on a 0.55 m arm that is a plate topping out at
-	# 2.68 m against a head at 2.86: short by 0.18 m, for the whole of M5 and M6,
-	# with the unit test passing throughout.
-	#
-	# So this is the same claim as the one below, made through the only route a
-	# player has. See [method Rider.clamped_aim_at].
+func test_the_plate_can_be_raised_that_high_on_the_riding_keys() -> void:
+	# [b]M7 found that a player could not reach the primary's head[/b] when the
+	# plate followed a rifle-clamped aim. From M29 the plate rides the second's
+	# riding keys (throttle raises it), so this is the same claim made through the
+	# route a player has now: hold W and let the arm swing. 150 deg/s needs about
+	# half a second to cross the arc.
 	var mount := _mount(RailsPath.LANE_A, 300.0, 2, true)
 	var second := mount.seat_at(Hitboxes.SEAT_SECOND) as Rider
 	var primary := mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
 	var head: Vector3 = primary.pose_at(0) * Hitboxes.HEAD_CENTRE
 	var from := head + mount.global_transform.basis * Vector3(0.0, 0.0, -300.0)
 	var dir := (head - from).normalized()
-
-	# What the plate has to reach, as a pitch, and what a rifle's clamp allows.
 	var pivot: Vector3 = second.pose_at(0) * Hitboxes.SHIELD_PIVOT
 	var needed := asin(clampf((head.y - pivot.y) / Hitboxes.SHIELD_REACH, -1.0, 1.0))
-	assert_float(needed).override_failure_message(
-		"covering the head needs %.1f degrees of pitch, inside the rifle's %.1f"
-		% [rad_to_deg(needed), (RiderTuning.new() as RiderTuning).aim_pitch_max_deg]) \
-		.is_greater(deg_to_rad((RiderTuning.new() as RiderTuning).aim_pitch_max_deg))
 
-	# Ask for it the way a player does: hold the aim up and let the arm swing.
-	# 150 deg/s needs about half a second to cross the arc.
-	second.input.aim_pitch = Hitboxes.SHIELD_ARC
-	second.input.aim_yaw = 0.0
+	second.input.throttle = 1.0
+	second.input.strafe = 0.0
 	for tick in 90:
 		second.advance(TICK, tick)
 
@@ -298,24 +282,55 @@ func test_the_plate_can_be_swung_that_high_by_a_player(
 		.is_greater_equal(minf(needed, Hitboxes.SHIELD_ARC) - 0.001)
 	var hit := _resolve(mount, from, dir, 0)
 	assert_int(hit.zone).override_failure_message(
-		"a plate swung up by input should screen the primary's head, got %s"
+		"a plate raised on the keys should screen the primary's head, got %s"
 		% hit.describe()).is_equal(Hitboxes.ZONE_SHIELD)
 	assert_int(hit.seat).is_equal(Hitboxes.SEAT_SECOND)
 
 
-func test_a_rifle_carrier_keeps_the_rifles_pitch_limits() -> void:
-	# The other half of the same change: widening the clamp for a plate must not
-	# widen it for the rifle, or every rider could suddenly aim 60 degrees up and
-	# the host's own clamp in the shot path would disagree with the simulation.
-	var mount := _mount(RailsPath.LANE_A, 300.0, 1)
-	var primary := mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+func test_the_plate_does_not_follow_the_eyes() -> void:
+	# [b]M29's whole point for the role[/b]: a second in first person watches
+	# the enemy while the plate stays on its primary.
+	var mount := _mount(RailsPath.LANE_A, 300.0, 2, true)
+	var second := mount.seat_at(Hitboxes.SEAT_SECOND) as Rider
+	second.input.throttle = 0.0
+	second.input.strafe = 0.0
+	second.input.aim_yaw = 1.2
+	second.input.aim_pitch = 0.6
+	for tick in 90:
+		second.advance(TICK, tick)
+	assert_float(second.aim_yaw).is_equal_approx(1.2, 1e-6)
+	assert_float(second.shield_yaw).is_equal(0.0)
+	assert_float(second.shield_pitch).is_equal(0.0)
+	# Strafe left carries it toward the tilt, which is +yaw, and it holds when let go.
+	second.input.strafe = -1.0
+	for tick in range(90, 120):
+		second.advance(TICK, tick)
+	var held := second.shield_yaw
+	assert_float(held).is_greater(0.1)
+	second.input.strafe = 0.0
+	for tick in range(120, 180):
+		second.advance(TICK, tick)
+	assert_float(second.shield_yaw).is_equal_approx(held, 1e-6)
+	# And never past the arc.
+	second.input.strafe = -1.0
+	for tick in range(180, 400):
+		second.advance(TICK, tick)
+	assert_float(second.shield_yaw).is_equal_approx(Hitboxes.SHIELD_ARC, 1e-6)
+
+
+func test_every_seat_is_clamped_alike() -> void:
+	# M7 widened a second's pitch to the plate's arc while the plate rode the
+	# aim; M29 retired the widening with the coupling, and ±85 degrees of pitch
+	# is more than the arc anyway. The plain form is what MatchSim uses to
+	# resolve a shot, so the two must agree for everybody.
+	var mount := _mount(RailsPath.LANE_A, 300.0, 2, true)
 	var limit := deg_to_rad((RiderTuning.new() as RiderTuning).aim_pitch_max_deg)
-	var clamped := primary.clamped_aim_at(0.0, Hitboxes.SHIELD_ARC, 0)
-	assert_float(clamped.y).is_equal_approx(limit, 0.0001)
-	# And the plain form, which is what MatchSim uses to resolve a shot, is
-	# untouched for everybody.
-	assert_float(primary.clamped_aim(0.0, Hitboxes.SHIELD_ARC).y) \
-		.is_equal_approx(limit, 0.0001)
+	assert_float(limit).is_equal_approx(deg_to_rad(85.0), 1e-6)
+	for seat: int in Hitboxes.SEATS:
+		var rider := mount.seat_at(seat) as Rider
+		assert_float(rider.clamped_aim_at(0.0, PI * 0.5, 0).y).is_equal_approx(limit, 0.0001)
+		assert_float(rider.clamped_aim(0.0, PI * 0.5).y).is_equal_approx(limit, 0.0001)
+		assert_float(rider.clamped_aim(0.0, -PI * 0.5).y).is_equal_approx(-limit, 0.0001)
 
 
 func test_the_plate_is_only_ever_in_one_place() -> void:
@@ -414,17 +429,16 @@ func test_the_glass_freezes_the_plate_where_it_stood() -> void:
 	# plate across its arc at the same time.
 	var mount := _mount(RailsPath.LANE_A, 300.0, 2, true)
 	var second := mount.seat_at(Hitboxes.SEAT_SECOND) as Rider
-	second.aim_yaw = 0.5
-	second.input.aim_yaw = 0.5
+	second.input.strafe = -1.0
 	second.input.scope = false
 	for tick in 60:
 		second.advance(TICK, tick)
 	var swung := second.shield_yaw
 	assert_float(swung).override_failure_message(
-		"the plate should follow the aim with the glass down").is_greater(0.1)
+		"the plate should swing on the keys with the glass down").is_greater(0.1)
 
 	second.input.scope = true
-	second.input.aim_yaw = -0.5
+	second.input.strafe = 1.0
 	for tick in range(60, 180):
 		second.advance(TICK, tick)
 	assert_float(second.shield_yaw).override_failure_message(
@@ -519,36 +533,41 @@ func test_a_lone_rider_is_a_wipe_on_its_own_death() -> void:
 	assert_bool(mount.is_alive_at(100)).is_false()
 
 
-# --- The raised sight ---
+# --- The eye (M29) ---
 
-func test_the_sight_clears_a_seconds_head() -> void:
-	# The primary stands in the stirrups rather than shooting through its
-	# teammate. Stated against the head it has to clear, so the two numbers
-	# cannot drift apart.
+func test_the_eye_clears_a_seconds_head() -> void:
+	# The raised sight retired at M29: the eye clears the crouched second on its
+	# own. Stated against the head it has to clear, so the numbers cannot drift.
 	var mount := _mount(RailsPath.LANE_A, 300.0, 2)
 	var primary := mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
 	var sight := primary.sight_offset_at(0)
 	var second_head_top: float = (Hitboxes.SEAT_OFFSETS[Hitboxes.SEAT_SECOND] as Vector3).y \
 		+ Hitboxes.HEAD_CENTRE.y + Hitboxes.HEAD_RADIUS
-	assert_float(sight.y).override_failure_message(
-		"the raised sight (%.2f m) must clear the second's head (%.2f m)"
+	assert_float(sight.y - second_head_top).override_failure_message(
+		"the eye (%.2f m) must clear the second's head (%.2f m) by a hand"
 			% [sight.y, second_head_top]
-	).is_greater(second_head_top)
+	).is_greater(0.25)
 
 
-func test_the_sight_is_the_tuned_one_when_nobody_is_in_front() -> void:
-	# 1v1, and a 2v2 after the survivor has reseated: the already-tuned
-	# silhouette, so nothing M1 to M4 measured moves.
+func test_the_eye_is_in_the_head() -> void:
+	var offset := _rifle_tuning.sight_offset
+	assert_float(offset.distance_to(Hitboxes.HEAD_CENTRE)).is_less(Hitboxes.HEAD_RADIUS)
+
+
+func test_the_eye_is_the_same_point_in_every_formation() -> void:
+	# 1v1, 2v2, and a 2v2 after the survivor has reseated: the seat plus the eye.
 	var lone := _mount(RailsPath.LANE_A, 300.0, 1)
 	assert_vector((lone.seat_at(Hitboxes.SEAT_PRIMARY) as Rider).sight_offset_at(0)) \
 		.is_equal_approx(_rifle_tuning.sight_offset, Vector3.ONE * 1e-6)
 
 	var pair := _mount(RailsPath.LANE_B, 300.0, 2)
 	var primary := pair.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+	assert_vector(primary.sight_offset_at(0)) \
+		.is_equal_approx(_rifle_tuning.sight_offset, Vector3.ONE * 1e-6)
 	primary.die(10)
 	var after := 10 + _round.reseat_ticks()
 	assert_vector((pair.seat_at(Hitboxes.SEAT_SECOND) as Rider).sight_offset_at(after)) \
-		.override_failure_message("a reseated survivor shoots from the tuned sight") \
+		.override_failure_message("a reseated survivor looks from the primary's eye") \
 		.is_equal_approx(_rifle_tuning.sight_offset, Vector3.ONE * 1e-6)
 
 
@@ -557,21 +576,16 @@ func test_the_sight_is_the_tuned_one_when_nobody_is_in_front() -> void:
 ##
 ## v0.11.1: the shooter's own prediction composed it against
 ## [method Rider.pose_at], which applies the seat offset too - counting it twice
-## and starting the round from a point the host would never derive. The host
-## composes against the bare sample pose and the camera against
-## [code]mount.global_transform[/code], so the prediction was the only one of the
-## three that was wrong.
+## and starting the round from a point the host would never derive.
 ##
 ## Stated on a second rather than a primary, because that is the only chair where
-## it is visible: a primary's seat offset is [constant Vector3.ZERO], which is
-## what kept the fault latent and out of every origin guard in the suite. A
-## second holds the rifle once it has inherited it.
+## it is visible: a primary's seat offset is [constant Vector3.ZERO].
 func test_the_sight_is_composed_against_the_mount_and_not_the_rider() -> void:
 	var mount := _mount(RailsPath.LANE_A, 300.0, 2)
 	var second := mount.seat_at(Hitboxes.SEAT_SECOND) as Rider
 	var seat: Vector3 = Hitboxes.SEAT_OFFSETS[Hitboxes.SEAT_SECOND]
 
-	# The offset is the seat plus the sight, in one vector.
+	# The offset is the seat plus the eye, in one vector.
 	assert_vector(second.sight_offset_at(0)).is_equal_approx(
 		seat + _rifle_tuning.sight_offset, Vector3.ONE * 1e-6)
 
@@ -586,17 +600,13 @@ func test_the_sight_is_composed_against_the_mount_and_not_the_rider() -> void:
 	).is_greater(0.1)
 
 
-func test_the_sight_does_not_move_when_the_second_merely_dies() -> void:
-	# [b]Keyed to the formation, not to who is alive.[/b] A sight that moved on a
-	# death would move a shot's origin by most of a metre at a tick a client
-	# learns about late - and the host bounds a shooter's account of its own
-	# origin, so that arrives as a refused claim rather than as a wrong answer.
+func test_the_eye_does_not_move_when_the_second_merely_dies() -> void:
 	var mount := _mount(RailsPath.LANE_A, 300.0, 2)
 	var primary := mount.seat_at(Hitboxes.SEAT_PRIMARY) as Rider
 	var before := primary.sight_offset_at(0)
 	(mount.seat_at(Hitboxes.SEAT_SECOND) as Rider).die(100)
 	assert_vector(primary.sight_offset_at(200)).override_failure_message(
-		"the primary's sight moved because its second died"
+		"the primary's eye moved because its second died"
 	).is_equal_approx(before, Vector3.ONE * 1e-6)
 
 

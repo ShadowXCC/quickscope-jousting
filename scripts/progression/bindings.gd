@@ -28,7 +28,7 @@ enum Column { KEYS, PAD }
 const ACTIONS: Array[StringName] = [
 	&"ride_sprint", &"ride_brake", &"ride_left", &"ride_right", &"ride_lean_in", &"ride_lean_out",
 	&"aim_left", &"aim_right", &"aim_up", &"aim_down", &"fire", &"scope",
-	&"match_ready", &"killcam_skip", &"ride_reset", &"pause_menu", &"seat_cycle",
+	&"match_ready", &"killcam_skip", &"ride_reset", &"pause_menu", &"seat_cycle", &"view_toggle",
 ]
 
 ## The mouse buttons a binding may take. The wheel is not one: it has no "held".

@@ -50,15 +50,25 @@ const HORSE_PARTS: Array[StringName] = [
 	HORSE_BODY, HORSE_NECK, HORSE_THIGH, HORSE_SHIN,
 ]
 
-## The cuirass, the arms and the legs in one rigid mesh - nothing on a seated
-## rider moves but its head.
+## The cuirass, the pauldrons and the neck: what twists with the aim (M29).
+## Until M29 this carried the arms and the legs too, and nothing on a seated
+## rider moved but its head.
 const RIDER_TORSO := &"torso"
-## The same figure, hunched, for the second's chair. See
-## [constant CROUCH_PITCH].
+## The same, hunched, for the second's chair. See [constant CROUCH_PITCH].
 const RIDER_TORSO_CROUCHED := &"torso_crouched"
+## The legs in the stirrups, which do not twist (M29), upright and hunched.
+const RIDER_LEGS := &"legs"
+const RIDER_LEGS_CROUCHED := &"legs_crouched"
 ## One helm for both chairs, because it belongs on
 ## [constant Hitboxes.HEAD_CENTRE] in either frame.
 const RIDER_HELM := &"helm"
+## The arms (M29), each piece in its joint's frame along -Z and posed every
+## frame from [method Hitboxes.arms_for]: the upper arm, and the forearm with its
+## gauntlet. The viewmodel's hands are the same forearm.
+const RIDER_UPPER_ARM := &"upper_arm"
+const RIDER_FOREARM := &"forearm"
+## The second's spyglass (M29), eyepiece at the origin.
+const RIDER_SPYGLASS := &"spyglass"
 
 ## The Long Road's gear (M22), drawn on whoever carries it: a Great helm over the helm, a
 ## Breastplate over the cuirass (hunched with the second's), and a Buckler about its own centre.
@@ -68,13 +78,17 @@ const RIDER_BREASTPLATE_CROUCHED := &"breastplate_crouched"
 const RIDER_BUCKLER := &"buckler"
 
 const RIDER_PARTS: Array[StringName] = [
-	RIDER_TORSO, RIDER_TORSO_CROUCHED, RIDER_HELM,
+	RIDER_TORSO, RIDER_TORSO_CROUCHED, RIDER_LEGS, RIDER_LEGS_CROUCHED, RIDER_HELM,
+	RIDER_UPPER_ARM, RIDER_FOREARM, RIDER_SPYGLASS,
 ]
 const GEAR_PARTS: Array[StringName] = [RIDER_GREAT_HELM, RIDER_BREASTPLATE,
 	RIDER_BREASTPLATE_CROUCHED, RIDER_BUCKLER]
 ## The gear's steel: a cold grey, a shade lighter than the near-black every other fixed detail is, so
 ## a helm's slit and a buckler's boss read as metal close up and vanish at range.
 const STEEL := Color(0.30, 0.31, 0.33)
+## The spyglass's bands, and its leather (M29).
+const BRASS := Color(0.62, 0.48, 0.22)
+const LEATHER := Color(0.22, 0.14, 0.09)
 
 ## --- The horse's joints, in mount-local metres ---
 ##
@@ -208,8 +222,11 @@ const PAINTED_SURFACE := 0
 ## Everything is the same near-black except the hooves, which are a shade up
 ## from it so a hoof reads against a cannon bone at close range.
 static func fixed_colour(part: StringName) -> Color:
-	if part == RIDER_BUCKLER or part == RIDER_BREASTPLATE or part == RIDER_BREASTPLATE_CROUCHED:
+	if part == RIDER_BUCKLER or part == RIDER_BREASTPLATE or part == RIDER_BREASTPLATE_CROUCHED \
+			or part == RIDER_UPPER_ARM or part == RIDER_FOREARM:
 		return STEEL
+	if part == RIDER_SPYGLASS:
+		return BRASS
 	return HOOF if part == HORSE_SHIN else DARK
 
 

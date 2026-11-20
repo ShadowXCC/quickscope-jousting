@@ -85,15 +85,21 @@ func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: fl
 	add_child(_viewport)
 
 	# A camera from the first frame, so a player still waiting for a chair sees
-	# the arena rather than a grey void.
-	_rig = CameraRig.new()
-	_rig.name = "CameraRig"
+	# the arena rather than a grey void. [b]The cinematic one (M29)[/b]: until
+	# then it was lane A's rider, and in first person that is standing in
+	# somebody else's head.
+	var waiting := AttractRig.new()
+	waiting.name = "CameraRig"
+	waiting.sim = _sim
+	_rig = waiting
 	_rig.weather_bit = weather_bit()
 	_viewport.add_child(_rig)
-	_rig.setup(_sim.rider_for_lane(RailsPath.LANE_A))
+	_rig.set_viewmodel_bit(viewmodel_bit())
 
 	_scope = ScopeController.new()
 	_scope.name = "Scope"
+	_scope.sim = _sim
+	_scope.settings = settings
 	_viewport.add_child(_scope)
 	# The field of view applies from the first frame, before anybody has a
 	# chair: somebody waiting on the line is looking at the arena through the
@@ -110,12 +116,61 @@ func setup(p_sim: MatchSim, p_slot: int, p_device: InputDevice, render_scale: fl
 ## Swap the camera for `rig` (M14): the attract joust's cinematic one, which has no player
 ## behind it. The old rig goes; a killcam still borrows the window through [method enter_replay]
 ## and hands it back to this one.
+## A dead 2v2 rider rides along in its teammate's eyes once its own fall is seen
+## (M29), and comes back to its own when the round puts it on the line again.
+func _process(_delta: float) -> void:
+	if rider == null or not is_instance_valid(rider) or _rig == null or _rig is AttractRig \
+			or rider.mount == null:
+		return
+	var tick := NetworkTime.tick
+	var want := rider
+	if not rider.is_alive_at(tick) and rider.death_tick >= 0 \
+			and float(tick - rider.death_tick) / NetworkTime.tickrate > CameraRig.FALL_S + 0.2:
+		for seat: int in Hitboxes.SEATS:
+			var mate := rider.mount.seat_at(seat)
+			if mate != null and mate != rider and mate.is_occupied() and mate.is_alive_at(tick):
+				want = mate
+	if _rig.rider != want:
+		_rig.setup(want)
+		if want == rider:
+			_rig.chase = false
+	# The crosshair is whoever's eyes these are, unless a replay has the window.
+	var replaying := _replay_rig != null and _replay_rig.camera() != null \
+		and _replay_rig.camera().current
+	if not replaying and _scope != null and _scope.rider != want:
+		_scope.setup(want, _rig)
+
+
+## Draw as a stacked half (M29): [param whole_aspect] is the whole screen's width
+## over height, whose horizontal field of view this half keeps; 0 for a view that
+## keeps its height, as single player and side by side do.
+func set_stacked(whole_aspect: float) -> void:
+	for rig: CameraRig in [_rig, _replay_rig]:
+		if rig != null:
+			rig.keep_width_aspect = whole_aspect
+	if _scope != null:
+		_scope.stacked = whole_aspect > 0.0
+
+
+## Switch between a rider's eyes and the chase camera (M29), for anyone watching
+## somebody else: a spectator riding along, or a dead 2v2 rider with its
+## teammate. Your own living eyes stay your own.
+func toggle_chase() -> void:
+	if _rig == null or _rig is AttractRig or _rig.rider == null:
+		return
+	if _rig.rider == rider and rider.is_alive():
+		return
+	_rig.chase = not _rig.chase
+
+
 func use_rig(rig: CameraRig) -> void:
 	if _rig != null:
 		_rig.queue_free()
 	_rig = rig
 	_rig.weather_bit = weather_bit()
 	_viewport.add_child(rig)
+	_rig.set_viewmodel_bit(viewmodel_bit())
+	_apply_settings()
 	_rig.make_current()
 	if _scope != null:
 		_scope.setup(null, _rig)
@@ -157,6 +212,11 @@ func scoped() -> float:
 ## This window's rain layer (M18). See [constant Weather.VIEW_BIT].
 func weather_bit() -> int:
 	return 1 << (Weather.VIEW_BIT + clampi(slot, 0, Weather.VIEWS - 1))
+
+
+## The layer this view's hands are drawn on (M29).
+func viewmodel_bit() -> int:
+	return 1 << (Viewmodel.FIRST_BIT + clampi(slot, 0, 1))
 
 
 ## Have [param weather] rain on this window.
@@ -201,6 +261,8 @@ func bind(new_rider: Rider) -> void:
 	_player.name = "LocalPlayer%d" % (slot + 1)
 	_player.setup(rider, _sim, device)
 	rider.add_child(_player)
+	# The view turns by this player's live aim, the frame the mouse moves (M29).
+	_rig.driver = _player
 	# [b]Here and not only in [method setup].[/b] This node is rebuilt every
 	# time the chair changes hands, so a sensitivity applied once would be lost
 	# at the next seat change and the player would be left wondering why the
@@ -226,15 +288,24 @@ func _apply_settings() -> void:
 		# when the command line names one, and multisampling, which the quality preset decides.
 		_viewport.scaling_3d_scale = SettingsApply.render_scale()
 		_viewport.msaa_3d = SettingsApply.msaa()
-	if _rig != null:
-		_rig.hip_fov = settings.fov_hip
-	if _replay_rig != null:
+	for rig: CameraRig in [_rig, _replay_rig]:
+		if rig == null:
+			continue
 		# The replay too: a killcam shown through a different field of view
 		# from the one the shot was taken on is a picture of a different shot.
-		_replay_rig.hip_fov = settings.fov_hip
+		rig.hip_fov = settings.fov_hip
+		# M29: no lean roll and a faded fall under Reduced flashing and shake, and
+		# the player's own viewmodel.
+		rig.reduced_motion = settings.reduced_flashing
+		if rig.viewmodel != null:
+			rig.viewmodel.bob = settings.viewmodel_bob
+			rig.viewmodel.fov = settings.viewmodel_fov
+	if _scope != null:
+		_scope.settings = settings
 	if _player != null:
 		_player.mouse_sensitivity = settings.mouse_sensitivity
 		_player.stick_sensitivity = settings.stick_sensitivity
+		_player.scoped_aim_multiplier = settings.scoped_sensitivity
 		_player.hip_fov = settings.fov_hip
 		_player.invert_y = settings.invert_y
 		_player.scope_toggle = settings.scope_toggle
@@ -252,6 +323,7 @@ func enter_replay(ghost: Rider) -> CameraRig:
 		_replay_rig.name = "ReplayRig"
 		_replay_rig.weather_bit = weather_bit()
 		_viewport.add_child(_replay_rig)
+		_replay_rig.set_viewmodel_bit(viewmodel_bit())
 		_apply_settings()
 	_replay_rig.setup(ghost)
 	_replay_rig.make_current()

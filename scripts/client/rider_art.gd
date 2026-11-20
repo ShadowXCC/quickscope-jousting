@@ -1,31 +1,33 @@
 extends Node3D
 class_name RiderArt
-## The drawn rider (M12): generated from the volumes a shot is resolved against,
-## with a helm that turns and nothing else that moves.
+## The drawn rider (M12): generated from the volumes a shot is resolved against.
 ##
-## [b]The pose is not solved any more, because the geometry is authored in the
-## pose.[/b] M11 took a rigged knight and aimed its bones: the upper arm turned
-## until it pointed at the far end of its own arm capsule, the forearm continued
-## down it, the legs were aimed inside the horse, and then the whole figure was
-## slid until the skull sat on [constant Hitboxes.HEAD_CENTRE] - twice, because
-## posing the spine's children moved the head again. It worked, and every step of
-## it existed to drag somebody else's proportions onto this game's numbers.
-## [code]tools/gen_art.gd[/code] builds the arm [i]along[/i]
-## [constant Hitboxes.ARMS] in the first place, so there is no aim to get wrong
-## and no measured offset to feed back into a constant.
+## [b]The pose is not solved, because the geometry is authored in the pose.[/b]
+## M11 took a rigged knight and aimed its bones; [code]tools/gen_art.gd[/code]
+## builds every part in the frame it is drawn in, so there is no aim to get
+## wrong and no measured offset to feed back into a constant.
 ##
-## [b]Only the head turns, and that is unchanged from M11 for the same
-## reason.[/b] The head is a sphere in the hit volumes, so turning it changes
-## nothing a bullet can tell; the torso and the arms are not spheres, and
-## swinging them would walk the drawn arms off the capsules they are built along.
-## A rider looks where it aims and holds its shoulders square, which is also how
-## a long gun is actually fired.
+## [b]From M29 the arms move and the torso turns.[/b] Until then only the helm
+## turned, because the arms were laid along the fixed [constant Hitboxes.ARMS]
+## and swinging them would walk them off the capsules a round resolves against.
+## M29 moved the capsules instead: [method Hitboxes.arms_for] bends the rifle
+## carrier's arms to the grips of a rifle carried at the hip and shouldered as it
+## scopes, and this draws the arms along exactly those segments
+## ([method pose]). The torso turns half the aim, up to 60 degrees
+## ([method Hitboxes.twist_for]); it is an upright capsule on its own axis, so the
+## turn changes nothing a bullet can tell. The legs stay in the stirrups.
 ##
 ## [b]Two chairs, two bodies, one helm.[/b] The second is drawn hunched - see
 ## [constant FigureSpec.CROUCH_PITCH] for why the hunch stops at the shoulders
 ## and the head stays where the volume is. A second that reseats sits up into
 ## the primary's body ([method posture]), and a dead rider of either kind
 ## leaves the horse ([RiderFall]).
+##
+## [b]Two kinds of part for the cull layers (M29).[/b] The helm and the arms are
+## what an eye is inside or what its viewmodel replaces, so they go on the
+## chair's own layer ([method own_parts]); the torso, the legs and the
+## Breastplate are shared, so looking down from the saddle you see your chest
+## and your legs in the stirrups.
 
 ## Print where each marker landed. Set by [code]tools/pageant_report.gd[/code],
 ## which is the one place that wants it.
@@ -33,11 +35,17 @@ static var debug := false
 
 var _fold: Node3D
 var _helm: Node3D
+## The torso's turn with the aim (M29), at the fold's origin, which is on the
+## torso's axis.
+var _twist: Node3D
 var _painted: Array[MeshInstance3D] = []
-## The hunched torso and the upright one, for a second (v0.18.2). Only a second
-## has both: see [method posture]. Null on a primary.
-var _hunched: MeshInstance3D = null
-var _upright: MeshInstance3D = null
+## The arms (M29): upper arm then forearm, the +X arm first, as
+## [method Hitboxes.arms_for] lists them.
+var _arms: Array[MeshInstance3D] = []
+## The hunched torso and legs and the upright ones, for a second (v0.18.2). Only
+## a second has both: see [method posture]. Empty on a primary.
+var _hunched: Array[MeshInstance3D] = []
+var _upright: Array[MeshInstance3D] = []
 ## The Long Road's gear (M22): a Great helm over the helm, a Breastplate over the cuirass (two, on a
 ## second, for the hunch and the reseat), and a Buckler the view places where its hit volume is.
 var _great_helm: MeshInstance3D = null
@@ -52,23 +60,19 @@ static func dress(parent: Node3D, seat: int = Hitboxes.SEAT_PRIMARY) -> RiderArt
 	if not ArtLibrary.available():
 		return null
 	var crouched := seat == Hitboxes.SEAT_SECOND
-	var which := FigureSpec.RIDER_TORSO_CROUCHED if crouched else FigureSpec.RIDER_TORSO
-	var body := ArtLibrary.part(which)
 	var helm := ArtLibrary.part(FigureSpec.RIDER_HELM)
-	if body == null or helm == null:
+	if helm == null or ArtLibrary.part(FigureSpec.RIDER_TORSO) == null:
 		return null
 	var art := RiderArt.new()
 	art.name = "KnightArt"
 	art._crouched = crouched
 	parent.add_child(art)
-	art._assemble(body, which, helm)
-	if crouched:
-		art._add_upright()
+	art._assemble(crouched, helm)
 	return art
 
 
-## Hang the two parts off the hip and the neck, and mark the joints the fit
-## report asks about.
+## Hang the parts off the hip and the neck, and mark the joints the fit report
+## asks about.
 ##
 ## [b]The fold is a node and not a transform on this one, because of where this
 ## figure's origin is.[/b] A dead rider folds over its horse at the hips. M11
@@ -76,12 +80,31 @@ static func dress(parent: Node3D, seat: int = Hitboxes.SEAT_PRIMARY) -> RiderArt
 ## pass was somewhere under the saddle - swings the body out sideways instead of
 ## over. So the pivot stands at [constant FigureSpec.RIDER_HIP] and the meshes
 ## are offset back by it, exactly as [MountArt] hinges its neck.
-func _assemble(body: Mesh, which: StringName, helm: Mesh) -> void:
+func _assemble(crouched: bool, helm: Mesh) -> void:
 	_fold = Node3D.new()
 	_fold.name = "Fold"
 	_fold.position = FigureSpec.RIDER_HIP
 	add_child(_fold)
-	_painted.append(_mesh(_fold, "Body", which, body, -FigureSpec.RIDER_HIP))
+	# The hip is on the torso's axis, so the twist turns about the fold's origin.
+	_twist = Node3D.new()
+	_twist.name = "Twist"
+	_fold.add_child(_twist)
+	var torso := FigureSpec.RIDER_TORSO_CROUCHED if crouched else FigureSpec.RIDER_TORSO
+	var legs := FigureSpec.RIDER_LEGS_CROUCHED if crouched else FigureSpec.RIDER_LEGS
+	var body := _mesh(_twist, "Body", torso, ArtLibrary.part(torso), -FigureSpec.RIDER_HIP)
+	var shins := _mesh(_fold, "Legs", legs, ArtLibrary.part(legs), -FigureSpec.RIDER_HIP)
+	_painted.append(body)
+	_painted.append(shins)
+	if crouched:
+		_hunched.assign([body, shins])
+		var up_body := _mesh(_twist, "BodyUpright", FigureSpec.RIDER_TORSO,
+			ArtLibrary.part(FigureSpec.RIDER_TORSO), -FigureSpec.RIDER_HIP)
+		var up_legs := _mesh(_fold, "LegsUpright", FigureSpec.RIDER_LEGS,
+			ArtLibrary.part(FigureSpec.RIDER_LEGS), -FigureSpec.RIDER_HIP)
+		_upright.assign([up_body, up_legs])
+		for mesh: MeshInstance3D in _upright:
+			mesh.visible = false
+			_painted.append(mesh)
 
 	_helm = Node3D.new()
 	_helm.name = "HelmPivot"
@@ -90,40 +113,57 @@ func _assemble(body: Mesh, which: StringName, helm: Mesh) -> void:
 	_painted.append(_mesh(_helm, "Helm", FigureSpec.RIDER_HELM, helm,
 		-FigureSpec.RIDER_HELM_AT))
 
-	# The joints the fit report names. [b]Markers rather than bones, and that is
-	# the whole of what skeleton-free cost.[/b] tools/pageant_report.gd asks
-	# where the hands and the skull ended up, because on a rigged figure those
-	# were solved and could land anywhere. Here they are authored, so the marker
-	# sits at the number the geometry was built from and the report measures the
-	# claim rather than the intent - which is still worth measuring, because a
-	# mesh built to the wrong constant would move the marker with it.
+	for i in 4:
+		var part := FigureSpec.RIDER_UPPER_ARM if i % 2 == 0 else FigureSpec.RIDER_FOREARM
+		var arm := _mesh(_fold, "Arm%d" % i, part, ArtLibrary.part(part), Vector3.ZERO)
+		_arms.append(arm)
+		_painted.append(arm)
+
+	# The joints the fit report names. [b]Markers rather than bones[/b]:
+	# tools/pageant_report.gd asks where the hands and the skull ended up, and
+	# here they are where [method pose] last put them.
 	_marker(_fold, "Head", FigureSpec.RIDER_HELM_AT)
 	_marker(_fold, "Palm.R", Hitboxes.ARMS[0][1] as Vector3)
 	_marker(_fold, "Palm.L", Hitboxes.ARMS[1][1] as Vector3)
+	pose(Hitboxes.arms_for(0.0, 0.0, 0.0, Vector3.ZERO, false), 0.0)
 	ArtLibrary.flatten(meshes())
 	if debug:
 		for bone: String in ["Head", "Palm.R", "Palm.L"]:
 			print("[mark] %-8s at=%s" % [bone, joint(bone)])
 
 
-## Give a second the primary's upright body as well, hidden until it reseats.
-##
-## [b]Two meshes and a switch rather than one mesh swapped.[/b] The hunched body
-## has its legs tucked for the front seat, which is 0.5 m lower and 0.7 m further
-## forward, so in the main saddle they would sit wrong. A hidden instance costs
-## nothing to draw, and the paint goes on both up front, so a reseat changes one
-## flag and nothing else. Both carry the helm at the same place, so it is shared.
-func _add_upright() -> void:
-	var body := ArtLibrary.part(FigureSpec.RIDER_TORSO)
-	if body == null:
+## Lay the arms along [param segments] - seat-local, as
+## [method Hitboxes.arms_for] gives them - and turn the torso by [param twist]
+## radians (M29). The same segments a round resolves against.
+func pose(segments: Array, twist: float) -> void:
+	if _twist != null:
+		_twist.rotation = Vector3(0.0, twist, 0.0)
+	if segments.size() < _arms.size():
 		return
-	_hunched = _painted[0]
-	_upright = _mesh(_fold, "BodyUpright", FigureSpec.RIDER_TORSO, body,
-		-FigureSpec.RIDER_HIP)
-	_upright.visible = false
-	_painted.append(_upright)
-	var added: Array[MeshInstance3D] = [_upright]
-	ArtLibrary.flatten(added)
+	var hip := FigureSpec.RIDER_HIP
+	for i in _arms.size():
+		var seg: Array = segments[i]
+		Viewmodel._place(_arms[i], (seg[0] as Vector3) - hip, (seg[1] as Vector3) - hip,
+			Hitboxes.UPPER_ARM if i % 2 == 0 else Hitboxes.FOREARM)
+	for pair: Array in [["PalmR", segments[1]], ["PalmL", segments[3]]]:
+		var marker := _fold.get_node_or_null(NodePath(pair[0] as String)) as Node3D
+		if marker != null:
+			marker.position = ((pair[1] as Array)[1] as Vector3) - hip
+
+
+## The helm's pivot in the world, which a fallen rider's eye rides (M29).
+func head() -> Node3D:
+	return _helm
+
+
+## The parts on the chair's own layer: what an eye is inside, or what its
+## viewmodel replaces (M29). Everything else is shared.
+func own_parts() -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	if _helm != null:
+		out.append_array(ArtLibrary.meshes_under(_helm))
+	out.append_array(_arms)
+	return out
 
 
 func _mesh(parent: Node3D, node_name: String, part: StringName, mesh: Mesh,
@@ -193,8 +233,8 @@ func wear(mods: Gear.Mods) -> void:
 			parts = [FigureSpec.RIDER_BREASTPLATE_CROUCHED, FigureSpec.RIDER_BREASTPLATE]
 		for part: StringName in parts:
 			var mesh := ArtLibrary.part(part)
-			if mesh != null and _fold != null:
-				var plate := _mesh(_fold, "Breastplate" if part == FigureSpec.RIDER_BREASTPLATE \
+			if mesh != null and _twist != null:
+				var plate := _mesh(_twist, "Breastplate" if part == FigureSpec.RIDER_BREASTPLATE \
 					else "BreastplateHunched", part, mesh, -FigureSpec.RIDER_HIP)
 				_plates.append(plate)
 				added.append(plate)
@@ -245,10 +285,12 @@ func slump(amount: float, side: float) -> void:
 ## Sit a second up as a primary once it has reseated, or hunch it again for the
 ## next round. Does nothing on a primary, which has only the one body.
 func posture(upright: bool) -> void:
-	if _upright == null or _upright.visible == upright:
+	if _upright.is_empty() or _upright[0].visible == upright:
 		return
-	_upright.visible = upright
-	_hunched.visible = not upright
+	for mesh: MeshInstance3D in _upright:
+		mesh.visible = upright
+	for mesh: MeshInstance3D in _hunched:
+		mesh.visible = not upright
 	if _plates.size() == 2:
 		_plates[0].visible = not upright
 		_plates[1].visible = upright
