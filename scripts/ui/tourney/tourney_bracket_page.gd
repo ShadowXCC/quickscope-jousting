@@ -46,6 +46,7 @@ func _build() -> void:
 	view.name = "Bracket"
 	view.tourney = tourney
 	view.people = people
+	view.me = me
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.custom_minimum_size = Vector2(0, UiKit.px(300))
 	fill = view
@@ -69,6 +70,13 @@ func _build() -> void:
 	view.refresh()
 	_queue = _reveal_order(keys.slice(reveal_from))
 	view.start_zoom()
+	_add_actions()
+	_left = 0.4
+	_scouted(maxi(tourney.entrant_of(me), tourney.stood_in_for(me)))
+
+
+## NEXT MATCH and WITHDRAW, or ONWARD at the end. A Grand Tourney's page has its own (M27).
+func _add_actions() -> void:
 	if finished:
 		TourneyPage.action("onward", func() -> void: press_on(), self)
 	else:
@@ -77,8 +85,6 @@ func _build() -> void:
 		var b := UiKit.button(w[0], _ask_withdraw, w[1])
 		b.name = "Withdraw"
 		add_action(b)
-	_left = 0.4
-	_scouted(tourney.entrant_of(0))
 
 
 ## Your own match first, then the rest of the round, then whichever match decided who you ride

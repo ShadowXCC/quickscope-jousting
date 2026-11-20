@@ -88,6 +88,9 @@ var _worlds: WorldSwap
 var _director: TourneyDirector
 ## The Long Road's director (M21): at the next fixed path, dormant unless this session is a road.
 var _road: RoadDirector
+## The Grand Tourney's (M27): at the next fixed path, before the session, dormant unless a tourney
+## server speaks - or, on one, its mouthpiece.
+var _grand: GrandDirector
 ## The stands and their crowd (M20), as full as the rules' crowd says.
 var _stands: ArenaStands
 
@@ -246,6 +249,10 @@ func _ready() -> void:
 	# word to a joiner may be its room (M15). See Room.
 	_room = Room.new()
 	add_child(_room)
+	# The Grand Tourney's mirror (M27), before the session for the same reason: a tourney server's
+	# first word may be its bracket. Dormant unless one speaks.
+	_grand = GrandDirector.new()
+	add_child(_grand)
 
 	# Connect only now, with the riders already in the tree. Doing it the other
 	# way round means the host starts replicating to a peer whose riders do not
@@ -273,7 +280,10 @@ func _ready() -> void:
 		NetClock.reconnect_armed = true
 		NetClock.server_lost.connect(_on_server_lost)
 		# Once the results are in, the server leaving is the end of the evening, not a lost link.
-		_room.results_ready.connect(func(_data: Dictionary) -> void: NetClock.reconnect_armed = false)
+		# A Grand Tourney's server rides many matches (M27): only its end is the end - see GrandDirector.
+		_room.results_ready.connect(func(_data: Dictionary) -> void:
+			if _room.mode != "grand":
+				NetClock.reconnect_armed = false)
 	# Watching before the first chair is claimed, so a bot filling one is seen:
 	# the bucket a match counts in is decided by whether anything in the arena is
 	# not a person. See StatsTracker.
@@ -322,6 +332,7 @@ func _ready() -> void:
 			view.hud().in_tourney = true
 		_pause.yield_requested.connect(_director.yield_match)
 		_pause.withdraw_requested.connect(_director.withdraw)
+	_grand.setup(self, _sim, _room, _screen, _split, _store, _stats, _worlds, _mixer, _arena)
 	_road = RoadDirector.new()
 	add_child(_road)
 	_road.setup(self, _sim, _room, _screen, _split, _store, _stats, _worlds, _mixer, _arena)
@@ -787,6 +798,12 @@ func road_director() -> RoadDirector:
 	return _road
 
 
+## The Grand Tourney's mirror (M27), for Discord, the checks and tools/grand_shots.sh; on a server,
+## its mouthpiece.
+func grand_director() -> GrandDirector:
+	return _grand
+
+
 ## The world changer, for the checks and the shot tools.
 func worlds() -> WorldSwap:
 	return _worlds
@@ -832,9 +849,17 @@ func _ready_dedicated() -> void:
 	_sim.rules_published.connect(func(_rules: MatchRules) -> void: _drive_bots())
 	_room = Room.new()
 	add_child(_room)
-	_dedicated = DedicatedHost.new()
-	add_child(_dedicated)
+	_grand = GrandDirector.new()
+	add_child(_grand)
 	var orders := DedicatedHost.pending_orders
+	# A Grand Tourney's server (M27) rides a whole tourney; a joust's, one match.
+	if orders.is_grand():
+		var host := GrandHost.new()
+		host.director = _grand
+		_dedicated = host
+	else:
+		_dedicated = DedicatedHost.new()
+	add_child(_dedicated)
 	# Gated before the port opens, so nobody is ever dealt a chair a ticket did not earn.
 	_sim.matchmade = true
 	var err: Error = await NetClock.start_pending()
@@ -846,6 +871,9 @@ func _ready_dedicated() -> void:
 	_room.mode = orders.mode
 	_dedicated.setup(_sim, _room, orders)
 	_room.begin(_sim, true)
+	if orders.is_grand():
+		# Nothing rides until the tourney's first match is set up behind the bracket.
+		_room.hold()
 
 
 ## The riders' and horses' views, stopped and hidden: a server has nothing to animate them for.

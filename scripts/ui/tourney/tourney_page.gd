@@ -6,6 +6,9 @@ class_name TourneyPage
 var tourney: Tourney
 ## Each local player's name.
 var people: Array = []
+## Whose view this is, by player: the first local player's in single player, this machine's person
+## in a Grand Tourney (M27). The draw opens on their slot and the bracket scouts them first.
+var me := 0
 ## The page's way on: RIDE, NEXT MATCH, ONWARD.
 var on_next := Callable()
 ## Whether the body takes the whole width (a bracket), rather than the menus' reading column.

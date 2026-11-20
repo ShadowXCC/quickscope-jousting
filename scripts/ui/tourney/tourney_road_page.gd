@@ -12,12 +12,17 @@ func _init() -> void:
 	crumbs = PackedStringArray(["Single player", "Tourney", "Your road"])
 
 
+## One player's road only, or -1 for every person's: a Grand Tourney shows each machine its own (M27).
+var only := -1
+
+
 func _build() -> void:
 	add_venue()
 	for player in tourney.config.person_entrants():
-		var e := tourney.entrant_of(player)
+		if only >= 0 and player != only:
+			continue
 		var head := add_heading("%s — %s" % [people[player] if player < people.size() else "?",
-			tourney.placing_text(e)])
+			tourney.placing_text_of_player(player)])
 		head.name = "Placing%d" % player
 		var road: Array = tourney.road.get(player, [])
 		if road.is_empty():

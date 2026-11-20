@@ -178,6 +178,13 @@ func _describe() -> Dictionary:
 		var line := (scene as TournamentGrounds).director().match_line()
 		if line != "":
 			activity["details"] = line
+	# The Grand Tourney (M27): "Grand Tourney · Semi-final · Rain, dusk", or "Watching the Grand
+	# Tourney · Final". A person is never named.
+	if scene is TournamentGrounds and (scene as TournamentGrounds).grand_director() != null \
+			and (scene as TournamentGrounds).grand_director().active:
+		var grand_line := (scene as TournamentGrounds).grand_director().match_line()
+		if grand_line != "":
+			activity["details"] = grand_line
 	# The Long Road (M21): "The Long Road · Day 4 · vs Ser N0sc0pe · Rain, dusk".
 	if scene is TournamentGrounds and (scene as TournamentGrounds).road_director() != null \
 			and (scene as TournamentGrounds).road_director().active:

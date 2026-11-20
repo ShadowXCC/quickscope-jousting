@@ -70,6 +70,11 @@ var tourney := {}
 ## [RoadRecord]; sparse, and left out of [method to_dict] while empty, as the tourney's is.
 var road := {}
 
+## The Grand Tourney record (M27): "entered", "won", "second", "best", and the match ids counted.
+## Read and written by [GrandRecord]; sparse, and left out of [method to_dict] while empty, as the
+## tourney's is. Casual and online, so it needs no bucket of its own either.
+var grand := {}
+
 
 func _init() -> void:
 	for bucket: StringName in BUCKETS:
@@ -167,6 +172,8 @@ func to_dict() -> Dictionary:
 		out["tourney"] = tourney.duplicate(true)
 	if not road.is_empty():
 		out["road"] = road.duplicate(true)
+	if not grand.is_empty():
+		out["grand"] = grand.duplicate(true)
 	return out
 
 
@@ -197,4 +204,7 @@ static func from_dict(data: Dictionary) -> StatSheet:
 	var road_record: Variant = data.get("road", null)
 	if road_record is Dictionary:
 		sheet.road = RoadRecord.cleaned(road_record as Dictionary)
+	var grand_record: Variant = data.get("grand", null)
+	if grand_record is Dictionary:
+		sheet.grand = GrandRecord.cleaned(grand_record as Dictionary)
 	return sheet

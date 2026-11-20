@@ -3151,6 +3151,27 @@ func seat_people(table: Dictionary) -> void:
 	_publish_assignment()
 
 
+## A Grand Tourney's next match (M27): [param table] is seat token -> chair for the people who ride
+## it, and [param present] seat token -> peer for those connected now. A person here sits down at
+## once; one who is away rides absent, neutral and hittable, until they are back or a knight takes
+## their place (M24's rule). Every other chair is emptied for the rules' knights. Host only.
+func seat_tourney(table: Dictionary, present: Dictionary) -> void:
+	if not NetClock.is_server:
+		return
+	for target: int in TARGETS:
+		seats.vacate(target)
+		ready_seats[target] = false
+	_absent_paint.clear()
+	_stood_in.clear()
+	for token: Variant in table:
+		var target := int(table[token])
+		if not TARGETS.has(target) or not _seat_is_offered(target):
+			continue
+		var peer := int(present.get(token, ABSENT_PEER_ID))
+		seats.claim(target, peer, 0, String(token))
+	_publish_assignment()
+
+
 ## A matchmade peer asked for a chair with [param ticket]. Host only.
 func _admit_ticket(peer_id: int, ticket: String) -> void:
 	var token := String(ticket_gate.call(ticket, peer_id)) if ticket_gate.is_valid() else ""
@@ -3217,6 +3238,12 @@ func _take_back_from_knight(peer_id: int, token: String) -> bool:
 		RailsPath.lane_name(Hitboxes.lane_of_target(target)), Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
 	rider_returned.emit(target, token)
 	return true
+
+
+## The knight riding for [param token] keeps the chair even if they come back (M27: a Grand Tourney's
+## stand-in rides the place for the rest). Host only.
+func keep_knight(token: String) -> void:
+	_stood_in.erase(token)
 
 
 ## Whether a knight is riding for [param token] (M24, casual).

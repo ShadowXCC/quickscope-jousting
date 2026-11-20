@@ -30,13 +30,17 @@ class_name ServerOrders
 ##   "rematch_url": "https://.../servers/m-0001/rematch",   casual (M26): where both pressing
 ##                        REMATCH asks for the next match on this server; absent, no rematch
 ##   "wins": 3            round wins that take the match: 3 casual, 5 ranked (M26)
+##   "entrants": [{"account": "7656...", "name": "Ann", "tier": "knight"}, ...]   a Grand Tourney's
+##                        people (M27), in the service's order: each is player i of the draw. Its
+##                        "seats" are empty - the bracket seats each match
+##   "tourney": {"config": {TourneyConfig.to_dict}, "seed": 1234}   the Grand Tourney's draw (M27)
 ## }
 ## [/codeblock]
 ##
 ## Defaults are the plan's (docs/DESIGN.md, settled at Start M24): 90 s to arrive, 30 s to ready,
 ## 60 s to come back, 90 minutes a joust.
 
-const MODES := ["casual", "ranked"]
+const MODES := ["casual", "ranked", "grand"]
 const DEFAULT_PORT := 47910
 
 var match_id := ""
@@ -62,6 +66,11 @@ var linger_sec := 30.0
 var world_seed := 0
 ## Round wins that take the match, or 0 for the standard: the service sends 3 casual, 5 ranked (M26).
 var wins := 0
+## A Grand Tourney's people (M27): {account, name, tier}, in the draw's order.
+var entrants: Array[Dictionary] = []
+## A Grand Tourney's rules and seed (M27): what every client drew the same bracket from.
+var grand_config: TourneyConfig
+var grand_seed := 0
 var ticket_key := PackedByteArray()
 var report_key := PackedByteArray()
 ## Why these orders cannot be ridden, or empty.
@@ -134,13 +143,38 @@ static func from_dict(d: Dictionary) -> ServerOrders:
 			if not BotDifficulty.KEYS.has(tier) or not MatchRules.is_duel_tier(tier):
 				tier = o.fill_tier
 			o.seats.append({"account": account, "target": target, "tier": tier})
+	# A Grand Tourney (M27): its people and its draw, and no seats.
+	var people: Variant = d.get("entrants", [])
+	if people is Array:
+		for entry: Variant in (people as Array).slice(0, TourneyConfig.GRAND_SIZE):
+			if entry is not Dictionary:
+				continue
+			var account := _str((entry as Dictionary).get("account"), "")
+			if account == "" or o.entrants.any(func(e: Dictionary) -> bool: return String(e.account) == account):
+				continue
+			var tier := _str((entry as Dictionary).get("tier"), o.fill_tier)
+			o.entrants.append({"account": account, "name": _str((entry as Dictionary).get("name"), ""),
+				"tier": tier if MatchRules.is_duel_tier(tier) else o.fill_tier})
+	var draw: Variant = d.get("tourney", null)
+	if draw is Dictionary:
+		var c: Variant = (draw as Dictionary).get("config", {})
+		o.grand_config = TourneyConfig.from_dict(c as Dictionary if c is Dictionary else {})
+		o.grand_seed = int(_num((draw as Dictionary).get("seed"), 0))
 	if o.match_id == "":
 		o.why = "the orders name no match"
 	elif not MODES.has(o.mode):
 		o.why = "unknown mode %s" % o.mode
-	elif o.seats.is_empty():
+	elif o.is_grand() and o.entrants.is_empty():
+		o.why = "the tourney has nobody in it"
+	elif o.is_grand() and o.grand_config == null:
+		o.why = "the tourney has no draw"
+	elif not o.is_grand() and o.seats.is_empty():
 		o.why = "the orders seat nobody"
 	return o
+
+
+func is_grand() -> bool:
+	return mode == "grand"
 
 
 func ok() -> bool:
@@ -152,6 +186,8 @@ func is_ranked() -> bool:
 
 
 func has_account(account: String) -> bool:
+	if is_grand():
+		return entrants.any(func(e: Dictionary) -> bool: return String(e.account) == account)
 	return target_of(account) >= 0
 
 
@@ -172,7 +208,7 @@ func tier_of(account: String) -> String:
 
 func accounts() -> PackedStringArray:
 	var out := PackedStringArray()
-	for s: Dictionary in seats:
+	for s: Dictionary in (entrants if is_grand() else seats):
 		out.append(String(s.account))
 	return out
 
@@ -191,8 +227,9 @@ func rules() -> MatchRules:
 
 ## For the log: never the keys.
 func describe() -> String:
-	return "%s %s, %dv%d, %d seat(s), join %ds, ready %ds, return %ds, life %ds%s" % [
-		match_id, mode, team, team, seats.size(), int(join_sec), int(ready_sec), int(return_sec),
+	return "%s %s, %dv%d, %d %s, join %ds, ready %ds, return %ds, life %ds%s" % [
+		match_id, mode, team, team, entrants.size() if is_grand() else seats.size(),
+		"entrant(s)" if is_grand() else "seat(s)", int(join_sec), int(ready_sec), int(return_sec),
 		int(lifetime_sec), ", reports to %s" % report_url if report_url != "" else ", no report URL"]
 
 

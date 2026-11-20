@@ -814,6 +814,34 @@ func begin_rematch(next_match: String) -> void:
 	_publish()
 
 
+## A Grand Tourney's next match is set up behind the bracket (M27): the room opens again for its
+## riders' ready-up, which starts it as the first one was started. Server only.
+func begin_next() -> void:
+	if not hosting or not matchmade:
+		return
+	rematch_votes.clear()
+	rematch_open = false
+	concluded = false
+	outcome = {}
+	_pending = {}
+	for m: Dictionary in members:
+		m["reading"] = false
+	phase = Phase.OPEN
+	countdown_tick = -1
+	sim.seating_open = true
+	_publish()
+
+
+## A Grand Tourney between matches (M27): nothing starts until the next match is set up. Server only.
+func hold() -> void:
+	if not hosting:
+		return
+	concluded = true
+	phase = Phase.OPEN
+	countdown_tick = -1
+	_publish()
+
+
 ## A line from the room to everybody's feed (M24: who dropped, who is back). Server only.
 func say_as_room(text: String) -> void:
 	if hosting:

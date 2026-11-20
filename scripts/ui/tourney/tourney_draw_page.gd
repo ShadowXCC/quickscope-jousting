@@ -31,15 +31,17 @@ func _build() -> void:
 	view.name = "Bracket"
 	view.tourney = tourney
 	view.people = people
+	view.me = me
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.custom_minimum_size = Vector2(0, UiKit.px(300))
 	fill = view
 	body.add_child(view)
 	view.veil_all()
 	view.start_zoom()
-	TourneyPage.action("tourney_ride", func() -> void: press_on(), self)
+	if on_ride.is_valid():
+		TourneyPage.action("tourney_ride", func() -> void: press_on(), self)
 	# Every leaf but the first person's own in a shuffled order, and their first opponent last.
-	var home := tourney.slots.find(tourney.entrant_of(0))
+	var home := maxi(0, tourney.slots.find(tourney.entrant_of(me)))
 	var opponent := home ^ 1
 	var rng := tourney.rng_for("draw_reveal")
 	for q in tourney.config.size:

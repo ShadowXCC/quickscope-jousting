@@ -71,6 +71,10 @@ enum Slot {HORSE, RIFLE}
 ## ridden to the capital), or empty. Practice column, as the road is; no knight wears one.
 @export var unlock_road: StringName = &""
 
+## Won in a GRAND TOURNEY (M27, settled at Start M27: Laurel and Laurelled for a first win), or not.
+## Counted on the Grand Tourney's own record; no knight wears one.
+@export var unlock_grand := false
+
 
 ## How many palette entries the shader should band through, clamped to what it
 ## supports.
@@ -94,7 +98,13 @@ func padded_palette() -> PackedColorArray:
 
 ## Whether this is an always-owned camo.
 func is_starter() -> bool:
-	return unlock_tourney == &"" and unlock_road == &"" and (unlock_stat == &"" or unlock_at <= 0)
+	return unlock_tourney == &"" and unlock_road == &"" and not unlock_grand \
+		and (unlock_stat == &"" or unlock_at <= 0)
+
+
+## Whether this is won in a Grand Tourney (M27).
+func is_grand() -> bool:
+	return unlock_grand
 
 
 ## Whether this is won on the Long Road (M22).
@@ -122,7 +132,9 @@ func validate() -> PackedStringArray:
 		faults.append("%s: %d palette colours, wanted 2 to 4" % [id, palette.size()])
 	if pattern_scale <= 0.0:
 		faults.append("%s: pattern scale %.2f is not positive" % [id, pattern_scale])
-	if is_tourney():
+	if is_grand():
+		pass
+	elif is_tourney():
 		if not TourneyConfig.GRADES.has(unlock_tourney):
 			faults.append("%s: won in a %s, which is not a grade" % [id, unlock_tourney])
 	elif is_road():

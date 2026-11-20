@@ -43,6 +43,9 @@ var spoils := Callable()
 var tourney: TourneyDirector
 ## The Long Road being ridden, or null (M21): its results page has one way on, as the tourney's.
 var road: RoadDirector
+## The Grand Tourney's mirror (M27): while it is active there is no Pavilion between matches - the
+## bracket is - and the Reckoning's one way on is to it.
+var grand: GrandDirector
 ## Whether this machine is watching rather than riding.
 var spectating := false
 ## Nothing of the room's on screen (M20): the ceremony owns it.
@@ -134,7 +137,7 @@ func _sync() -> void:
 			view.hud().in_room = true
 	match room.phase:
 		Room.Phase.OPEN, Room.Phase.COUNTDOWN:
-			if _waiting.is_empty():
+			if _waiting.is_empty() and not _grand_on():
 				_show_room()
 		Room.Phase.RIDING:
 			if stack.depth() > 0:
@@ -145,8 +148,12 @@ func _sync() -> void:
 	_covered()
 
 
+func _grand_on() -> bool:
+	return grand != null and grand.active
+
+
 func _show_room() -> void:
-	if page != null and is_instance_valid(page):
+	if (page != null and is_instance_valid(page)) or _grand_on():
 		return
 	page = RoomPage.new()
 	page.room = room
@@ -162,6 +169,8 @@ func _show_room() -> void:
 
 
 func _crumbs() -> PackedStringArray:
+	if room.matchmade and room.mode == "grand":
+		return PackedStringArray(["Online", "Grand Tourney"])
 	if room.matchmade:
 		return PackedStringArray(["Online", room.mode.capitalize() if room.mode != "" else "Joust", "Pavilion"])
 	if room.local:
@@ -198,6 +207,12 @@ func _show_results() -> void:
 		results_page.onward = func() -> void:
 			_close_results()
 			director.after_results()
+	if _grand_on():
+		var mirror := grand
+		results_page.onward_labels = mirror.onward_label()
+		results_page.onward = func() -> void:
+			_close_results()
+			mirror.after_results()
 	if road != null and road.active:
 		var on_road := road
 		results_page.onward_labels = on_road.onward_label()

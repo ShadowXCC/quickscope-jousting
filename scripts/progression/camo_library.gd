@@ -54,6 +54,9 @@ const PATHS := [
 	"res://resources/camos/rifle_waystone.tres",
 	"res://resources/camos/horse_kingsroad.tres",
 	"res://resources/camos/rifle_regalia.tres",
+	# The Grand Tourney's (M27, settled at Start M27): a horse and a rifle for a first win.
+	"res://resources/camos/horse_laurel.tres",
+	"res://resources/camos/rifle_laurelled.tres",
 ]
 
 ## What each slot wears when nobody has chosen.

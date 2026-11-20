@@ -50,6 +50,10 @@ const TITLES := [
 	{"id": &"wayfarer", "road": "folk", "at": 30},
 	{"id": &"double_or_nothing", "road": "hoh", "at": 3},
 	{"id": &"ride_till_you_died", "road": "renown", "at": 3000},
+	# The Grand Tourney's (M27, settled at Start M27), off its own online record.
+	{"id": &"bracket_tourist", "grand": "entered", "at": 10},
+	{"id": &"so_close", "grand": "second", "at": 1},
+	{"id": &"grand_champion", "grand": "won", "at": 1},
 ]
 
 ## [b]Tourney Tryhard moved at M20[/b] (decided at planning): it meant 10 match wins against people
@@ -93,6 +97,8 @@ static func owns(id: StringName, sheet: StatSheet) -> bool:
 		return tourney_count(entry, sheet) >= int(entry.get("at", 1))
 	if entry.has("road"):
 		return RoadUnlocks.count(sheet, String(entry.road)) >= int(entry.get("at", 1))
+	if entry.has("grand"):
+		return grand_count(entry, sheet) >= int(entry.get("at", 1))
 	return UnlockRules.met(sheet, entry.get("bucket", StatSheet.PEOPLE), entry.get("stat", &""),
 		int(entry.get("at", 0)), "title %s" % id)
 
@@ -106,6 +112,18 @@ static func tourney_count(entry: Dictionary, sheet: StatSheet) -> int:
 			return TourneyRecord.won(sheet, int(entry.get("size", 0)), entry.get("grade", &""))
 		"feat":
 			return TourneyRecord.feat(sheet, String(entry.get("feat", "")))
+	return 0
+
+
+## How far [param sheet] is along a Grand Tourney title's criterion (M27).
+static func grand_count(entry: Dictionary, sheet: StatSheet) -> int:
+	match String(entry.get("grand", "")):
+		"entered":
+			return GrandRecord.entered(sheet)
+		"won":
+			return GrandRecord.won(sheet)
+		"second":
+			return GrandRecord.second(sheet)
 	return 0
 
 
@@ -125,6 +143,10 @@ static func requirement_of(id: StringName, sheet: StatSheet) -> String:
 		var at := int(entry.get("at", 1))
 		return Lines.line("road_title_needs", String(entry.road), "%d/%d") % [
 			mini(RoadUnlocks.count(sheet, String(entry.road)), at), at]
+	if entry.has("grand"):
+		var g_at := int(entry.get("at", 1))
+		return Lines.line("grand_title_needs", String(entry.grand), "%d/%d") % [
+			mini(grand_count(entry, sheet), g_at), g_at]
 	var bucket: StringName = entry.get("bucket", StatSheet.PEOPLE)
 	var stat: StringName = entry.get("stat", &"")
 	return UnlockRules.requirement(UnlockRules.have(sheet, bucket, stat), int(entry.get("at", 0)), stat, bucket)

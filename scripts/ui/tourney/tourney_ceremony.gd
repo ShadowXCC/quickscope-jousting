@@ -32,8 +32,10 @@ func stage(p_director: TourneyDirector) -> void:
 	director = p_director
 	var t := director.tourney
 	var champion := t.champion()
-	var mine := t.is_person(champion)
-	var rider := _rider_of(champion)
+	# Whether the champion is this machine's own: any person in single player, only this machine's
+	# person in a Grand Tourney (M27).
+	var mine := director.is_mine(champion)
+	var rider := director.rider_of_entrant(champion)
 	_left = SECONDS if mine else NOD_SECONDS
 	var view: PlayerView = director.split.views()[0] if director.split != null \
 		and not director.split.views().is_empty() else null
@@ -63,27 +65,6 @@ func stage(p_director: TourneyDirector) -> void:
 	var crowd := director.arena.get_node_or_null(^"Stands") as ArenaStands if director.arena != null else null
 	if crowd != null:
 		crowd.on_feet(1.0 if mine else 0.6)
-
-
-## The rider of entrant [param e] in this arena, if they are riding in it.
-func _rider_of(e: int) -> Rider:
-	var t := director.tourney
-	var sim := director.sim
-	if sim == null:
-		return null
-	if t.is_person(e):
-		var player := int(t.entrants[e].player)
-		var slot := director.lineup.find(player)
-		if slot >= 0 and slot < sim.local_riders.size():
-			return sim.local_riders[slot]
-		return sim.rider_for_target(Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_PRIMARY))
-	var k := t.knight_of(e)
-	if k == null:
-		return null
-	for target: Variant in sim.rules.chair_bots:
-		if String(sim.rules.chair_bots[target]) == k.id:
-			return sim.rider_for_target(int(target))
-	return null
 
 
 func _raise_cup(rider: Rider) -> void:

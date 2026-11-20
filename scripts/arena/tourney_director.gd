@@ -585,6 +585,31 @@ func _sheet(player: int) -> StatSheet:
 	return store.sheet_for(p.id) if p != null else StatSheet.new()
 
 
+## Whether entrant [param e] is this machine's own, for the ceremony: any person here (M27: the
+## Grand Tourney's director says only its own).
+func is_mine(e: int) -> bool:
+	return tourney != null and tourney.is_person(e)
+
+
+## The rider of entrant [param e] in this arena, if they are riding in it: what the ceremony sweeps.
+func rider_of_entrant(e: int) -> Rider:
+	if sim == null or tourney == null:
+		return null
+	if tourney.is_person(e):
+		var player := int(tourney.entrants[e].player)
+		var slot := lineup.find(player)
+		if slot >= 0 and slot < sim.local_riders.size():
+			return sim.local_riders[slot]
+		return sim.rider_for_target(Hitboxes.target_id(RailsPath.LANE_A, Hitboxes.SEAT_PRIMARY))
+	var k := tourney.knight_of(e)
+	if k == null:
+		return null
+	for target: Variant in sim.rules.chair_bots:
+		if String(sim.rules.chair_bots[target]) == k.id:
+			return sim.rider_for_target(int(target))
+	return null
+
+
 ## "vs Ser N0sc0pe", or "vs Sir Aldric" in a couch duel.
 func versus_line() -> String:
 	if key == "":

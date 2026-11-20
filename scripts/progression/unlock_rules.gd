@@ -26,6 +26,9 @@ func owns(camo: CamoDefinition, sheet: StatSheet) -> bool:
 		return false
 	if all_unlocked or camo.is_starter():
 		return true
+	if camo.is_grand():
+		# A Grand Tourney won (M27).
+		return GrandRecord.won(sheet) > 0
 	if camo.is_tourney():
 		# Won, not counted toward (M20): a tourney of that grade, at any size.
 		return TourneyRecord.won(sheet, 0, camo.unlock_tourney) > 0
@@ -39,6 +42,8 @@ func owns(camo: CamoDefinition, sheet: StatSheet) -> bool:
 func requirement_of(camo: CamoDefinition, sheet: StatSheet) -> String:
 	if camo == null or owns(camo, sheet):
 		return ""
+	if camo.is_grand():
+		return Lines.line("grand", "camo_needs", "Win a Grand Tourney")
 	if camo.is_tourney():
 		return "Win a %s" % TourneyConfig.grade_name(camo.unlock_tourney)
 	if camo.is_road():

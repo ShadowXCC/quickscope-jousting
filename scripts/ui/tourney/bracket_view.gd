@@ -37,6 +37,8 @@ const BOX_SHARE := 0.80
 var tourney: Tourney
 ## Each local player's name, for their entrant's box.
 var people: Array = []
+## Whose bracket this is, by player: the zoom opens on their leaf (M27: a Grand Tourney's person).
+var me := 0
 ## Match keys whose results are drawn.
 var shown := {}
 ## 1 for the whole tree, 2 for a quarter.
@@ -72,7 +74,7 @@ func _ready() -> void:
 ## Open on a size's natural zoom: a quarter for a 32, the whole for anything smaller.
 func start_zoom() -> void:
 	zoom = 2.0 if tourney != null and tourney.config.size >= 32 else 1.0
-	_focus_leaf = maxi(0, tourney.slots.find(tourney.entrant_of(0))) if tourney != null else 0
+	_focus_leaf = maxi(0, tourney.slots.find(tourney.entrant_of(me))) if tourney != null else 0
 	_layout()
 
 
