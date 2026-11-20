@@ -2528,6 +2528,13 @@ So this is two projects in one: online play for the game, and an Azure build-out
   client printed is one the server published, the draw shown over the menus is the server's, and the
   service holds every placing ("left", 8, for the dropout). A private lobby joined by its code rides
   under its leader's Village Fair with a third-place match. The M20 tourney check still passes.
+- **Deployed to prod on 2026-11-20** by the Deploy workflow (4 min 33 s, the `Grand` migration
+  included), and `tools/azure_check.sh prod` passed with its new section 8: **a Grand Tourney ridden to
+  its ceremony on Container Instances** from this machine over the internet, on an admin test server
+  (34 s from asking to ready), both players printing the same final bracket as Azure SQL holds
+  (`cc807b5e7fdc`), with their placings (champion and runner-up). The server shut itself down after its
+  linger. The Grand Tourney's switch was left **closed** on prod, as the queues are: opening it is the
+  user's call (BUILD.md step 11).
 
 - **Seven things only the pictures showed** (`tools/grand_shots.sh`, 20): the lobby's "Ready in 0:42
   or be removed" and its rules sat under the fold behind eight full-size rows (the countdown is in the
