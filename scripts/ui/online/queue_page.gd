@@ -37,7 +37,6 @@ func _build() -> void:
 	super._build()
 	Online.enter()
 	Online.changed.connect(_on_changed)
-	Online.banner.set_meta(&"page_up", true)
 	if Online.link != Online.Link.FAILED:
 		_load_me()
 
@@ -48,8 +47,6 @@ func _exit_tree() -> void:
 	if Online.changed.is_connected(_on_changed):
 		Online.changed.disconnect(_on_changed)
 		Online.exit()
-	if Online.banner != null:
-		Online.banner.set_meta(&"page_up", false)
 
 
 func _can_reset(_name: String) -> bool:
@@ -239,7 +236,7 @@ func _history_tab() -> void:
 			_n(score[0]), _n(score[1]), said]
 		var rating: Variant = m.get("rating")
 		if rating is Dictionary:
-			line += " · %s %s" % [String(rating.get("after", "")), "▲" if bool(rating.get("up", true)) else "▼"]
+			line += " · %s %s" % [String(rating.get("after", "")), "↑" if bool(rating.get("up", true)) else "↓"]
 		var b := UiKit.button(line, func() -> void: pass, String(m.get("at", "")).left(16).replace("T", " "))
 		b.name = "Match%d" % i
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT

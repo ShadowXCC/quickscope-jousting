@@ -37,7 +37,7 @@ var spoils: PackedStringArray = []
 ## planning: the Reckoning, then the bracket). Unset everywhere else.
 var onward := Callable()
 var onward_labels := PackedStringArray()
-## The ranked line under the score (M26): "Knight II ▲", "Promoted: Knight I", "Placement 4/5".
+## The ranked line under the score (M26): "Knight II ↑", "Promoted: Knight I", "Placement 4/5".
 var _rating: Label
 var _rematch: Button
 

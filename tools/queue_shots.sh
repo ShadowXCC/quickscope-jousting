@@ -17,7 +17,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 echo "== queue shots at $RES into $OUT"
 timeout 240 "$ROOT/tools/godot.sh" --resolution "$RES" --position 40,40 res://tools/queue_shots.tscn -- \
-	"--out=$OUT" "--stop=$STOP" --no-discord --fake-steam=7:Wrenfield --mute --attract \
+	"--out=$OUT" "--stop=$STOP" --no-discord --fake-steam=7:Wrenfield --mute --attract --no-intro \
 	"--settings-path=$TMP/settings.json" "--stats-path=$TMP/progression.json" 2>&1 \
 	| grep -E "^\[shot\]|SCRIPT ERROR|Parse Error|ERROR|out of memory" | head -80
 echo

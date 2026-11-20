@@ -310,7 +310,7 @@ class Driver extends Node:
 			return l != null and l.text != "" and l.text != Lines.line("online", "rating_wait"), "the rating line", 120.0)
 		var l := _rating_label(page)
 		print("QUEUE %s rating line: %s" % [me, l.text if l != null else "?"])
-		check(l != null and (l.text.begins_with("Placement ") or l.text.ends_with("▲") or l.text.ends_with("▼")
+		check(l != null and (l.text.begins_with("Placement ") or l.text.ends_with("↑") or l.text.ends_with("↓")
 			or l.text.begins_with("Placed") or l.text.begins_with("Promoted")), "a rating line under the score")
 		page.requeue.emit()
 		if not await until(func() -> bool: return boot() != null and queue_page() != null and queue_page().mode == "ranked",

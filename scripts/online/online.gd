@@ -122,7 +122,7 @@ func _ready() -> void:
 
 ## Multiplayer opened: start a replica without touching the database. At most once in four minutes.
 func wake() -> void:
-	if url == "" or disabled or not SteamLink.up:
+	if url == "" or disabled or staged or not SteamLink.up:
 		return
 	if Time.get_ticks_msec() - _woken_msec < 240000:
 		return
@@ -505,7 +505,7 @@ func match_line(conditions: String) -> String:
 ## A REST call to the service: {code, body}. A coroutine. [param auth]: with the player's token.
 func request(method: String, path: String, body: Variant = null, timeout := REST_TIMEOUT_SEC, auth := true,
 		retried := false) -> Dictionary:
-	if url == "":
+	if url == "" or staged:
 		return {"code": 0, "body": {}}
 	if auth and (token == "" or token_until - int(Time.get_unix_time_from_system()) < 60):
 		if not _signing:
@@ -581,7 +581,8 @@ func match_rating(match_id: String) -> Dictionary:
 	return {"pending": true}
 
 
-## The line a Reckoning shows under the score: "Knight II ▲", "Promoted: Knight I", "Placement 4/5".
+## The line a Reckoning shows under the score: "Knight II ↑", "Promoted: Knight I", "Placement 4/5".
+## Arrows, not triangles: the generated pixel face has ↑ and ↓ and no ▲ (a picture showed the boxes).
 static func rating_line(r: Dictionary) -> String:
 	if r.is_empty() or r.has("pending"):
 		return ""
@@ -593,7 +594,7 @@ static func rating_line(r: Dictionary) -> String:
 		return Lines.line("online", "promoted", "Promoted: %s") % String(r.get("after", ""))
 	if bool(r.get("demoted", false)):
 		return Lines.line("online", "demoted", "Down to %s") % String(r.get("after", ""))
-	return "%s %s" % [String(r.get("after", "")), "▲" if bool(r.get("up", true)) else "▼"]
+	return "%s %s" % [String(r.get("after", "")), "↑" if bool(r.get("up", true)) else "↓"]
 
 
 ## Back on the menus after a matchmade ride.

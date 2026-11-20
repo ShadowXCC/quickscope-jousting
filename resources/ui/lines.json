@@ -23,7 +23,7 @@
 		"decline": ["DECLINE", "Leave the queue"],
 		"requeue": ["REQUEUE", "Same queue again"],
 		"rematch": ["REMATCH", "Same rider, same server. Both must press it"],
-		"to_lists": ["BACK TO THE LISTS", "Multiplayer"],
+		"to_lists": ["THE LISTS", "Back to Multiplayer"],
 		"leave_queue": ["LEAVE QUEUE", "Stop searching"],
 
 		"host": ["HOST A JOUST", "Others join you"],

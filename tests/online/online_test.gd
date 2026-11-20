@@ -91,8 +91,8 @@ func test_pong_measures_the_ping() -> void:
 # --- What a player reads ---
 
 func test_the_rating_line_under_the_score() -> void:
-	assert_str(ONLINE.rating_line({"after": "Knight II", "up": true})).is_equal("Knight II ▲")
-	assert_str(ONLINE.rating_line({"after": "Knight II", "up": false})).is_equal("Knight II ▼")
+	assert_str(ONLINE.rating_line({"after": "Knight II", "up": true})).is_equal("Knight II ↑")
+	assert_str(ONLINE.rating_line({"after": "Knight II", "up": false})).is_equal("Knight II ↓")
 	assert_str(ONLINE.rating_line({"after": "Knight I", "promoted": true, "up": true})).is_equal("Promoted: Knight I")
 	assert_str(ONLINE.rating_line({"after": "Squire III", "placed": true})).is_equal("Placed: Squire III")
 	assert_str(ONLINE.rating_line({"after": "Unranked · 4/5", "placement": 4, "of": 5})).is_equal("Placement 4/5")
