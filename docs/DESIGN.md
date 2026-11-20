@@ -2600,6 +2600,10 @@ So this is two projects in one: online play for the game, and an Azure build-out
   match and account, and a couch pair is one account in two chairs. Rather than change the key, the
   pair is one row, its seat "pair", its second player named only in the server's orders (they have no
   account to record). So 2v2 needed no migration after all - the plan's claim held, with a footnote.
+- **A couch pair's match was voided as a no-show 90 s in, naming nobody.** The server counted who had
+  arrived by account (two) against the orders' seats (three: the pair holds two), so it waited for an
+  arrival that had already happened. It counts accounts now. Found by `tools/team_queue_check.sh`
+  section 3, mid-round, the riders still riding.
 - **A party has to outlive a match.** The client closes its queue socket 20 s after the online pages
   close, and the service drops a member whose connection is gone past the queue's grace. A party now
   keeps the socket open while it exists; a member who quits the game is let go after the grace, and

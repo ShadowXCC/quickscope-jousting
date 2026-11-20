@@ -193,7 +193,8 @@ func _process(_delta: float) -> void:
 	if ended:
 		_linger(now)
 		return
-	if arrived.size() < orders.seats.size():
+	# By account: a couch pair (M28) is one account in two seats, and arrives once.
+	if arrived.size() < orders.accounts().size():
 		if age > orders.join_sec:
 			var missing := PackedStringArray()
 			for account in orders.accounts():
