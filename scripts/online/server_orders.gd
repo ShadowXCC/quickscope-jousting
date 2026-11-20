@@ -30,9 +30,15 @@ class_name ServerOrders
 ##   "rematch_url": "https://.../servers/m-0001/rematch",   casual (M26): where both pressing
 ##                        REMATCH asks for the next match on this server; absent, no rematch
 ##   "wins": 3            round wins that take the match: 3 casual, 5 ranked (M26)
+##   "knights": [{"target": 3, "tier": "squire"}]   a 2v2's knight seconds (M28): chairs no person
+##                        sits in, ridden for the whole match by a knight of that tier
+##   (a seat's "slot": 1 and "name": "Bo" (M28) is a couch pair's second player: the same account's
+##    second chair, on the same ticket, under that player's own name)
 ##   "entrants": [{"account": "7656...", "name": "Ann", "tier": "knight"}, ...]   a Grand Tourney's
 ##                        people (M27), in the service's order: each is player i of the draw. Its
-##                        "seats" are empty - the bracket seats each match
+##                        "seats" are empty - the bracket seats each match. In a 2v2 (M28) each
+##                        also names its "team" (index), "seat" (primary or second) and a couch
+##                        pair's "guest"
 ##   "tourney": {"config": {TourneyConfig.to_dict}, "seed": 1234}   the Grand Tourney's draw (M27)
 ## }
 ## [/codeblock]
@@ -46,8 +52,11 @@ const DEFAULT_PORT := 47910
 var match_id := ""
 var mode := "casual"
 var team := 1
-## {account: String, target: int}, in the order given.
+## {account: String, target: int, tier: String, slot: int, name: String}, in the order given. A
+## couch pair's account (M28) has two: slot 0 and slot 1, side by side.
 var seats: Array[Dictionary] = []
+## A 2v2's knight seconds (M28): {target: int, tier: String}.
+var knights: Array[Dictionary] = []
 var fill_tier := "knight"
 var report_url := ""
 ## Where the server says it is listening (M25): the service hands out its address only after that,
@@ -132,29 +141,55 @@ static func from_dict(d: Dictionary) -> ServerOrders:
 				continue
 			var account := _str((entry as Dictionary).get("account"), "")
 			var target := int(_num((entry as Dictionary).get("target"), -1))
+			var slot := clampi(int(_num((entry as Dictionary).get("slot"), 0)), 0, 1)
 			if account == "" or not SeatTable.TARGETS.has(target) or taken.has(target) \
 					or not SeatTable.is_offered(target, o.team):
 				continue
-			if o.seats.any(func(s: Dictionary) -> bool: return String(s.account) == account):
+			# An account sits once - or twice side by side, slot 0 and 1, as a couch pair (M28).
+			var mine := o.seats.filter(func(s: Dictionary) -> bool: return String(s.account) == account)
+			if not mine.is_empty() and (slot == 0 or mine.size() > 1 or int(mine[0].slot) == slot
+					or Hitboxes.lane_of_target(int(mine[0].target)) != Hitboxes.lane_of_target(target)):
+				continue
+			if mine.is_empty() and slot != 0:
 				continue
 			taken[target] = true
 			# The stand-in's tier for this chair (M26): the player's ranked tier, from the service.
 			var tier := _str((entry as Dictionary).get("tier"), o.fill_tier)
 			if not BotDifficulty.KEYS.has(tier) or not MatchRules.is_duel_tier(tier):
 				tier = o.fill_tier
-			o.seats.append({"account": account, "target": target, "tier": tier})
+			o.seats.append({"account": account, "target": target, "tier": tier, "slot": slot,
+				"name": Room.clean_name(_str((entry as Dictionary).get("name"), "")) if slot == 1 else ""})
+	# A 2v2's knight seconds (M28): chairs nobody's, each with its tier.
+	var bots: Variant = d.get("knights", [])
+	if bots is Array:
+		for entry: Variant in bots:
+			if entry is not Dictionary:
+				continue
+			var target := int(_num((entry as Dictionary).get("target"), -1))
+			if not SeatTable.TARGETS.has(target) or taken.has(target) or not SeatTable.is_offered(target, o.team):
+				continue
+			taken[target] = true
+			var tier := _str((entry as Dictionary).get("tier"), o.fill_tier)
+			o.knights.append({"target": target,
+				"tier": tier if BotDifficulty.KEYS.has(tier) and MatchRules.is_duel_tier(tier) else o.fill_tier})
 	# A Grand Tourney (M27): its people and its draw, and no seats.
 	var people: Variant = d.get("entrants", [])
 	if people is Array:
-		for entry: Variant in (people as Array).slice(0, TourneyConfig.GRAND_SIZE):
+		# A 2v2's entrants are teams (M28): up to two people each.
+		for entry: Variant in (people as Array).slice(0, TourneyConfig.GRAND_SIZE * o.team):
 			if entry is not Dictionary:
 				continue
 			var account := _str((entry as Dictionary).get("account"), "")
 			if account == "" or o.entrants.any(func(e: Dictionary) -> bool: return String(e.account) == account):
 				continue
 			var tier := _str((entry as Dictionary).get("tier"), o.fill_tier)
-			o.entrants.append({"account": account, "name": _str((entry as Dictionary).get("name"), ""),
-				"tier": tier if MatchRules.is_duel_tier(tier) else o.fill_tier})
+			var person := {"account": account, "name": _str((entry as Dictionary).get("name"), ""),
+				"tier": tier if MatchRules.is_duel_tier(tier) else o.fill_tier}
+			if o.team == 2:
+				person["team"] = clampi(int(_num((entry as Dictionary).get("team"), o.entrants.size())), 0, TourneyConfig.GRAND_SIZE - 1)
+				person["seat"] = "second" if _str((entry as Dictionary).get("seat"), "") == "second" else "primary"
+				person["guest"] = Room.clean_name(_str((entry as Dictionary).get("guest"), ""))
+			o.entrants.append(person)
 	var draw: Variant = d.get("tourney", null)
 	if draw is Dictionary:
 		var c: Variant = (draw as Dictionary).get("config", {})
@@ -191,11 +226,29 @@ func has_account(account: String) -> bool:
 	return target_of(account) >= 0
 
 
+## [param account]'s chair: its first, for a couch pair (M28).
 func target_of(account: String) -> int:
 	for s: Dictionary in seats:
 		if String(s.account) == account:
 			return int(s.target)
 	return -1
+
+
+## Every chair [param account] sits in, by slot: one, or a couch pair's two (M28).
+func targets_of(account: String) -> Array[int]:
+	var out: Array[int] = []
+	for s: Dictionary in seats:
+		if String(s.account) == account:
+			out.append(int(s.target))
+	return out
+
+
+## A couch pair's second player's name (M28), or "".
+func guest_of(account: String) -> String:
+	for s: Dictionary in seats:
+		if String(s.account) == account and int(s.get("slot", 0)) == 1:
+			return String(s.get("name", ""))
+	return ""
 
 
 ## The tier of the knight who rides [param account]'s chair if they never come back (M26).
@@ -206,10 +259,12 @@ func tier_of(account: String) -> String:
 	return fill_tier
 
 
+## Each account once, in the order given: a couch pair's two chairs are one account (M28).
 func accounts() -> PackedStringArray:
 	var out := PackedStringArray()
 	for s: Dictionary in (entrants if is_grand() else seats):
-		out.append(String(s.account))
+		if not out.has(String(s.account)):
+			out.append(String(s.account))
 	return out
 
 
@@ -227,9 +282,10 @@ func rules() -> MatchRules:
 
 ## For the log: never the keys.
 func describe() -> String:
-	return "%s %s, %dv%d, %d %s, join %ds, ready %ds, return %ds, life %ds%s" % [
+	return "%s %s, %dv%d, %d %s%s, join %ds, ready %ds, return %ds, life %ds%s" % [
 		match_id, mode, team, team, entrants.size() if is_grand() else seats.size(),
-		"entrant(s)" if is_grand() else "seat(s)", int(join_sec), int(ready_sec), int(return_sec),
+		"entrant(s)" if is_grand() else "seat(s)", ", %d knight(s)" % knights.size() if not knights.is_empty() else "",
+		int(join_sec), int(ready_sec), int(return_sec),
 		int(lifetime_sec), ", reports to %s" % report_url if report_url != "" else ", no report URL"]
 
 

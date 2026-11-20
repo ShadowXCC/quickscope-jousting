@@ -359,6 +359,10 @@ func _ready() -> void:
 	SteamLink.grand_asked.connect(func(code: String) -> void:
 		SteamLink.launch_grand = code
 		_invite_toast.show_line(Lines.line("grand", "invite_later", "Grand Tourney invite · join from the menus")))
+	# A party invite (M28) waits for the menus too.
+	SteamLink.party_asked.connect(func(code: String) -> void:
+		SteamLink.launch_party = code
+		_invite_toast.show_line(Lines.line("online", "party_later", "Party invite · join from the menus")))
 	# The queue running in the background (M26): a match found during a local one asks first, over
 	# the pause menu, and accepting leaves this match by its own way out.
 	if not _sim.matchmade:

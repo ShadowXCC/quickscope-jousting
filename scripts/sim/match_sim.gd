@@ -3145,9 +3145,12 @@ func seat_people(table: Dictionary) -> void:
 		seats.vacate(target)
 		ready_seats[target] = false
 	for token: Variant in table:
-		var target := int(table[token])
-		if TARGETS.has(target) and _seat_is_offered(target):
-			seats.hold(target, 0, String(token))
+		# A chair, or a couch pair's two in slot order (M28): one ticket, two players.
+		var chairs: Array = table[token] if table[token] is Array else [table[token]]
+		for slot in mini(chairs.size(), Hitboxes.SEATS_PER_MOUNT):
+			var target := int(chairs[slot])
+			if TARGETS.has(target) and _seat_is_offered(target):
+				seats.hold(target, slot, String(token))
 	_publish_assignment()
 
 
@@ -3164,11 +3167,14 @@ func seat_tourney(table: Dictionary, present: Dictionary) -> void:
 	_absent_paint.clear()
 	_stood_in.clear()
 	for token: Variant in table:
-		var target := int(table[token])
-		if not TARGETS.has(target) or not _seat_is_offered(target):
-			continue
-		var peer := int(present.get(token, ABSENT_PEER_ID))
-		seats.claim(target, peer, 0, String(token))
+		# A chair, or a couch pair's two in slot order (M28).
+		var chairs: Array = table[token] if table[token] is Array else [table[token]]
+		for slot in mini(chairs.size(), Hitboxes.SEATS_PER_MOUNT):
+			var target := int(chairs[slot])
+			if not TARGETS.has(target) or not _seat_is_offered(target):
+				continue
+			var peer := int(present.get(token, ABSENT_PEER_ID))
+			seats.claim(target, peer, slot, String(token))
 	_publish_assignment()
 
 
@@ -3180,8 +3186,8 @@ func _admit_ticket(peer_id: int, ticket: String) -> void:
 		return
 	# Known by its seat token from here on, which is what every snapshot and the room key it by.
 	migration.note_peer(peer_id, token, 0)
-	# One account, one chair: a couch pair is casual 2v2's business (M28).
-	_wanted[peer_id] = 1
+	# One account, one chair - or a couch pair's two (M28), held for its token in slots 0 and 1.
+	_wanted[peer_id] = clampi(seats.seats_of_token(token).size(), 1, Hitboxes.SEATS_PER_MOUNT)
 	if not _reclaim_seats(peer_id, token) and not _take_back_from_knight(peer_id, token):
 		print("[sim] %s has no chair here" % token)
 	_publish_assignment()
@@ -3213,7 +3219,10 @@ func stand_in(target: int, key: String) -> bool:
 	if not MatchRules.is_bot_key(key) or (Roster.is_key(key) and not Roster.has(key)):
 		return false
 	var token := seats.token_of(target)
-	_stood_in[token] = target
+	# By chair and slot: a couch pair's two chairs (M28) are one token, and both may be stood in for.
+	if not _stood_in.has(token):
+		_stood_in[token] = []
+	(_stood_in[token] as Array).append([target, seats.slot_of(target)])
 	_absent_paint.erase(target)
 	rules.chair_bots[target] = key
 	_claim_seat(target, BOT_PEER_ID)
@@ -3227,17 +3236,21 @@ func stand_in(target: int, key: String) -> bool:
 func _take_back_from_knight(peer_id: int, token: String) -> bool:
 	if not _stood_in.has(token):
 		return false
-	var target := int(_stood_in[token])
-	if seats.peer_of(target) != BOT_PEER_ID:
-		return false
+	var back := false
+	for pair: Variant in (_stood_in[token] as Array):
+		var target := int((pair as Array)[0])
+		var slot := int((pair as Array)[1])
+		if seats.peer_of(target) != BOT_PEER_ID:
+			continue
+		rules.chair_bots.erase(target)
+		seats.claim(target, peer_id, slot, token)
+		ready_seats[target] = true
+		print("[sim] the knight makes way: %s is back in lane %s %s" % [token,
+			RailsPath.lane_name(Hitboxes.lane_of_target(target)), Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
+		rider_returned.emit(target, token)
+		back = true
 	_stood_in.erase(token)
-	rules.chair_bots.erase(target)
-	seats.claim(target, peer_id, 0, token)
-	ready_seats[target] = true
-	print("[sim] the knight makes way: %s is back in lane %s %s" % [token,
-		RailsPath.lane_name(Hitboxes.lane_of_target(target)), Hitboxes.seat_name(Hitboxes.seat_of_target(target))])
-	rider_returned.emit(target, token)
-	return true
+	return back
 
 
 ## The knight riding for [param token] keeps the chair even if they come back (M27: a Grand Tourney's
@@ -3248,7 +3261,8 @@ func keep_knight(token: String) -> void:
 
 ## Whether a knight is riding for [param token] (M24, casual).
 func knight_rides_for(token: String) -> bool:
-	return _stood_in.has(token) and seats.peer_of(int(_stood_in[token])) == BOT_PEER_ID
+	return _stood_in.has(token) and (_stood_in[token] as Array).any(func(pair: Variant) -> bool:
+		return seats.peer_of(int((pair as Array)[0])) == BOT_PEER_ID)
 
 
 ## Every occupied chair ready (M24): a dedicated server's ready cap ran out. An absent rider counts -

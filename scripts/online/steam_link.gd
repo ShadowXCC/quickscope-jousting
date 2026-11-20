@@ -186,6 +186,7 @@ func _read_launch_lobby() -> void:
 	if from_steam != "":
 		words = PackedStringArray(Array(words) + Array(from_steam.split(" ", false)))
 	launch_grand = grand_code_in(" ".join(words))
+	launch_party = party_code_in(" ".join(words))
 	for i in words.size() - 1:
 		if words[i] == "+connect_lobby" and words[i + 1].is_valid_int():
 			launch_lobby = int(words[i + 1])
@@ -427,10 +428,43 @@ func invite_to_grand(friend: int, code: String) -> bool:
 
 
 func _on_join_game_requested(_friend: int, connect: String) -> void:
+	# A partner's party (M28) rides the same invite, under its own word.
+	var party := party_code_in(connect)
+	if party != "":
+		print("[steam] a party invite was taken")
+		party_asked.emit(party)
+		return
 	var code := grand_code_in(connect)
 	print("[steam] a Grand Tourney invite was taken")
 	if code != "":
 		grand_asked.emit(code)
+
+
+# --- 2v2's parties (M28, settled at Start M28: a code, invited by Steam) ---
+
+## A party's code arrived by Steam: an accepted game invite, or a launch Steam made for one.
+signal party_asked(code: String)
+## The code a launch carried (+qsj_party CODE), for Boot to take once.
+var launch_party := ""
+
+
+## INVITE A PARTNER: Steam's game invite to [param friend], carrying the party's [param code].
+func invite_to_party(friend: int, code: String) -> bool:
+	if not up or code == "":
+		return false
+	if fake:
+		print("[steam] stand-in party invite sent: %s" % code)
+		return true
+	return bool(_steam.call("inviteUserToGame", friend, "+qsj_party %s" % LobbyCode.normalize(code)))
+
+
+## "+qsj_party K7QM2XA9" -> "K7QM2XA9".
+static func party_code_in(text: String) -> String:
+	var words := text.split(" ", false)
+	for i in words.size() - 1:
+		if words[i] == "+qsj_party":
+			return LobbyCode.normalize(words[i + 1])
+	return ""
 
 
 ## The code in a connect string or command line: "+qsj_grand K7QM2XA9" -> "K7QM2XA9".

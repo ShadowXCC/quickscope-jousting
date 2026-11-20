@@ -141,10 +141,10 @@ func settle() -> void:
 	if is_teams() and partner == PARTNER_COUCH:
 		couch = false
 	# A Grand Tourney (M27): eight entrants, 1v1, a person to a machine.
-	online = clampi(online, 0, GRAND_SIZE)
+	# A 2v2 Grand Tourney's (M28) eight entrants are teams, so up to sixteen people.
+	online = clampi(online, 0, GRAND_SIZE * teams)
 	if is_grand():
 		size = GRAND_SIZE
-		teams = 1
 		couch = false
 		partner = "knight"
 
@@ -191,10 +191,9 @@ static func from_dict(d: Dictionary) -> TourneyConfig:
 	if not AMMOS.has(c.ammo):
 		c.ammo = MatchRules.AmmoMode.FIXED_PER_PASS
 	c.rounds = clampi(int(d.get("rounds", MatchRules.STANDARD_ROUNDS)), ROUNDS_MIN, ROUNDS_MAX)
-	c.online = clampi(int(d.get("online", 0)), 0, GRAND_SIZE)
+	c.online = clampi(int(d.get("online", 0)), 0, GRAND_SIZE * c.teams)
 	if c.is_grand():
 		c.size = GRAND_SIZE
-		c.teams = 1
 		c.couch = false
 	return c
 

@@ -534,6 +534,7 @@ func _build_menus() -> void:
 		SteamLink.join_asked.connect(_on_steam_join_asked)
 		SteamLink.invited.connect(_on_steam_invited)
 		SteamLink.grand_asked.connect(_on_grand_asked)
+		SteamLink.party_asked.connect(_on_party_asked)
 	# The queue (M26): a match found opens the prompt over whatever page is up, and a server ready
 	# rides there. Back from a matchmade ride, Discord stops saying it.
 	if not Online.found.is_connected(_on_online_found):
@@ -555,6 +556,10 @@ func _build_menus() -> void:
 		var code := SteamLink.launch_grand
 		SteamLink.launch_grand = ""
 		_on_grand_asked.call_deferred(code)
+	elif SteamLink.launch_party != "":
+		var party := SteamLink.launch_party
+		SteamLink.launch_party = ""
+		_on_party_asked.call_deferred(party)
 	# A second player took a town's seat (M21): the arena again, with both devices, straight away.
 	if RoadDirector.relaunch != null:
 		var run := RoadDirector.relaunch
@@ -590,6 +595,23 @@ func _on_grand_asked(code: String) -> void:
 		await get_tree().process_frame
 	if is_instance_valid(page) and page.is_inside_tree():
 		page.join_code(code)
+
+
+## A partner's party invite taken in Steam, or a launch Steam made for one (M28): to CASUAL JOUST at
+## 2v2, and into the party by its code once signed in. The queue page shows the pair.
+func _on_party_asked(code: String) -> void:
+	if _stack == null or _busy or not is_inside_tree():
+		SteamLink.launch_party = code
+		return
+	QueuePage.sizes["casual"] = 2
+	open_page("lists")
+	var page := open_page("casual") as QueuePage
+	var tries := 0
+	while is_inside_tree() and Online.link != Online.Link.ONLINE and Online.link != Online.Link.FAILED and tries < 1200:
+		tries += 1
+		await get_tree().process_frame
+	if is_instance_valid(page) and page.is_inside_tree():
+		page.join_party(code)
 
 
 ## An invite arrived while the menus are up: asked first (decided at Start M23).

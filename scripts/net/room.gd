@@ -97,6 +97,9 @@ var concluded := false
 var outcome := {}
 ## Seat token -> the Steam name a ticket vouched for (M24). The server's, from [DedicatedHost].
 var verified_names := {}
+## A couch pair's second player's name (M28), by seat token: the orders', since that player has no
+## Steam account of their own. Their chair is the account's slot 1.
+var verified_guests := {}
 ## Casual's REMATCH on a dedicated server (M26): the seat tokens that pressed it, and whether the
 ## server will take one now. Both people must press it; the same server rides the next match.
 var rematch_votes: Array[String] = []
@@ -546,7 +549,10 @@ func _hello_matchmade(peer: int, names: Variant, titles: Variant) -> void:
 	var honorific := said.get_slice(" ", 0) if said.contains(" ") else ""
 	if honorific != "" and Profile.HONORIFICS.has(honorific) and said.ends_with(" " + persona):
 		shown = "%s %s" % [honorific, persona]
-	_admit(token, peer, [clean_name(shown)], false, _titles_off(titles, 1))
+	var list: Array = [clean_name(shown)]
+	if verified_guests.has(token):
+		list.append(clean_name(String(verified_guests[token])))
+	_admit(token, peer, list, false, _titles_off(titles, list.size()))
 	_publish()
 
 

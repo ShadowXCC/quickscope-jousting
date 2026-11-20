@@ -24,7 +24,16 @@ func _init() -> void:
 func _build() -> void:
 	title = Lines.line("online", "found", "Match found")
 	refresh_header()
-	add_text(Lines.label(mode)[0], &"Title").name = "Mode"
+	var p: Dictionary = Online.prompt
+	var two := int(p.get("team", 1)) == 2
+	add_text(Lines.label(mode)[0] + (" · 2v2" if two else ""), &"Title").name = "Mode"
+	# A 2v2's (M28): who rides beside you, and where.
+	if two and String(p.get("partner", "")) != "":
+		var seat := String(p.get("seat", "primary"))
+		var line := Lines.line("online", "found_pair", "With %s · on this couch") % String(p.partner) if seat == "pair" \
+			else Lines.line("online", "found_with", "With %s · you ride %s") % [String(p.partner),
+				Lines.line("online", "seat_" + seat, seat.capitalize()).to_lower()]
+		add_text(line, &"Strong").name = "Partner"
 	_clock = add_text("", &"Title")
 	_clock.name = "Clock"
 	_status = add_text("", &"Strong")
@@ -92,6 +101,8 @@ func _tick() -> void:
 		_status.text = Lines.line("online", "servers_busy", "Servers busy. Waiting…")
 	elif int(p.get("count", 0)) >= int(p.get("of", 2)):
 		_status.text = Lines.line("online", "preparing", "Preparing the lists…")
+	elif int(p.get("of", 2)) > 2:
+		_status.text = Lines.line("online", "waiting_others", "Waiting for the others…")
 	else:
 		_status.text = Lines.line("online", "waiting_other", "Waiting for your opponent…")
 	if mine and not _accept.disabled:

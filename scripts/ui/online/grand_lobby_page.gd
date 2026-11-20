@@ -16,6 +16,9 @@ var _shape := ""
 var _status: Label
 var _ready_button: Button
 var _drawn := false
+## A couch partner's claim (M28), kept across the rows' rebuilds.
+var _couch_devices: Array = []
+var _roster: DeviceRoster
 
 
 func _init() -> void:
@@ -58,8 +61,9 @@ func _exit_tree() -> void:
 ## What the rows are made of: rebuilt when it changes, never otherwise.
 func _shape_now() -> String:
 	return JSON.stringify([Online.lobby.get("members", []).map(func(m: Variant) -> Variant:
-		return [m.get("steam_id"), m.get("ready"), m.get("leader"), m.get("deadline", 0) > 0] if m is Dictionary else m),
-		Online.lobby.get("rules", {}), Online.lobby.get("state", ""), Online.lobby.get("lead", false)])
+		return [m.get("steam_id"), m.get("ready"), m.get("leader"), m.get("deadline", 0) > 0, m.get("role", ""), m.get("couch", "")] if m is Dictionary else m),
+		Online.lobby.get("rules", {}), Online.lobby.get("state", ""), Online.lobby.get("lead", false),
+		Online.lobby.get("team", 1), Online.lobby.get("teams", []), Online.in_party(), _couch_devices.size()])
 
 
 func _on_changed() -> void:
@@ -93,7 +97,10 @@ func _process(_delta: float) -> void:
 		return
 	var members: Array = Online.lobby.get("members", [])
 	var kind := String(Online.lobby.get("kind", "public"))
-	var text := "%s · %d/%d" % [Lines.line("grand", kind, kind.capitalize()), members.size(), int(Online.lobby.get("max", 8))]
+	# A 2v2's places are its teams (M28).
+	var two := int(Online.lobby.get("team", 1)) == 2
+	var places := (Online.lobby.get("teams", []) as Array).size() if two and Online.lobby.get("teams") is Array else members.size()
+	var text := "%s%s · %d/%d" % [Lines.line("grand", kind, kind.capitalize()), " · 2v2" if two else "", places, int(Online.lobby.get("max", 8))]
 	if kind == "private":
 		text += " · %s" % String(Online.lobby.get("code", ""))
 	# What happens next, in the header where it is always in view (the places below can scroll; a
@@ -117,7 +124,9 @@ func _place_rows() -> void:
 	var members: Array = Online.lobby.get("members", [])
 	var lead := bool(Online.lobby.get("lead", false))
 	add_heading(Lines.line("grand", "places", "The places"))
-	for i in int(Online.lobby.get("max", 8)):
+	if int(Online.lobby.get("team", 1)) == 2:
+		_team_rows(members, lead)
+	for i in (0 if int(Online.lobby.get("team", 1)) == 2 else int(Online.lobby.get("max", 8))):
 		if i < members.size() and members[i] is Dictionary:
 			var m: Dictionary = members[i]
 			if lead and not bool(m.get("you", false)):
@@ -140,6 +149,80 @@ func _place_rows() -> void:
 	else:
 		for line in rule_lines(rules):
 			add_text(line, &"Strong")
+
+
+## A 2v2 lobby's places (M28): a line a team as the service would pair them now - "Ann & Bo — Ready",
+## "Cy & a knight — Not ready" - then a solo's Seat, and the couch's second pad.
+func _team_rows(members: Array, lead: bool) -> void:
+	var by_id := {}
+	for m: Variant in members:
+		if m is Dictionary:
+			by_id[String((m as Dictionary).get("steam_id", ""))] = m
+	var teams: Array = Online.lobby.get("teams", []) if Online.lobby.get("teams") is Array else []
+	for i in int(Online.lobby.get("max", 8)):
+		if i >= teams.size():
+			var empty := add_text(Lines.line("grand", "knight_here", "A knight rides here"), &"Note")
+			empty.name = "Place%d" % i
+			empty.add_theme_color_override(&"font_color", UiKit.PARCHMENT.darkened(0.35))
+			continue
+		var t: Dictionary = teams[i]
+		var a: Dictionary = by_id.get(String(t.get("primary", "")), {})
+		var b: Dictionary = by_id.get(String(t.get("second", "")), {})
+		var guest := String(t.get("guest", ""))
+		var knight := Lines.line("grand", "team_knight", "a knight")
+		var first := String(a.get("name", knight)) if not a.is_empty() else knight
+		var second := guest if guest != "" else (String(b.get("name", knight)) if not b.is_empty() else knight)
+		var people := [a, b].filter(func(x: Dictionary) -> bool: return not x.is_empty())
+		var ready := people.filter(func(x: Dictionary) -> bool: return bool(x.get("ready", false))).size()
+		var mark := Lines.line("grand", "ready_mark", "Ready") if ready == people.size() \
+			else ("%d/%d %s" % [ready, people.size(), Lines.line("grand", "ready_mark", "Ready").to_lower()] if ready > 0
+				else Lines.line("grand", "not_ready_mark", "Not ready"))
+		var text := "%s — %s" % [Lines.line("grand", "team_line", "%s & %s") % [first, second], mark]
+		var other: Dictionary = {}
+		for x: Dictionary in people:
+			if not bool(x.get("you", false)):
+				other = x
+				break
+		if lead and not other.is_empty() and people.all(func(x: Dictionary) -> bool: return not bool(x.get("you", false))):
+			var row := _place(i, other, lead)
+			row.text = text
+			add_row(row)
+			continue
+		var l := add_text(text, &"Strong")
+		l.name = "Place%d" % i
+		if ready == people.size():
+			l.add_theme_color_override(&"font_color", UiKit.NEON.lerp(UiKit.PARCHMENT, 0.35))
+	if String(Online.lobby.get("state", "")) != "open" or Online.in_party():
+		return
+	var me := Online.lobby_me()
+	if String(me.get("couch", "")) == "":
+		var roles := [["either", Lines.line("online", "seat_either", "Either")], ["primary", Lines.line("online", "seat_primary", "Primary")],
+			["second", Lines.line("online", "seat_second", "Second")]]
+		var r := UiKit.spinner(Lines.line("online", "seat", "Seat"), roles, String(me.get("role", Online.role)), func(v: Variant) -> void:
+			Online.grand_role(String(v)), Lines.line("online", "seat_help", "Where you'd rather ride in 2v2"))
+		r.name = "Role"
+		add_row(r)
+	# A couch partner (settled at Start M28): a second pad's A makes this account a team of its own.
+	add_text(Lines.line("online", "party_couch", "Or a second pad: press A to ride as your second."), &"Crumb").name = "CouchHelp"
+	_roster = DeviceRoster.new()
+	add_row(_roster)
+	if not _couch_devices.is_empty():
+		_roster.seat(_couch_devices)
+	_roster.changed.connect(func() -> void:
+		_couch_devices = _roster.devices()
+		if _roster.count() >= 2:
+			Online.grand_couch(_guest_name(), _couch_devices)
+		else:
+			Online.grand_couch(""))
+
+
+## The couch partner's name: the profile seat 2 rides as.
+func _guest_name() -> String:
+	var store := MenuPages.store
+	if store == null:
+		return "Rider 2"
+	var p := store.seated(1)
+	return p.display_name() if p != null else "Rider 2"
 
 
 ## "Ser N0sc0pe (leader) — Ready · Knight II".
@@ -170,6 +253,8 @@ func _place(i: int, m: Dictionary, lead: bool) -> Button:
 static func rule_lines(rules: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
 	var c := TourneyConfig.from_dict(rules)
+	if c.teams == 2:
+		out.append("%s — 2v2" % Lines.line("grand", "row_teams", "Teams"))
 	out.append("%s — %s" % [Lines.line("grand", "row_grade", "Grade"), TourneyConfig.grade_name(c.grade)])
 	out.append("%s — %s" % [Lines.line("grand", "row_final", "Final"), "Best of 5" if c.final_bo5 else "Best of 3"])
 	out.append("%s — %s" % [Lines.line("grand", "row_third", "Third place"), "On" if c.third_place else "Off"])
@@ -188,6 +273,8 @@ static func _word(v: StringName) -> String:
 ## M27). Each change goes to the service, which says it back to everyone and unreadies them.
 func _rule_spinners(rules: Dictionary) -> void:
 	var c := TourneyConfig.from_dict(rules)
+	# 1v1 or 2v2 (M28): a lobby with a pair in it stays 2v2, which the service says if asked.
+	_spin("Teams", [[1, "1v1"], [2, "2v2"]], c.teams, "teams", "Eight people, or eight teams of two")
 	var grades := []
 	for g: StringName in TourneyConfig.GRADES:
 		grades.append([String(g), TourneyConfig.grade_name(g)])

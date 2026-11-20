@@ -112,7 +112,42 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 		return
 	if not Damage.is_lethal(int(shot.get("damage", Damage.OUTCOME_NONE))):
 		return
+	# 2v2 (seen at v0.18.3, fixed at M28 as settled at its Start): a kill that leaves the victim's side
+	# riding is not the round's end. Its killcam is for the player who died, who has nothing left to
+	# ride - and only where nobody else at this machine still rides, because a replay hides the live
+	# riders from every window here. The kill that ends the round plays for everyone, as before.
+	if not ends_round(shot) and not only_the_dead_here(shot):
+		return
 	_play(shot)
+
+
+## Whether [param shot] leaves its victim's side with nobody riding: the round's last kill. In 1v1,
+## every kill.
+func ends_round(shot: Dictionary) -> bool:
+	var lane := int(shot.get("target", -1))
+	var mount := sim.mount_for_lane(lane) if sim != null and lane >= 0 else null
+	if mount == null:
+		return true
+	var victim := int(shot.get("seat", -1))
+	var tick := int(shot.get("tick", NetworkTime.tick))
+	for rider: Rider in mount.living_at(tick):
+		if rider.seat != victim:
+			return false
+	return true
+
+
+## Whether [param shot] killed a player at this machine, and every player here is down with them.
+func only_the_dead_here(shot: Dictionary) -> bool:
+	var victim := Hitboxes.target_id(int(shot.get("target", -1)), int(shot.get("seat", -1)))
+	var mine := false
+	for seated: Rider in sim.local_riders:
+		if seated == null:
+			continue
+		if seated.target_id() == victim:
+			mine = true
+		elif seated.is_occupied() and seated.is_alive():
+			return false
+	return mine
 
 
 func _on_round_started(_number: int) -> void:

@@ -39,7 +39,10 @@ var code := ""
 var venue := ""
 ## Each: {"kind": "person"|"knight", "player": 0|1 (a person), "knights": [ids] (a knight entrant's
 ## one or two; a person's partner), "second": "couch" when the second player rides as the person's
-## second, "rank", "style"}.
+## second, "rank", "style"}. A 2v2 Grand Tourney's (M28) person entrant is a team: "mate" {player,
+## account, name} for a second person, "guest" for a couch pair's second, "seat": "second" when its
+## person rides second behind a knight, and "left" [{player, account, name, placing}] for teammates a
+## knight replaced.
 var entrants: Array[Dictionary] = []
 ## Entrant index at each leaf.
 var slots: Array[int] = []
@@ -160,7 +163,7 @@ func _draw() -> void:
 static func draw_grand(p_config: TourneyConfig, p_seed: int, people: Array) -> Tourney:
 	var t := Tourney.new()
 	t.config = p_config.copy()
-	t.config.online = clampi(people.size(), 1, TourneyConfig.GRAND_SIZE)
+	t.config.online = clampi(people.size(), 1, TourneyConfig.GRAND_SIZE * clampi(t.config.teams, 1, 2))
 	t.config.settle()
 	t.seed = p_seed & (TourneyCode.SEED_RANGE - 1)
 	t.code = TourneyCode.encode(t.config, t.seed)
@@ -174,12 +177,15 @@ func _draw_grand(people: Array) -> void:
 	var rng := rng_for("grand")
 	var used := {}
 	entrants.clear()
-	var count := mini(people.size(), config.size)
-	for i in count:
-		var p: Dictionary = people[i] if people[i] is Dictionary else {}
-		entrants.append({"kind": "person", "player": i, "account": str(p.get("account", "")),
-			"name": Room.clean_name(str(p.get("name", "Rider %d" % (i + 1)))), "knights": [],
-			"rank": TourneyOdds.PERSON_RANK, "style": -1})
+	if config.is_teams():
+		_grand_teams(people, rng, used)
+	else:
+		for i in mini(people.size(), config.size):
+			var p: Dictionary = people[i] if people[i] is Dictionary else {}
+			entrants.append({"kind": "person", "player": i, "account": str(p.get("account", "")),
+				"name": Room.clean_name(str(p.get("name", "Rider %d" % (i + 1)))), "knights": [],
+				"rank": TourneyOdds.PERSON_RANK, "style": -1})
+	var count := entrants.size()
 	var n := config.size
 	var rounds := config.round_count()
 	slots.clear()
@@ -211,6 +217,51 @@ func _draw_grand(people: Array) -> void:
 		entrants.append({"kind": "knight", "knights": [k.id], "rank": BotDifficulty.rank_of(k.tier),
 			"style": int(k.style)})
 		slots[s] = entrants.size() - 1
+
+
+## A 2v2 Grand Tourney's teams (M28, settled at Start M28), in the service's order: each person names
+## their team and seat. Two people are a team; a couch pair is one account and its guest; a lone solo
+## gets a knight in the seat they did not take, of the grade's band.
+func _grand_teams(people: Array, rng: RandomNumberGenerator, used: Dictionary) -> void:
+	var teams := {}
+	var order: Array[int] = []
+	for i in people.size():
+		var p: Dictionary = people[i] if people[i] is Dictionary else {}
+		var t := int(p.get("team", i))
+		if not teams.has(t):
+			if order.size() >= config.size:
+				continue
+			teams[t] = {}
+			order.append(t)
+		var seat := "second" if str(p.get("seat", "")) == "second" else "primary"
+		if (teams[t] as Dictionary).has(seat):
+			continue
+		teams[t][seat] = i
+		if str(p.get("guest", "")) != "":
+			teams[t]["guest"] = Room.clean_name(str(p.guest))
+	for t: int in order:
+		var team: Dictionary = teams[t]
+		var main := int(team.get("primary", team.get("second", -1)))
+		var p: Dictionary = people[main] if people[main] is Dictionary else {}
+		var e := {"kind": "person", "player": main, "account": str(p.get("account", "")),
+			"name": Room.clean_name(str(p.get("name", "Rider %d" % (main + 1)))), "knights": [],
+			"rank": TourneyOdds.PERSON_RANK, "style": -1}
+		if team.has("primary") and team.has("second"):
+			var q := int(team.second)
+			var pq: Dictionary = people[q] if people[q] is Dictionary else {}
+			e["mate"] = {"player": q, "account": str(pq.get("account", "")),
+				"name": Room.clean_name(str(pq.get("name", "Rider %d" % (q + 1))))}
+		elif team.has("guest"):
+			e["second"] = "couch"
+			e["guest"] = str(team.guest)
+		else:
+			if not team.has("primary"):
+				e["seat"] = "second"
+			var band := config.band()
+			var k := _take(rng.randi_range(int(band[0]), int(band[1])), rng, used)
+			if k != null:
+				e.knights = [k.id]
+		entrants.append(e)
 
 
 ## Leaves for [param count] people among [param leaves] (a whole subtree, in bracket order), as far
@@ -269,7 +320,7 @@ static func best_apart(count: int, size: int) -> int:
 ## Player [param player] is gone for good (M27): a knight rides their place for the rest, rolled
 ## against other knights like any knight, and they keep the placing they had reached. False when there
 ## is nothing to stand in for: they are out with nothing left to ride, or replaced already.
-func stand_in(player: int, knight_id: String) -> bool:
+func stand_in(player: int, knight_id: String, second_id := "") -> bool:
 	var e := entrant_of(player)
 	if e < 0 or is_finished(player):
 		return false
@@ -277,9 +328,41 @@ func stand_in(player: int, knight_id: String) -> bool:
 	if k == null:
 		return false
 	var entry: Dictionary = entrants[e]
-	entrants[e] = {"kind": "knight", "knights": [knight_id], "rank": BotDifficulty.rank_of(k.tier),
+	# A 2v2 team with someone left (M28, settled at Start M28): the knight rides that person's own
+	# chair, and the team rides on as theirs.
+	if config.is_grand() and config.is_teams() and entry.has("mate"):
+		var mate: Dictionary = entry.mate
+		var gone := {"player": player, "placing": reached(e)}
+		if int(mate.player) == player:
+			gone["account"] = str(mate.get("account", ""))
+			gone["name"] = str(mate.get("name", ""))
+			entry.knights = [knight_id]
+		else:
+			gone["account"] = str(entry.get("account", ""))
+			gone["name"] = str(entry.get("name", ""))
+			entry.player = int(mate.player)
+			entry.account = str(mate.get("account", ""))
+			entry.name = str(mate.get("name", ""))
+			entry.seat = "second"
+			entry.knights = [knight_id]
+		entry.erase("mate")
+		var left: Array = entry.get("left", [])
+		left.append(gone)
+		entry["left"] = left
+		return true
+	var team: Array = [knight_id]
+	if config.is_teams():
+		# A team of knights rides on: the knight partner who was there, or a second for a couch pair.
+		var partner: Array = entry.get("knights", [])
+		if not partner.is_empty():
+			team = [knight_id, String(partner[0])] if str(entry.get("seat", "")) != "second" else [String(partner[0]), knight_id]
+		elif second_id != "" and Roster.has(second_id):
+			team = [knight_id, second_id]
+	entrants[e] = {"kind": "knight", "knights": team, "rank": BotDifficulty.rank_of(k.tier),
 		"style": int(k.style), "for": {"player": player, "account": str(entry.get("account", "")),
 			"name": str(entry.get("name", "")), "placing": reached(e)}}
+	if entry.has("left"):
+		entrants[e]["left"] = entry.left
 	return true
 
 
@@ -301,7 +384,26 @@ func stood_in_for(player: int) -> int:
 		var f: Variant = entrants[i].get("for", null)
 		if f is Dictionary and int((f as Dictionary).get("player", -1)) == player:
 			return i
+		# A 2v2 teammate a knight replaced (M28).
+		for gone: Variant in entrants[i].get("left", []):
+			if gone is Dictionary and int((gone as Dictionary).get("player", -1)) == player:
+				return i
 	return -1
+
+
+## What [method stood_in_for]'s entrant holds of player [param player]: {player, account, name,
+## placing}, or empty.
+func _gone_of(player: int) -> Dictionary:
+	var i := stood_in_for(player)
+	if i < 0:
+		return {}
+	var f: Variant = entrants[i].get("for", null)
+	if f is Dictionary and int((f as Dictionary).get("player", -1)) == player:
+		return f as Dictionary
+	for gone: Variant in entrants[i].get("left", []):
+		if gone is Dictionary and int((gone as Dictionary).get("player", -1)) == player:
+			return gone as Dictionary
+	return {}
 
 
 ## Where player [param player] finished, or 0 while still in. A person a knight stood in for keeps the
@@ -310,8 +412,7 @@ func placing_of_player(player: int) -> int:
 	var e := entrant_of(player)
 	if e >= 0:
 		return placing(e)
-	var s := stood_in_for(player)
-	return int(entrants[s]["for"].get("placing", 0)) if s >= 0 else 0
+	return int(_gone_of(player).get("placing", 0))
 
 
 ## "Champion", "Top 4 of 8" for player [param player], as [method placing_text] says it.
@@ -327,18 +428,37 @@ func player_of(account: String) -> int:
 	for entry: Dictionary in entrants:
 		if str(entry.get("kind", "")) == "person" and str(entry.get("account", "")) == account:
 			return int(entry.player)
+		var mate: Variant = entry.get("mate", null)
+		if mate is Dictionary and str((mate as Dictionary).get("account", "")) == account:
+			return int((mate as Dictionary).get("player", -1))
 		var f: Variant = entry.get("for", null)
 		if f is Dictionary and str((f as Dictionary).get("account", "")) == account:
 			return int((f as Dictionary).get("player", -1))
+		for gone: Variant in entry.get("left", []):
+			if gone is Dictionary and str((gone as Dictionary).get("account", "")) == account:
+				return int((gone as Dictionary).get("player", -1))
 	return -1
 
 
 func account_of(player: int) -> String:
 	var e := entrant_of(player)
 	if e >= 0:
+		var mate: Variant = entrants[e].get("mate", null)
+		if mate is Dictionary and int((mate as Dictionary).get("player", -1)) == player:
+			return str((mate as Dictionary).get("account", ""))
 		return str(entrants[e].get("account", ""))
-	var s := stood_in_for(player)
-	return str(entrants[s]["for"].get("account", "")) if s >= 0 else ""
+	return str(_gone_of(player).get("account", ""))
+
+
+## Player [param player]'s own name (M28: in a 2v2 team, theirs rather than the team's).
+func person_name(player: int) -> String:
+	var e := entrant_of(player)
+	if e >= 0:
+		var mate: Variant = entrants[e].get("mate", null)
+		if mate is Dictionary and int((mate as Dictionary).get("player", -1)) == player:
+			return str((mate as Dictionary).get("name", "?"))
+		return str(entrants[e].get("name", "?"))
+	return str(_gone_of(player).get("name", "?"))
 
 
 ## The tourney as a client takes it from the server (M27): whole, as it stands, never drawn again -
@@ -372,19 +492,45 @@ static func _entrant_off(d: Dictionary) -> Dictionary:
 		for k: Variant in (ks as Array).slice(0, 2):
 			if k is String and Roster.has(k as String):
 				knights.append(k)
+	var most := TourneyConfig.GRAND_SIZE * 2 - 1
+	var left: Array = []
+	var gone: Variant = d.get("left", [])
+	if gone is Array:
+		for g: Variant in (gone as Array).slice(0, 2):
+			if g is Dictionary:
+				left.append(_person_off(g as Dictionary, most, true))
 	if str(d.get("kind", "")) == "person":
-		return {"kind": "person", "player": clampi(int(d.get("player", 0)), 0, TourneyConfig.GRAND_SIZE - 1),
+		var out_p := {"kind": "person", "player": clampi(int(d.get("player", 0)), 0, most),
 			"account": str(d.get("account", "")).left(24), "name": Room.clean_name(str(d.get("name", ""))),
 			"knights": knights, "rank": TourneyOdds.PERSON_RANK, "style": -1}
+		# A 2v2 team's (M28).
+		if d.get("mate") is Dictionary:
+			out_p["mate"] = _person_off(d.mate as Dictionary, most, false)
+		if str(d.get("second", "")) == "couch":
+			out_p["second"] = "couch"
+			out_p["guest"] = Room.clean_name(str(d.get("guest", "")))
+		if str(d.get("seat", "")) == "second":
+			out_p["seat"] = "second"
+		if not left.is_empty():
+			out_p["left"] = left
+		return out_p
 	var out := {"kind": "knight", "knights": knights,
 		"rank": clampi(int(d.get("rank", 0)), 0, BotDifficulty.ORDER.size() - 1),
 		"style": int(d.get("style", 0))}
 	var f: Variant = d.get("for", null)
 	if f is Dictionary:
-		out["for"] = {"player": clampi(int((f as Dictionary).get("player", 0)), 0, TourneyConfig.GRAND_SIZE - 1),
-			"account": str((f as Dictionary).get("account", "")).left(24),
-			"name": Room.clean_name(str((f as Dictionary).get("name", ""))),
-			"placing": clampi(int((f as Dictionary).get("placing", 0)), 0, 32)}
+		out["for"] = _person_off(f as Dictionary, most, true)
+	if not left.is_empty():
+		out["left"] = left
+	return out
+
+
+## A person named off the wire: {player, account, name}, and their placing for one who left.
+static func _person_off(d: Dictionary, most: int, placed: bool) -> Dictionary:
+	var out := {"player": clampi(int(d.get("player", 0)), 0, most), "account": str(d.get("account", "")).left(24),
+		"name": Room.clean_name(str(d.get("name", "")))}
+	if placed:
+		out["placing"] = clampi(int(d.get("placing", 0)), 0, 32)
 	return out
 
 
@@ -535,7 +681,13 @@ func is_person(entrant: int) -> bool:
 ## The entrant player [param player] rides as, or -1.
 func entrant_of(player: int) -> int:
 	for i in entrants.size():
-		if is_person(i) and int(entrants[i].player) == player:
+		if not is_person(i):
+			continue
+		if int(entrants[i].player) == player:
+			return i
+		# A 2v2 team's second person (M28).
+		var mate: Variant = entrants[i].get("mate", null)
+		if mate is Dictionary and int((mate as Dictionary).get("player", -1)) == player:
 			return i
 	return -1
 
@@ -644,17 +796,21 @@ func record_ride(key: String, winner_side: int, score: Array, line: Dictionary =
 		var e := sides[side]
 		if not is_person(e):
 			continue
-		var player := int(entrants[e].player)
-		var mine := {"key": key, "opponent": sides[1 - side],
-			"score": [int(score[side]), int(score[1 - side])], "won": side == winner_side,
-			"yield": yielded}
-		var theirs: Dictionary = line.get(player, line) if line.get(player, null) is Dictionary else line
-		for k: String in ["world", "kills", "headshots", "noscopes"]:
-			if theirs.has(k):
-				mine[k] = theirs[k]
-		var list: Array = road.get(player, [])
-		list.append(mine)
-		road[player] = list
+		var riders: Array[int] = [int(entrants[e].player)]
+		# A 2v2 team's second person rides the same road (M28).
+		if entrants[e].get("mate") is Dictionary:
+			riders.append(int(entrants[e].mate.get("player", -1)))
+		for player: int in riders:
+			var mine := {"key": key, "opponent": sides[1 - side],
+				"score": [int(score[side]), int(score[1 - side])], "won": side == winner_side,
+				"yield": yielded}
+			var theirs: Dictionary = line.get(player, line) if line.get(player, null) is Dictionary else line
+			for k: String in ["world", "kills", "headshots", "noscopes"]:
+				if theirs.has(k):
+					mine[k] = theirs[k]
+			var list: Array = road.get(player, [])
+			list.append(mine)
+			road[player] = list
 	var r := round_of(key, round_count())
 	var everyone_out := true
 	for player in config.person_entrants():
@@ -790,8 +946,13 @@ func name_of(e: int, people: Array = []) -> String:
 	var entry := entrants[e]
 	if is_person(e):
 		var player := int(entry.player)
-		# A Grand Tourney's people carry their names (M27): the ones their tickets vouched for.
+		# A Grand Tourney's people carry their names (M27): the ones their tickets vouched for. A 2v2
+		# team of two people, or a couch pair, is both (M28).
 		if str(entry.get("name", "")) != "":
+			if entry.get("mate") is Dictionary:
+				return Lines.line("grand", "team_line", "%s & %s") % [str(entry.name), str(entry.mate.get("name", "?"))]
+			if str(entry.get("guest", "")) != "":
+				return Lines.line("grand", "team_line", "%s & %s") % [str(entry.name), str(entry.guest)]
 			return str(entry.name)
 		return String(people[player]) if player < people.size() else "Rider %d" % (player + 1)
 	var k := Roster.knight(String((entry.knights as Array)[0]))
@@ -828,9 +989,11 @@ func rules_for(key: String) -> MatchRules:
 			continue
 		var ks: Array = entrants[e].knights
 		if is_person(e):
-			# A person's knight partner rides behind them.
+			# A person's knight partner rides behind them - or in front, for a person who picked the
+			# second's seat (M28).
 			if config.is_teams() and not ks.is_empty():
-				rules.chair_bots[Hitboxes.target_id(lane, Hitboxes.SEAT_SECOND)] = String(ks[0])
+				var seat := Hitboxes.SEAT_PRIMARY if str(entrants[e].get("seat", "")) == "second" else Hitboxes.SEAT_SECOND
+				rules.chair_bots[Hitboxes.target_id(lane, seat)] = String(ks[0])
 			continue
 		rules.chair_bots[Hitboxes.target_id(lane, Hitboxes.SEAT_PRIMARY)] = String(ks[0])
 		if config.is_teams() and ks.size() > 1:
@@ -850,7 +1013,10 @@ func lineup_for(key: String) -> Array[int]:
 	for side in 2:
 		if is_person(sides[side]):
 			out.append(int(entrants[sides[side]].player))
-			if str(entrants[sides[side]].get("second", "")) == "couch":
+			# A 2v2 Grand team's second person (M28); a Grand couch pair's guest has no player of its own.
+			if entrants[sides[side]].get("mate") is Dictionary:
+				out.append(int(entrants[sides[side]].mate.get("player", -1)))
+			elif str(entrants[sides[side]].get("second", "")) == "couch" and not config.is_grand():
 				out.append(1)
 	out.sort()
 	return out
@@ -868,6 +1034,13 @@ func targets_for(key: String) -> Array[int]:
 		if e < 0 and player == 1 and str(entrants[entrant_of(0)].get("second", "")) == "couch":
 			e = entrant_of(0)
 			seat = Hitboxes.SEAT_SECOND
+		elif e >= 0 and config.is_grand():
+			# A 2v2 Grand team (M28): the second person behind, and a person who picked second behind
+			# their knight.
+			var mate: Variant = entrants[e].get("mate", null)
+			if mate is Dictionary and int((mate as Dictionary).get("player", -1)) == player \
+					or str(entrants[e].get("seat", "")) == "second":
+				seat = Hitboxes.SEAT_SECOND
 		var lane := RailsPath.LANE_A if e == sides[home] else RailsPath.LANE_B
 		out.append(Hitboxes.target_id(lane, seat))
 	return out

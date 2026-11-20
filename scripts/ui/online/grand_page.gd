@@ -13,6 +13,8 @@ const TAB_RECORD := "Record"
 const TAB_HISTORY := "History"
 
 var code := ""
+## 1v1 or 2v2 (M28), for FIND A TOURNEY: each its own public lobbies. Kept for the session.
+static var team := 1
 
 var _shape := ""
 var _status: Label
@@ -55,8 +57,8 @@ func _load_me() -> void:
 
 
 func _shape_now() -> String:
-	return "%d|%s|%s|%s|%s|%s" % [Online.link, Online.greeted, Online.link_error, Online.can_queue,
-		JSON.stringify(Online.switches.get("grand", {})), JSON.stringify(Online.me.get("grand", {}))]
+	return "%d|%s|%s|%s|%s|%s|%d|%s" % [Online.link, Online.greeted, Online.link_error, Online.can_queue,
+		JSON.stringify(Online.switches.get("grand", {})), JSON.stringify(Online.me.get("grand", {})), team, Online.in_party()]
 
 
 func _on_changed() -> void:
@@ -94,7 +96,9 @@ func _build_tab(which: String) -> void:
 
 func _tourney_tab() -> void:
 	_shape = _shape_now()
-	add_text(Lines.line("grand", "blurb", "Eight ride: people, and knights in every empty place."), &"Note").name = "Blurb"
+	var two := team == 2 or Online.in_party()
+	add_text(Lines.line("grand", "blurb_2v2", "Eight teams ride: duos, couch pairs, solos paired, knights in every gap.") if two
+		else Lines.line("grand", "blurb", "Eight ride: people, and knights in every empty place."), &"Note").name = "Blurb"
 	_status = add_text("", &"Strong")
 	_status.name = "Status"
 	if Online.link == Online.Link.FAILED:
@@ -113,6 +117,13 @@ func _tourney_tab() -> void:
 		return
 	var why := _why_not()
 	_status.text = why
+	# 1v1 or 2v2 (M28): a pair rides 2v2, so it has nothing to pick.
+	if not Online.in_party():
+		var size := UiKit.spinner(Lines.line("online", "size", "Size"), [[1, "1v1"], [2, "2v2"]], team, func(v: Variant) -> void:
+			team = int(v)
+			_refresh_shape(true), Lines.line("online", "size_help", "1v1, 2v2, or either"))
+		size.name = "Size"
+		add_row(size)
 	var find_l := Lines.label("find_tourney")
 	var go := UiKit.button(find_l[0], func() -> void: find(), find_l[1])
 	go.name = "Find"
@@ -161,7 +172,8 @@ func ready_to_go() -> bool:
 
 ## FIND A TOURNEY. Public for the checks.
 func find() -> void:
-	_go(func() -> void: Online.grand_find())
+	var t := 2 if Online.in_party() else team
+	_go(func() -> void: Online.grand_find(t))
 
 
 ## OPEN A LOBBY. Public for the checks.

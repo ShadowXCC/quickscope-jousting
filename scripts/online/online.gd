@@ -33,7 +33,10 @@ signal drawn()
 const PROD_URL := "https://ca-qsj-prod-eus2.calmbay-88952f59.eastus2.azurecontainerapps.io"
 ## Must match the service's Steam:Identity.
 const IDENTITY := "qsj"
-const QUEUES: PackedStringArray = ["casual", "ranked"]
+## The joust queues: 1v1 (M26) and 2v2 (M28).
+const QUEUES: PackedStringArray = ["casual", "ranked", "casual_2v2", "ranked_2v2"]
+## A 2v2 solo's pick of seat (M28): PRIMARY, SECOND or EITHER.
+const ROLES: PackedStringArray = ["either", "primary", "second"]
 const PING_SEC := 5.0
 const RECONNECT_SEC := 3.0
 ## Over this, the queue warns that shots may land late (decided at planning). Nobody is blocked.
@@ -83,6 +86,19 @@ var requeue_after := PackedStringArray()
 var last_queues := PackedStringArray()
 ## The matchmade mode riding now, "casual" or "ranked", for Discord; empty otherwise.
 var riding := ""
+## 1 or 2: the matchmade match riding now (M28).
+var riding_team := 1
+## The party this player is in (M28): the service's {code, members: [{steam_id, name, seat, you,
+## connected}]}, primary first; empty for none.
+var party := {}
+## A 2v2 solo's pick of seat (M28), sent with every join.
+var role := "either"
+## A couch pair queued from this machine (M28): {name: the second player's, devices: [two specs]}.
+var couch := {}
+## The 2v2 ladder's standing (M28), as [member standing] is the 1v1's.
+var standing_2v2 := {}
+## How long a casual 2v2 solo waits before a knight rides second (M28; the service says).
+var knight_sec := 60
 ## The Grand Tourney's lobby this player sits in (M27), as the service last said it: {id, kind, code,
 ## lead, state, max, now, members: [{steam_id, name, ready, standing, leader, you, deadline}],
 ## rules}. Empty when in none.
@@ -332,8 +348,9 @@ func _process(delta: float) -> void:
 		if _want:
 			_ensure()
 	# Nobody on an online page, nothing queued, no prompt: let the service sleep.
+	# A party (M28) keeps the line open too: the service holds it only while its people are connected.
 	var needed := pages > 0 or not queued.is_empty() or not prompt.is_empty() or not requeue_after.is_empty() \
-		or not lobby.is_empty() or not grand_draw.is_empty()
+		or not lobby.is_empty() or not grand_draw.is_empty() or not party.is_empty()
 	if needed:
 		_idle_since = -1.0
 	elif _want:
@@ -362,11 +379,17 @@ func _on_message(m: Dictionary) -> void:
 			can_queue = bool(m.get("can_queue", false))
 			why_not = String(m.get("why", "")) if m.get("why") is String else ""
 			standing = m.get("standing", {}) if m.get("standing") is Dictionary else {}
+			standing_2v2 = m.get("standing_2v2", {}) if m.get("standing_2v2") is Dictionary else {}
+			knight_sec = int(m.get("knight_sec", knight_sec))
 			switches = m.get("queues", {}) if m.get("queues") is Dictionary else {}
 			if not requeue_after.is_empty() and can_queue:
 				var again := requeue_after
 				requeue_after = PackedStringArray()
-				queue(again)
+				# A couch pair goes back in as the pair it was (M28).
+				if Array(again) == ["casual_2v2"] and not couch.is_empty():
+					queue(again, String(couch.get("name", "")), couch.get("devices", []))
+				else:
+					queue(again)
 		"status":
 			var list := PackedStringArray()
 			for q: Variant in m.get("queued", []):
@@ -385,7 +408,10 @@ func _on_message(m: Dictionary) -> void:
 			prompt = {"id": String(m.get("id", "")), "mode": String(m.get("mode", "casual")),
 				"deadline_msec": Time.get_ticks_msec() + int(m.get("seconds", 15)) * 1000,
 				"count": int(m.get("count", 0)), "of": int(m.get("of", 2)), "you": bool(m.get("you", false)),
-				"busy": bool(m.get("busy", false))}
+				"busy": bool(m.get("busy", false)),
+				# A 2v2's (M28): the seat, and who rides beside.
+				"team": int(m.get("team", 1)), "seat": String(m.get("seat", "primary")),
+				"partner": String(m.get("partner", "")) if m.get("partner") is String else ""}
 			queued = PackedStringArray()
 			print("[online] match found: %s" % prompt.mode)
 			if fresh:
@@ -402,6 +428,7 @@ func _on_message(m: Dictionary) -> void:
 			var address := String(m.get("address", ""))
 			var ticket := String(m.get("ticket", ""))
 			var match_id := String(m.get("match", ""))
+			var players := clampi(int(m.get("players", 1)), 1, 2)
 			if _ridden.has(match_id):
 				print("[online] %s was ridden already; not again" % match_id)
 				return
@@ -411,9 +438,11 @@ func _on_message(m: Dictionary) -> void:
 				said.emit(Lines.line("online", "server_failed", "Server failed. Back in queue."))
 			else:
 				riding = mode
+				riding_team = int(m.get("team", 1))
 				_ridden[match_id] = true
-				print("[online] riding %s at %s" % [mode, address])
-				ride.emit(intent_for(mode, address, ticket))
+				print("[online] riding %s %dv%d at %s%s" % [mode, riding_team, riding_team, address,
+					" with the couch's second" if players > 1 else ""])
+				ride.emit(intent_for(mode, address, ticket, players))
 		"requeued":
 			# Back at the front of the queues it came from, said at once rather than at the next status.
 			prompt = {}
@@ -435,6 +464,13 @@ func _on_message(m: Dictionary) -> void:
 			_close_socket()
 		"pong":
 			ping_ms = Time.get_ticks_msec() - int(m.get("t", Time.get_ticks_msec()))
+		# 2v2's parties (M28).
+		"party":
+			party = m.duplicate(true) if String(m.get("code", "")) != "" else {}
+			if not party.is_empty():
+				couch = {}
+		"party_said":
+			said.emit(String(m.get("message", "")))
 		# The Grand Tourney (M27).
 		"grand_lobby":
 			lobby = m.duplicate(true)
@@ -460,17 +496,21 @@ func _on_message(m: Dictionary) -> void:
 			var mid := String(m.get("match", ""))
 			if _ridden.has(mid):
 				return
+			var guest := _grand_guest()
+			var team := int(lobby.get("team", 1))
 			lobby = {}
 			if at != "" and tk != "":
 				riding = "grand"
+				riding_team = team
 				_ridden[mid] = true
 				print("[online] riding the Grand Tourney at %s" % at)
-				ride.emit(intent_for("grand", at, tk))
+				ride.emit(intent_for("grand", at, tk, 2 if guest else 1))
 	changed.emit()
 
 
-## The ride to a matchmade server: one person, at this machine's menu device.
-func intent_for(mode: String, address: String, ticket: String) -> Dictionary:
+## The ride to a matchmade server: one person, at this machine's menu device - or a couch pair's two
+## (M28), at the devices they claimed on the queue page.
+func intent_for(mode: String, address: String, ticket: String, players := 1) -> Dictionary:
 	var host := address
 	var port := ServerOrders.DEFAULT_PORT
 	var colon := address.rfind(":")
@@ -478,17 +518,39 @@ func intent_for(mode: String, address: String, ticket: String) -> Dictionary:
 		host = address.left(colon)
 		port = int(address.substr(colon + 1))
 	var device: Dictionary = MenuMemory.last_devices[0] if not MenuMemory.last_devices.is_empty() else MenuMemory.menu_device
-	return {"mode": "join", "address": host, "port": port, "ticket": ticket, "matchmade": mode, "devices": [device]}
+	var devices: Array = [device]
+	if players > 1 and (couch.get("devices", []) as Array).size() >= 2:
+		devices = (couch.devices as Array).slice(0, 2)
+	return {"mode": "join", "address": host, "port": port, "ticket": ticket, "matchmade": mode, "devices": devices}
 
 
 # --- What a player does ---
 
 # --- The Grand Tourney's lobbies (M27) ---
 
-## FIND A TOURNEY: a public lobby. A lobby and the joust queues don't mix: the service takes the player
-## out of them (settled at Start M27), and the page asked first.
-func grand_find() -> void:
-	_lobby_op({"op": "grand_find"})
+## FIND A TOURNEY: a public lobby, 1v1 or 2v2 (M28). A lobby and the joust queues don't mix: the
+## service takes the player out of them (settled at Start M27), and the page asked first.
+func grand_find(team := 1) -> void:
+	_lobby_op({"op": "grand_find", "team": team})
+
+
+## A 2v2 solo's pick of seat in a lobby (M28).
+func grand_role(pick: String) -> void:
+	if ROLES.has(pick):
+		role = pick
+		_send({"op": "grand_role", "role": pick})
+
+
+## A couch pair in a 2v2 lobby (M28): the second player's name and both devices, or "" to go back to one.
+func grand_couch(name: String, devices: Array = []) -> void:
+	couch = {"name": name, "devices": devices.duplicate()} if name != "" else {}
+	_send({"op": "grand_couch", "name": name if name != "" else null})
+
+
+## Whether this machine rides a 2v2 Grand Tourney as a couch pair (M28): the lobby says so.
+func _grand_guest() -> bool:
+	var me_in := lobby_me()
+	return String(me_in.get("couch", "")) != "" and not couch.is_empty()
 
 
 ## OPEN A LOBBY: a private one, with a code.
@@ -568,12 +630,70 @@ func grand_player(t: Tourney) -> int:
 	return t.player_of(steam_id) if t != null else -1
 
 
-## Join [param modes], on top of any queue already running (settled at Start M26: both at once).
-func queue(modes: PackedStringArray) -> void:
+## Join [param modes], on top of any queue already running (settled at Start M26: both at once). In
+## 2v2 (M28) a solo's [member role] goes with it; a couch pair names its second player
+## ([param couch_name]) and the two devices they ride on.
+func queue(modes: PackedStringArray, couch_name := "", couch_devices: Array = []) -> void:
 	if staged:
 		return
 	_want = true
-	_send({"op": "join", "queues": Array(modes)})
+	var m := {"op": "join", "queues": Array(modes), "role": role}
+	if couch_name != "":
+		m["couch"] = couch_name
+		couch = {"name": couch_name, "devices": couch_devices.duplicate()}
+	else:
+		couch = {}
+	_send(m)
+
+
+# --- 2v2's parties (M28, settled at Start M28) ---
+
+## INVITE A PARTNER's first half: a party under a code, to be sent by Steam or read out.
+func party_open() -> void:
+	if staged:
+		return
+	_want = true
+	_send({"op": "party_open"})
+
+
+## JOIN BY CODE: a friend's party, as its second.
+func party_join(code: String) -> void:
+	if staged:
+		return
+	_want = true
+	_send({"op": "party_join", "code": LobbyCode.normalize(code)})
+
+
+func party_leave() -> void:
+	_send({"op": "party_leave"})
+	party = {}
+	changed.emit()
+
+
+## SWAP: who rides primary changes. Either member may press it.
+func party_swap() -> void:
+	_send({"op": "party_swap"})
+
+
+## In a party of two: queued, and matched, as one team.
+func in_party() -> bool:
+	return (party.get("members", []) as Array).size() >= 2
+
+
+## The other member of the party, or empty.
+func party_partner() -> Dictionary:
+	for member: Variant in party.get("members", []):
+		if member is Dictionary and not bool((member as Dictionary).get("you", false)):
+			return member as Dictionary
+	return {}
+
+
+## This player's seat in the party: "primary" or "second".
+func party_seat() -> String:
+	for member: Variant in party.get("members", []):
+		if member is Dictionary and bool((member as Dictionary).get("you", false)):
+			return String((member as Dictionary).get("seat", "primary"))
+	return "primary"
 
 
 ## Leave [param modes], or every queue.
@@ -612,13 +732,23 @@ func high_ping() -> bool:
 	return ping_ms > HIGH_PING_MS
 
 
-## "Casual", "Ranked" or "Casual + Ranked".
+## "Casual", "Ranked", "Casual + Ranked", "Casual 2v2" (M28).
 static func queues_label(list: PackedStringArray) -> String:
 	var names := PackedStringArray()
 	for q in QUEUES:
 		if list.has(q):
-			names.append(q.capitalize())
+			names.append(queue_name(q))
 	return " + ".join(names)
+
+
+## "Casual", "Ranked 2v2".
+static func queue_name(q: String) -> String:
+	return q.trim_suffix("_2v2").capitalize() + (" 2v2" if q.ends_with("_2v2") else "")
+
+
+## The queue a page of [param mode] means at [param team]: "casual", "ranked_2v2".
+static func queue_of(mode: String, team: int) -> String:
+	return mode + ("_2v2" if team == 2 else "")
 
 
 static func clock_text(seconds: int) -> String:
@@ -631,7 +761,15 @@ static func clock_text(seconds: int) -> String:
 func queue_line() -> String:
 	if queued.is_empty():
 		return ""
-	var line := "In the casual and ranked queues" if queued.size() > 1 else "In the %s queue" % queued[0]
+	# 2v2 (settled at Start M28): "In the 2v2 queue", with the 2v2 tier in ranked.
+	var two := Array(queued).all(func(q: String) -> bool: return q.ends_with("_2v2"))
+	var line := ""
+	if two:
+		line = Lines.line("discord", "queue_2v2", "In the 2v2 queue")
+		if queued.has("ranked_2v2") and String(standing_2v2.get("label", "")) != "":
+			line += " · %s" % standing_2v2.label
+		return line
+	line = "In the casual and ranked queues" if queued.size() > 1 else "In the %s queue" % queued[0].trim_suffix("_2v2")
 	if queued.has("ranked") and String(standing.get("label", "")) != "":
 		line += " · %s" % standing.label
 	return line
@@ -641,13 +779,18 @@ func queue_line() -> String:
 func lobby_line() -> String:
 	if lobby.is_empty():
 		return ""
-	return Lines.line("discord", "grand_lobby", "In a Grand Tourney lobby (%d/%d)") % [
-		(lobby.get("members", []) as Array).size(), int(lobby.get("max", 8))]
+	# A 2v2's places are teams (M28).
+	var places := (lobby.get("teams", []) as Array).size() if int(lobby.get("team", 1)) == 2 and lobby.get("teams") is Array \
+		else (lobby.get("members", []) as Array).size()
+	return Lines.line("discord", "grand_lobby", "In a Grand Tourney lobby (%d/%d)") % [places, int(lobby.get("max", 8))]
 
 
 ## "Ranked Joust · Knight II · Rain, dusk" or "Casual Joust 1v1 · Rain, dusk".
 func match_line(conditions: String) -> String:
 	var line := "Ranked Joust · %s" % String(standing.get("label", "Unranked")) if riding == "ranked" else "Casual Joust 1v1"
+	# 2v2 (settled at Start M28): "Casual 2v2 · Rain, dusk", "Ranked 2v2 · Knight II · Rain, dusk".
+	if riding_team == 2:
+		line = "Ranked 2v2 · %s" % String(standing_2v2.get("label", "Unranked")) if riding == "ranked" else "Casual 2v2"
 	return line + (" · %s" % conditions if conditions != "" else "")
 
 
@@ -697,21 +840,26 @@ func fetch_me() -> Dictionary:
 		if me.get("standing") is Dictionary:
 			standing = me.standing
 			standing["label"] = String(me.get("label", standing.get("label", "")))
+		if me.get("standing_2v2") is Dictionary:
+			standing_2v2 = me.standing_2v2
+			standing_2v2["label"] = String(me.get("label_2v2", standing_2v2.get("label", "")))
 		changed.emit()
 	return me
 
 
-func fetch_top() -> Dictionary:
+## The top 100 of the 1v1 ladder, or the 2v2's ([param team] 2, M28).
+func fetch_top(team := 1) -> Dictionary:
 	if staged:
-		return get_meta(&"staged_top", {})
-	var got := await request("GET", "/v1/ranked/top")
+		return get_meta(&"staged_top_2v2" if team == 2 and has_meta(&"staged_top_2v2") else &"staged_top", {})
+	var got := await request("GET", "/v1/ranked/top" + ("?ladder=2v2" if team == 2 else ""))
 	return got.body if int(got.code) == 200 else {}
 
 
-func fetch_history(mode: String) -> Dictionary:
+## A mode's history; [param team] 1 or 2 for one size only (M28), 0 for both.
+func fetch_history(mode: String, team := 0) -> Dictionary:
 	if staged:
 		return get_meta(&"staged_history", {})
-	var got := await request("GET", "/v1/history?mode=%s" % mode)
+	var got := await request("GET", "/v1/history?mode=%s%s" % [mode, "&team=%d" % team if team > 0 else ""])
 	return got.body if int(got.code) == 200 else {}
 
 
@@ -725,6 +873,9 @@ func match_rating(match_id: String) -> Dictionary:
 		if state in ["concluded", "void", "failed"]:
 			if got.body.get("rating") is Dictionary:
 				return got.body.rating
+			# A ranked 2v2's stayer whose partner left (settled at Start M28): no loss.
+			if bool(got.body.get("spared", false)):
+				return {"spared": true}
 			return {}
 		if not is_inside_tree():
 			return {}
@@ -737,6 +888,8 @@ func match_rating(match_id: String) -> Dictionary:
 static func rating_line(r: Dictionary) -> String:
 	if r.is_empty() or r.has("pending"):
 		return ""
+	if bool(r.get("spared", false)):
+		return Lines.line("online", "spared", "Partner left. No loss.")
 	if bool(r.get("placed", false)):
 		return Lines.line("online", "placed", "Placed: %s") % String(r.get("after", ""))
 	if r.get("placement") is float or r.get("placement") is int:
@@ -751,5 +904,6 @@ static func rating_line(r: Dictionary) -> String:
 ## Back on the menus after a matchmade ride.
 func came_back() -> void:
 	riding = ""
+	riding_team = 1
 	grand_draw = {}
 	changed.emit()

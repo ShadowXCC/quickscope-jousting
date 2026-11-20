@@ -300,6 +300,10 @@ func people_names() -> Array:
 		return out
 	for player in tourney.config.person_entrants():
 		var e := tourney.entrant_of(player)
+		# Their own name (M28: a 2v2 teammate's, not the team's), also once a knight took their place.
+		if tourney.config.is_teams():
+			out.append(tourney.person_name(player))
+			continue
 		if e < 0:
 			e = tourney.stood_in_for(player)
 			out.append(String(tourney.entrants[e]["for"].get("name", "?")) if e >= 0 else "?")

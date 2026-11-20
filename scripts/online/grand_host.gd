@@ -69,6 +69,9 @@ func setup(p_sim: MatchSim, p_room: Room, p_orders: ServerOrders) -> void:
 		var token := JoinTicket.seat_token(orders.match_id, String(e.account))
 		_token_of[String(e.account)] = token
 		_account_of[token] = String(e.account)
+		# A couch pair's second player (M28), named by the orders.
+		if String(e.get("guest", "")) != "":
+			room.verified_guests[token] = String(e.guest)
 	director.serve()
 	director.tourney = tourney
 	print("[dedicated] up: %s, build %s" % [orders.describe(), build])
@@ -235,6 +238,11 @@ func _prepare(match_key: String) -> void:
 		if token == "":
 			continue
 		table[token] = targets[i]
+		# A couch pair (M28): the account's second player sits behind it, on the same ticket.
+		var e := tourney.entrant_of(lineup[i])
+		if e >= 0 and str(tourney.entrants[e].get("guest", "")) != "":
+			var lane := Hitboxes.lane_of_target(targets[i])
+			table[token] = [targets[i], Hitboxes.target_id(lane, Hitboxes.SEAT_SECOND)]
 		var peer := _peer_of_account(account)
 		if peer > 0:
 			present[token] = peer
@@ -340,7 +348,13 @@ func _replace(account: String) -> void:
 	for e: Dictionary in tourney.entrants:
 		used.append_array(e.get("knights", []))
 	var k := Roster.draw(BotDifficulty.ORDER[rng.randi_range(int(band[0]), int(band[1]))], -1, null, Callable(), used)
-	if k == null or not tourney.stand_in(player, k.id):
+	# A couch pair's two chairs (M28) need two knights.
+	var e0 := tourney.entrant_of(player)
+	var k2: Knight = null
+	if k != null and e0 >= 0 and str(tourney.entrants[e0].get("guest", "")) != "":
+		used.append(k.id)
+		k2 = Roster.draw(k.tier, -1, null, Callable(), used)
+	if k == null or not tourney.stand_in(player, k.id, k2.id if k2 != null else ""):
 		print("[grand] no knight could ride for %s" % account)
 		return
 	replaced[account] = k.id
@@ -353,15 +367,18 @@ func _replace(account: String) -> void:
 	var token := String(_token_of.get(account, ""))
 	var target := sim.seats.seat_of_token(token)
 	if phase == TourneyDirector.Phase.RIDING and target >= 0:
-		if sim.seats.peer_of(target) > 0:
-			# Still connected but out of time is not a case: a connected person is never replaced.
-			pass
-		elif not sim.stand_in(target, k.id):
-			print("[grand] the knight could not take the chair")
-		else:
-			# For the rest of the tourney (decided at planning): unlike a casual joust's, this knight
-			# does not make way if they come back.
-			sim.keep_knight(token)
+		# Every chair of theirs: one, or a couch pair's two (M28).
+		var ids := [k.id, k2.id if k2 != null else k.id]
+		var chairs := sim.seats.seats_of_token(token)
+		for i in chairs.size():
+			if sim.seats.peer_of(chairs[i]) > 0:
+				# Still connected but out of time is not a case: a connected person is never replaced.
+				continue
+			if not sim.stand_in(chairs[i], String(ids[mini(i, 1)])):
+				print("[grand] the knight could not take the chair")
+		# For the rest of the tourney (decided at planning): unlike a casual joust's, this knight
+		# does not make way if they come back.
+		sim.keep_knight(token)
 		if not tourney.is_ridden(key):
 			_roll_riding()
 			return

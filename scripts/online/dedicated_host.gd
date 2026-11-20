@@ -104,12 +104,20 @@ func setup(p_sim: MatchSim, p_room: Room, p_orders: ServerOrders) -> void:
 	report.match_id = orders.match_id
 	add_child(report)
 	var table := {}
-	for s: Dictionary in orders.seats:
-		var token := JoinTicket.seat_token(orders.match_id, String(s.account))
-		_token_of[String(s.account)] = token
-		_account_of[token] = String(s.account)
-		table[token] = int(s.target)
+	for account in orders.accounts():
+		var token := JoinTicket.seat_token(orders.match_id, account)
+		_token_of[account] = token
+		_account_of[token] = account
+		# A couch pair's two chairs (M28), slot by slot, on one ticket; its second under its own name.
+		table[token] = orders.targets_of(account)
+		if orders.guest_of(account) != "":
+			room.verified_guests[token] = orders.guest_of(account)
 	sim.seat_people(table)
+	# A 2v2's knight seconds (M28): a knight of each one's tier, for the whole match.
+	for k: Dictionary in orders.knights:
+		if not sim.seat_bot(int(k.target), String(k.tier)):
+			print("[dedicated] no knight could take lane %s %s" % [RailsPath.lane_name(Hitboxes.lane_of_target(int(k.target))),
+				Hitboxes.seat_name(Hitboxes.seat_of_target(int(k.target)))])
 	print("[dedicated] up: %s, build %s" % [orders.describe(), build])
 	print("[dedicated] seats: %s" % sim.seats.describe())
 	_say_ready()
@@ -337,6 +345,7 @@ func _on_results(data: Dictionary) -> void:
 	# Casual's REMATCH (M26): offered while both people are still here and nobody rode for anyone.
 	if not orders.is_ranked() and orders.rematch_url != "" and stood_in.is_empty() and left.is_empty():
 		room.set_rematch_open(true)
+	print("[dedicated] result: %s" % JSON.stringify(_report_for(data).players))
 
 
 # --- Casual's rematch (M26) ---
@@ -410,6 +419,9 @@ func _report_for(data: Dictionary, no_show := PackedStringArray()) -> Dictionary
 	var winner := int(data.get("winner", -1)) if not data.is_empty() else -1
 	var players: Array = []
 	for s: Dictionary in orders.seats:
+		# One line an account: a couch pair's second chair (M28) is the same account's.
+		if int(s.get("slot", 0)) != 0:
+			continue
 		var account := String(s.account)
 		var target := int(s.target)
 		var lane := Hitboxes.lane_of_target(target)
@@ -421,7 +433,8 @@ func _report_for(data: Dictionary, no_show := PackedStringArray()) -> Dictionary
 			if left.has(account):
 				outcome = "left"
 		var entry := {"account": account, "lane": RailsPath.lane_name(lane),
-			"seat": Hitboxes.seat_name(Hitboxes.seat_of_target(target)), "outcome": outcome}
+			"seat": "pair" if orders.targets_of(account).size() > 1 else Hitboxes.seat_name(Hitboxes.seat_of_target(target)),
+			"outcome": outcome}
 		if stood_in.has(account):
 			entry["knight"] = stood_in[account]
 		players.append(entry)
