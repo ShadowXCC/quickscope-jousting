@@ -96,6 +96,8 @@ const SHELF_STEP := 0.62
 const SHELF_WOOD := Color(0.30, 0.21, 0.14)
 ## The Grand Crown's key on the shelf (M27): shown won when [method show_shelf] is handed it.
 const GRAND_KEY := "grand/crown"
+## The crown's size on the shelf, against the cups' 1.25: at theirs it read as a speck (a picture).
+const CROWN_SCALE := 3.0
 
 
 func _init() -> void:
@@ -367,6 +369,9 @@ func _process(delta: float) -> void:
 			var focused := String(key) == _focus_cup
 			cup.rotation.y = wrapf(cup.rotation.y + delta * (1.6 if focused else 0.35), -PI, PI)
 			var grow := 1.55 if focused else 1.25
+			# The Grand Crown stands larger than the cups (M27): one trophy on a row of its own.
+			if String(key) == GRAND_KEY:
+				grow *= CROWN_SCALE / 1.25
 			cup.scale = cup.scale.lerp(Vector3.ONE * grow, clampf(delta * 8.0, 0.0, 1.0))
 	_apply_camera()
 
@@ -449,7 +454,7 @@ func _build_shelf() -> void:
 	crown.position = Vector3(0.0, top_y, 0.0)
 	# Bigger than the cups: it is one trophy on a row of its own, and at the cups' scale it read as a
 	# speck in the showcase (found by a picture).
-	crown.scale = Vector3.ONE * 3.4
+	crown.scale = Vector3.ONE * CROWN_SCALE
 	shelf.add_child(crown)
 	_cups[GRAND_KEY] = crown
 	var back := _mesh(BoxMesh.new())
