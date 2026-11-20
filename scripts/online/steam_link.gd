@@ -171,6 +171,7 @@ func _wire() -> void:
 		["lobby_created", _on_lobby_created], ["lobby_joined", _on_lobby_joined],
 		["lobby_chat_update", _on_lobby_chat_update], ["lobby_data_update", _on_lobby_data_update],
 		["lobby_invite", _on_lobby_invite], ["join_requested", _on_join_requested],
+		["join_game_requested", _on_join_game_requested],
 		["gamepad_text_input_dismissed", _on_keyboard_dismissed],
 	]:
 		if _steam.has_signal(String(pair[0])):
@@ -184,6 +185,7 @@ func _read_launch_lobby() -> void:
 	var from_steam := String(_steam.call("getLaunchCommandLine")) if _steam != null else ""
 	if from_steam != "":
 		words = PackedStringArray(Array(words) + Array(from_steam.split(" ", false)))
+	launch_grand = grand_code_in(" ".join(words))
 	for i in words.size() - 1:
 		if words[i] == "+connect_lobby" and words[i + 1].is_valid_int():
 			launch_lobby = int(words[i + 1])
@@ -403,6 +405,41 @@ func _on_lobby_invite(inviter: int, lobby: int, game: int) -> void:
 	print("[steam] an invite arrived")
 	pending_invite = {"from": inviter, "lobby": lobby}
 	invited.emit(inviter, lobby)
+
+
+# --- The Grand Tourney's invites (M27, settled at Start M27) ---
+
+## A Grand Tourney's code arrived by Steam: an accepted game invite, or a launch Steam made for one.
+signal grand_asked(code: String)
+## The code a launch carried (+qsj_grand CODE), for Boot to take once.
+var launch_grand := ""
+
+
+## Steam's game invite to [param friend], carrying the private lobby's [param code]: accepted, Steam
+## hands the code to the friend's game, or starts it with the code.
+func invite_to_grand(friend: int, code: String) -> bool:
+	if not up or code == "":
+		return false
+	if fake:
+		print("[steam] stand-in Grand Tourney invite sent: %s" % code)
+		return true
+	return bool(_steam.call("inviteUserToGame", friend, "+qsj_grand %s" % LobbyCode.normalize(code)))
+
+
+func _on_join_game_requested(_friend: int, connect: String) -> void:
+	var code := grand_code_in(connect)
+	print("[steam] a Grand Tourney invite was taken")
+	if code != "":
+		grand_asked.emit(code)
+
+
+## The code in a connect string or command line: "+qsj_grand K7QM2XA9" -> "K7QM2XA9".
+static func grand_code_in(text: String) -> String:
+	var words := text.split(" ", false)
+	for i in words.size() - 1:
+		if words[i] == "+qsj_grand":
+			return LobbyCode.normalize(words[i + 1])
+	return ""
 
 
 func _on_join_requested(lobby: int, _friend: int) -> void:

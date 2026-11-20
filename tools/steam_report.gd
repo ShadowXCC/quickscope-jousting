@@ -15,9 +15,10 @@ const METHODS := ["steamInitEx", "steamShutdown", "run_callbacks", "getSteamID",
 	"setLobbyData", "getLobbyData", "setLobbyJoinable", "inviteUserToLobby", "isOverlayEnabled",
 	"activateGameOverlayInviteDialog", "getFriendCount", "getFriendByIndex", "getFriendPersonaState",
 	"getFriendPersonaName", "getFriendGamePlayed", "getAuthTicketForWebApi", "showGamepadTextInput",
-	"setGlobalConfigValueInt32"]
+	"setGlobalConfigValueInt32", "inviteUserToGame"]
 const SIGNALS := ["lobby_created", "lobby_joined", "lobby_chat_update", "lobby_data_update",
-	"lobby_invite", "join_requested", "get_ticket_for_web_api", "gamepad_text_input_dismissed"]
+	"lobby_invite", "join_requested", "get_ticket_for_web_api", "gamepad_text_input_dismissed",
+	"join_game_requested"]
 const PEER_METHODS := ["create_host", "create_client", "get_steam_id_for_peer_id", "set_server_relay"]
 ## Steam's numbers the game writes down as its own constants, which must still agree.
 const CONSTANTS := {

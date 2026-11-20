@@ -355,6 +355,10 @@ func _ready() -> void:
 			_ask_leave_for(int(invite.lobby), SteamLink.name_of(int(invite.from))))
 	SteamLink.invited.connect(_on_steam_invited)
 	SteamLink.join_asked.connect(_on_steam_join_asked)
+	# A Grand Tourney invite (M27) waits for the menus: its code is taken there.
+	SteamLink.grand_asked.connect(func(code: String) -> void:
+		SteamLink.launch_grand = code
+		_invite_toast.show_line(Lines.line("grand", "invite_later", "Grand Tourney invite · join from the menus")))
 	# The queue running in the background (M26): a match found during a local one asks first, over
 	# the pause menu, and accepting leaves this match by its own way out.
 	if not _sim.matchmade:

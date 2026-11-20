@@ -16,6 +16,9 @@ signal invite_sent(friend: int)
 
 ## Friends listed, for the checks: [{"id", "name", "playing"}].
 var listed: Array = []
+## How an invite is sent, (friend) -> bool; the room's lobby when unset. A Grand Tourney lobby (M27)
+## sends Steam's game invite with its code instead.
+var invite_with := Callable()
 
 
 func _init() -> void:
@@ -34,7 +37,7 @@ func _build() -> void:
 		var b := UiKit.button(text, _invite.bind(int(f.id), String(f.name)), "Send a Steam invite")
 		b.name = "Friend%d" % i
 		add_row(b)
-	if SteamLink.overlay_up():
+	if SteamLink.overlay_up() and not invite_with.is_valid():
 		var labels := Lines.label("steam_overlay")
 		var o := UiKit.button(labels[0], SteamLink.overlay_invite, labels[1])
 		o.name = "Overlay"
@@ -42,7 +45,7 @@ func _build() -> void:
 
 
 func _invite(friend: int, who: String) -> void:
-	if SteamLink.invite(friend):
+	if (invite_with.call(friend) if invite_with.is_valid() else SteamLink.invite(friend)):
 		say(Lines.line("steam", "invited", "Invited %s.") % who)
 		invite_sent.emit(friend)
 	else:

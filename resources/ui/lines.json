@@ -18,6 +18,13 @@
 		"open_field": ["OPEN FIELD", "Online · host or join"],
 		"casual": ["CASUAL JOUST", "Online · first come, first served"],
 		"ranked": ["RANKED JOUST", "Online · rated, Page to Champion"],
+		"grand": ["GRAND TOURNEY", "Online tourney · 8 entrants"],
+		"find_tourney": ["FIND A TOURNEY", "Join a public lobby"],
+		"open_lobby": ["OPEN A LOBBY", "A private one, with a code"],
+		"grand_ready": ["READY", "Ready to ride"],
+		"grand_unready": ["NOT READY", "Take your ready back"],
+		"spectate": ["SPECTATE", "Watch to the ceremony"],
+		"grand_leave": ["LEAVE", "Back to The Lists, placing kept"],
 		"find_joust": ["FIND A JOUST", "Queue for a match"],
 		"accept": ["ACCEPT", "Ride this match"],
 		"decline": ["DECLINE", "Leave the queue"],
@@ -191,7 +198,11 @@
 		"close_room": "Close the Pavilion?",
 		"bindings": "The Reins",
 		"delete_profile": "Strike From the Rolls?",
-		"reset_bindings": "Reset Every Control?"
+		"reset_bindings": "Reset Every Control?",
+		"grand": "Grand Tourney",
+		"grand_lobby": "The Gathering",
+		"grand_bracket": "The Grand Bracket",
+		"grand_leave": "Leave the Tourney?"
 	},
 
 	"discord": {
@@ -213,6 +224,12 @@
 		"join": "Joining a joust",
 		"friends": "Inviting a friend",
 		"yard": "In the training yard",
+		"grand": "Picking a tourney",
+		"grand_lobby": "In a Grand Tourney lobby (%d/%d)",
+		"grand_page": "Reading the Grand Tourney's bracket",
+		"grand_draw": "Drawing a Grand Tourney",
+		"grand_riding": "Grand Tourney · %s",
+		"grand_watching": "Watching the Grand Tourney · %s",
 		"spar": "Picking a sparring partner",
 		"custom": "Writing custom rules",
 		"armory": "In the Armory",
@@ -440,7 +457,8 @@
 		"placement": "Placement %d/%d",
 		"promoted": "Promoted: %s",
 		"demoted": "Down to %s",
-		"no_rematch": "No rematch."
+		"no_rematch": "No rematch.",
+		"no_show_grand": "Nobody arrived. Tourney void."
 	},
 	"online_outcomes": {
 		"win": "Win",
@@ -508,6 +526,9 @@
 	},
 
 	"knight_titles": {
+		"bracket_tourist": "Bracket Tourist",
+		"so_close": "So Close",
+		"grand_champion": "Grand Champion",
 		"prestige_squire": "Prestige Squire",
 		"lucky_peasant": "Lucky Peasant",
 		"bots_favourite": "The Bots' Favourite",
@@ -1033,7 +1054,66 @@
 		"kings": "Knights to Champions"
 	},
 
-	"tourney": {
+"grand_title_needs": {
+		"entered": "%d/%d Grand Tourneys entered",
+		"second": "Finish runner-up in a Grand Tourney (%d/%d)",
+		"won": "Win a Grand Tourney (%d/%d)"
+	},
+
+	"grand": {
+		"blurb": "Eight ride: people, and knights in every empty place.",
+		"by_code": "A friend's lobby",
+		"code_help": "The code your friend's lobby shows",
+		"leave_queue": "A lobby and the queue don't mix.",
+		"online_record": "Online record",
+		"this_machine": "On this machine",
+		"record": "%d entered · %d won · best %s",
+		"crown_won": "The Grand Crown is on your shelf.",
+		"crown_not": "Win one for the Grand Crown.",
+		"no_history": "No tourneys yet.",
+		"history_line": "Grand Tourney · %s",
+		"none_yet": "None yet",
+		"top": "Top %d",
+		"camo_needs": "Win a Grand Tourney",
+		"public": "Public",
+		"private": "Private",
+		"places": "The places",
+		"rules": "The rules",
+		"knight_here": "A knight rides here",
+		"knight_help": "Knights fill every empty place",
+		"leader": "leader",
+		"ready_mark": "Ready",
+		"not_ready_mark": "Not ready",
+		"ready_or_removed": "Ready in %s or be removed",
+		"starting": "Drawing the tourney…",
+		"need_two": "The draw needs two people.",
+		"kick_detail": "%s leaves the lobby.",
+		"stay": "Stay",
+		"preparing": "Preparing the lists…",
+		"row_grade": "Grade",
+		"row_final": "Final",
+		"row_third": "Third place",
+		"row_sky": "Sky",
+		"row_time": "Time",
+		"row_venue": "Venue",
+		"row_ammo": "Ammo",
+		"waiting_for": "Waiting for %s",
+		"all_here": "Everyone is here.",
+		"next_line": "%s: %s vs %s",
+		"you_are_ready": "Ready",
+		"ready_in": "Ready in %s",
+		"ready_done": "READIED",
+		"you_placed": "You placed %s",
+		"leave_out": "You keep your placing.",
+		"leave_in": "A knight rides for you in 60 s.",
+		"crown_line": "%s takes the Grand Crown",
+		"record_line": "Grand Tourneys: %d entered · %d won · best %s",
+		"shelf": "The Grand Crown",
+		"shelf_none": "Win a Grand Tourney for the Grand Crown.",
+		"invite_later": "Grand Tourney invite · join from the menus"
+	},
+
+		"tourney": {
 		"venue": "The %s at %s",
 		"shelf_count": "%d of %d cups · %d tourneys entered",
 		"shelf_won": "Won %d",

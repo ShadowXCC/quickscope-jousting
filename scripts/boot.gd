@@ -533,6 +533,7 @@ func _build_menus() -> void:
 	if not SteamLink.join_asked.is_connected(_on_steam_join_asked):
 		SteamLink.join_asked.connect(_on_steam_join_asked)
 		SteamLink.invited.connect(_on_steam_invited)
+		SteamLink.grand_asked.connect(_on_grand_asked)
 	# The queue (M26): a match found opens the prompt over whatever page is up, and a server ready
 	# rides there. Back from a matchmade ride, Discord stops saying it.
 	if not Online.found.is_connected(_on_online_found):
@@ -550,6 +551,10 @@ func _build_menus() -> void:
 		var lobby := SteamLink.launch_lobby
 		SteamLink.launch_lobby = 0
 		_on_steam_join_asked.call_deferred(lobby)
+	elif SteamLink.launch_grand != "":
+		var code := SteamLink.launch_grand
+		SteamLink.launch_grand = ""
+		_on_grand_asked.call_deferred(code)
 	# A second player took a town's seat (M21): the arena again, with both devices, straight away.
 	if RoadDirector.relaunch != null:
 		var run := RoadDirector.relaunch
@@ -564,6 +569,27 @@ func _on_steam_join_asked(lobby: int) -> void:
 		return
 	SteamLink.pending_invite = {}
 	launch(steam_join_intent(lobby))
+
+
+## A Grand Tourney invite taken in Steam, or a launch Steam made for one (M27): to the GRAND TOURNEY
+## page, and its JOIN BY CODE with the code, which asks first if the queue is running.
+func _on_grand_asked(code: String) -> void:
+	if _stack == null or _busy or not is_inside_tree():
+		SteamLink.launch_grand = code
+		return
+	open_page("lists")
+	open_page("grand")
+	var page := _stack.top() as GrandPage
+	if page == null:
+		return
+	page.code = code
+	# Once signed in: the page's own button, as a player would press it.
+	var tries := 0
+	while is_inside_tree() and Online.link != Online.Link.ONLINE and Online.link != Online.Link.FAILED and tries < 1200:
+		tries += 1
+		await get_tree().process_frame
+	if is_instance_valid(page) and page.is_inside_tree():
+		page.join_code(code)
 
 
 ## An invite arrived while the menus are up: asked first (decided at Start M23).

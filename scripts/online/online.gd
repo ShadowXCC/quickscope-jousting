@@ -26,6 +26,9 @@ signal found(mode: String)
 signal ride(intent: Dictionary)
 ## A line worth saying once: "Removed from queue.", "Opponent didn't accept. Back in queue."
 signal said(line: String)
+## The Grand Tourney's lobby started (M27): the draw is in [member grand_draw], to show while the
+## server starts.
+signal drawn()
 
 const PROD_URL := "https://ca-qsj-prod-eus2.calmbay-88952f59.eastus2.azurecontainerapps.io"
 ## Must match the service's Steam:Identity.
@@ -80,6 +83,15 @@ var requeue_after := PackedStringArray()
 var last_queues := PackedStringArray()
 ## The matchmade mode riding now, "casual" or "ranked", for Discord; empty otherwise.
 var riding := ""
+## The Grand Tourney's lobby this player sits in (M27), as the service last said it: {id, kind, code,
+## lead, state, max, now, members: [{steam_id, name, ready, standing, leader, you, deadline}],
+## rules}. Empty when in none.
+var lobby := {}
+## The lobby's draw, once it started: {seed, config, entrants}. Every client draws the same bracket
+## from it while the server starts (settled at Start M27).
+var grand_draw := {}
+## This machine's clock minus the service's, from the lobby's "now", for its deadlines.
+var _lobby_skew_msec := 0
 ## Online pages open now; the socket stays up while any is.
 var pages := 0
 var banner: QueueBanner
@@ -315,7 +327,8 @@ func _process(delta: float) -> void:
 		if _want:
 			_ensure()
 	# Nobody on an online page, nothing queued, no prompt: let the service sleep.
-	var needed := pages > 0 or not queued.is_empty() or not prompt.is_empty() or not requeue_after.is_empty()
+	var needed := pages > 0 or not queued.is_empty() or not prompt.is_empty() or not requeue_after.is_empty() \
+		or not lobby.is_empty() or not grand_draw.is_empty()
 	if needed:
 		_idle_since = -1.0
 	elif _want:
@@ -416,6 +429,37 @@ func _on_message(m: Dictionary) -> void:
 			_close_socket()
 		"pong":
 			ping_ms = Time.get_ticks_msec() - int(m.get("t", Time.get_ticks_msec()))
+		# The Grand Tourney (M27).
+		"grand_lobby":
+			lobby = m.duplicate(true)
+			_lobby_skew_msec = int(Time.get_unix_time_from_system() * 1000.0) - int(m.get("now", 0))
+			if String(lobby.get("state", "")) == "open":
+				grand_draw = {}
+		"grand_draw":
+			grand_draw = m.duplicate(true)
+			print("[online] the Grand Tourney's draw: seed %d, %d people" % [int(m.get("seed", 0)),
+				(m.get("entrants", []) as Array).size() if m.get("entrants") is Array else 0])
+			drawn.emit()
+		"grand_said":
+			said.emit(String(m.get("message", "")))
+		"grand_left":
+			lobby = {}
+			grand_draw = {}
+			var line := String(m.get("message", ""))
+			if line != "":
+				said.emit(line)
+		"grand_ride":
+			var at := String(m.get("address", ""))
+			var tk := String(m.get("ticket", ""))
+			var mid := String(m.get("match", ""))
+			if _ridden.has(mid):
+				return
+			lobby = {}
+			if at != "" and tk != "":
+				riding = "grand"
+				_ridden[mid] = true
+				print("[online] riding the Grand Tourney at %s" % at)
+				ride.emit(intent_for("grand", at, tk))
 	changed.emit()
 
 
@@ -432,6 +476,91 @@ func intent_for(mode: String, address: String, ticket: String) -> Dictionary:
 
 
 # --- What a player does ---
+
+# --- The Grand Tourney's lobbies (M27) ---
+
+## FIND A TOURNEY: a public lobby. A lobby and the joust queues don't mix: the service takes the player
+## out of them (settled at Start M27), and the page asked first.
+func grand_find() -> void:
+	_lobby_op({"op": "grand_find"})
+
+
+## OPEN A LOBBY: a private one, with a code.
+func grand_open() -> void:
+	_lobby_op({"op": "grand_open"})
+
+
+## JOIN BY CODE.
+func grand_join(code: String) -> void:
+	_lobby_op({"op": "grand_join", "code": LobbyCode.normalize(code)})
+
+
+func grand_ready(ready: bool) -> void:
+	_send({"op": "grand_ready", "ready": ready})
+
+
+## A private leader's rows, as TourneyConfig.to_dict names them.
+func grand_rules(rules: Dictionary) -> void:
+	_send({"op": "grand_rules", "rules": rules})
+
+
+func grand_kick(steam_id_of: String) -> void:
+	_send({"op": "grand_kick", "steam_id": steam_id_of})
+
+
+func grand_leave() -> void:
+	if lobby.is_empty() and grand_draw.is_empty():
+		return
+	_send({"op": "grand_leave"})
+	lobby = {}
+	grand_draw = {}
+	changed.emit()
+
+
+func _lobby_op(m: Dictionary) -> void:
+	if staged:
+		return
+	_want = true
+	queued = PackedStringArray()
+	_send(m)
+
+
+func in_lobby() -> bool:
+	return not lobby.is_empty()
+
+
+## The lobby's own entry for this player, or empty.
+func lobby_me() -> Dictionary:
+	for member: Variant in lobby.get("members", []):
+		if member is Dictionary and bool((member as Dictionary).get("you", false)):
+			return member as Dictionary
+	return {}
+
+
+## Seconds until [param member] is removed for being unready, or -1 for no deadline.
+func lobby_deadline(member: Dictionary) -> int:
+	var d := int(member.get("deadline", 0))
+	if d <= 0:
+		return -1
+	var now := int(Time.get_unix_time_from_system() * 1000.0) - _lobby_skew_msec
+	return maxi(0, ceili((d - now) / 1000.0))
+
+
+## The bracket the service's seed draws, as every client and the server draw it (settled at Start
+## M27), or null before the lobby starts.
+func grand_tourney() -> Tourney:
+	if grand_draw.is_empty():
+		return null
+	var c: Variant = grand_draw.get("config", {})
+	var people: Variant = grand_draw.get("entrants", [])
+	return Tourney.draw_grand(TourneyConfig.from_dict(c as Dictionary if c is Dictionary else {}),
+		int(grand_draw.get("seed", 0)), people as Array if people is Array else [])
+
+
+## This player's place in a drawn tourney, by player index.
+func grand_player(t: Tourney) -> int:
+	return t.player_of(steam_id) if t != null else -1
+
 
 ## Join [param modes], on top of any queue already running (settled at Start M26: both at once).
 func queue(modes: PackedStringArray) -> void:
@@ -500,6 +629,14 @@ func queue_line() -> String:
 	if queued.has("ranked") and String(standing.get("label", "")) != "":
 		line += " · %s" % standing.label
 	return line
+
+
+## "In a Grand Tourney lobby (3/8)" (M27), or empty when in none.
+func lobby_line() -> String:
+	if lobby.is_empty():
+		return ""
+	return Lines.line("discord", "grand_lobby", "In a Grand Tourney lobby (%d/%d)") % [
+		(lobby.get("members", []) as Array).size(), int(lobby.get("max", 8))]
 
 
 ## "Ranked Joust · Knight II · Rain, dusk" or "Casual Joust 1v1 · Rain, dusk".
@@ -608,4 +745,5 @@ static func rating_line(r: Dictionary) -> String:
 ## Back on the menus after a matchmade ride.
 func came_back() -> void:
 	riding = ""
+	grand_draw = {}
 	changed.emit()

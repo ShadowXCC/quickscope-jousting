@@ -59,13 +59,17 @@ static func make(key: String) -> MenuPage:
 			# starts a replica of the service, so CASUAL or RANKED signs in quicker (settled at Start
 			# M26: wake early, in two steps).
 			Online.wake()
+			# The GRAND TOURNEY sits third, after the two jousts (M27, docs/UI_FLOW.md §4.3).
 			page = _tiles([{"id": "casual", "go": _open.bind("casual")}, {"id": "ranked", "go": _open.bind("ranked")},
+				{"id": "grand", "go": _open.bind("grand")},
 				{"id": "open_field", "go": _open.bind("open_field")},
 				{"id": "couch", "go": _open.bind("couch")}])
 		"casual", "ranked":
 			var qp := QueuePage.new()
 			qp.mode = key
 			page = qp
+		"grand":
+			page = GrandPage.new()
 		"couch":
 			page = SquireUpPage.new()
 		"open_field":
@@ -189,6 +193,8 @@ static func crumbs_for(key: String) -> PackedStringArray:
 			return PackedStringArray(["Multiplayer", "Online", "Casual"])
 		"ranked":
 			return PackedStringArray(["Multiplayer", "Online", "Ranked"])
+		"grand":
+			return PackedStringArray(["Multiplayer", "Online", "Grand Tourney"])
 		"open_field":
 			return PackedStringArray(["Multiplayer", "Private"])
 		"host":

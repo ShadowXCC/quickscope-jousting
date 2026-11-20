@@ -86,7 +86,7 @@ func ready_up() -> void:
 	_readied = true
 	director.ready_up()
 	if _ready_button != null:
-		_ready_button.text = Lines.line("grand", "ready_done", "READY ✓")
+		_ready_button.text = Lines.line("grand", "ready_done", "READIED")
 		_ready_button.disabled = true
 	refresh_status()
 
