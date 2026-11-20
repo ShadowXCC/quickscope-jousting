@@ -100,3 +100,20 @@ func test_the_wire_carries_a_2v2_tourney_to_the_same_digest() -> void:
 	assert_str(back.digest()).is_equal(t.digest())
 	assert_str(back.name_of(back.entrant_of(2))).is_equal("Cy & Dot")
 	assert_int(back.player_of("76561197960200001")).is_equal(1)
+
+
+## The service's draw names every field for everyone, null where it has nothing (found at M28: str(null)
+## is "<null>", and a solo was drawn as a couch pair with a partner of that name). The server reads its
+## orders, which say nothing; the clients the service's word, which says null. Both must draw alike.
+func test_the_services_nulls_draw_the_same_tourney_as_its_silence() -> void:
+	var nulls := []
+	for p: Dictionary in _people():
+		var q := p.duplicate()
+		if not q.has("guest"):
+			q["guest"] = null
+		nulls.append(q)
+	var c := TourneyConfig.grand_public(&"county", 4)
+	c.teams = 2
+	var from_nulls := Tourney.draw_grand(c, 88, JSON.parse_string(JSON.stringify(nulls)))
+	assert_str(from_nulls.digest()).is_equal(_grand().digest())
+	assert_str(from_nulls.name_of(from_nulls.entrant_of(4))).is_equal("Fay")

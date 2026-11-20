@@ -2608,6 +2608,11 @@ So this is two projects in one: online play for the game, and an Azure build-out
   player is in one while holding its own lock (M27); 2v2's lobbies asked the queue for a player's
   party while holding theirs. Found reading the code, before it ever hung: the lobbies now read the
   parties from a snapshot the queue replaces whole after each change, taking no lock.
+- **A solo was drawn as a couch pair, with a partner called "<null>"**, on every client and not on the
+  server. The service's draw names every field for everyone, null where there is nothing, and the
+  client's `str(null)` is "<null>"; the server reads its orders, which leave the field out. So the
+  bracket shown while the server started was not the one it rode. Found by `team_queue_check` section
+  4 ("Jo & <null>"); a unit test now draws from the service's nulls and its silence alike.
 - **A party has to outlive a match.** The client closes its queue socket 20 s after the online pages
   close, and the service drops a member whose connection is gone past the queue's grace. A party now
   keeps the socket open while it exists; a member who quits the game is let go after the grace, and

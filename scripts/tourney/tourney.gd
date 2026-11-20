@@ -233,18 +233,20 @@ func _grand_teams(people: Array, rng: RandomNumberGenerator, used: Dictionary) -
 	var order: Array[int] = []
 	for i in people.size():
 		var p: Dictionary = people[i] if people[i] is Dictionary else {}
-		var t := int(p.get("team", i))
+		var t := int(p.get("team", i)) if p.get("team") is int or p.get("team") is float else i
 		if not teams.has(t):
 			if order.size() >= config.size:
 				continue
 			teams[t] = {}
 			order.append(t)
-		var seat := "second" if str(p.get("seat", "")) == "second" else "primary"
+		var seat := "second" if p.get("seat") is String and str(p.seat) == "second" else "primary"
 		if (teams[t] as Dictionary).has(seat):
 			continue
 		teams[t][seat] = i
-		if str(p.get("guest", "")) != "":
-			teams[t]["guest"] = Room.clean_name(str(p.guest))
+		# Only a name: the service sends null for everyone but a couch pair, and str(null) is "<null>".
+		var guest: Variant = p.get("guest", null)
+		if guest is String and (guest as String) != "":
+			teams[t]["guest"] = Room.clean_name(guest as String)
 	for t: int in order:
 		var team: Dictionary = teams[t]
 		var main := int(team.get("primary", team.get("second", -1)))
