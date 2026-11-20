@@ -49,6 +49,27 @@ var landscape: StringName = &"random"
 var terrain: StringName = &"random"
 var ammo: int = MatchRules.AmmoMode.FIXED_PER_PASS
 var rounds := MatchRules.STANDARD_ROUNDS
+## The GRAND TOURNEY (M27): how many people ride in it, each on their own machine, 0 for a tourney
+## of this machine's own. Eight entrants always, 1v1 until M28, and never a couch.
+var online := 0
+
+## The Grand Tourney's field (decided at planning: "8 entrants only").
+const GRAND_SIZE := 8
+
+
+## A public Grand Tourney's rules (decided at planning): best of 3, the final best of 5, no
+## third-place match, everything rolled, the day going by, at [param p_grade].
+static func grand_public(p_grade: StringName, people_count: int) -> TourneyConfig:
+	var c := TourneyConfig.new()
+	c.grade = p_grade if GRADES.has(p_grade) else &"county"
+	c.final_bo5 = true
+	c.online = people_count
+	c.settle()
+	return c
+
+
+func is_grand() -> bool:
+	return online > 0
 
 
 ## How many rounds the bracket has: two for a 4, five for a 32.
@@ -69,13 +90,19 @@ func is_teams() -> bool:
 	return teams > 1
 
 
-## How many people at this machine ride in it: one, or two when the couch is in.
+## How many people at this machine ride in it: one, or two when the couch is in. A Grand Tourney's
+## people are each at a machine of their own (M27): this is all of them.
 func people() -> int:
+	if is_grand():
+		return online
 	return 2 if couch or (is_teams() and partner == PARTNER_COUCH) else 1
 
 
-## The people who are entrants of their own: two when the second player has their own entry.
+## The people who are entrants of their own: two when the second player has their own entry, and
+## everybody in a Grand Tourney.
 func person_entrants() -> int:
+	if is_grand():
+		return online
 	return 2 if couch else 1
 
 
@@ -113,6 +140,13 @@ func settle() -> void:
 	# The second player rides as your second or on their own, never both.
 	if is_teams() and partner == PARTNER_COUCH:
 		couch = false
+	# A Grand Tourney (M27): eight entrants, 1v1, a person to a machine.
+	online = clampi(online, 0, GRAND_SIZE)
+	if is_grand():
+		size = GRAND_SIZE
+		teams = 1
+		couch = false
+		partner = "knight"
 
 
 static func is_valid_partner(key: String) -> bool:
@@ -125,10 +159,15 @@ func copy() -> TourneyConfig:
 
 
 func to_dict() -> Dictionary:
-	return {"teams": teams, "size": size, "grade": String(grade), "partner": partner,
+	var out := {"teams": teams, "size": size, "grade": String(grade), "partner": partner,
 		"couch": couch, "final_bo5": final_bo5, "third": third_place, "season": String(season),
 		"weather": String(weather), "time": String(time), "landscape": String(landscape),
 		"terrain": String(terrain), "ammo": ammo, "rounds": rounds}
+	# Only a Grand Tourney says so (M27): a tourney of this machine's own reads as it always did, and
+	# so keeps its digest.
+	if online > 0:
+		out["online"] = online
+	return out
 
 
 ## Every row checked against its own list, as [method MatchRules.from_dict] checks its own.
@@ -152,6 +191,11 @@ static func from_dict(d: Dictionary) -> TourneyConfig:
 	if not AMMOS.has(c.ammo):
 		c.ammo = MatchRules.AmmoMode.FIXED_PER_PASS
 	c.rounds = clampi(int(d.get("rounds", MatchRules.STANDARD_ROUNDS)), ROUNDS_MIN, ROUNDS_MAX)
+	c.online = clampi(int(d.get("online", 0)), 0, GRAND_SIZE)
+	if c.is_grand():
+		c.size = GRAND_SIZE
+		c.teams = 1
+		c.couch = false
 	return c
 
 

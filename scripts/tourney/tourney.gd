@@ -151,6 +151,243 @@ func _draw() -> void:
 		slots[s] = entrants.size() - 1
 
 
+# --- The Grand Tourney (M27, docs/DESIGN.md "Online play") ---
+
+## A Grand Tourney: [param people] are {account, name}, in the order the service listed them, and
+## each becomes person entrant and player [i]i[/i]. The draw seeds them apart (decided at planning:
+## "into different quarters, so they meet as late as possible"), and the knights' ramp climbs from
+## whichever person is nearest.
+static func draw_grand(p_config: TourneyConfig, p_seed: int, people: Array) -> Tourney:
+	var t := Tourney.new()
+	t.config = p_config.copy()
+	t.config.online = clampi(people.size(), 1, TourneyConfig.GRAND_SIZE)
+	t.config.settle()
+	t.seed = p_seed & (TourneyCode.SEED_RANGE - 1)
+	t.code = TourneyCode.encode(t.config, t.seed)
+	t._draw_grand(people)
+	t.venue = Venue.name_for(t)
+	return t
+
+
+func _draw_grand(people: Array) -> void:
+	# A generator of its own, so a single-player draw never moves because this one exists.
+	var rng := rng_for("grand")
+	var used := {}
+	entrants.clear()
+	var count := mini(people.size(), config.size)
+	for i in count:
+		var p: Dictionary = people[i] if people[i] is Dictionary else {}
+		entrants.append({"kind": "person", "player": i, "account": str(p.get("account", "")),
+			"name": Room.clean_name(str(p.get("name", "Rider %d" % (i + 1)))), "knights": [],
+			"rank": TourneyOdds.PERSON_RANK, "style": -1})
+	var n := config.size
+	var rounds := config.round_count()
+	slots.clear()
+	slots.resize(n)
+	slots.fill(-1)
+	var leaves: Array[int] = []
+	for s in n:
+		leaves.append(s)
+	var order: Array[int] = []
+	for i in count:
+		order.append(i)
+	_shuffle(order, rng)
+	var homes := spread(leaves, count, rng)
+	for i in homes.size():
+		slots[homes[i]] = order[i]
+	var free: Array[int] = []
+	for s in n:
+		if slots[s] < 0:
+			free.append(s)
+	_shuffle(free, rng)
+	free.sort_custom(func(a: int, b: int) -> bool: return nearest(a, homes) < nearest(b, homes))
+	var band := config.band()
+	for s: int in free:
+		var rank := _rank_at(nearest(s, homes), rounds, int(band[0]), int(band[1]), rng)
+		var k := _take(rank, rng, used)
+		if k == null:
+			push_error("[tourney] the roster ran out of knights")
+			return
+		entrants.append({"kind": "knight", "knights": [k.id], "rank": BotDifficulty.rank_of(k.tier),
+			"style": int(k.style)})
+		slots[s] = entrants.size() - 1
+
+
+## Leaves for [param count] people among [param leaves] (a whole subtree, in bracket order), as far
+## apart as the bracket allows: half on each side, the odd one to a side picked at random, all the way
+## down. Two people share a quarter only when there are more people than quarters.
+static func spread(leaves: Array[int], count: int, rng: RandomNumberGenerator) -> Array[int]:
+	var out: Array[int] = []
+	count = mini(count, leaves.size())
+	if count <= 0:
+		return out
+	if leaves.size() == 1:
+		out.append(leaves[0])
+		return out
+	@warning_ignore("integer_division")
+	var half := leaves.size() / 2
+	var left: Array[int] = []
+	var right: Array[int] = []
+	for i in leaves.size():
+		if i < half:
+			left.append(leaves[i])
+		else:
+			right.append(leaves[i])
+	@warning_ignore("integer_division")
+	var small := count / 2
+	var big := count - small
+	if rng.randi_range(0, 1) == 0:
+		out.append_array(spread(left, big, rng))
+		out.append_array(spread(right, small, rng))
+	else:
+		out.append_array(spread(left, small, rng))
+		out.append_array(spread(right, big, rng))
+	return out
+
+
+## The round leaf [param s] would meet the nearest of [param homes] in.
+static func nearest(s: int, homes: Array[int]) -> int:
+	var best := 1 << 20
+	for h in homes:
+		if h != s:
+			best = mini(best, distance(s, h))
+	return best
+
+
+## The fewest rounds two of [param count] people may meet after, in a bracket of [param size]: the
+## final for two, a semi-final for up to four in an 8, and so on. What the seeding is checked against.
+static func best_apart(count: int, size: int) -> int:
+	var rounds := TourneyConfig.round_count_of(size)
+	var d := rounds
+	var room := 2
+	while d > 1 and count > room:
+		d -= 1
+		room *= 2
+	return d
+
+
+## Player [param player] is gone for good (M27): a knight rides their place for the rest, rolled
+## against other knights like any knight, and they keep the placing they had reached. False when there
+## is nothing to stand in for: they are out with nothing left to ride, or replaced already.
+func stand_in(player: int, knight_id: String) -> bool:
+	var e := entrant_of(player)
+	if e < 0 or is_finished(player):
+		return false
+	var k := Roster.knight(knight_id)
+	if k == null:
+		return false
+	var entry: Dictionary = entrants[e]
+	entrants[e] = {"kind": "knight", "knights": [knight_id], "rank": BotDifficulty.rank_of(k.tier),
+		"style": int(k.style), "for": {"player": player, "account": str(entry.get("account", "")),
+			"name": str(entry.get("name", "")), "placing": reached(e)}}
+	return true
+
+
+## The placing entrant [param e] has reached while still in: the round of the next match it rides
+## ("Top 4" in a semi-final, 2 in the final, 4 in the third-place match), or where it finished.
+func reached(e: int) -> int:
+	for key in keys():
+		if results.has(key) or not sides_of(key).has(e):
+			continue
+		if key == THIRD:
+			return 4
+		return 1 << (round_count() - round_of(key, round_count()))
+	return placing(e)
+
+
+## The entrant a knight rides for player [param player], or -1.
+func stood_in_for(player: int) -> int:
+	for i in entrants.size():
+		var f: Variant = entrants[i].get("for", null)
+		if f is Dictionary and int((f as Dictionary).get("player", -1)) == player:
+			return i
+	return -1
+
+
+## Where player [param player] finished, or 0 while still in. A person a knight stood in for keeps the
+## placing they had reached (decided at planning).
+func placing_of_player(player: int) -> int:
+	var e := entrant_of(player)
+	if e >= 0:
+		return placing(e)
+	var s := stood_in_for(player)
+	return int(entrants[s]["for"].get("placing", 0)) if s >= 0 else 0
+
+
+## "Champion", "Top 4 of 8" for player [param player], as [method placing_text] says it.
+func placing_text_of_player(player: int) -> String:
+	var e := entrant_of(player)
+	return placing_text(e) if e >= 0 else text_for_placing(placing_of_player(player))
+
+
+## The player an account rides as, or was before a knight took their place; -1 for none.
+func player_of(account: String) -> int:
+	if account == "":
+		return -1
+	for entry: Dictionary in entrants:
+		if str(entry.get("kind", "")) == "person" and str(entry.get("account", "")) == account:
+			return int(entry.player)
+		var f: Variant = entry.get("for", null)
+		if f is Dictionary and str((f as Dictionary).get("account", "")) == account:
+			return int((f as Dictionary).get("player", -1))
+	return -1
+
+
+func account_of(player: int) -> String:
+	var e := entrant_of(player)
+	if e >= 0:
+		return str(entrants[e].get("account", ""))
+	var s := stood_in_for(player)
+	return str(entrants[s]["for"].get("account", "")) if s >= 0 else ""
+
+
+## The tourney as a client takes it from the server (M27): whole, as it stands, never drawn again -
+## every field read back to its own shape, since nothing off the wire is trusted.
+static func from_wire(d: Dictionary) -> Tourney:
+	var t := Tourney.new()
+	var c: Variant = d.get("config", {})
+	t.config = TourneyConfig.from_dict(c as Dictionary if c is Dictionary else {})
+	t.seed = int(d.get("seed", 0)) & (TourneyCode.SEED_RANGE - 1)
+	t.code = str(d.get("code", ""))
+	t.venue = str(d.get("venue", "")).left(80)
+	var wire: Variant = d.get("entrants", [])
+	if wire is Array:
+		for item: Variant in (wire as Array).slice(0, t.config.size):
+			t.entrants.append(_entrant_off(item as Dictionary if item is Dictionary else {}))
+	var leaves: Variant = d.get("slots", [])
+	if leaves is Array and (leaves as Array).size() == t.config.size:
+		for s: Variant in leaves:
+			t.slots.append(clampi(int(s), -1, t.entrants.size() - 1))
+	else:
+		t.slots.resize(t.config.size)
+		t.slots.fill(-1)
+	_read_rest(t, d)
+	return t
+
+
+static func _entrant_off(d: Dictionary) -> Dictionary:
+	var knights: Array = []
+	var ks: Variant = d.get("knights", [])
+	if ks is Array:
+		for k: Variant in (ks as Array).slice(0, 2):
+			if k is String and Roster.has(k as String):
+				knights.append(k)
+	if str(d.get("kind", "")) == "person":
+		return {"kind": "person", "player": clampi(int(d.get("player", 0)), 0, TourneyConfig.GRAND_SIZE - 1),
+			"account": str(d.get("account", "")).left(24), "name": Room.clean_name(str(d.get("name", ""))),
+			"knights": knights, "rank": TourneyOdds.PERSON_RANK, "style": -1}
+	var out := {"kind": "knight", "knights": knights,
+		"rank": clampi(int(d.get("rank", 0)), 0, BotDifficulty.ORDER.size() - 1),
+		"style": int(d.get("style", 0))}
+	var f: Variant = d.get("for", null)
+	if f is Dictionary:
+		out["for"] = {"player": clampi(int((f as Dictionary).get("player", 0)), 0, TourneyConfig.GRAND_SIZE - 1),
+			"account": str((f as Dictionary).get("account", "")).left(24),
+			"name": Room.clean_name(str((f as Dictionary).get("name", ""))),
+			"placing": clampi(int((f as Dictionary).get("placing", 0)), 0, 32)}
+	return out
+
+
 ## The round in which leaves [param a] and [param b] would meet: 1 for neighbours.
 static func distance(a: int, b: int) -> int:
 	var x := a ^ b
@@ -514,6 +751,11 @@ func placing(e: int) -> int:
 ## "Champion", "Runner-up", "Third", "Top 4 of 32".
 func placing_text(e: int) -> String:
 	var p := placing(e)
+	return text_for_placing(p, p == 4 and config.third_place and loser_of(THIRD) == e)
+
+
+## [method placing_text] for a placing already known: [param fourth] for a third-place match lost.
+func text_for_placing(p: int, fourth := false) -> String:
 	match p:
 		0:
 			return Lines.line("tourney", "still_in", "Still in it")
@@ -523,7 +765,7 @@ func placing_text(e: int) -> String:
 			return Lines.line("tourney", "placed_2", "Runner-up")
 		3:
 			return Lines.line("tourney", "placed_3", "Third")
-	if p == 4 and config.third_place and loser_of(THIRD) == e:
+	if fourth:
 		return Lines.line("tourney", "placed_4", "Fourth")
 	if p == config.size:
 		# Out in the first round: "top 32 of 32" is everybody, so the round says it.
@@ -538,6 +780,9 @@ func name_of(e: int, people: Array = []) -> String:
 	var entry := entrants[e]
 	if is_person(e):
 		var player := int(entry.player)
+		# A Grand Tourney's people carry their names (M27): the ones their tickets vouched for.
+		if str(entry.get("name", "")) != "":
+			return str(entry.name)
 		return String(people[player]) if player < people.size() else "Rider %d" % (player + 1)
 	var k := Roster.knight(String((entry.knights as Array)[0]))
 	return k.short_name() if k != null else "?"
@@ -651,6 +896,13 @@ static func from_dict(d: Dictionary) -> Tourney:
 		push_warning("[tourney] the saved draw is not its code's; starting it again would differ")
 		return null
 	t.venue = str(d.get("venue", t.venue))
+	_read_rest(t, d)
+	return t
+
+
+## Everything after the draw, read back: the results, the roads and the bookkeeping. Shared by a save
+## ([method from_dict]) and the server's word ([method from_wire]).
+static func _read_rest(t: Tourney, d: Dictionary) -> void:
 	var res: Variant = d.get("results", {})
 	if res is Dictionary:
 		for key: Variant in res:
@@ -683,7 +935,6 @@ static func from_dict(d: Dictionary) -> Tourney:
 	if ids is Array:
 		for id: Variant in ids:
 			t.profiles.append(str(id))
-	return t
 
 
 ## A short fingerprint of the whole tourney, for the log and the checks: a resumed tourney carries
