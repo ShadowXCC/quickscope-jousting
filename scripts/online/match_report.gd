@@ -33,6 +33,8 @@ var match_id := ""
 var busy := false
 ## Whether the service took one: a 2xx.
 var delivered := false
+## What the service answered, when it answered JSON (M26: the rematch note's next match).
+var answer := {}
 var attempts := 0
 var _body := PackedByteArray()
 
@@ -72,9 +74,11 @@ func _send() -> void:
 		var code := 0
 		var result := err
 		if err == OK:
-			var answer: Array = await http.request_completed
-			result = int(answer[0])
-			code = int(answer[1])
+			var got: Array = await http.request_completed
+			result = int(got[0])
+			code = int(got[1])
+			var parsed: Variant = JSON.parse_string((got[3] as PackedByteArray).get_string_from_utf8())
+			answer = parsed if parsed is Dictionary else {}
 		http.queue_free()
 		if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
 			delivered = true
@@ -83,6 +87,9 @@ func _send() -> void:
 			finished.emit(true)
 			return
 		print("[%s] try %d failed: result %d, HTTP %d" % [tag, attempts, result, code])
+		# A refusal is an answer: asking again changes nothing (M26: a rematch the service turned down).
+		if result == HTTPRequest.RESULT_SUCCESS and code >= 400 and code < 500 and code != 408 and code != 429 and tag == "rematch":
+			break
 		if attempts < tries:
 			await get_tree().create_timer(wait).timeout
 			wait = minf(wait * 2.0, MAX_WAIT_SEC)

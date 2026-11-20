@@ -167,6 +167,10 @@ func _describe() -> Dictionary:
 		bots = versus(across)
 	activity["details"] = _mode_line(kind, sim.rules.team_size, bots,
 		sim.world_pick.conditions() if sim.world_pick != null else "")
+	# A matchmade match (M26, settled at Start M26): "Ranked Joust · Knight II · Rain, dusk". The
+	# opponent is a person, so never named.
+	if Online.riding != "":
+		activity["details"] = Online.match_line(sim.world_pick.conditions() if sim.world_pick != null else "")
 	# A tourney match says its round and who is across (M20, docs/UI_FLOW.md §6): "Tourney 1v1 ·
 	# Semi-final vs Ser N0sc0pe · Rain, dusk". The score line under it is the match's, as ever.
 	if scene is TournamentGrounds and (scene as TournamentGrounds).director() != null \

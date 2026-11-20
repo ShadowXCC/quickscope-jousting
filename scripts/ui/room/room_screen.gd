@@ -217,8 +217,27 @@ func _show_results() -> void:
 		ride_again.emit())
 	results_page.change_setup.connect(func() -> void: leave.emit("", PackedStringArray()))
 	results_page.main_menu.connect(func() -> void: leave.emit("", PackedStringArray([TO_MAIN])))
+	# A matchmade match's ways on (M26): the same queues again from their page, or The Lists.
+	var mode := room.mode if room.mode != "" else "casual"
+	results_page.requeue.connect(func() -> void:
+		Online.requeue_after = Online.last_queues if not Online.last_queues.is_empty() else PackedStringArray([mode])
+		leave.emit("", PackedStringArray(["lists", mode])))
+	results_page.to_lists.connect(func() -> void: leave.emit("", PackedStringArray(["lists"])))
 	stack.push(results_page)
 	print("[results] %s · %s" % [results_page.title, Room.results_digest(data)])
+	if room.matchmade and room.mode == "ranked" and String(data.get("service_match", "")) != "":
+		_weigh(results_page, String(data.service_match))
+
+
+## How the ranked match just ridden moved this player (M26), once the service has the server's result.
+func _weigh(page: ResultsPage, match_id: String) -> void:
+	var rating := await Online.match_rating(match_id)
+	var line := Online.rating_line(rating)
+	print("[results] rating: %s" % (line if line != "" else JSON.stringify(rating)))
+	if is_instance_valid(page):
+		page.show_rating(line)
+	# Discord's tier, and the queue page's, follow.
+	Online.fetch_me()
 
 
 func _close_results() -> void:

@@ -8,8 +8,8 @@ class_name MenuPages
 ## and starts nothing itself, the rule the old lobby kept too: the arena is what starts a
 ## session, because netfox addresses state by node path.
 ##
-## The keys: ride_alone, duel, lists, couch, open_field, host, join, yard, spar, custom, armory,
-## tinkerer, bindings (M16). (Same Couch's rules page went at M15: the rules are the lobby room's.)
+## The keys: ride_alone, duel, lists, casual, ranked (M26), couch, open_field, host, join, yard, spar,
+## custom, armory, tinkerer, bindings (M16). (Same Couch's rules page went at M15: the rules are the lobby room's.)
 
 const TINTS := {
 	"duel": Color(0.72, 0.30, 0.28), "couch": Color(0.62, 0.48, 0.30),
@@ -55,12 +55,17 @@ static func make(key: String) -> MenuPage:
 			dp.set_meta(&"focus", prefs().duel_tier if prefs() else "knight")
 			page = dp
 		"lists":
-			# Matchmaking first, as shooters lead with it, though both are locked until there is a
-			# matchmaker (v0.16.1) - so the page opens on the first tile that goes somewhere.
-			page = _tiles([{"id": "casual", "locked": true}, {"id": "ranked", "locked": true},
+			# Matchmaking first, as shooters lead with it (v0.16.1), live from M26. Opening the page
+			# starts a replica of the service, so CASUAL or RANKED signs in quicker (settled at Start
+			# M26: wake early, in two steps).
+			Online.wake()
+			page = _tiles([{"id": "casual", "go": _open.bind("casual")}, {"id": "ranked", "go": _open.bind("ranked")},
 				{"id": "open_field", "go": _open.bind("open_field")},
 				{"id": "couch", "go": _open.bind("couch")}])
-			page.set_meta(&"focus", "open_field")
+		"casual", "ranked":
+			var qp := QueuePage.new()
+			qp.mode = key
+			page = qp
 		"couch":
 			page = SquireUpPage.new()
 		"open_field":
@@ -180,6 +185,10 @@ static func crumbs_for(key: String) -> PackedStringArray:
 			return PackedStringArray(["Multiplayer"])
 		"couch":
 			return PackedStringArray(["Multiplayer", "Local"])
+		"casual":
+			return PackedStringArray(["Multiplayer", "Online", "Casual"])
+		"ranked":
+			return PackedStringArray(["Multiplayer", "Online", "Ranked"])
 		"open_field":
 			return PackedStringArray(["Multiplayer", "Private"])
 		"host":

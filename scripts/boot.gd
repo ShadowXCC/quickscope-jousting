@@ -533,6 +533,12 @@ func _build_menus() -> void:
 	if not SteamLink.join_asked.is_connected(_on_steam_join_asked):
 		SteamLink.join_asked.connect(_on_steam_join_asked)
 		SteamLink.invited.connect(_on_steam_invited)
+	# The queue (M26): a match found opens the prompt over whatever page is up, and a server ready
+	# rides there. Back from a matchmade ride, Discord stops saying it.
+	if not Online.found.is_connected(_on_online_found):
+		Online.found.connect(_on_online_found)
+		Online.ride.connect(_on_online_ride)
+	Online.came_back()
 	if not MenuMemory.pending_launch.is_empty():
 		var intent := MenuMemory.pending_launch
 		MenuMemory.pending_launch = {}
@@ -572,6 +578,27 @@ func _on_steam_invited(from_id: int, lobby: int) -> void:
 		SteamLink.pending_invite = {}
 		launch(steam_join_intent(lobby)))
 	_stack.push(confirm)
+
+
+## A match was found (M26): the prompt over whatever page is up. One at a time.
+func _on_online_found(mode: String) -> void:
+	if _stack == null or not is_inside_tree():
+		return
+	if _stack.top() is FoundPage:
+		return
+	var found := FoundPage.new()
+	found.mode = mode
+	found.crumbs = PackedStringArray(["Online", mode.capitalize()])
+	found.discord = Lines.line("online", "found_discord", "Match found")
+	_stack.push(found)
+
+
+## Both accepted and the server listens (M26): ride there.
+func _on_online_ride(intent: Dictionary) -> void:
+	if _stack == null or not is_inside_tree():
+		return
+	_busy = false
+	launch(intent)
 
 
 ## The intent that joins a Steam lobby's room, with whoever is at this machine.
@@ -648,10 +675,20 @@ func _on_attract_kill(trick: bool) -> void:
 func launch(intent: Dictionary) -> void:
 	if _busy:
 		return
+	# An Open Field room and the queue do not mix (decided at planning: nobody is pulled out of a
+	# session other people are in): asked first, and the queue goes (M26).
+	if bool(intent.get("room", false)) and not bool(intent.get("closed", false)) and Online.is_queued() \
+			and String(intent.get("mode", "")) in ["host", "join"] and not bool(intent.get("queue_left", false)):
+		_ask_leave_queue(intent)
+		return
 	_busy = true
 	var focused := UiKit.focus_owner(_stack) if _stack != null else null
 	MenuMemory.leave_from(_stack.route() if _stack != null else PackedStringArray(),
 		String(focused.name) if focused != null else "")
+	# A matchmade ride (M26) comes back to its queue page, whatever page accepted it.
+	if intent.has("ticket"):
+		_ticket = String(intent.ticket)
+		MenuMemory.leave_from(PackedStringArray(["lists", String(intent.get("matchmade", "casual"))]), "")
 	_devices = intent.get("devices", _devices)
 	MenuMemory.last_devices = _devices
 	if intent.has("rules"):
@@ -685,6 +722,25 @@ func launch(intent: Dictionary) -> void:
 	else:
 		_port = int(intent.get("port", _port))
 		_host(bool(intent.get("closed", false)))
+
+
+## "Leave the queue?" before an Open Field room (M26).
+func _ask_leave_queue(intent: Dictionary) -> void:
+	if _stack == null:
+		return
+	var confirm := ConfirmPage.new()
+	confirm.title = Lines.line("online", "leave_queue_title", "Leave the queue?")
+	confirm.crumbs = PackedStringArray(["Online", "Queue"])
+	confirm.detail = Lines.line("online", "leave_queue_detail", "A room and the queue don't mix.")
+	confirm.no_text = Lines.line("online", "stay_queued", "Stay queued")
+	confirm.yes_text = Lines.line("online", "leave_queue", "Leave queue")
+	confirm.confirmed.connect(func() -> void:
+		confirm.closed.emit()
+		Online.cancel()
+		var go := intent.duplicate()
+		go["queue_left"] = true
+		launch(go))
+	_stack.push(confirm)
 
 
 ## The command line's tourney (M20): drawn from a code, or the draft seat 1's profile has.
@@ -765,6 +821,10 @@ func music() -> MenuMusic:
 ## What Discord says while this screen is up (docs/UI_FLOW.md §6): the page on
 ## top's line, or the main menu's.
 func menu_line() -> String:
+	# Queued (M26): the queue is what the player is doing, whatever page is up.
+	var queue := Online.queue_line()
+	if queue != "" and not (_stack != null and _stack.top() is FoundPage):
+		return queue
 	var top := _stack.top() as MenuPage if _stack != null else null
 	if top != null and top.discord != "":
 		return top.discord

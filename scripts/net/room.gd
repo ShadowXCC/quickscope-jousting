@@ -40,6 +40,8 @@ signal closed(reason: String)
 signal noticed(line: String)
 ## A dedicated server turned this peer away (M24): a ticket that did not check out.
 signal refused(line: String)
+## Somebody pressed REMATCH, or took it back (M26). The server's: [DedicatedHost] counts.
+signal rematch_voted()
 
 enum Phase { DORMANT, OPEN, COUNTDOWN, RIDING }
 
@@ -95,6 +97,13 @@ var concluded := false
 var outcome := {}
 ## Seat token -> the Steam name a ticket vouched for (M24). The server's, from [DedicatedHost].
 var verified_names := {}
+## Casual's REMATCH on a dedicated server (M26): the seat tokens that pressed it, and whether the
+## server will take one now. Both people must press it; the same server rides the next match.
+var rematch_votes: Array[String] = []
+var rematch_open := false
+## The service's id for the match riding now (M26): the first leg's, then "m-...-2" for a rematch. In
+## the results, so a client can ask the service how the match moved its rating.
+var service_match := ""
 ## Matches concluded in this room, for the results' number and the checks.
 var matches := 0
 ## Times a barred rider came back and was turned away, for the checks.
@@ -610,7 +619,8 @@ func to_state() -> Dictionary:
 		wire.append({"token": m.token, "peer": m.peer, "names": m.names, "titles": m.get("titles", []),
 			"host": m.host, "reading": m.reading})
 	return {"phase": int(phase), "countdown": countdown_tick, "local": local, "members": wire,
-		"banned": banned.duplicate(), "matchmade": matchmade, "mode": mode, "concluded": concluded}
+		"banned": banned.duplicate(), "matchmade": matchmade, "mode": mode, "concluded": concluded,
+		"rematch": rematch_votes.duplicate(), "rematch_open": rematch_open}
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -632,6 +642,14 @@ func _apply_state(state: Dictionary) -> void:
 		matchmade = bool(state.get("matchmade", false))
 		mode = String(state.get("mode", "")) if state.get("mode", "") is String else ""
 		concluded = bool(state.get("concluded", false))
+		rematch_open = bool(state.get("rematch_open", false))
+		var votes: Array[String] = []
+		var wire_votes: Variant = state.get("rematch", [])
+		if wire_votes is Array:
+			for v: Variant in wire_votes:
+				if v is String and votes.size() < SeatTable.TARGETS.size():
+					votes.append(v as String)
+		rematch_votes = votes
 		var read: Array[Dictionary] = []
 		var wire: Variant = state.get("members", [])
 		if wire is Array:
@@ -727,6 +745,73 @@ func _rpc_refused(line: Variant) -> void:
 		return
 	print("[room] refused: %s" % line)
 	refused.emit(clean_chat(line as String))
+
+
+# --- Casual's rematch on a dedicated server (M26) ---
+
+## Press REMATCH, or take it back. Any peer; the server counts.
+func ask_rematch(want := true) -> void:
+	if hosting:
+		return
+	_rpc_rematch.rpc_id(1, want)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_rematch(want: Variant) -> void:
+	if not hosting or not matchmade:
+		return
+	var m := member_by_peer(multiplayer.get_remote_sender_id())
+	if m.is_empty() or not rematch_open or not is_seated(int(m.peer)):
+		return
+	var token := String(m.token)
+	if bool(want) and not rematch_votes.has(token):
+		rematch_votes.append(token)
+	elif not bool(want):
+		rematch_votes.erase(token)
+	print("[room] rematch: %d pressed" % rematch_votes.size())
+	_publish()
+	rematch_voted.emit()
+
+
+## The server opens REMATCH under the results, or closes it (M26).
+func set_rematch_open(value: bool) -> void:
+	if not hosting or rematch_open == value:
+		return
+	rematch_open = value
+	if not value:
+		rematch_votes.clear()
+	_publish()
+
+
+## How many have pressed REMATCH, of how many people are seated.
+func rematch_count() -> Vector2i:
+	var people := 0
+	for target: int in SeatTable.TARGETS:
+		if sim != null and sim.seats.peer_of(target) > 0:
+			people += 1
+	return Vector2i(rematch_votes.size(), people)
+
+
+## The server rides the same pair again (M26): the score back to nothing, everyone ready - pressing
+## REMATCH was the ready - and the room counts down as for the first.
+func begin_rematch(next_match: String) -> void:
+	if not hosting or not matchmade:
+		return
+	service_match = next_match
+	rematch_votes.clear()
+	rematch_open = false
+	concluded = false
+	outcome = {}
+	_pending = {}
+	for m: Dictionary in members:
+		m["reading"] = false
+	sim.restart_match()
+	sim.ready_everyone()
+	phase = Phase.OPEN
+	countdown_tick = -1
+	sim.seating_open = true
+	print("[room] rematch: %s" % next_match)
+	_publish()
 
 
 ## A line from the room to everybody's feed (M24: who dropped, who is back). Server only.
@@ -866,6 +951,9 @@ func build_results(winner_lane: int, wins: Dictionary) -> Dictionary:
 	# Why a matchmade match ended, and a line saying so (M24): "Ann forfeits."
 	if not outcome.is_empty():
 		out.merge(outcome, true)
+	# Which of the service's matches this was (M26), for the ranked line on each Reckoning.
+	if matchmade and service_match != "":
+		out["service_match"] = service_match
 	return out
 
 

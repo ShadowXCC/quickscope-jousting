@@ -344,6 +344,12 @@ func _ready() -> void:
 			_ask_leave_for(int(invite.lobby), SteamLink.name_of(int(invite.from))))
 	SteamLink.invited.connect(_on_steam_invited)
 	SteamLink.join_asked.connect(_on_steam_join_asked)
+	# The queue running in the background (M26): a match found during a local one asks first, over
+	# the pause menu, and accepting leaves this match by its own way out.
+	if not _sim.matchmade:
+		Online.found.connect(_on_online_found)
+		Online.ride.connect(leave_for_matchmade)
+		_pause.leave_queue_requested.connect(func() -> void: Online.cancel())
 
 
 ## The barrier is as long as the pass and withdrawn through a turnaround, so the
@@ -1014,6 +1020,39 @@ func leave_for_join(lobby: int) -> void:
 	SteamLink.pending_invite = {}
 	MenuMemory.pending_launch = Boot.steam_join_intent(lobby)
 	print("[arena] leaving for a Steam room")
+	if _director != null and _director.active:
+		_director.withdraw()
+	elif _road != null and _road.active:
+		_road.save_and_quit()
+	else:
+		_on_leave_requested()
+
+
+# --- The queue during a local match (M26, decided at planning) ---
+
+## A match was found while this one rides: the pause menu first, which takes the riders' hands off,
+## then the prompt on it - or on the room screen, when a page already covers the arena.
+func _on_online_found(mode: String) -> void:
+	var on: MenuStack = null
+	if _screen != null and _screen.is_covering():
+		on = _screen.stack
+	elif _pause != null:
+		_open_pause()
+		on = _pause.stack
+	if on == null or on.top() is FoundPage:
+		return
+	var found := FoundPage.new()
+	found.mode = mode
+	found.crumbs = PackedStringArray(["Online", mode.capitalize()])
+	on.push(found)
+
+
+## Both accepted: leave this match by its own way out - a tourney keeps its draft and the Long Road
+## its run, and the rounds ridden stay in the record, as on a quit - with the ride carried to the
+## menus, which start it at once. Public for the checks.
+func leave_for_matchmade(intent: Dictionary) -> void:
+	MenuMemory.pending_launch = intent
+	print("[arena] leaving for a matchmade %s match" % String(intent.get("matchmade", "")))
 	if _director != null and _director.active:
 		_director.withdraw()
 	elif _road != null and _road.active:

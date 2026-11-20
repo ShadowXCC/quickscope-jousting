@@ -15,6 +15,9 @@ signal change_setup()
 signal main_menu()
 ## A command-line client with no room: roll the scroll up and keep watching.
 signal watch()
+## A matchmade match's ways on (M26): the same queue again, or The Lists.
+signal requeue()
+signal to_lists()
 
 var results := {}
 ## Lanes this machine's players rode, to say whose match it was.
@@ -34,6 +37,9 @@ var spoils: PackedStringArray = []
 ## planning: the Reckoning, then the bracket). Unset everywhere else.
 var onward := Callable()
 var onward_labels := PackedStringArray()
+## The ranked line under the score (M26): "Knight II ▲", "Promoted: Knight I", "Placement 4/5".
+var _rating: Label
+var _rematch: Button
 
 
 func _init() -> void:
@@ -55,6 +61,10 @@ func _build() -> void:
 	var note := String(results.get("note", "")) if results.get("note", "") is String else ""
 	if note != "":
 		add_text(note, &"Strong").name = "Outcome"
+	if matchmade and room != null and room.mode == "ranked":
+		_rating = add_text(Lines.line("online", "rating_wait", "Weighing the ranks…"), &"Strong")
+		_rating.name = "Rating"
+		_rating.add_theme_color_override(&"font_color", UiKit.NEON.lerp(UiKit.PARCHMENT, 0.2))
 	var world := String(results.get("world", ""))
 	if world != "":
 		add_text(world, &"Crumb").name = "Conditions"
@@ -77,8 +87,17 @@ func _build() -> void:
 		_action(onward_labels if onward_labels.size() >= 2 else Lines.label("to_bracket"), "Onward",
 			func() -> void: onward.call())
 	elif matchmade:
-		# REQUEUE and REMATCH come with the queue (M26); until then, the way home.
-		_action(Lines.label("main_menu"), "MainMenu", func() -> void: main_menu.emit())
+		# REQUEUE, REMATCH (casual only, lit when both press it) and BACK TO THE LISTS (M26). Ranked
+		# never rematches, so ratings cannot be farmed.
+		_action(Lines.label("requeue"), "Requeue", func() -> void: requeue.emit())
+		if room != null and room.mode == "casual":
+			var labels := Lines.label("rematch")
+			_rematch = UiKit.button(labels[0], func() -> void:
+				if room != null:
+					room.ask_rematch(not room.rematch_votes.has(NetClock.player_token)), labels[1])
+			_rematch.name = "Rematch"
+			add_action(_rematch)
+		_action(Lines.label("to_lists"), "ToLists", func() -> void: to_lists.emit())
 	elif in_room:
 		var back := Lines.label("to_room")
 		_action(back, "ToRoom", func() -> void: to_room.emit())
@@ -98,6 +117,29 @@ func _action(labels: PackedStringArray, id: String, go: Callable) -> void:
 	b.name = id
 	b.set_meta(&"big", id in ["ToRoom", "RideAgain", "Onward"])
 	add_action(b)
+
+
+## The ranked line arrived from the service (M26); empty hides it.
+func show_rating(text: String) -> void:
+	if _rating == null or not is_instance_valid(_rating):
+		return
+	_rating.text = text
+	_rating.visible = text != ""
+
+
+func _process(_delta: float) -> void:
+	if _rematch == null or not is_instance_valid(_rematch) or room == null:
+		return
+	# "REMATCH 1/2", lit while the server will take one; "Opponent left." once it won't.
+	var count := room.rematch_count()
+	var mine := room.rematch_votes.has(NetClock.player_token)
+	var labels := Lines.label("rematch")
+	_rematch.disabled = not room.rematch_open
+	if not room.rematch_open:
+		_rematch.text = Lines.line("online", "no_rematch", "No rematch.") if room.concluded else labels[0]
+	else:
+		_rematch.text = "%s %d/%d" % [labels[0], count.x, maxi(count.y, 2)]
+	_rematch.set_meta(&"big", mine)
 
 
 ## Every rider's count as a table: a wrapped line of dots never lined up under its heading, which
@@ -191,7 +233,7 @@ func back() -> void:
 	if onward.is_valid():
 		onward.call()
 	elif matchmade:
-		main_menu.emit()
+		to_lists.emit()
 	elif in_room:
 		to_room.emit()
 	elif may_rematch:
@@ -202,7 +244,7 @@ func back() -> void:
 
 ## Focus the main action first: "one more" is one press (docs/UI_FLOW.md §4.2).
 func focus_first() -> void:
-	for id: String in ["Onward", "ToRoom", "RideAgain", "Watch"]:
+	for id: String in ["Onward", "ToRoom", "RideAgain", "Watch", "Requeue"]:
 		var b := _actions.get_node_or_null(id) as Control
 		if b != null and b.is_visible_in_tree():
 			b.grab_focus()

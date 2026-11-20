@@ -15,8 +15,10 @@ class_name ServerOrders
 ##   "match": "m-0001",                 the match id, in every ticket and the report
 ##   "mode": "casual" | "ranked",
 ##   "team": 1,                          riders a side
-##   "seats": [{"account": "7656...", "target": 0}, ...],   who sits where (Hitboxes target ids)
-##   "fill_tier": "knight",              casual: the tier of the knight that takes a leaver's chair
+##   "seats": [{"account": "7656...", "target": 0, "tier": "squire"}, ...],   who sits where
+##                                       (Hitboxes target ids); the tier (M26) is the knight who
+##                                       takes that chair in casual if its player never comes back
+##   "fill_tier": "knight",              casual: the tier for a seat that names none
 ##   "report_url": "https://.../matches/m-0001/result",
 ##   "ready_url": "https://.../servers/m-0001/ready",   told once the server listens (M25)
 ##   "port": 47910,
@@ -24,7 +26,10 @@ class_name ServerOrders
 ##   "ready_sec": 30,     once everybody is seated, the first round rides this long after at most
 ##   "return_sec": 60,    a dropped rider's time to come back
 ##   "lifetime_sec": 5400,  the most a server may live; then it voids and quits
-##   "linger_sec": 30     after the result, how long it waits for people to leave
+##   "linger_sec": 30,    after the result, how long it waits for people to leave
+##   "rematch_url": "https://.../servers/m-0001/rematch",   casual (M26): where both pressing
+##                        REMATCH asks for the next match on this server; absent, no rematch
+##   "wins": 3            round wins that take the match: 3 casual, 5 ranked (M26)
 ## }
 ## [/codeblock]
 ##
@@ -44,6 +49,8 @@ var report_url := ""
 ## Where the server says it is listening (M25): the service hands out its address only after that,
 ## since a client dials for 10 s and a container can be running long before Godot listens.
 var ready_url := ""
+## Casual's rematch (M26): a signed POST here asks the service for the next match on this server.
+var rematch_url := ""
 var port := DEFAULT_PORT
 var join_sec := 90.0
 var ready_sec := 30.0
@@ -53,7 +60,7 @@ var linger_sec := 30.0
 ## The seed the first world is rolled from, or 0 for a random one. Harness only; the service
 ## leaves it out, because conditions are random everywhere.
 var world_seed := 0
-## Round wins that take the match, or 0 for the standard. Harness only.
+## Round wins that take the match, or 0 for the standard: the service sends 3 casual, 5 ranked (M26).
 var wins := 0
 var ticket_key := PackedByteArray()
 var report_key := PackedByteArray()
@@ -97,6 +104,7 @@ static func from_dict(d: Dictionary) -> ServerOrders:
 		o.fill_tier = "knight"
 	o.report_url = _str(d.get("report_url"), "")
 	o.ready_url = _str(d.get("ready_url"), "")
+	o.rematch_url = _str(d.get("rematch_url"), "")
 	o.port = clampi(int(_num(d.get("port"), DEFAULT_PORT)), 1, 65535)
 	o.join_sec = clampf(_num(d.get("join_sec"), o.join_sec), 1.0, 3600.0)
 	o.ready_sec = clampf(_num(d.get("ready_sec"), o.ready_sec), 0.0, 600.0)
@@ -121,7 +129,11 @@ static func from_dict(d: Dictionary) -> ServerOrders:
 			if o.seats.any(func(s: Dictionary) -> bool: return String(s.account) == account):
 				continue
 			taken[target] = true
-			o.seats.append({"account": account, "target": target})
+			# The stand-in's tier for this chair (M26): the player's ranked tier, from the service.
+			var tier := _str((entry as Dictionary).get("tier"), o.fill_tier)
+			if not BotDifficulty.KEYS.has(tier) or not MatchRules.is_duel_tier(tier):
+				tier = o.fill_tier
+			o.seats.append({"account": account, "target": target, "tier": tier})
 	if o.match_id == "":
 		o.why = "the orders name no match"
 	elif not MODES.has(o.mode):
@@ -148,6 +160,14 @@ func target_of(account: String) -> int:
 		if String(s.account) == account:
 			return int(s.target)
 	return -1
+
+
+## The tier of the knight who rides [param account]'s chair if they never come back (M26).
+func tier_of(account: String) -> String:
+	for s: Dictionary in seats:
+		if String(s.account) == account:
+			return String(s.get("tier", fill_tier))
+	return fill_tier
 
 
 func accounts() -> PackedStringArray:

@@ -21,6 +21,8 @@ signal quit_requested()
 signal yield_requested()
 ## JOIN on a Steam invite that arrived during the match (M23). The arena asks before leaving.
 signal join_invite_requested()
+## LEAVE QUEUE, while a queue runs in the background (M26).
+signal leave_queue_requested()
 signal withdraw_requested()
 ## A setting moved. The arena hands the per-player numbers to its views.
 signal settings_changed()
@@ -91,7 +93,11 @@ func _ready() -> void:
 	column.add_child(_conditions)
 	var list: Array = []
 	for spec: Array in [["join_invite", "JoinInvite", func() -> void: join_invite_requested.emit()],
-			["resume", "Resume", _on_resume], ["chat", "Chat", _on_chat],
+			["resume", "Resume", _on_resume],
+			["leave_queue", "LeaveQueue", func() -> void:
+				leave_queue_requested.emit()
+				(_buttons["leave_queue"] as Button).visible = false
+				UiKit.chain_focus(_order.filter(func(b: Button) -> bool: return b.visible), false)], ["chat", "Chat", _on_chat],
 			["tinkerer", "Settings", _on_settings],
 			["leave", "Leave", func() -> void: leave_requested.emit()],
 			["yield", "Yield", func() -> void: yield_requested.emit()],
@@ -108,6 +114,7 @@ func _ready() -> void:
 	# Only a room's online match has anyone to talk to; open() shows it there.
 	(_buttons["chat"] as Button).visible = false
 	(_buttons["join_invite"] as Button).visible = false
+	(_buttons["leave_queue"] as Button).visible = false
 	(_buttons["yield"] as Button).visible = false
 	(_buttons["withdraw"] as Button).visible = false
 	UiKit.chain_focus(list.filter(func(b: Button) -> bool: return b.visible), false)
@@ -145,6 +152,8 @@ func open(frozen: bool) -> void:
 		var labels := Lines.label("join_invite")
 		invite.text = labels[0] % SteamLink.name_of(int(SteamLink.pending_invite.from)).to_upper()
 		invite.tooltip_text = labels[1]
+	# A queue running in the background (M26): LEAVE QUEUE, under Resume.
+	(_buttons["leave_queue"] as Button).visible = Online.is_queued()
 	(_buttons["leave"] as Button).visible = not tourney and not road
 	(_buttons["yield"] as Button).visible = tourney or road
 	(_buttons["withdraw"] as Button).visible = tourney or road

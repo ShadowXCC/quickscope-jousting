@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """A stand-in for the service's result endpoint (M24): takes a dedicated server's POSTed report,
-checks its signature, and writes what arrived to a file, one JSON line per POST.
+checks its signature, and writes what arrived to a file, one JSON line per POST. A signed POST to a
+path ending /rematch (M26) is answered as the service answers it: the next leg's match id and its
+result URL.
 
   tools/report_sink.py --key K --out reports.jsonl [--bind 127.0.0.1] [--port 48990] [--fail-first N]
 
@@ -52,6 +54,12 @@ def main() -> int:
                 parsed = None
             self._write({"path": self.path, "status": 200 if ok else 401, "verified": ok,
                          "match": self.headers.get("X-QSJ-Match", ""), "body": parsed})
+            if ok and self.path.endswith("/rematch") and isinstance(parsed, dict):
+                # A casual rematch (M26): the next leg's id and where its result goes, as the service answers.
+                leg = f"{parsed.get('match', '')}-{int(parsed.get('leg', 2))}"
+                host = self.headers.get("Host", f"{args.bind}:{args.port}")
+                self._answer(200, {"ok": True, "match": leg, "report_url": f"http://{host}/v1/matches/{leg}/result"})
+                return
             self._answer(200 if ok else 401, {"ok": ok})
 
         def _answer(self, code, payload):

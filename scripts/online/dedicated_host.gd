@@ -19,6 +19,10 @@ class_name DedicatedHost
 ##   come back.
 ## [br]- [b]The end.[/b] The result is POSTed, signed ([MatchReport]), and the server lingers
 ##   ([member ServerOrders.linger_sec]) for people to leave, then quits.
+## [br]- [b]A casual rematch (M26).[/b] Inside that linger, both people pressing REMATCH asks the
+##   service for the next match on this server (a signed note to the orders' rematch URL); once it
+##   answers, the room rides again with the same pair, and that match is reported as its own.
+##   Ranked never rematches (decided at planning), so ratings cannot be farmed.
 ## [br]- [b]Every server has a maximum lifetime[/b] ([member ServerOrders.lifetime_sec]): past it,
 ##   the match is void and the server quits, whatever is happening.
 ##
@@ -56,6 +60,12 @@ var ended := false
 var reason := ""
 var cause := ""
 var tickets_refused := 0
+## The service's match riding now (M26): the orders' for the first, then each rematch's.
+var current_match := ""
+var leg := 1
+## A rematch asked of the service and not yet answered: the linger waits for it.
+var _rematching := false
+var rematch_note: MatchReport
 ## Shots that struck a rider while their player was away (M24: "can still be hit"), for the checks.
 var absent_hits := 0
 var _start_msec := 0
@@ -82,8 +92,11 @@ func setup(p_sim: MatchSim, p_room: Room, p_orders: ServerOrders) -> void:
 	sim.peer_replaced.connect(func(old: int) -> void:
 		room.refuse(old, Lines.line("online", "elsewhere", "Signed in elsewhere.")))
 	room.results_ready.connect(_on_results)
+	room.rematch_voted.connect(_on_rematch_voted)
 	sim.shot_resolved.connect(_on_shot)
 	room.mode = orders.mode
+	current_match = orders.match_id
+	room.service_match = current_match
 	report = MatchReport.new()
 	report.name = "MatchReport"
 	report.url = orders.report_url
@@ -208,6 +221,8 @@ func _everyone_ready() -> bool:
 
 func _on_absent(target: int, token: String) -> void:
 	if ended:
+		# Gone after the result: no rematch without them (M26).
+		room.set_rematch_open(false)
 		return
 	_away[target] = NetworkTime.tick
 	var who := room.name_of(target)
@@ -267,8 +282,9 @@ func _expire(target: int) -> void:
 		# Already decided is fine: its own results are on their way.
 		sim.forfeit(lane)
 		return
-	# Casual: a knight takes the chair so the other player can finish.
-	var key := _draw_knight()
+	# Casual: a knight takes the chair so the other player can finish - at the leaver's ranked tier,
+	# Knight for the unranked (M26, from the orders).
+	var key := _draw_knight(orders.tier_of(account))
 	if key == "" or not sim.stand_in(target, key):
 		print("[dedicated] no knight could ride for %s" % account)
 		return
@@ -298,12 +314,14 @@ func _anyone_left() -> bool:
 	return false
 
 
-## A random knight of the orders' tier, not one already riding.
-func _draw_knight() -> String:
-	var tier: int = (BotDifficulty.KEYS[orders.fill_tier] as Array)[1]
+## A random knight of [param tier_key], not one already riding.
+func _draw_knight(tier_key: String) -> String:
+	if not BotDifficulty.KEYS.has(tier_key):
+		tier_key = orders.fill_tier
+	var tier: int = (BotDifficulty.KEYS[tier_key] as Array)[1]
 	var riding: Array = sim.rules.chair_bots.values()
 	var k := Roster.draw(tier, -1, null, Callable(), riding)
-	return k.id if k != null else orders.fill_tier
+	return k.id if k != null else tier_key
 
 
 # --- The end ---
@@ -316,6 +334,62 @@ func _on_results(data: Dictionary) -> void:
 	reason = String(data.get("reason", "complete"))
 	_ended_msec = Time.get_ticks_msec()
 	report.send(_report_for(data))
+	# Casual's REMATCH (M26): offered while both people are still here and nobody rode for anyone.
+	if not orders.is_ranked() and orders.rematch_url != "" and stood_in.is_empty() and left.is_empty():
+		room.set_rematch_open(true)
+
+
+# --- Casual's rematch (M26) ---
+
+## Somebody pressed REMATCH. Once every person in the orders has, and is here, ask the service.
+func _on_rematch_voted() -> void:
+	if _rematching or not ended or reason == "void" or not room.rematch_open:
+		return
+	for account in orders.accounts():
+		var token := String(_token_of[account])
+		var target := orders.target_of(account)
+		if not room.rematch_votes.has(token) or sim.seats.peer_of(target) <= 0:
+			return
+	_rematching = true
+	print("[dedicated] both pressed REMATCH; asking for leg %d" % (leg + 1))
+	if rematch_note != null:
+		rematch_note.queue_free()
+	rematch_note = MatchReport.new()
+	rematch_note.name = "RematchNote"
+	rematch_note.tag = "rematch"
+	rematch_note.tries = 3
+	rematch_note.url = orders.rematch_url
+	rematch_note.key = orders.report_key
+	rematch_note.match_id = orders.match_id
+	add_child(rematch_note)
+	rematch_note.finished.connect(_on_rematch_answered, CONNECT_ONE_SHOT)
+	rematch_note.send({"match": orders.match_id, "leg": leg + 1, "sent_at": int(Time.get_unix_time_from_system())})
+
+
+func _on_rematch_answered(ok: bool) -> void:
+	_rematching = false
+	var next := String(rematch_note.answer.get("match", "")) if rematch_note.answer.get("match", "") is String else ""
+	var url := String(rematch_note.answer.get("report_url", "")) if rematch_note.answer.get("report_url", "") is String else ""
+	if not ok or next == "" or url == "":
+		print("[dedicated] no rematch: the service said %s" % JSON.stringify(rematch_note.answer))
+		room.set_rematch_open(false)
+		room.say_as_room(Lines.line("online", "no_rematch", "No rematch."))
+		return
+	leg += 1
+	current_match = next
+	ended = false
+	reason = ""
+	cause = ""
+	_ended_msec = -1
+	report.queue_free()
+	report = MatchReport.new()
+	report.name = "MatchReport%d" % leg
+	report.url = url
+	report.key = orders.report_key
+	report.match_id = current_match
+	add_child(report)
+	print("[dedicated] rematch: leg %d is %s" % [leg, current_match])
+	room.begin_rematch(current_match)
 
 
 ## Void the match, tell everybody, and report it.
@@ -352,7 +426,7 @@ func _report_for(data: Dictionary, no_show := PackedStringArray()) -> Dictionary
 			entry["knight"] = stood_in[account]
 		players.append(entry)
 	var score: Array = data.get("score", [int(sim.round_wins[RailsPath.LANE_A]), int(sim.round_wins[RailsPath.LANE_B])])
-	return {"match": orders.match_id, "build": build, "mode": orders.mode, "reason": reason,
+	return {"match": current_match, "leg": leg, "build": build, "mode": orders.mode, "reason": reason,
 		"cause": cause, "winner": RailsPath.lane_name(winner) if winner >= 0 else "",
 		"score": score, "digest": Room.results_digest(data) if not data.is_empty() else "",
 		"players": players, "seconds": roundi((Time.get_ticks_msec() - _start_msec) / 1000.0),
@@ -364,6 +438,9 @@ func _report_for(data: Dictionary, no_show := PackedStringArray()) -> Dictionary
 func _linger(now: int) -> void:
 	var since := (now - _ended_msec) / 1000.0
 	if report.busy and since < REPORT_GRACE_SEC:
+		return
+	# A rematch being asked for: the service answers in a moment, and the match rides again.
+	if _rematching:
 		return
 	var empty := multiplayer.multiplayer_peer == null or multiplayer.get_peers().is_empty()
 	if (empty and since >= 2.0) or since >= orders.linger_sec:

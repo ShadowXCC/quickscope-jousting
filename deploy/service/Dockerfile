@@ -5,7 +5,7 @@
 # which SQL Server's client needs. Both pinned by digest, so a rebuild next month is the same base;
 # bump them on purpose. Built from the repo root:
 #
-#   docker build -f deploy/service/Dockerfile -t qsj-service:0.25.0 .
+#   docker build -f deploy/service/Dockerfile -t qsj-service:0.26.0 .
 #
 # One image runs three ways: the web service (default), `--migrate` (a Container Apps Job, and a
 # one-shot container on Compose) and `--janitor` (a scheduled Container Apps Job).
