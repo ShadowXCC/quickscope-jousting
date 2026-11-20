@@ -93,7 +93,7 @@ func test_every_camo_shipped_at_m16_counts_against_people_at_its_m8_threshold() 
 		&"horse_oxide": [&"horse_hits", 100], &"rifle_walnut": [&"kills", 50],
 		&"rifle_tundra": [&"noscopes", 10], &"rifle_brass": [&"matches_won", 25]}
 	for camo in CamoLibrary.all():
-		if camo.is_starter() or camo.is_tourney() or camo.is_road():
+		if camo.is_starter() or camo.is_tourney() or camo.is_road() or camo.is_grand():
 			continue
 		assert_bool(wanted.has(camo.id)).override_failure_message("%s is new" % camo.id).is_true()
 		assert_str(String(camo.unlock_bucket)).is_equal(String(StatSheet.PEOPLE))
@@ -134,6 +134,14 @@ func test_every_shipped_criterion_names_a_real_counter() -> void:
 		if camo.is_road():
 			# Ridden to the capital on a grade (M22).
 			assert_bool(RoadConfig.GRADES.has(camo.unlock_road)).is_true()
+			continue
+		if camo.is_grand():
+			# A Grand Tourney won (M27): owned once its record has a win, and not before.
+			var won := StatSheet.new()
+			GrandRecord.note_entered(won, "m-0000000001")
+			GrandRecord.note_finish(won, "m-0000000001", 1)
+			assert_bool(_rules.owns(camo, StatSheet.new())).is_false()
+			assert_bool(_rules.owns(camo, won)).is_true()
 			continue
 		assert_bool(StatSheet.KEYS.has(camo.unlock_stat)).override_failure_message(
 			"%s wants %s, which is not a counter" % [camo.id, camo.unlock_stat]).is_true()

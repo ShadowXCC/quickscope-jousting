@@ -59,7 +59,10 @@ func refresh_status() -> void:
 		return
 	var t := director.tourney
 	var text := ""
-	if director.phase == TourneyDirector.Phase.DRAW:
+	if finished:
+		var champion := t.champion()
+		text = Lines.line("grand", "champion_line", "Champion: %s") % t.name_of(champion) if champion >= 0 else ""
+	elif director.phase == TourneyDirector.Phase.DRAW:
 		text = Lines.line("grand", "waiting_for", "Waiting for %s") % ", ".join(director.waiting) \
 			if not director.waiting.is_empty() else Lines.line("grand", "all_here", "Everyone is here.")
 	elif director.key != "" and not finished:

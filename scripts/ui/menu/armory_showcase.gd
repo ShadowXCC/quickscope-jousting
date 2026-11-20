@@ -447,7 +447,9 @@ func _build_shelf() -> void:
 	var crown := MeshInstance3D.new()
 	crown.name = "GrandCrown"
 	crown.position = Vector3(0.0, top_y, 0.0)
-	crown.scale = Vector3.ONE * 1.6
+	# Bigger than the cups: it is one trophy on a row of its own, and at the cups' scale it read as a
+	# speck in the showcase (found by a picture).
+	crown.scale = Vector3.ONE * 3.4
 	shelf.add_child(crown)
 	_cups[GRAND_KEY] = crown
 	var back := _mesh(BoxMesh.new())

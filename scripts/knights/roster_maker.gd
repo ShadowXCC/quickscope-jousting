@@ -92,8 +92,9 @@ static func build(words: Dictionary, horse_camos: Array, rifle_camos: Array,
 static func camo_ids(slot: CamoDefinition.Slot) -> Array:
 	var out: Array = []
 	for camo: CamoDefinition in CamoLibrary.for_slot(slot):
-		# The road's camos (M22) are nobody's: the roster is locked, and was rolled before them.
-		if not camo.is_tourney() and not camo.is_road():
+		# The road's camos (M22) and the Grand Tourney's (M27) are nobody's: the roster is locked, and
+		# was rolled before them.
+		if not camo.is_tourney() and not camo.is_road() and not camo.is_grand():
 			out.append(String(camo.id))
 	return out
 

@@ -84,8 +84,9 @@ static func _set_margin(c: MarginContainer, which: String, value: int) -> void:
 func add_venue() -> void:
 	var venue := add_text(tourney.venue, &"Heading")
 	venue.name = "Venue"
-	var code := add_text(Lines.line("tourney", "code_line", "%s  ·  code %s") % [
-		tourney.config.describe(), tourney.code], &"Crumb")
+	# A Grand Tourney's people cannot be ridden from a code (M27), so it shows none.
+	var code := add_text(tourney.config.describe() if tourney.config.is_grand() else
+		Lines.line("tourney", "code_line", "%s  ·  code %s") % [tourney.config.describe(), tourney.code], &"Crumb")
 	code.name = "Code"
 
 

@@ -3,7 +3,7 @@
 # variables file:
 #
 #   tools/tf.sh -chdir=deploy/terraform/env init -backend-config=../backend.hcl -backend-config=key=env-prod.tfstate
-#   tools/tf.sh -chdir=deploy/terraform/env apply -var-file=prod.tfvars -var image_tag=0.26.1
+#   tools/tf.sh -chdir=deploy/terraform/env apply -var-file=prod.tfvars -var image_tag=0.27.0
 #
 # tools/azure_deploy.sh does both. Applied by the deploy workflow's identity (Contributor on this
 # environment's resource group, nothing more) or by you. It grants no roles: the shared root did.

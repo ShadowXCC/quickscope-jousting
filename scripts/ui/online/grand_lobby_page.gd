@@ -14,7 +14,6 @@ class_name GrandLobbyPage
 
 var _shape := ""
 var _status: Label
-var _deadline: Label
 var _ready_button: Button
 var _drawn := false
 
@@ -97,17 +96,20 @@ func _process(_delta: float) -> void:
 	var text := "%s · %d/%d" % [Lines.line("grand", kind, kind.capitalize()), members.size(), int(Online.lobby.get("max", 8))]
 	if kind == "private":
 		text += " · %s" % String(Online.lobby.get("code", ""))
+	# What happens next, in the header where it is always in view (the places below can scroll; a
+	# picture found the countdown under the fold).
+	var left := Online.lobby_deadline(Online.lobby_me())
+	var line := ""
+	if String(Online.lobby.get("state", "")) == "starting":
+		line = Lines.line("grand", "starting", "Drawing the tourney…")
+	elif left >= 0:
+		line = Lines.line("grand", "ready_or_removed", "Ready in %s or be removed") % Online.clock_text(left)
+	elif members.size() < 2:
+		line = Lines.line("grand", "need_two", "The draw needs two people.")
+	if line != "":
+		text += "  ·  " + line
 	if _status.text != text:
 		_status.text = text
-	if _deadline != null and is_instance_valid(_deadline):
-		var left := Online.lobby_deadline(Online.lobby_me())
-		var line := Lines.line("grand", "ready_or_removed", "Ready in %s or be removed") % Online.clock_text(left) if left >= 0 else ""
-		if String(Online.lobby.get("state", "")) == "starting":
-			line = Lines.line("grand", "starting", "Drawing the tourney…")
-		elif members.size() < 2:
-			line = Lines.line("grand", "need_two", "The draw needs two people.")
-		if _deadline.text != line:
-			_deadline.text = line
 
 
 func _place_rows() -> void:
@@ -117,16 +119,20 @@ func _place_rows() -> void:
 	add_heading(Lines.line("grand", "places", "The places"))
 	for i in int(Online.lobby.get("max", 8)):
 		if i < members.size() and members[i] is Dictionary:
-			add_row(_place(i, members[i] as Dictionary, lead))
+			var m: Dictionary = members[i]
+			if lead and not bool(m.get("you", false)):
+				# A leader shows a person the door from their place.
+				add_row(_place(i, m, lead))
+			else:
+				var l := add_text(_place_text(m), &"Strong")
+				l.name = "Place%d" % i
+				if bool(m.get("ready", false)):
+					l.add_theme_color_override(&"font_color", UiKit.NEON.lerp(UiKit.PARCHMENT, 0.35))
 		else:
-			var empty := UiKit.button(Lines.line("grand", "knight_here", "A knight rides here"), func() -> void: pass,
-				Lines.line("grand", "knight_help", "Knights fill every empty place"))
+			# A line, not a row: nothing to press, and eight rows pushed the rules out of sight.
+			var empty := add_text(Lines.line("grand", "knight_here", "A knight rides here"), &"Note")
 			empty.name = "Place%d" % i
-			empty.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			empty.add_theme_color_override(&"font_color", UiKit.PARCHMENT.darkened(0.35))
-			add_row(empty)
-	_deadline = add_text("", &"Strong")
-	_deadline.name = "Deadline"
 	add_heading(Lines.line("grand", "rules", "The rules"))
 	var rules: Dictionary = Online.lobby.get("rules", {})
 	if lead and String(Online.lobby.get("state", "")) == "open":
@@ -136,12 +142,19 @@ func _place_rows() -> void:
 			add_text(line, &"Strong")
 
 
-func _place(i: int, m: Dictionary, lead: bool) -> Button:
+## "Ser N0sc0pe (leader) — Ready · Knight II".
+static func _place_text(m: Dictionary) -> String:
 	var mark := Lines.line("grand", "ready_mark", "Ready") if bool(m.get("ready", false)) \
 		else Lines.line("grand", "not_ready_mark", "Not ready")
 	var text := "%s%s — %s" % [String(m.get("name", "?")), " (%s)" % Lines.line("grand", "leader", "leader")
 		if bool(m.get("leader", false)) else "", mark]
-	var help := String(m.get("standing", ""))
+	var standing := String(m.get("standing", ""))
+	return text + (" · %s" % standing if standing != "" else "")
+
+
+func _place(i: int, m: Dictionary, lead: bool) -> Button:
+	var text := _place_text(m)
+	var help := Lines.line("grand", "kick_help", "Show them the door")
 	var b := UiKit.button(text, func() -> void:
 		if lead and not bool(m.get("you", false)):
 			_ask_kick(m), help)

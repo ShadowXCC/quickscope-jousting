@@ -207,9 +207,17 @@ class Driver extends Node:
 					get_tree().quit(0)
 					return
 			for rider: Rider in s.local_riders:
-				if rider.get_node_or_null("HarnessBot") == null:
+				# Fresh hands each ride: between matches the server seats this rider again, and the view
+				# builds new keyboard hands that connect after any bot's and would write over its input.
+				var old := rider.get_node_or_null("HarnessBot")
+				if old != null and old.get_meta(&"ride", "") != g.key:
+					rider.remove_child(old)
+					old.queue_free()
+					old = null
+				if old == null:
 					var brain := BotRider.new()
 					brain.name = "HarnessBot"
+					brain.set_meta(&"ride", g.key)
 					brain.setup(rider, s, BotDifficulty.from_key("champion"))
 					rider.add_child(brain)
 

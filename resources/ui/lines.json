@@ -1110,7 +1110,9 @@
 		"record_line": "Grand Tourneys: %d entered · %d won · best %s",
 		"shelf": "The Grand Crown",
 		"shelf_none": "Win a Grand Tourney for the Grand Crown.",
-		"invite_later": "Grand Tourney invite · join from the menus"
+		"invite_later": "Grand Tourney invite · join from the menus",
+		"kick_help": "Show them the door",
+		"champion_line": "Champion: %s"
 	},
 
 		"tourney": {

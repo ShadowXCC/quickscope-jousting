@@ -117,10 +117,12 @@ func test_the_lists_lead_with_matchmaking_and_open_on_it() -> void:
 	for c in page.body.get_children():
 		if c is Button:
 			ids.append(String(c.get_meta(&"id")))
-	assert_array(ids).is_equal(["casual", "ranked", "open_field", "couch"])
+	# The GRAND TOURNEY sits third, after the two jousts (M27).
+	assert_array(ids).is_equal(["casual", "ranked", "grand", "open_field", "couch"])
 	# Live from M26: nothing on this page is locked, so it opens on its first tile.
 	assert_bool(bool(page.tile("casual").get_meta(&"locked", false))).is_false()
 	assert_bool(bool(page.tile("ranked").get_meta(&"locked", false))).is_false()
+	assert_bool(bool(page.tile("grand").get_meta(&"locked", false))).is_false()
 	assert_object(get_viewport().gui_get_focus_owner()).is_same(page.tile("casual"))
 
 

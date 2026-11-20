@@ -165,6 +165,8 @@ func _choose(slot: CamoDefinition.Slot, id: StringName) -> void:
 		_refresh_note()
 		return
 	_tick()
+	# An owned one after a locked one: the locked one's "Not earned yet" goes (found by a picture, M27).
+	say("")
 	store.set_profile_loadout(p.id, p.loadout.with(slot, id))
 	store.mark_seen(p.id, id)
 	_repaint()

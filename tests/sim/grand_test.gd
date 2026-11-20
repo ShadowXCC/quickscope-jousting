@@ -180,3 +180,69 @@ func test_a_public_grand_tourney_is_best_of_3_with_a_best_of_5_final_and_no_thir
 	var back := TourneyConfig.from_dict(c.to_dict())
 	assert_int(back.online).is_equal(3)
 	assert_dict(back.to_dict()).is_equal(c.to_dict())
+
+
+# --- The online record, its titles and its camo (settled at Start M27) ---
+
+func test_a_tourney_is_counted_once_however_often_its_server_is_rejoined() -> void:
+	var sheet := StatSheet.new()
+	assert_bool(GrandRecord.note_entered(sheet, "m-aaaaaaaaaa")).is_true()
+	assert_bool(GrandRecord.note_entered(sheet, "m-aaaaaaaaaa")).is_false()
+	assert_bool(GrandRecord.note_finish(sheet, "m-aaaaaaaaaa", 4)).is_true()
+	assert_bool(GrandRecord.note_finish(sheet, "m-aaaaaaaaaa", 1)).is_false()
+	assert_int(GrandRecord.entered(sheet)).is_equal(1)
+	assert_int(GrandRecord.best(sheet)).is_equal(4)
+	assert_int(GrandRecord.won(sheet)).is_equal(0)
+	assert_bool(GrandRecord.crowned(sheet)).is_false()
+
+
+func test_the_titles_are_grand_champion_so_close_and_bracket_tourist() -> void:
+	var sheet := StatSheet.new()
+	for i in 9:
+		GrandRecord.note_entered(sheet, "m-%010d" % i)
+	assert_bool(TitleBook.owns(&"bracket_tourist", sheet)).is_false()
+	assert_str(TitleBook.requirement_of(&"bracket_tourist", sheet)).is_equal("9/10 Grand Tourneys entered")
+	GrandRecord.note_entered(sheet, "m-0000000009")
+	assert_bool(TitleBook.owns(&"bracket_tourist", sheet)).is_true()
+	assert_bool(TitleBook.owns(&"so_close", sheet)).is_false()
+	GrandRecord.note_finish(sheet, "m-0000000001", 2)
+	assert_bool(TitleBook.owns(&"so_close", sheet)).is_true()
+	assert_bool(TitleBook.owns(&"grand_champion", sheet)).is_false()
+	GrandRecord.note_finish(sheet, "m-0000000002", 1)
+	assert_bool(TitleBook.owns(&"grand_champion", sheet)).is_true()
+	assert_bool(GrandRecord.crowned(sheet)).is_true()
+	assert_int(GrandRecord.best(sheet)).is_equal(1)
+	assert_str(TitleBook.text(&"grand_champion")).is_equal("Grand Champion")
+	assert_str(TitleBook.text(&"so_close")).is_equal("So Close")
+	assert_str(TitleBook.text(&"bracket_tourist")).is_equal("Bracket Tourist")
+
+
+func test_the_laurel_pair_is_won_by_a_first_win_and_worn_by_no_knight() -> void:
+	var horse := CamoLibrary.by_id(&"horse_laurel")
+	var rifle := CamoLibrary.by_id(&"rifle_laurelled")
+	assert_str(horse.display_name).is_equal("Laurel")
+	assert_str(rifle.display_name).is_equal("Laurelled")
+	var sheet := StatSheet.new()
+	var rules := UnlockRules.new()
+	assert_bool(rules.owns(horse, sheet)).is_false()
+	assert_str(rules.requirement_of(rifle, sheet)).is_equal("Win a Grand Tourney")
+	GrandRecord.note_finish(sheet, "m-0000000003", 1)
+	assert_bool(rules.owns(horse, sheet)).is_true()
+	assert_bool(rules.owns(rifle, sheet)).is_true()
+	for k: Knight in Roster.all():
+		assert_str(String(k.horse)).is_not_equal("horse_laurel")
+		assert_str(String(k.rifle)).is_not_equal("rifle_laurelled")
+
+
+func test_the_record_survives_the_save_and_a_hand_edit() -> void:
+	var sheet := StatSheet.new()
+	GrandRecord.note_entered(sheet, "m-0000000004")
+	GrandRecord.note_finish(sheet, "m-0000000004", 2)
+	var back := StatSheet.from_dict(JSON.parse_string(JSON.stringify(sheet.to_dict())) as Dictionary)
+	assert_int(GrandRecord.second(back)).is_equal(1)
+	assert_int(GrandRecord.best(back)).is_equal(2)
+	assert_bool(GrandRecord.note_entered(back, "m-0000000004")).is_false()
+	var edited := GrandRecord.cleaned({"entered": -3, "won": "lots", "best": 2, "seen": [5, "m-1"], "junk": 1})
+	assert_dict(edited).is_equal({"best": 2, "seen": ["m-1"]})
+	# A sheet with no Grand Tourney writes no "grand" at all, as before M27.
+	assert_bool(StatSheet.new().to_dict().has("grand")).is_false()

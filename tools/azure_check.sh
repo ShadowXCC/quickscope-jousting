@@ -14,6 +14,9 @@
 #   6  the janitor job removes the finished container group
 #   7  the database's state and its free-offer settings (SQL_PAUSED=1 expects it paused: run an
 #      hour after the last call)
+#   8  (M27) a Grand Tourney on Container Instances: an admin test server for two accounts (the
+#      queues stay as they are), ridden from here by two headless players to the ceremony over the
+#      internet; the placings land in Azure SQL
 #
 #   tools/azure_check.sh [dev|prod]          default prod
 #   SECTIONS="1 2 3" tools/azure_check.sh dev
@@ -24,7 +27,7 @@ TF="$ROOT/tools/tf.sh"
 D="$ROOT/deploy/terraform"
 GODOT="$ROOT/tools/godot.sh"
 ENV="${1:-prod}"
-SECTIONS="${SECTIONS:-1 2 3 4 5 6 7}"
+SECTIONS="${SECTIONS:-1 2 3 4 5 6 7 8}"
 [[ "${STEAM:-0}" == 1 ]] || SECTIONS="${SECTIONS//4/}"
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
@@ -80,7 +83,7 @@ fi
 
 # --- 3: admin ---
 TOKEN=""
-if want 3 || want 5 || want 6; then
+if want 3 || want 5 || want 6 || want 8; then
 	TOKEN=$("$AZ" account get-access-token --scope "api://qsj-$ENV-admin/admin.api" --query accessToken -o tsv 2>"$OUT/token.err")
 fi
 if want 3; then
@@ -206,6 +209,53 @@ if want 7; then
 	expect '[[ $(field "$db" "d.get(\"useFreeLimit\")") == True ]]' "the database is on the free offer"
 	if [[ "${SQL_PAUSED:-0}" == 1 ]]; then
 		expect '[[ $(field "$db" "d[\"status\"]") == Paused ]]' "it paused while nothing called it"
+	fi
+fi
+
+# --- 8: a Grand Tourney (M27) ---
+if want 8; then
+	echo; echo "== 8. a Grand Tourney on Container Instances, ridden from here"
+	ANN=76561190000000001
+	BO=76561190000000002
+	t0=$(date +%s)
+	r=$(api POST /v1/admin/servers "{\"accounts\":[\"$ANN\",\"$BO\"],\"mode\":\"grand\",\"grade\":\"fair\",\"names\":[\"Ann\",\"Bo\"]}" "$TOKEN")
+	GRAND=$(field "${r#* }" "d['match']")
+	expect '[[ ${r%% *} == 200 && $GRAND == m-* ]]' "the service asked Azure for a tourney server, $GRAND"
+	state=""
+	for _ in $(seq 1 120); do
+		r=$(api GET "/v1/admin/matches/$GRAND" "" "$TOKEN")
+		state=$(field "${r#* }" "d['summary']['state']")
+		[[ $state == ready || $state == failed || $state == void ]] && break
+		sleep 3
+	done
+	addr=$(field "${r#* }" "d['summary']['address']")
+	expect '[[ $state == ready && -n $addr ]]' "it said it was ready at $addr after $(( $(date +%s) - t0 )) s"
+	if [[ $state == ready ]]; then
+		r=$(api GET "/v1/admin/servers/$GRAND/tickets" "" "$TOKEN")
+		HOST=${addr%:*}; SPORT=${addr#*:}
+		for who in Ann Bo; do
+			acct=$ANN; [[ $who == Bo ]] && acct=$BO
+			tk=$(field "${r#* }" "d['tickets']['$acct']")
+			"$GODOT" --headless res://tests/online/grand_check.tscn -- --plan=ticket "--name=$who" "--ticket=$tk" \
+				"--host=$HOST" "--port=$SPORT" --timeout=3000 "--stats-path=$OUT/g${who}_stats.json" \
+				"--settings-path=$OUT/g${who}_settings.json" --no-discord --no-steam --mute >"$OUT/grand_$who.log" 2>&1 &
+			eval "g${who}_pid=$!"
+		done
+		wait "$gAnn_pid"; wait "$gBo_pid"
+		for who in Ann Bo; do
+			expect 'grep -q "^GRAND $who done: [0-9]* checks, 0 failures" "$OUT/grand_$who.log"' "$who rode the tourney to the ceremony over the internet ($(sed -n "s/^GRAND $who placing=//p" "$OUT/grand_$who.log" | tail -1))"
+		done
+		a=$(sed -n 's/^GRAND Ann final digest=//p' "$OUT/grand_Ann.log" | tail -1)
+		b=$(sed -n 's/^GRAND Bo final digest=//p' "$OUT/grand_Bo.log" | tail -1)
+		for _ in $(seq 1 60); do
+			r=$(api GET "/v1/admin/matches/$GRAND" "" "$TOKEN")
+			state=$(field "${r#* }" "d['summary']['state']")
+			[[ $state == concluded || $state == void ]] && break
+			sleep 2
+		done
+		s=$(field "${r#* }" "d['summary']['digest']")
+		expect '[[ $state == concluded && -n $a && $a == "$b" && $a == "$s" ]]' "the placings are in Azure SQL under the bracket both printed ($a / $b / $s)"
+		echo "     placings: $(field "${r#* }" "' '.join('%s/%s' % (p['outcome'], p['placing']) for p in d['players'])")"
 	fi
 fi
 
