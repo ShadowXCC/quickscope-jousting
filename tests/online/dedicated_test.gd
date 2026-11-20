@@ -228,3 +228,50 @@ func test_an_absent_rider_can_still_be_hit_and_an_empty_chair_cannot() -> void:
 	assert_int(int(answers[MatchSim.ABSENT_PEER_ID])).is_equal(Hitboxes.ZONE_HEAD)
 	assert_int(int(answers[SeatTable.NOBODY])).is_not_equal(Hitboxes.ZONE_HEAD)
 	assert_bool(MatchSim.ABSENT_PEER_ID < 0 and MatchSim.ABSENT_PEER_ID != MatchSim.BOT_PEER_ID).is_true()
+
+
+# --- 2v2 (M28) ---
+
+## A matchmade 2v2's table (settled at Start M28): a couch pair is one account in two chairs side by
+## side, slot 0 and slot 1; a knight second is a chair with a tier and no account.
+func test_orders_seat_a_couch_pair_and_knight_seconds() -> void:
+	var o := _orders({"team": 2, "seats": [
+		{"account": "1", "target": 0, "slot": 0}, {"account": "1", "target": 1, "slot": 1, "name": "Bo"},
+		{"account": "2", "target": 2}],
+		"knights": [{"target": 3, "tier": "squire"}]})
+	assert_bool(o.ok()).override_failure_message(o.why).is_true()
+	assert_array(Array(o.accounts())).is_equal(["1", "2"])
+	assert_array(o.targets_of("1")).is_equal([0, 1])
+	assert_str(o.guest_of("1")).is_equal("Bo")
+	assert_str(o.guest_of("2")).is_equal("")
+	assert_int(o.knights.size()).is_equal(1)
+	assert_str(String(o.knights[0].tier)).is_equal("squire")
+
+
+func test_orders_refuse_a_couch_pair_across_lanes_a_second_slot_first_and_a_knight_in_a_taken_chair() -> void:
+	var o := _orders({"team": 2, "seats": [
+		{"account": "1", "target": 0}, {"account": "1", "target": 2, "slot": 1},
+		{"account": "3", "target": 3, "slot": 1}, {"account": "1", "target": 1, "slot": 0}],
+		"knights": [{"target": 0, "tier": "knight"}, {"target": 1, "tier": "dummy"}]})
+	# 1 across lanes, 3 with no first chair, and 1's slot 0 twice: all dropped.
+	assert_int(o.seats.size()).is_equal(1)
+	# The knight in 0 sits where 1 does; the one in 1 rides at the orders' tier, never a dummy.
+	assert_int(o.knights.size()).is_equal(1)
+	assert_int(int(o.knights[0].target)).is_equal(1)
+	assert_str(String(o.knights[0].tier)).is_equal(o.fill_tier)
+
+
+func test_a_couch_pair_is_held_in_both_chairs_by_its_one_token() -> void:
+	var sim := MatchSim.new()
+	sim.rules = MatchRules.new()
+	sim.rules.team_size = 2
+	add_child(sim)
+	await get_tree().process_frame
+	var was := NetClock.is_server
+	NetClock.is_server = true
+	sim.seat_people({"tok-a": [0, 1], "tok-b": 2})
+	assert_array(sim.seats.seats_of_token("tok-a")).contains_exactly_in_any_order([0, 1])
+	assert_int(sim.seats.slot_of(1)).is_equal(1)
+	assert_array(sim.seats.seats_of_token("tok-b")).is_equal([2])
+	NetClock.is_server = was
+	sim.queue_free()

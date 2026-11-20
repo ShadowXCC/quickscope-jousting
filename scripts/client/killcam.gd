@@ -126,26 +126,35 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 func ends_round(shot: Dictionary) -> bool:
 	var lane := int(shot.get("target", -1))
 	var mount := sim.mount_for_lane(lane) if sim != null and lane >= 0 else null
-	if mount == null:
-		return true
-	var victim := int(shot.get("seat", -1))
-	var tick := int(shot.get("tick", NetworkTime.tick))
-	for rider: Rider in mount.living_at(tick):
-		if rider.seat != victim:
-			return false
-	return true
+	return ends_round_on(mount, int(shot.get("seat", -1)), int(shot.get("tick", NetworkTime.tick)))
 
 
 ## Whether [param shot] killed a player at this machine, and every player here is down with them.
 func only_the_dead_here(shot: Dictionary) -> bool:
-	var victim := Hitboxes.target_id(int(shot.get("target", -1)), int(shot.get("seat", -1)))
+	return only_the_dead(sim.local_riders, Hitboxes.target_id(int(shot.get("target", -1)), int(shot.get("seat", -1))))
+
+
+## [method ends_round] asked of [param mount] directly: nobody but [param victim_seat] up at [param tick].
+static func ends_round_on(mount: Mount, victim_seat: int, tick: int) -> bool:
+	if mount == null:
+		return true
+	for rider: Variant in mount.living_at(tick):
+		if (rider as Rider).seat != victim_seat:
+			return false
+	return true
+
+
+## [method only_the_dead_here] asked of [param local], this machine's riders: one of them is the
+## victim and none of the others still rides.
+static func only_the_dead(local: Array, victim_target: int) -> bool:
 	var mine := false
-	for seated: Rider in sim.local_riders:
+	for seated: Variant in local:
 		if seated == null:
 			continue
-		if seated.target_id() == victim:
+		var r := seated as Rider
+		if r.target_id() == victim_target:
 			mine = true
-		elif seated.is_occupied() and seated.is_alive():
+		elif r.is_occupied() and r.is_alive():
 			return false
 	return mine
 

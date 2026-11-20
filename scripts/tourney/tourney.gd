@@ -214,7 +214,13 @@ func _draw_grand(people: Array) -> void:
 		if k == null:
 			push_error("[tourney] the roster ran out of knights")
 			return
-		entrants.append({"kind": "knight", "knights": [k.id], "rank": BotDifficulty.rank_of(k.tier),
+		var team := [k.id]
+		# A 2v2's knight entrant is a pair of one tier (M28), as single player's are (M20).
+		if config.is_teams():
+			var second := _take(BotDifficulty.rank_of(k.tier), rng, used)
+			if second != null:
+				team.append(second.id)
+		entrants.append({"kind": "knight", "knights": team, "rank": BotDifficulty.rank_of(k.tier),
 			"style": int(k.style)})
 		slots[s] = entrants.size() - 1
 
