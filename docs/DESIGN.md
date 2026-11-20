@@ -2612,7 +2612,10 @@ So this is two projects in one: online play for the game, and an Azure build-out
   server. The service's draw names every field for everyone, null where there is nothing, and the
   client's `str(null)` is "<null>"; the server reads its orders, which leave the field out. So the
   bracket shown while the server started was not the one it rode. Found by `team_queue_check` section
-  4 ("Jo & <null>"); a unit test now draws from the service's nulls and its silence alike.
+  4 ("Jo & <null>"); a unit test now draws from the service's nulls and its silence alike. **And the
+  server had the mirror of it:** its orders ran an empty guest through `Room.clean_name`, which names
+  the nameless "Rider", so the server drew Jo as a couch pair with a partner called Rider. A unit test
+  draws the same bracket down both paths now.
 - **A party has to outlive a match.** The client closes its queue socket 20 s after the online pages
   close, and the service drops a member whose connection is gone past the queue's grace. A party now
   keeps the socket open while it exists; a member who quits the game is let go after the grace, and

@@ -188,7 +188,9 @@ static func from_dict(d: Dictionary) -> ServerOrders:
 			if o.team == 2:
 				person["team"] = clampi(int(_num((entry as Dictionary).get("team"), o.entrants.size())), 0, TourneyConfig.GRAND_SIZE - 1)
 				person["seat"] = "second" if _str((entry as Dictionary).get("seat"), "") == "second" else "primary"
-				person["guest"] = Room.clean_name(_str((entry as Dictionary).get("guest"), ""))
+				# Only a name: Room.clean_name makes "" into "Rider", which would draw a couch pair.
+				var guest := _str((entry as Dictionary).get("guest"), "").strip_edges()
+				person["guest"] = Room.clean_name(guest) if guest != "" else ""
 			o.entrants.append(person)
 	var draw: Variant = d.get("tourney", null)
 	if draw is Dictionary:

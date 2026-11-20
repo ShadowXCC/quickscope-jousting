@@ -117,3 +117,32 @@ func test_the_services_nulls_draw_the_same_tourney_as_its_silence() -> void:
 	var from_nulls := Tourney.draw_grand(c, 88, JSON.parse_string(JSON.stringify(nulls)))
 	assert_str(from_nulls.digest()).is_equal(_grand().digest())
 	assert_str(from_nulls.name_of(from_nulls.entrant_of(4))).is_equal("Fay")
+
+
+## The server draws from its orders, every client from the service's draw message (settled at Start
+## M27), and they must draw one bracket. Found at M28 twice over: the clients read the message's null
+## guest as "<null>", and the server's orders made an empty guest "Rider" - each a couch pair that was
+## not there.
+func test_the_servers_orders_and_the_draw_message_draw_one_2v2_bracket() -> void:
+	var config := {"ammo": 0, "couch": false, "final_bo5": true, "grade": "county", "landscape": "random", "online": 2,
+		"partner": "knight", "rounds": 5, "season": "random", "size": 8, "teams": 2, "terrain": "random", "third": false,
+		"time": "day", "weather": "random"}
+	# As the service says it: every field for everyone, null where there is nothing.
+	var message: Array = JSON.parse_string(JSON.stringify([
+		{"account": "76561197961200008", "name": "Hal", "team": 0, "seat": "primary", "guest": null},
+		{"account": "76561197961200009", "name": "Ivy", "team": 0, "seat": "second", "guest": null},
+		{"account": "76561197961200010", "name": "Jo", "team": 1, "seat": "primary", "guest": null}]))
+	var client := Tourney.draw_grand(TourneyConfig.from_dict(JSON.parse_string(JSON.stringify(config))), 3584898, message)
+	# As the orders say it: a tier each, and no guest at all where there is none.
+	var entrants := []
+	for p: Dictionary in message:
+		var q := p.duplicate()
+		q["tier"] = "knight"
+		q.erase("guest")
+		entrants.append(q)
+	var orders := ServerOrders.from_dict({"match": "m-x", "mode": "grand", "team": 2, "entrants": entrants,
+		"tourney": {"config": config, "seed": 3584898}, "report_url": "x", "ready_url": "y"})
+	var server := Tourney.draw_grand(orders.grand_config, orders.grand_seed, orders.entrants)
+	assert_str(server.digest()).is_equal(client.digest())
+	assert_str(server.name_of(server.entrant_of(2))).is_equal("Jo")
+	assert_int((server.entrants[server.entrant_of(2)].knights as Array).size()).is_equal(1)
