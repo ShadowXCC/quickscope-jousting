@@ -34,9 +34,11 @@ func _init() -> void:
 
 func _build() -> void:
 	tabs = PackedStringArray([TAB_QUEUE, TAB_TOP, TAB_HISTORY]) if mode == "ranked" else PackedStringArray([TAB_QUEUE, TAB_HISTORY])
-	super._build()
-	Online.enter()
+	# Online first: entering can settle the link at once (no Steam: failed, and why), and the rows
+	# are built from it. Built first, the page read "Waking the lists…" for ever (menu_check).
 	Online.changed.connect(_on_changed)
+	Online.enter()
+	super._build()
 	if Online.link != Online.Link.FAILED:
 		_load_me()
 
@@ -72,7 +74,8 @@ func _on_changed() -> void:
 
 
 func _refresh_shape(force: bool) -> void:
-	if not is_inside_tree() or tab_name() != TAB_QUEUE:
+	# Before the tabs exist (Online answering during the page's own build), there is nothing to redo.
+	if not is_inside_tree() or tab_row == null or tab_name() != TAB_QUEUE:
 		return
 	var now := _shape_now()
 	if force or now != _shape:
