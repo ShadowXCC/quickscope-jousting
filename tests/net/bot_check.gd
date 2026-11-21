@@ -867,6 +867,14 @@ func _compare() -> void:
 		var theirs: Array = _host_samples[tick]
 		for i in 5:
 			if int(mine[i]) != int(theirs[i]):
+				# [b]The score may trail the host's by one sample (M29).[/b] The phase, the pass
+				# and the round come off the shared timeline, scheduled ahead, so they agree on the
+				# tick; a round's win is the host's answer to a kill, and a client hears it a link's
+				# delay later. A kill a tick or two before a sample showed this peer the old score
+				# there - every round, once M29's shots put the kills on those ticks.
+				var earlier: Variant = _host_samples.get(int(tick) - SAMPLE_EVERY)
+				if i >= 3 and earlier is Array and int(mine[i]) == int((earlier as Array)[i]):
+					continue
 				_disagreements += 1
 				if _disagreements <= 5:
 					print("[bot:%s] tick %d: mine %s, host %s" % [_role(), tick, mine, theirs])

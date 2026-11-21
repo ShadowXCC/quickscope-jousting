@@ -130,11 +130,18 @@ func test_a_riders_legs_are_inside_the_horse_that_carries_them() -> void:
 
 
 func test_an_arm_is_reachable_from_the_side() -> void:
+	# Out by the hand, where a ray from the side meets the arm and nothing else. At the shoulder
+	# end the same ray goes on through the torso, and from M29 a round through the body is the
+	# body's: an arm only takes one that would miss it (decided at Start M29).
 	var rider := _rider(RailsPath.LANE_B, 100.0, 2.0)
 	var pose: Transform3D = rider.pose()
-	var arm: Vector3 = (Hitboxes.ARMS[0][0] as Vector3)
+	var arm: Vector3 = (Hitboxes.ARMS[0][0] as Vector3).lerp(Hitboxes.ARMS[0][1] as Vector3, 0.85)
 	var from: Vector3 = pose * (arm + Vector3(30.0, 0.0, 0.0))
 	assert_int(_shoot_at(pose, from, arm).zone).is_equal(Hitboxes.ZONE_LIMB)
+	# And the shoulder end, through the chest, is a torso hit.
+	var shoulder: Vector3 = Hitboxes.ARMS[0][0]
+	var through: Vector3 = pose * (shoulder + Vector3(30.0, 0.0, 0.0))
+	assert_int(_shoot_at(pose, through, shoulder).zone).is_equal(Hitboxes.ZONE_TORSO)
 
 
 func test_a_shot_at_nothing_is_an_unmistakable_miss() -> void:
