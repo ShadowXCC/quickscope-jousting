@@ -135,6 +135,13 @@ func _on_shot_resolved(shot: Dictionary) -> void:
 func _on_before_tick_loop() -> void:
 	if _done or _riders.is_empty() or _riders[0] == null:
 		return
+	# The arena binds its players' hands after this node has seen the chair, so they are taken off
+	# here, every tick, or they would write the aim back to the keyboard's.
+	for slot in _riders.size():
+		var hands := _riders[slot].get_node_or_null("LocalPlayer%d" % (slot + 1)) if _riders[slot] != null else null
+		if hands != null:
+			hands.get_parent().remove_child(hands)
+			hands.queue_free()
 	var tick := NetworkTime.tick
 	var phase := _sim.flow.phase_at(tick)
 	if phase == RoundFlow.PHASE_CHARGE and _started_tick < 0:
@@ -213,7 +220,8 @@ func _solo(tick: int, phase: int) -> void:
 			if at == FIRE_AT and gap < 320.0:
 				_sim.fire(me)
 	if _killed and _killcam != null and _killcam.is_playing():
-		if _killcam.replay_tick() < int(_killcam._shot_tick) - 20:
+		if _killcam.replay_tick() > int(_killcam._from_tick) + 12 \
+				and _killcam.replay_tick() < int(_killcam._shot_tick) - 6:
 			_once("killer-eyes")
 		if _killcam._bullet.is_flying() and _killcam._bullet._t > 0.12 and _killcam._bullet._t < 0.3:
 			_once("bullet-cam")
@@ -275,9 +283,9 @@ func _couch(tick: int, phase: int) -> void:
 			_once("plate-raised")
 	elif gap > 300.0:
 		# Level, in front of the second: it looks through the slit.
-		second.input.throttle = -1.0 if second.shield_pitch > 0.0 else 0.0
-		if gap < 340.0 and absf(second.shield_pitch) < 0.03:
-			second.input.throttle = 0.0
+		# Steered back to level in proportion, so it settles rather than overshooting and stopping.
+		second.input.throttle = clampf(-second.shield_pitch * 6.0, -1.0, 1.0)
+		if gap < 340.0 and absf(second.shield_pitch) < 0.05:
 			_once("plate-level")
 	elif gap > 260.0:
 		second.input.scope = true
@@ -338,6 +346,12 @@ func _pages() -> void:
 		page.show_tab(2)
 		await get_tree().create_timer(0.4).timeout
 		await _capture("tinkerer-display")
+		# The first-person rows are at the bottom of the tab: focus the last, so the page scrolls to it.
+		var split := page.row_named("Couch split")
+		if split != null:
+			split.grab_focus()
+			await get_tree().create_timer(0.4).timeout
+			await _capture("tinkerer-display-rows")
 		page._open_crosshair()
 		await get_tree().create_timer(0.8).timeout
 		await _capture("crosshair-page")

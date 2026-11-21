@@ -88,6 +88,28 @@ func test_rebasing_moves_every_remembered_tick_by_one_offset() -> void:
 	])
 
 
+func test_a_state_older_than_the_new_epoch_still_happened() -> void:
+	# M29: a successor's clock starts at zero, so a plate ripped away before the snapshot was
+	# rebased to a negative tick - which is "never" - and came out of the handover whole. A death
+	# the same way would have stood a dead rider back up.
+	var mounts := _wounded_pair(989)
+	var second := (mounts[RailsPath.LANE_A] as Mount).seat_at(Hitboxes.SEAT_SECOND) as Rider
+	second.peer_id = 7
+	second.shield_broken_tick = 943
+	var snapshot := MatchState.capture(989, mounts)
+	snapshot.rebase(0 - 989)
+	var restored := _wounded_pair(0)
+	snapshot.restore(restored, false)
+	var back := (restored[RailsPath.LANE_A] as Mount).seat_at(Hitboxes.SEAT_SECOND) as Rider
+	assert_int(back.shield_broken_tick).is_equal(0)
+	assert_bool(back.shield_intact_at(0)).is_false()
+	assert_bool(back.shield_intact_at(90)).is_false()
+	var enemy := (restored[RailsPath.LANE_B] as Mount).seat_at(Hitboxes.SEAT_PRIMARY) as Rider
+	assert_bool(enemy.is_alive_at(90)).is_false()
+	assert_int(MatchState.shift_event(943, -989)).is_equal(0)
+	assert_int(MatchState.shift_event(-1, -989)).is_equal(-1)
+
+
 func test_rebasing_leaves_never_alone() -> void:
 	# -1 means "this did not happen", and arithmetic on it would make it happen:
 	# a rider whose plate was whole would come out of a migration with it ripped

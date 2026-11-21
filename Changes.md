@@ -13,7 +13,8 @@ questions at 0.28.1; settled in seven more at Start M29.
 - **Your hands**: the M200 in steel gauntlets, wearing your camo, at the hip. It comes up to the eye
   as you scope, bobs with the gait and works the bolt.
 - **Other riders** hold the rifle at the hip and shoulder it as they scope; their arms follow it and
-  their chests turn half the aim.
+  their chests turn half the aim. An arm only takes a round that would have missed the body, so
+  arms held in front of the chest or face never turn a hit into a graze.
 - **The second's plate** moves on the riding keys now (W/S up and down, A/D across), so a second can
   watch the enemy while covering. It has a vision slit and a tinted window across the top, clearer
   at night. Bots steer it the same way.
@@ -43,6 +44,15 @@ questions at 0.28.1; settled in seven more at Start M29.
 - Aim magnetism is for pads only. It had pulled mouse aim too since M2.
 - A new round starts looking straight ahead.
 - Reduced flashing and shake also drops the lean's camera roll, and turns the death fall into a fade.
+
+**Fixed**
+- The Grand Crown's eight points were drawn inside out, so from outside only the band showed.
+- The first frame of every killcam was drawn from the middle of the world.
+- After a host migration, a plate ripped away (or a rider killed) before the last snapshot came back
+  whole: the new host's clock starts at zero, and the tick moved to a negative number, which means
+  "never". Since M9; found when M29's shots broke both seconds' plates before a handover.
+- `tools/screenshot.sh`, `pageant_check` and `purse_check` counted their matches in your real
+  practice record. They write their own files under `user://tests/` now.
 
 **For developers**
 - Sim: `RifleTuning.sight_offset` is the eye; `sight_offset_raised` and `Mount.sight_is_raised_at`

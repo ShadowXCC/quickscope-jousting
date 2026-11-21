@@ -402,6 +402,17 @@ func _apply_cull_mask() -> void:
 		_camera.cull_mask = mask
 
 
+## Place the camera and the hands now, rather than at this frame's process (M29).
+##
+## [b]A rig made current inside the tick loop has not run yet that frame[/b]: the killcam opens on
+## the host's answer, which arrives inside netfox's loop, so its first frame was drawn from wherever
+## the camera was created - the world's origin. Found in a picture of the killer's eyes.
+func snap() -> void:
+	_process(0.0)
+	if viewmodel != null:
+		viewmodel._process(0.0)
+
+
 ## The point the camera is looking from. The killcam swaps between two of these.
 func camera() -> Camera3D:
 	return _camera

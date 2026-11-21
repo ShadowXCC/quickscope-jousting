@@ -259,11 +259,11 @@ class SeatSnapshot extends RefCounted:
 		scope_down_tick = MatchState.shift_tick(scope_down_tick, offset)
 		wound_ticks = MatchState.shift_ticks(wound_ticks, offset)
 		graze_tick = MatchState.shift_tick(graze_tick, offset)
-		death_tick = MatchState.shift_tick(death_tick, offset)
-		shield_broken_tick = MatchState.shift_tick(shield_broken_tick, offset)
+		death_tick = MatchState.shift_event(death_tick, offset)
+		shield_broken_tick = MatchState.shift_event(shield_broken_tick, offset)
 		for field: String in GEAR_TICKS:
 			if gear.has(field):
-				gear[field] = MatchState.shift_tick(int(gear[field]), offset)
+				gear[field] = MatchState.shift_event(int(gear[field]), offset)
 
 	func to_dict() -> Dictionary:
 		var d := {
@@ -407,6 +407,19 @@ func rebase(offset: int) -> void:
 ## A tick moved into a new epoch, leaving "never" alone.
 static func shift_tick(value: int, offset: int) -> int:
 	return value if value < 0 else value + offset
+
+
+## The tick a lasting state began on - a death, a ripped plate, a piece of gear spent - moved into
+## a new epoch, and never earlier than its start.
+##
+## [b]Negative is "never" for these, so a state older than the new epoch has to land on 0.[/b] A
+## successor's clock starts at zero, so [method shift_tick] moved a plate ripped away 46 ticks
+## before the snapshot to tick -46, which reads as a plate that was never touched: M29's
+## migration_check found both seconds' plates whole again after a handover. A wound list and a
+## graze keep their true age - a list is counted rather than tested for "never", and a graze decays,
+## so clamping one would make an old graze fresh.
+static func shift_event(value: int, offset: int) -> int:
+	return value if value < 0 else maxi(0, value + offset)
 
 
 static func shift_ticks(values: PackedInt32Array, offset: int) -> PackedInt32Array:

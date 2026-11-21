@@ -268,6 +268,7 @@ func _play(shot: Dictionary) -> void:
 		var rig := view.enter_replay(ghost_killer)
 		rig.clock_tick = _from_tick
 		rig.clock_fraction = 0.0
+		rig.snap()
 		_rigs.append(rig)
 	started.emit(ghost_killer)
 

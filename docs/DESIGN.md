@@ -2716,7 +2716,7 @@ What the code did at v0.28.0, read before any question was asked:
 | Settings | **A crosshair editor, CS-matched mouse sensitivity, scoped sensitivity, and viewmodel bob and field of view**, plus the couch split |
 | Bots | **Unchanged: they never fire from the hip** |
 
-**Settled at Start M29 (v0.29.0, 2026-11-20).** Seven questions in two rounds, on what the plan left to Start M29 or did not show the cost of:
+**Settled at Start M29 (v0.29.0, 2026-11-20).** Seven questions in two rounds, on what the plan left to Start M29 or did not show the cost of, and an eighth during the build when the arms turned out to cover the body:
 
 | Area | Decision |
 |---|---|
@@ -2727,6 +2727,7 @@ What the code did at v0.28.0, read before any question was asked:
 | Other riders' torsos | **Half the aim, up to 60°** ([constant Hitboxes.TWIST_SHARE], `TWIST_MAX`) |
 | The crosshair presets | **Medieval names:** Herald (the dynamic cross, the default), Pinprick (a dot), Lancer (a static cross and dot), Banner (a large, thick cross) |
 | Reduced flashing and shake | **Also takes the lean's roll off**, as well as turning the fall into a fade |
+| How arm hits work (asked during the build, with the numbers) | **An arm only catches a round that would otherwise miss the body.** Once the arms followed the rifle they hung in front of the chest, and shouldered the support hand stood in front of the face: from straight ahead they covered 51% of the reachable chest at the hip, and 40% of the head and 50% of the chest scoped, against 0% and 9% for v0.28's arms out to the sides - and the bot check's duel landed 20 hits of 20 for 12 grazes and one kill. Lowering the hip carry did not help (48-49%), because the upper arms hang in front of the chest. Offered beside it: solid as drawn, solid at half the radius (24% at the hip; 17% of the head and 25% of the chest scoped), and v0.28's volumes with only the drawing following. So a ray through a rider's head or torso is resolved against them and never its arms ([method Hitboxes.consider_seat]); the arms take what passes beside the body, where they are drawn |
 
 **Fitted by render at Start M29**, where the plan said the pictures would decide:
 - **The eye** is (0.04, 2.85, −0.02) seat-local: behind the helm's band of shades (2.85-2.88 m), 1.3 cm off the head's centre, 4 cm to the rifle side. The plan's "about 2.84" became 2.85 to sit on the band. A second's is 2.35 m.
@@ -2795,7 +2796,7 @@ What the code did at v0.28.0, read before any question was asked:
 **Other riders.**
 - **At v0.28.0** the torso is one rigid mesh, with arms laid along the fixed `Hitboxes.ARMS`. Only the helm turns, and the rifle is drawn at the sight turning through ±170° while the arms stay put.
 - **From M29 the world rifle sits at the hip and is shouldered with the scope blend**, its scope at the eye. The arms (upper arm and forearm each) follow its grips, and the torso twists with the aim yaw, by half up to 60° (settled at Start M29).
-- **Arm hitboxes follow.** A function of aim yaw, aim pitch and scope blend replaces the constant `ARMS`; the radius stays 0.12 and the ray order is unchanged. `HitboxHistory.SeatSample` already keeps `aim_yaw`, `aim_pitch` and `scope_time`, so the rewind needs no new field. The drawn arms are built from the same function, as the plate's extent is `SHIELD_HALF`. An arm is a graze, so a graze is what is at stake.
+- **Arm hitboxes follow.** A function of aim yaw, aim pitch and scope blend replaces the constant `ARMS`; the radius stays 0.12 and the ray order is unchanged. **Amended during the build:** an arm only catches a round that would otherwise miss the body (the eighth question above), because the arms held on a rifle cover half the chest and, shouldered, 40% of the head. `HitboxHistory.SeatSample` already keeps `aim_yaw`, `aim_pitch` and `scope_time`, so the rewind needs no new field. The drawn arms are built from the same function, as the plate's extent is `SHIELD_HALF`. An arm is a graze, so a graze is what is at stake.
 
 **The turnaround.**
 - **At v0.28.0** `Mount._advance_wheel` turns the heading at a constant π per `spin_ticks` (1.2 s, 150° a second), starting and stopping dead. In first person that is the whole view.
@@ -3898,6 +3899,7 @@ M10's Steam transport was skipped rather than dropped: nothing in M11 depends on
 | Open access to paid servers (planned at v0.22.2) | Hard caps on servers at once and on a server's lifetime, rate limits, an admin ban list, and budget alerts |
 | ENet carries no encryption (planned at v0.22.2) | Join tickets are single-use, short-lived and bound to one match and one account; no secret travels in game traffic |
 | Docker beside the timing-sensitive net checks (planned at v0.22.2) | Containers are load like any other; run the multi-process checks with nothing else busy, as they already need |
+| A rebased "happened" tick read as "never" (found at M29) | A successor's clock starts at zero, so a plate ripped away or a death landed before the last snapshot was moved to a negative tick, and negative is "never": `migration_check` saw both seconds' plates whole after a handover once M29's shots broke them early. Since M9, hidden because v0.28's harness plates broke after its snapshots. Fixed at v0.29.0 (`MatchState.shift_event` clamps a lasting state to the epoch's start); a wound list and a graze keep their true age |
 | Mouse input that is not raw (planned at v0.28.1; open at M29) | CS-matched sensitivity means one count is 0.022° times the number and nothing else. M29 reads `screen_relative` (the project has no stretch mode, so it equals `relative` and the ÷22 migration is exact). **Whether the OS accelerates captured motion on X11, Wayland and Windows was not measured at Start M29**: it needs a hand on a mouse and a ruler, and a session has neither. The developer machine runs Wayland. Until somebody measures a fixed swipe at two speeds, CS-matched is a claim about the arithmetic only |
 | A view that leads a 60 Hz rollback (planned at v0.28.1; measured at M29) | The view and the shot use the aim drawn; everything other people see uses the sim's, two ticks later. The fire RPC already carries aim and the host only clamps it, so the shot is unchanged in kind. `shot_check DRAWN=1` holds the simulated aim a degree off the chest and fires along the drawn one: every shot found a rider (18 of 18 resolved on the host, 17 of 17 on the client) with nothing diverged, which a host resolving the simulated aim could not do |
 | The HUD and the glass in a 1280x400 half (planned at v0.28.1) | Top and bottom keeps a rider's pixels but halves the glass circle and the HUD's height. From M29 the glass grows to 0.62 of a stacked half's height (0.42 alone); side by side stays a setting |

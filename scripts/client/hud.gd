@@ -388,7 +388,9 @@ func _refresh_glass() -> void:
 			parts.append("RANGE %.0f m" % reading.range_m)
 		elif _rider.glass_up_at(tick):
 			parts.append("GLASS UP")
-		if _rider.shield_intact_at(tick):
+		if not _rider.is_alive_at(tick):
+			pass
+		elif _rider.shield_intact_at(tick):
 			# From M29 the plate moves on the riding keys, so the line names them.
 			parts.append("PLATE HELD" if _rider.glass_up_at(tick) else "PLATE %s/%s %s/%s" % [
 				key_name(&"ride_sprint", pad), key_name(&"ride_brake", pad),

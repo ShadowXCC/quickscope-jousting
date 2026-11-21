@@ -25,7 +25,7 @@ const SLOW_S := 0.36
 ## The last metres, flown slowly, and how far short of the impact the camera
 ## stops to watch.
 const SLOW_M := 5.0
-const STOP_M := 1.6
+const STOP_M := 4.0
 ## How far behind the round the camera rides, and how far above the line, so the
 ## round is in the frame rather than behind the lens.
 const BEHIND_M := 0.55
@@ -138,10 +138,12 @@ func _place() -> void:
 	var eye := _origin + dir * maxf(camera_at, 0.0) + _up(dir) * ABOVE_M
 	var look := _origin + dir * minf(at + 1.0, _range)
 	if at >= _range - STOP_M:
-		# Stopped short, watching the victim go down: drift a little aside.
-		var drift := clampf((_t - FAST_S - SLOW_S) / 1.5, 0.0, 1.0)
-		eye += dir.cross(_up(dir)).normalized() * 0.35 * drift
-		look = _point
+		# Stopped short, watching the victim go down: drawn back, up and aside as it falls, so the
+		# body is in the frame rather than the banner behind it (found in a picture).
+		var drift := clampf((_t - FAST_S - SLOW_S) / 1.2, 0.0, 1.0)
+		eye += dir.cross(_up(dir)).normalized() * 1.6 * drift - dir * 2.0 * drift \
+			+ _up(dir) * 0.6 * drift
+		look = _point + Vector3.DOWN * 0.9 * drift
 	for camera: Camera3D in _cameras:
 		if is_instance_valid(camera):
 			camera.global_transform = Transform3D(Basis.IDENTITY, eye).looking_at(look, _up(dir))
